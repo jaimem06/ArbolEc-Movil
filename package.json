@@ -1,0 +1,9 @@
+{
+  "name": "proyecto-arboles",
+  "version": "1.0.0",
+  "main": "index.js",
+  "author": "David Mendoza <jaimedavidmendoza1506@gmail.com>",
+  "license": "MIT",
+  "private": true,
+  "workspaces": ["packages/*"]
+}
