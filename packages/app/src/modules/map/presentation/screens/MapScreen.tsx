@@ -1,11 +1,11 @@
 import React, { useEffect, useState, useMemo, useCallback } from 'react';
-import { View, ActivityIndicator, StyleSheet, Text } from 'react-native';
-
+import { View, ActivityIndicator, Text } from 'react-native';
 import MapboxGL from '@rnmapbox/maps';
 import { fetchTrees, fetchTreeDetailById } from '@modules/map/data/mapService';
 import TreeDetailBottomSheet from '@components/TreeDetailBottomSheet/TreeDetailBottomSheet';
 import type { FeatureCollection, Point } from 'geojson';
 import { MAPBOX_TOKEN, INITIAL_LNG, INITIAL_LAT } from '@env';
+import { MapScreenStyles as styles } from '@modules/map/presentation/styles/MapScreenStyles';
 
 
 MapboxGL.setAccessToken(MAPBOX_TOKEN);
@@ -22,13 +22,15 @@ type TreeLocation = {
   lng: number;
 };
 
+import type { TreeDetailData } from '@components/TreeDetailBottomSheet/TreeDetailBottomSheet';
+
 export default function MapScreen() {
   const [trees, setTrees] = useState<TreeLocation[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const [selectedTreeId, setSelectedTreeId] = useState<string | null>(null);
-  const [treeDetail, setTreeDetail] = useState<any | null>(null);
+  const [treeDetail, setTreeDetail] = useState<TreeDetailData | null>(null); // Tipado correcto aquí
   const [detailVisible, setDetailVisible] = useState(false);
   const [loadingDetail, setLoadingDetail] = useState(false);
 
@@ -40,7 +42,7 @@ export default function MapScreen() {
       setLoadingDetail(true);
       setDetailVisible(true);
       const detail = await fetchTreeDetailById(feature.properties.id);
-      setTreeDetail(detail);
+      setTreeDetail(detail); // detail ya viene con la estructura esperada
       setLoadingDetail(false);
     }
   }, []);
@@ -132,7 +134,8 @@ export default function MapScreen() {
         <TreeDetailBottomSheet
           visible={detailVisible}
           onClose={() => { setDetailVisible(false); setTreeDetail(null); }}
-          data={loadingDetail ? null : treeDetail}
+          data={treeDetail}
+          loadingDetail={loadingDetail}
         />
       </View>
       <View style={styles.statsContainer}>
@@ -143,5 +146,3 @@ export default function MapScreen() {
     </View>
   );
 }
-
-import { MapScreenStyles as styles } from '@modules/map/presentation/styles/MapScreenStyles';

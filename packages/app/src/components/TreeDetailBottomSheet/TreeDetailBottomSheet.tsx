@@ -1,66 +1,131 @@
 import React from 'react';
-import { Modal, View, Text, TouchableOpacity, ScrollView } from 'react-native';
+import { Modal, View, Text, TouchableOpacity, ScrollView, Image } from 'react-native';
 import { treeDetailBottomSheetStyles as styles } from './TreeDetailBottomSheetStyles';
 
-interface Specie {
-  id: string | null;
-  name: string | null;
-  family: any;
-  pseudonym: any;
-  classifier: string | null;
-}
-
-interface Site {
-  id: string | null;
-  name: string | null;
-  type: string | null;
-  siteAcronym: string | null;
-  section: string | null;
-  parish: any;
+// Nueva interfaz para los datos del detalle del árbol,
+// adaptada para coincidir con la estructura que construiremos en mapService.ts
+export interface TreeDetailData {
+  properties: {
+    id: string;
+    code: string;
+    specie: {
+      commonName: string; // "CEIBO"
+      scientificName: string; // "Ceiba trischistandra (A.Gray) Bakh."
+      family: string; // "Malvaceae"
+    };
+    site: {
+      name: string; // "Río Zamora y Río Malacatos"
+      section: string; // "Av. Emiliano Ortega"
+    };
+    diameter: string; // "110.45 cm"
+    totalHeight: string; // "13.68 m"
+    carbonStored: string; // "Sin estimar"
+    health: {
+      disease: number; // 1
+      pest: number; // 1
+      physicalProblem: number; // 3
+      risks: string; // "B"
+    };
+  };
 }
 
 interface TreeDetailProps {
   visible: boolean;
   onClose: () => void;
-  data: any | null;
+  data: TreeDetailData | null; // Tipado con la nueva interfaz
+  loadingDetail: boolean; // Para mostrar un indicador de carga en el modal
 }
 
-const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({ visible, onClose, data }) => {
+const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({ visible, onClose, data, loadingDetail }) => {
   if (!visible) return null;
 
   return (
     <Modal
       visible={visible}
       animationType="slide"
+      transparent={true}
       onRequestClose={onClose}
     >
-      <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.3)' }}>
+      <View style={styles.overlay}>
         <View style={styles.container}>
           <TouchableOpacity style={styles.closeButton} onPress={onClose}>
-            <Text style={styles.closeButtonText}>Cerrar</Text>
+            <Image source={require('../../assets/close_icon.png')} style={styles.closeIcon} />
           </TouchableOpacity>
           <ScrollView>
-            <Text style={styles.title}>Detalle del Árbol</Text>
-            {data ? (
+            {loadingDetail ? (
+              <Text style={styles.loadingText}>Cargando detalle...</Text>
+            ) : data ? (
               <>
-                <Text style={styles.label}>ID:</Text>
-                <Text style={styles.value}>{data.properties?.id}</Text>
-                <Text style={styles.label}>Código:</Text>
-                <Text style={styles.value}>{data.properties?.code}</Text>
-                <Text style={styles.label}>Verificado:</Text>
-                <Text style={styles.value}>{data.properties?.treeVerified ? 'Sí' : 'No'}</Text>
-                <Text style={styles.label}>Fecha de registro:</Text>
-                <Text style={styles.value}>{data.properties?.dateLog || '-'}</Text>
-                <Text style={styles.label}>Especie:</Text>
-                <Text style={styles.value}>{data.properties?.specie?.name || '-'}</Text>
-                <Text style={styles.label}>Sitio:</Text>
-                <Text style={styles.value}>{data.properties?.site?.name || '-'}</Text>
-                <Text style={styles.label}>Comentario:</Text>
-                <Text style={styles.value}>{data.properties?.commit || '-'}</Text>
-                {/* Puedes agregar más campos según lo que retorne tu backend */}
+                <View style={styles.header}>
+                  <Text style={styles.commonName}>{data.properties.specie?.commonName || 'N/A'}</Text>
+                  <Text style={styles.scientificName}>{data.properties.specie?.scientificName || 'N/A'}</Text>
+                </View>
+
+                <View style={styles.statsRow}>
+                  <View style={styles.statBox}>
+                    <Text style={styles.statLabel}>Diámetro</Text>
+                    <Text style={styles.statValueGreen}>{data.properties.diameter || 'Sin estimar'}</Text>
+                  </View>
+                  <View style={styles.statBox}>
+                    <Text style={styles.statLabel}>Altura total</Text>
+                    <Text style={styles.statValueGreen}>{data.properties.totalHeight || 'Sin estimar'}</Text>
+                  </View>
+                  <View style={styles.statBox}>
+                    <Text style={styles.statLabel}>Carbono Alm.</Text>
+                    <Text style={styles.statValueGreen}>{data.properties.carbonStored || 'Sin estimar'}</Text>
+                  </View>
+                </View>
+
+                <View style={styles.infoRow}>
+                  <Text style={styles.infoLabel}>Familia:</Text>
+                  <Text style={styles.infoValue}>{data.properties.specie?.family || 'N/A'}</Text>
+                </View>
+                <View style={styles.infoRow}>
+                  <Text style={styles.infoLabel}>Sitio:</Text>
+                  <Text style={styles.infoValue}>{data.properties.site?.name || 'N/A'}</Text>
+                </View>
+                <View style={styles.infoRow}>
+                  <Text style={styles.infoLabel}>Sección:</Text>
+                  <Text style={styles.infoValue}>{data.properties.site?.section || 'N/A'}</Text>
+                </View>
+
+                <View style={styles.healthContainer}>
+                  {data.properties.health?.disease > 0 && (
+                    <View style={styles.healthTag}>
+                      <Text style={styles.healthTagText}>Enfermedad</Text>
+                      <Text style={styles.healthTagCount}>{data.properties.health.disease}</Text>
+                    </View>
+                  )}
+                  {data.properties.health?.pest > 0 && (
+                    <View style={styles.healthTag}>
+                      <Text style={styles.healthTagText}>Plaga</Text>
+                      <Text style={styles.healthTagCount}>{data.properties.health.pest}</Text>
+                    </View>
+                  )}
+                  {data.properties.health?.physicalProblem > 0 && (
+                    <View style={styles.healthTag}>
+                      <Text style={styles.healthTagText}>Problema físico</Text>
+                      <Text style={styles.healthTagCount}>{data.properties.health.physicalProblem}</Text>
+                    </View>
+                  )}
+                  {data.properties.health?.risks && (data.properties.health.risks !== '' ) && (
+                    <View style={styles.healthTagYellow}>
+                      <Text style={styles.healthTagText}>Riesgos</Text>
+                      <Text style={styles.healthTagCount}>{data.properties.health.risks}</Text>
+                    </View>
+                  )}
+                </View>
+
+                <View style={styles.footer}>
+                  <Text style={styles.codeText}>Código: {data.properties.code || 'N/A'}</Text>
+                  <TouchableOpacity style={styles.viewMoreButton}>
+                    <Text style={styles.viewMoreButtonText}>Ver más</Text>
+                  </TouchableOpacity>
+                  <Image source={require('../../assets/qr_code_icon.png')} style={styles.qrCodeIcon} />
+                </View>
               </>
             ) : (
-              <Text style={styles.value}>No hay información disponible.</Text>
+              <Text style={styles.infoValue}>No hay información disponible.</Text>
             )}
           </ScrollView>
         </View>
