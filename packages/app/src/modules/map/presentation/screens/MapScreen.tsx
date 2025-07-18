@@ -1,12 +1,18 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import { View, ActivityIndicator, StyleSheet, Text } from 'react-native';
+
 import MapboxGL from '@rnmapbox/maps';
-import { fetchTrees } from '@modules/map/data/mapService';
+import { fetchTrees, fetchTreeDetailById } from '@modules/map/data/mapService';
+import TreeDetailBottomSheet from '@components/TreeDetailBottomSheet/TreeDetailBottomSheet';
 import type { FeatureCollection, Point } from 'geojson';
+import { MAPBOX_TOKEN, INITIAL_LNG, INITIAL_LAT } from '@env';
 
-MapboxGL.setAccessToken('sk.eyJ1IjoiajRpbWUwNiIsImEiOiJjbWJscjh1c3MwaHU4MmpxOWY4ZGFlOW1wIn0.-BMv9M8pQESjf-Ji2rLNLQ');
 
-const INITIAL_COORDINATE: [number, number] = [-79.19965025504222, -3.9937270031046435]; // Loja, Ecuador
+MapboxGL.setAccessToken(MAPBOX_TOKEN);
+const INITIAL_COORDINATE: [number, number] = [
+  Number(INITIAL_LNG),
+  Number(INITIAL_LAT)
+];
 
 type TreeLocation = {
   id: string;
@@ -20,6 +26,24 @@ export default function MapScreen() {
   const [trees, setTrees] = useState<TreeLocation[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const [selectedTreeId, setSelectedTreeId] = useState<string | null>(null);
+  const [treeDetail, setTreeDetail] = useState<any | null>(null);
+  const [detailVisible, setDetailVisible] = useState(false);
+  const [loadingDetail, setLoadingDetail] = useState(false);
+
+  // Maneja el evento de pulsar un punto en el mapa
+  const onTreePress = useCallback(async (e: any) => {
+    const feature = e.features && e.features[0];
+    if (feature && feature.properties && feature.properties.id) {
+      setSelectedTreeId(feature.properties.id);
+      setLoadingDetail(true);
+      setDetailVisible(true);
+      const detail = await fetchTreeDetailById(feature.properties.id);
+      setTreeDetail(detail);
+      setLoadingDetail(false);
+    }
+  }, []);
 
   useEffect(() => {
     fetchTrees()
@@ -69,39 +93,48 @@ export default function MapScreen() {
     );
   }
 
-  if (error) {
-    return (
-      <View style={styles.loader}>
-        <Text style={styles.errorText}>Error: {error}</Text>
-      </View>
-    );
-  }
-
   return (
     <View style={styles.container}>
-      <MapboxGL.MapView
-        style={styles.map}
-        styleURL={MapboxGL.StyleURL.SatelliteStreet} // Vista satelital
-      >
-        <MapboxGL.Camera
-          zoomLevel={13} // Zoom del mapa
-          centerCoordinate={INITIAL_COORDINATE}
-          animationMode="flyTo"
-        />
-
-        <MapboxGL.ShapeSource id="trees" shape={shapeSourceData}>
-          <MapboxGL.CircleLayer
-            id="treePoints"
-            style={{
-              circleColor: ["case", ["==", ["get", "treeVerified"], true], "#28a745", "#dc3545"],
-              circleRadius: 4,
-              circleStrokeWidth: 1,
-              circleStrokeColor: "white",
-            }}
+      {error && (
+        <View style={{ padding: 10, backgroundColor: '#ffeaea', borderRadius: 8, margin: 10 }}>
+          <Text style={styles.errorText}>Error: {error}</Text>
+        </View>
+      )}
+      <View style={{ flex: 1, minHeight: 200 }}>
+        <MapboxGL.MapView
+          style={styles.map}
+          styleURL={MapboxGL.StyleURL.SatelliteStreet}
+        >
+          <MapboxGL.Camera
+            zoomLevel={13}
+            centerCoordinate={INITIAL_COORDINATE}
+            animationMode="flyTo"
           />
-        </MapboxGL.ShapeSource>
-      </MapboxGL.MapView>
 
+          {trees.length > 0 && (
+            <MapboxGL.ShapeSource
+              id="trees"
+              shape={shapeSourceData}
+              onPress={onTreePress}
+            >
+              <MapboxGL.CircleLayer
+                id="treePoints"
+                style={{
+                  circleColor: ["case", ["==", ["get", "treeVerified"], true], "#17B335", "#2A39B4"],
+                  circleRadius: 4,
+                  circleStrokeWidth: 1,
+                  circleStrokeColor: "white",
+                }}
+              />
+            </MapboxGL.ShapeSource>
+          )}
+        </MapboxGL.MapView>
+        <TreeDetailBottomSheet
+          visible={detailVisible}
+          onClose={() => { setDetailVisible(false); setTreeDetail(null); }}
+          data={loadingDetail ? null : treeDetail}
+        />
+      </View>
       <View style={styles.statsContainer}>
         <Text style={styles.statsText}>
           {trees.length} árboles encontrados

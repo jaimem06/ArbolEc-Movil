@@ -37,12 +37,21 @@ export async function fetchTrees(): Promise<TreeLocation[]> {
   return mappedData;
 }
 
-/** 
- * Obtiene la información de un árbol específico por su ID.
- * Retorna TreeLocation o null si no se encuentra.
+/**
+ * Obtiene la información detallada de un árbol por su ID.
+ * Devuelve un objeto con la respuesta del backend o null si falla.
  */
-export async function fetchTreeById(id: string): Promise<TreeLocation | null> {
-  const all = await fetchTrees();
-  const tree = all.find(item => item.id === id);
-  return tree || null;
+export async function fetchTreeDetailById(id: string): Promise<any | null> {
+  try {
+    const response = await fetch(`${BASE_URL}/${id}`);
+    console.log('URL:', `${BASE_URL}/${id}`, 'Status:', response.status);
+    if (!response.ok) {
+      throw new Error(`Error al obtener detalle del árbol: ${response.statusText}`);
+    }
+    const data = await response.json();
+    return data;
+  } catch (error) {
+    console.error('Error en fetchTreeDetailById:', error);
+    return null;
+  }
 }
