@@ -9,7 +9,7 @@ type TreeLocation = {
   lng: number;
 };
 
-// Interface para la respuesta cruda del backend (la que proporcionaste)
+// Interface para la respuesta del backend
 interface RawTreeDetailResponse {
   properties: {
     id: string;
@@ -17,23 +17,23 @@ interface RawTreeDetailResponse {
     recorded: string;
     specie: {
       id: number;
-      name: string; // "Ceiba trischistandra"
+      name: string;
       family: {
         id: number;
-        name: string; // "Malvaceae"
+        name: string;
       };
       pseudonym: Array<{
         id: number;
-        name: string; // "Ceibo"
+        name: string;
       }>;
-      classifier: string; // "(A.Gray) Bakh."
+      classifier: string;
     };
     site: {
       id: number;
-      name: string; // "Río Zamora y Río Malacatos"
+      name: string;
       type: string;
       siteAcronym: string;
-      section: string; // "Av. Emiliano Ortega"
+      section: string;
       parish: any;
     };
     dateLog: string;
@@ -66,7 +66,7 @@ interface RawTreeDetailResponse {
   };
 }
 
-// Nueva interfaz para el detalle del árbol, adaptada para el componente TreeDetailBottomSheet
+// Interfaz para el detalle del árbol, adaptada para el componente TreeDetailBottomSheet
 interface TransformedTreeDetail {
   properties: {
     id: string;
@@ -91,7 +91,6 @@ interface TransformedTreeDetail {
     };
   };
 }
-
 
 /**
  * Obtiene todas las ubicaciones de árboles.
@@ -127,8 +126,7 @@ export async function fetchTrees(): Promise<TreeLocation[]> {
  */
 export async function fetchTreeDetailById(id: string): Promise<TransformedTreeDetail | null> {
   try {
-    const response = await fetch(`${BASE_URL}/${id}`); // Ajustar la ruta si es necesario. Asumo `/trees/{id}`
-    console.log('URL:', `${BASE_URL}/${id}`, 'Status:', response.status);
+    const response = await fetch(`${BASE_URL}/${id}`);
     if (!response.ok) {
       throw new Error(`Error al obtener detalle del árbol: ${response.statusText}`);
     }
@@ -164,7 +162,7 @@ export async function fetchTreeDetailById(id: string): Promise<TransformedTreeDe
         },
         diameter: diameterAttr ? `${diameterAttr.value} ${diameterAttr.metaFeature.u_medida}` : 'Sin estimar',
         totalHeight: totalHeightAttr ? `${totalHeightAttr.value} ${totalHeightAttr.metaFeature.u_medida}` : 'Sin estimar',
-        carbonStored: 'Sin estimar', // No presente en la data, se usa el valor de la imagen
+        carbonStored: 'Sin estimar',
         health: {
           disease: diseaseCount,
           pest: pestCount,

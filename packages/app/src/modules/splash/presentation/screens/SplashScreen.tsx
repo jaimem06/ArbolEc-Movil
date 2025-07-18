@@ -7,7 +7,7 @@ import { RootStackParamList } from '@navigation/AppNavigator';
 export default function SplashScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   useEffect(() => {
-    const timeout = setTimeout(() => navigation.replace('Map'), 3000);
+    const timeout = setTimeout(() => navigation.replace('MainTabs', { screen: 'Map' }), 3000);
     return () => clearTimeout(timeout);
   }, []);
   return (

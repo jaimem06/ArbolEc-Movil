@@ -4,17 +4,17 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
   overlay: {
     flex: 1,
     justifyContent: 'flex-end',
-    backgroundColor: 'rgba(0,0,0,0.4)', // Fondo semitransparente
+    backgroundColor: 'rgba(0,0,0,0.4)',
   },
   container: {
-    backgroundColor: '#1E3B4F', // Fondo oscuro como en la imagen
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    paddingHorizontal: 20,
-    paddingTop: 10,
-    paddingBottom: 20,
+    backgroundColor: '#1E3B4F',
+    borderTopLeftRadius: 25,
+    borderTopRightRadius: 25,
+    paddingHorizontal: 18,
+    paddingTop: 2,
+    paddingBottom: 10,
     maxHeight: '70%',
-    minHeight: 350, // Altura mínima para que se vea el contenido
+    minHeight: 350,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: -5 },
     shadowOpacity: 0.5,
@@ -28,7 +28,7 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
   closeIcon: {
     width: 24,
     height: 24,
-    tintColor: '#fff', // Color del icono de cerrar
+    tintColor: '#fff',
   },
   header: {
     alignItems: 'center',
@@ -37,11 +37,11 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
   commonName: {
     fontSize: 22,
     fontWeight: 'bold',
-    color: '#E0E0E0', // Texto claro
+    color: '#E0E0E0',
   },
   scientificName: {
     fontSize: 16,
-    color: '#B0B0B0', // Texto más claro para el nombre científico
+    color: '#B0B0B0',
     fontStyle: 'italic',
     marginTop: 5,
   },
@@ -51,29 +51,31 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
     marginBottom: 20,
   },
   statBox: {
-    backgroundColor: '#304D63', // Fondo de las cajas de estadísticas
+    backgroundColor: '#304D63',
+    padding: 4,
     borderRadius: 10,
-    paddingVertical: 10,
-    paddingHorizontal: 15,
     alignItems: 'center',
-    width: '30%', // Para distribuir equitativamente
+    width: '32%', // Ajustar el ancho para que quepan bien los 3 y sean más compactos
+    marginHorizontal: 2, // Espacio entre ellos si es necesario
   },
   statLabel: {
     fontSize: 12,
-    color: '#A0A0A0', // Texto más claro para las etiquetas
-    marginBottom: 5,
+    color: '#A0A0A0',
+    marginBottom: 3,
+    textAlign: 'center',
   },
   statValueGreen: {
-    fontSize: 16,
+    fontSize: 14, // Reducir tamaño de fuente
     fontWeight: 'bold',
-    color: '#A0E67E', // Color verde brillante para los valores
+    color: '#A0E67E',
+    textAlign: 'center',
   },
   infoRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     marginBottom: 8,
     borderBottomWidth: 1,
-    borderBottomColor: '#2C495F', // Línea divisoria
+    borderBottomColor: '#2C495F',
     paddingBottom: 5,
   },
   infoLabel: {
@@ -84,43 +86,54 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
   infoValue: {
     fontSize: 14,
     color: '#B0B0B0',
-    flexShrink: 1, // Permite que el texto se ajuste si es largo
+    flexShrink: 1,
     textAlign: 'right',
   },
   healthContainer: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    marginTop: 15,
-    marginBottom: 20,
-    justifyContent: 'center',
+   justifyContent: 'center',
   },
   healthTag: {
-    flexDirection: 'row',
-    backgroundColor: '#5cb85c', // Verde para tags de salud
+    backgroundColor: '#5cb85c',
     borderRadius: 15,
     paddingVertical: 5,
     paddingHorizontal: 10,
     margin: 5,
     alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative', // Para posicionar el badge numérico
   },
   healthTagYellow: {
-    flexDirection: 'row',
-    backgroundColor: '#f0ad4e', // Amarillo para tags de riesgo
+    backgroundColor: '#f0ad4e',
     borderRadius: 15,
     paddingVertical: 5,
     paddingHorizontal: 10,
     margin: 5,
     alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative', // Para posicionar el badge numérico
   },
   healthTagText: {
     color: '#fff',
     fontSize: 12,
     fontWeight: 'bold',
-    marginRight: 5,
   },
-  healthTagCount: {
+  healthBadge: {
+    position: 'absolute',
+    top: -5, // Ajusta la posición vertical
+    right: -5, // Ajusta la posición horizontal
+    backgroundColor: '#25a52e',
+    borderRadius: 10, 
+    width: 16, // Ancho fijo
+    height: 16, // Alto fijo
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 1, // Asegura que esté por encima del tag
+  },
+  healthBadgeText: {
     color: '#fff',
-    fontSize: 12,
+    fontSize: 10, 
     fontWeight: 'bold',
   },
   footer: {
@@ -130,7 +143,7 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
     marginTop: 20,
     borderTopWidth: 1,
     borderTopColor: '#2C495F',
-    paddingTop: 15,
+    paddingTop: 10,
   },
   codeText: {
     fontSize: 14,
@@ -138,7 +151,7 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
     fontWeight: '600',
   },
   viewMoreButton: {
-    backgroundColor: '#007BFF', // Azul para el botón "Ver más"
+    backgroundColor: '#007BFF',
     borderRadius: 8,
     paddingVertical: 8,
     paddingHorizontal: 15,
@@ -151,12 +164,12 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
   qrCodeIcon: {
     width: 30,
     height: 30,
-    tintColor: '#E0E0E0', // Color del icono QR
+    tintColor: '#E0E0E0',
   },
   loadingText: {
     color: '#E0E0E0',
     textAlign: 'center',
     marginTop: 20,
     fontSize: 16,
-  }
+  },
 });

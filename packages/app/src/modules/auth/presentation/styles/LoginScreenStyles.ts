@@ -1,0 +1,73 @@
+import { StyleSheet } from 'react-native';
+
+export const LoginScreenStyles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: '#F8FAF9',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 24,
+  },
+  logo: {
+    width: 150,
+    height: 150,
+  },
+  input: {
+    width: '100%',
+    height: 52,
+    backgroundColor: '#F2F6F3',
+    borderRadius: 14,
+    paddingHorizontal: 16,
+    fontSize: 16,
+    color: '#222',
+    marginBottom: 18,
+    borderWidth: 1,
+    borderColor: '#E0E0E0',
+    shadowColor: '#A0E67E',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.07,
+    shadowRadius: 6,
+    elevation: 2,
+  },
+  placeholderText: {
+    color: '#B0B0B0',
+  },
+  buttonContainer: {
+    width: '100%',
+    marginTop: 18,
+    borderRadius: 14,
+    overflow: 'hidden',
+  },
+  button: {
+    backgroundColor: '#A0E67E',
+    paddingVertical: 15,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#A0E67E',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.18,
+    shadowRadius: 10,
+    elevation: 6,
+  },
+  buttonText: {
+    color: '#1E3B4F',
+    fontSize: 18,
+    fontWeight: 'bold',
+    letterSpacing: 1,
+  },
+  linkButton: {
+    marginTop: 16,
+    alignSelf: 'center',
+  },
+  linkText: {
+    color: '#1E3B4F',
+    fontSize: 15,
+    fontWeight: '600',
+    letterSpacing: 0.2,
+    opacity: 0.85,
+    borderBottomWidth: 1.5,
+    borderBottomColor: '#A0E67E',
+    paddingBottom: 2,
+  },
+});

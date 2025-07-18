@@ -32,8 +32,8 @@ export interface TreeDetailData {
 interface TreeDetailProps {
   visible: boolean;
   onClose: () => void;
-  data: TreeDetailData | null; // Tipado con la nueva interfaz
-  loadingDetail: boolean; // Para mostrar un indicador de carga en el modal
+  data: TreeDetailData | null;
+  loadingDetail: boolean;
 }
 
 const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({ visible, onClose, data, loadingDetail }) => {
@@ -93,25 +93,33 @@ const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({ visible, onClose, da
                   {data.properties.health?.disease > 0 && (
                     <View style={styles.healthTag}>
                       <Text style={styles.healthTagText}>Enfermedad</Text>
-                      <Text style={styles.healthTagCount}>{data.properties.health.disease}</Text>
+                      <View style={styles.healthBadge}>
+                        <Text style={styles.healthBadgeText}>{data.properties.health.disease}</Text>
+                      </View>
                     </View>
                   )}
                   {data.properties.health?.pest > 0 && (
                     <View style={styles.healthTag}>
                       <Text style={styles.healthTagText}>Plaga</Text>
-                      <Text style={styles.healthTagCount}>{data.properties.health.pest}</Text>
+                      <View style={styles.healthBadge}>
+                        <Text style={styles.healthBadgeText}>{data.properties.health.pest}</Text>
+                      </View>
                     </View>
                   )}
                   {data.properties.health?.physicalProblem > 0 && (
                     <View style={styles.healthTag}>
                       <Text style={styles.healthTagText}>Problema físico</Text>
-                      <Text style={styles.healthTagCount}>{data.properties.health.physicalProblem}</Text>
+                      <View style={styles.healthBadge}>
+                        <Text style={styles.healthBadgeText}>{data.properties.health.physicalProblem}</Text>
+                      </View>
                     </View>
                   )}
-                  {data.properties.health?.risks && (data.properties.health.risks !== '' ) && (
+                  {data.properties.health?.risks && (data.properties.health.risks !== '') && (
                     <View style={styles.healthTagYellow}>
                       <Text style={styles.healthTagText}>Riesgos</Text>
-                      <Text style={styles.healthTagCount}>{data.properties.health.risks}</Text>
+                      <View style={styles.healthBadge}>
+                        <Text style={styles.healthBadgeText}>{data.properties.health.risks}</Text>
+                      </View>
                     </View>
                   )}
                 </View>
