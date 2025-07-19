@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { View, Text, Button, StyleSheet } from 'react-native';
 import { CameraView, Camera, useCameraPermissions } from 'expo-camera';
-import { fetchTreeById } from '@modules/map/data/mapService';
+import { fetchTreeDetailById } from '@modules/map/data/mapService';
 
 export default function QRScannerScreen() {
   const [permission, requestPermission] = useCameraPermissions();
@@ -17,7 +17,7 @@ export default function QRScannerScreen() {
   const handleBarCode = ({ data }: { data: string }) => {
     if (scanned) return;
     setScanned(true);
-    fetchTreeById(data).then(tree => setInfo(tree));
+    fetchTreeDetailById(data).then((tree: any) => setInfo(tree));
   };
 
   if (!permission) {

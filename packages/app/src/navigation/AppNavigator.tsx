@@ -4,6 +4,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { StyleSheet } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
+import { colors } from '@styles/theme';
 
 // Pantallas:
 import SplashScreen from '@modules/splash/presentation/screens/SplashScreen';
@@ -74,14 +75,14 @@ function MainTabNavigator() {
             <MaterialIcons
               name={config.iconName}
               size={iconSize}
-              color={focused ? '#A0E67E' : 'gray'}
+              color={focused ? colors.primary.green : colors.text.tertiary}
             />
           );
         },
-        tabBarActiveTintColor: '#A0E67E',
-        tabBarInactiveTintColor: 'gray',
+        tabBarActiveTintColor: colors.primary.green,
+        tabBarInactiveTintColor: colors.text.tertiary,
         tabBarStyle: {
-          backgroundColor: '#1E3B4F',
+          backgroundColor: colors.primary.dark,
           height: 40,
           borderTopWidth: 0, 
           justifyContent: 'space-around',
