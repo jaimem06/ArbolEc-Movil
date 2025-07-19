@@ -4,7 +4,8 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
   overlay: {
     flex: 1,
     justifyContent: 'flex-end',
-    backgroundColor: 'rgba(0,0,0,0.4)',
+    backgroundColor: 'transparent',
+    paddingBottom: 0,
   },
   container: {
     backgroundColor: '#1E3B4F',
@@ -15,11 +16,6 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
     paddingBottom: 10,
     maxHeight: '70%',
     minHeight: 350,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -5 },
-    shadowOpacity: 0.5,
-    shadowRadius: 10,
-    elevation: 15,
   },
   closeButton: {
     alignSelf: 'flex-end',
