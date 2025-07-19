@@ -2,7 +2,8 @@ import React from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { Image, StyleSheet, ImageSourcePropType } from 'react-native';
+import { StyleSheet } from 'react-native';
+import { MaterialIcons } from '@expo/vector-icons';
 
 // Pantallas:
 import SplashScreen from '@modules/splash/presentation/screens/SplashScreen';
@@ -27,7 +28,7 @@ const Tab = createBottomTabNavigator<MainTabParamList>();
 interface TabRouteConfig {
   name: keyof MainTabParamList;
   component: React.ComponentType<any>;
-  icon: ImageSourcePropType;
+  iconName: keyof typeof MaterialIcons.glyphMap;
   title: string;
 }
 
@@ -35,19 +36,19 @@ const tabRoutes: TabRouteConfig[] = [
   {
     name: 'Map',
     component: MapScreen,
-    icon: require('../assets/map_icon.png'),
+    iconName: 'map',
     title: 'Mapa',
   },
   {
     name: 'QRScanner',
     component: QRScannerScreen,
-    icon: require('../assets/qr_code_icon.png'),
+    iconName: 'qr-code',
     title: 'Escanear QR',
   },
   {
     name: 'Login',
     component: LoginScreen,
-    icon: require('../assets/login_account_icon.png'),
+    iconName: 'person',
     title: 'Iniciar Sesión',
   },
 ];
@@ -55,11 +56,7 @@ const tabRoutes: TabRouteConfig[] = [
 const iconSize = 26;
 
 const styles = StyleSheet.create({
-  tabIcon: {
-    width: iconSize,
-    height: iconSize,
-    resizeMode: 'contain',
-  },
+  // No longer need tabIcon style
 });
 
 
@@ -74,12 +71,10 @@ function MainTabNavigator() {
           if (!config) return null;
 
           return (
-            <Image
-              source={config.icon}
-              style={[
-                styles.tabIcon,
-                { tintColor: focused ? '#A0E67E' : 'gray' }
-              ]}
+            <MaterialIcons
+              name={config.iconName}
+              size={iconSize}
+              color={focused ? '#A0E67E' : 'gray'}
             />
           );
         },

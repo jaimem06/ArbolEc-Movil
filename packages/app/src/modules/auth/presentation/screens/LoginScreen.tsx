@@ -4,10 +4,9 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '@navigation/AppNavigator';
 import { LoginScreenStyles as styles } from '@modules/auth/presentation/styles/LoginScreenStyles';
+import { MaterialIcons } from '@expo/vector-icons';
 
 const logoApp = require('../../../../assets/logo.png');
-const userIcon = require('../../../../assets/login_account_icon.png');
-const passIcon = require('../../../../assets/lock_icon.png');
 
 export default function LoginScreen() {
   const nav = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -36,7 +35,7 @@ export default function LoginScreen() {
       <Image source={logoApp} style={[styles.logo, { width: 100, height: 100, marginBottom: 24 }]} />
 
       <View style={{ flexDirection: 'row', alignItems: 'center', ...styles.input, height: 38, marginBottom: 12, borderRadius: 10, paddingHorizontal: 10 }}>
-        <Image source={userIcon} style={{ width: 16, height: 16, marginRight: 6 }} />
+        <MaterialIcons name="person" size={16} color="#666" style={{ marginRight: 6 }} />
         <TextInput
           style={{ flex: 1, color: styles.input?.color ?? '#222', fontSize: 14 }}
           placeholder="Usuario"
@@ -49,7 +48,7 @@ export default function LoginScreen() {
       </View>
 
       <View style={{ flexDirection: 'row', alignItems: 'center', ...styles.input, height: 38, marginBottom: 12, borderRadius: 10, paddingHorizontal: 10 }}>
-        <Image source={passIcon} style={{ width: 16, height: 16, marginRight: 6 }} />
+        <MaterialIcons name="lock" size={16} color="#666" style={{ marginRight: 6 }} />
         <TextInput
           style={{ flex: 1, color: styles.input?.color ?? '#222', fontSize: 14 }}
           placeholder="Clave"

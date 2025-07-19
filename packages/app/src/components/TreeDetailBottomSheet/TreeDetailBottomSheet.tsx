@@ -1,6 +1,7 @@
 import React from 'react';
-import { Modal, View, Text, TouchableOpacity, ScrollView, Image } from 'react-native';
+import { Modal, View, Text, TouchableOpacity, ScrollView } from 'react-native';
 import { treeDetailBottomSheetStyles as styles } from './TreeDetailBottomSheetStyles';
+import { MaterialIcons } from '@expo/vector-icons';
 
 // Nueva interfaz para los datos del detalle del árbol,
 // adaptada para coincidir con la estructura que construiremos en mapService.ts
@@ -49,7 +50,7 @@ const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({ visible, onClose, da
       <View style={styles.overlay}>
         <View style={styles.container}>
           <TouchableOpacity style={styles.closeButton} onPress={onClose}>
-            <Image source={require('../../assets/close_icon.png')} style={styles.closeIcon} />
+            <MaterialIcons name="close" size={24} color="#666" />
           </TouchableOpacity>
           <ScrollView>
             {loadingDetail ? (
@@ -129,7 +130,7 @@ const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({ visible, onClose, da
                   <TouchableOpacity style={styles.viewMoreButton}>
                     <Text style={styles.viewMoreButtonText}>Ver más</Text>
                   </TouchableOpacity>
-                  <Image source={require('../../assets/qr_code_icon.png')} style={styles.qrCodeIcon} />
+                  <MaterialIcons name="qr-code" size={24} color="#666" />
                 </View>
               </>
             ) : (
