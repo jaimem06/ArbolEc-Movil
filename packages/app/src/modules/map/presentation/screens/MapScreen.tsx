@@ -7,6 +7,7 @@ import MapStyleSelector from '@components/MapStyleSelector/MapStyleSelector';
 import type { FeatureCollection, Point } from 'geojson';
 import { MAPBOX_TOKEN, INITIAL_LNG, INITIAL_LAT } from '@env';
 import { MapScreenStyles as styles } from '@modules/map/presentation/styles/MapScreenStyles';
+import { colors } from '@styles/theme';
 
 MapboxGL.setAccessToken(MAPBOX_TOKEN);
 const INITIAL_COORDINATE: [number, number] = [
@@ -99,7 +100,7 @@ export default function MapScreen() {
       {/* Loader encima del mapa, pero el mapa siempre está montado */}
       {loading && (
         <View style={styles.loaderOverlay}>
-          <ActivityIndicator size="large" color="#A0E67E" />
+          <ActivityIndicator size="large" color={colors.primary.green} />
           <Text style={styles.loadingText}>Cargando Ubicaciones...</Text>
         </View>
       )}

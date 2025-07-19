@@ -1,4 +1,5 @@
 import { StyleSheet, Platform } from 'react-native';
+import { colors, typography, spacing, borderRadius, shadows } from '@styles/theme';
 
 export const LoginScreenStyles = StyleSheet.create({
   background: {
@@ -10,8 +11,8 @@ export const LoginScreenStyles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    paddingHorizontal: 24,
-    backgroundColor: 'transparent',
+    paddingHorizontal: spacing['2xl'],
+    backgroundColor: colors.background.transparent,
   },
   logo: {
     width: 100,
@@ -26,64 +27,65 @@ export const LoginScreenStyles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     height: 38,
-    marginBottom: 12,
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    backgroundColor: 'rgba(255,255,255,0.92)',
-    ...Platform.select({
-      android: { elevation: 2 },
-      ios: { shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 2, shadowOffset: { width: 0, height: 1 } }
-    }),
+    marginBottom: spacing.sm,
+    borderRadius: borderRadius.md,
+    paddingHorizontal: spacing.md,
+    backgroundColor: colors.secondary.lightOverlay,
+    ...shadows.sm,
   },
   inputIcon: {
     marginRight: 6,
   },
   inputText: {
     flex: 1,
-    color: '#222',
-    fontSize: 14,
+    color: colors.text.dark,
+    fontSize: typography.fontSize.base,
+    fontFamily: typography.fontFamily.primary,
   },
   placeholderText: {
-    color: '#888',
+    color: colors.text.medium,
   },
   buttonContainer: {
-    marginTop: 12,
+    marginTop: spacing.sm,
     width: '100%',
   },
   button: {
-    backgroundColor: '#1E3B4F',
-    paddingVertical: 10,
-    borderRadius: 10,
+    backgroundColor: colors.primary.dark,
+    paddingVertical: spacing.md,
+    borderRadius: borderRadius.md,
     alignItems: 'center',
   },
   buttonText: {
-    color: '#A0E67E',
-    fontSize: 15,
-    fontWeight: 'bold',
+    color: colors.primary.green,
+    fontSize: typography.fontSize.base,
+    fontWeight: typography.fontWeight.bold,
+    fontFamily: typography.fontFamily.primary,
   },
   linksRow: {
     flexDirection: 'row',
     justifyContent: 'center',
     width: '100%',
-    marginTop: 10,
+    marginTop: spacing.md,
   },
   linkButtonLeft: {
     marginTop: 0,
-    marginRight: 12,
+    marginRight: spacing.sm,
   },
   linkButtonRight: {
     marginTop: 0,
   },
   linkText: {
-    color: '#1E3B4F',
-    fontSize: 13,
+    color: colors.primary.dark,
+    fontSize: typography.fontSize.sm,
+    fontFamily: typography.fontFamily.primary,
     textDecorationLine: 'underline',
   },
   linkTextLight: {
-    color: '#fff',
-    fontSize: 13,
+    color: colors.text.white,
+    fontSize: typography.fontSize.sm,
     textDecorationLine: 'underline',
-    fontWeight: '500',
+    fontWeight: typography.fontWeight.medium,
+    fontFamily: typography.fontFamily.primary,
     textShadowColor: 'rgba(30,59,79,0.25)',
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 2,

@@ -3,6 +3,7 @@ import { View, Image, StyleSheet } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '@navigation/AppNavigator';
+import { colors } from '@styles/theme';
 
 export default function SplashScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -17,6 +18,15 @@ export default function SplashScreen() {
   );
 }
 const styles = StyleSheet.create({
-  container: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  logo: { width: 200, height: 200, resizeMode: 'contain' },
+  container: { 
+    flex: 1, 
+    alignItems: 'center', 
+    justifyContent: 'center',
+    backgroundColor: colors.background.primary,
+  },
+  logo: { 
+    width: 200, 
+    height: 200, 
+    resizeMode: 'contain',
+  },
 });
