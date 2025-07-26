@@ -38,16 +38,17 @@ export const colors = {
   status: {
     success: '#5cb85c',
     successDark: '#25a52e',
-    warning: '#f0ad4e',
+    warning: '#8b6914',
     error: '#b00020',
     errorLight: '#ffdddd',
-    info: '#007BFF',
+    info: '#003d66',
   },
   
   // Colores de fondo
   background: {
     transparent: 'transparent',
     primary: '#1E3B4F',
+    dark: '#15212bff',
     input: 'rgba(255, 255, 255, 0.92)',
   }
 };

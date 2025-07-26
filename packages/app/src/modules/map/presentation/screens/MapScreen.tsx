@@ -6,6 +6,7 @@ import MapboxGL from '@rnmapbox/maps';
 import { fetchTrees, fetchTreeDetailById } from '@modules/map/data/mapService';
 import TreeDetailBottomSheet from '@components/TreeDetailBottomSheet/TreeDetailBottomSheet';
 import MapStyleSelector from '@components/MapStyleSelector/MapStyleSelector';
+import QuantityTree from '@components/QuantityTree/QuantityTree';
 import type { FeatureCollection, Point } from 'geojson';
 import { MAPBOX_TOKEN, INITIAL_LNG, INITIAL_LAT } from '@env';
 import { MapScreenStyles as styles } from '@modules/map/presentation/styles/MapScreenStyles';
@@ -113,12 +114,8 @@ export default function MapScreen() {
     <View style={styles.container}>
       {/* Selector de tipo de capa */}
       <MapStyleSelector mapStyle={mapStyle} setMapStyle={setMapStyle} />
-      {/* Estadísticas en la parte superior derecha */}
-      <View style={styles.statsContainer}>
-        <Text style={styles.statsText}>
-          {trees.length} Arboles Registrados
-        </Text>
-      </View>
+      {/* Cantidad de árboles registrados */}
+      <QuantityTree count={trees.length} />
       {(error || loading) && (
         <View
           style={error ? styles.errorContainer : styles.loaderOverlay}

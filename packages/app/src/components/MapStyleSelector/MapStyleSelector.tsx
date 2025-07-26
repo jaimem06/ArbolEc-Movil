@@ -1,5 +1,5 @@
-import React, { useState, Dispatch, SetStateAction } from 'react';
-import { View, TouchableOpacity, Text, Modal, Pressable, Animated, Easing } from 'react-native';
+import React, { useState, Dispatch, SetStateAction, useEffect } from 'react';
+import { View, TouchableOpacity, Text, Modal, Pressable, Animated, Easing, Dimensions, } from 'react-native';
 import MapboxGL, { StyleURL } from '@rnmapbox/maps';
 import { MaterialIcons } from '@expo/vector-icons';
 import { styles } from './MapStyleSelectorStyles';
@@ -10,30 +10,59 @@ type MapStyleSelectorProps = {
 };
 
 const mapStyles = [
-  { label: 'Noche', value: MapboxGL.StyleURL.Dark },
-  { label: 'Satélite', value: MapboxGL.StyleURL.SatelliteStreet },
-  { label: 'Calles', value: MapboxGL.StyleURL.Street },
+  { 
+    label: 'Noche', 
+    value: MapboxGL.StyleURL.Dark,
+    icon: 'nightlight-round' as const
+  },
+  { 
+    label: 'Satélite', 
+    value: MapboxGL.StyleURL.SatelliteStreet,
+    icon: 'satellite-alt' as const
+  },
+  { 
+    label: 'Calles', 
+    value: MapboxGL.StyleURL.Street,
+    icon: 'map' as const
+  },
 ];
 
 export default function MapStyleSelector({ mapStyle, setMapStyle }: MapStyleSelectorProps) {
   const [modalVisible, setModalVisible] = useState(false);
   const [fadeAnim] = useState(new Animated.Value(0));
-  const [slideAnim] = useState(new Animated.Value(10));
+  const [slideAnim] = useState(new Animated.Value(300));
+  const [scaleAnim] = useState(new Animated.Value(0.3));
+  const [screenData, setScreenData] = useState(Dimensions.get('window'));
+
+  useEffect(() => {
+    const onChange = (result: { window: any }) => {
+      setScreenData(result.window);
+    };
+    
+    const subscription = Dimensions.addEventListener('change', onChange);
+    return () => subscription?.remove();
+  }, []);
 
   const openModal = () => {
     setModalVisible(true);
     Animated.parallel([
       Animated.timing(fadeAnim, {
         toValue: 1,
-        duration: 180,
+        duration: 250,
         useNativeDriver: true,
-        easing: Easing.out(Easing.ease),
+        easing: Easing.bezier(0.25, 0.46, 0.45, 0.94),
       }),
-      Animated.timing(slideAnim, {
+      Animated.spring(slideAnim, {
         toValue: 0,
-        duration: 180,
+        tension: 100,
+        friction: 8,
         useNativeDriver: true,
-        easing: Easing.out(Easing.ease),
+      }),
+      Animated.spring(scaleAnim, {
+        toValue: 1,
+        tension: 100,
+        friction: 8,
+        useNativeDriver: true,
       }),
     ]).start();
   };
@@ -42,64 +71,126 @@ export default function MapStyleSelector({ mapStyle, setMapStyle }: MapStyleSele
     Animated.parallel([
       Animated.timing(fadeAnim, {
         toValue: 0,
-        duration: 120,
+        duration: 200,
         useNativeDriver: true,
-        easing: Easing.in(Easing.ease),
+        easing: Easing.bezier(0.25, 0.46, 0.45, 0.94),
       }),
       Animated.timing(slideAnim, {
-        toValue: 10,
-        duration: 120,
+        toValue: 300,
+        duration: 200,
         useNativeDriver: true,
-        easing: Easing.in(Easing.ease),
+        easing: Easing.bezier(0.25, 0.46, 0.45, 0.94),
+      }),
+      Animated.timing(scaleAnim, {
+        toValue: 0.3,
+        duration: 200,
+        useNativeDriver: true,
+        easing: Easing.bezier(0.25, 0.46, 0.45, 0.94),
       }),
     ]).start(() => setModalVisible(false));
   };
 
-  const currentLabel = mapStyles.find(opt => opt.value === mapStyle)?.label || 'Capa';
+  const currentStyle = mapStyles.find(opt => opt.value === mapStyle);
+  const isTablet = screenData.width >= 768;
+  const isLandscape = screenData.width > screenData.height;
 
   return (
-    <View style={styles.fabContainer}>
+    <View style={[
+      styles.fabContainer,
+      isTablet && styles.fabContainerTablet,
+      isLandscape && styles.fabContainerLandscape
+    ]}>
       <TouchableOpacity
-        style={styles.fabButton}
+        style={[
+          styles.fabButton,
+          isTablet && styles.fabButtonTablet
+        ]}
         onPress={openModal}
-        accessibilityLabel="Seleccionar tipo de capa"
+        accessibilityLabel="Seleccionar estilo de mapa"
+        accessibilityHint="Abre el menú para cambiar entre vista nocturna, satélite y calles"
+        activeOpacity={0.8}
       >
-        <MaterialIcons name="layers" size={20} color="#A0E67E" />
+        <MaterialIcons 
+          name={currentStyle?.icon || "layers"} 
+          size={isTablet ? 28 : 22} 
+          color="#A0E67E" 
+        />
       </TouchableOpacity>
+      
       <Modal
         transparent
         visible={modalVisible}
         animationType="none"
         onRequestClose={closeModal}
+        statusBarTranslucent
       >
-        <Pressable style={styles.modalOverlay} onPress={closeModal}>
+        <Pressable 
+          style={styles.modalOverlay} 
+          onPress={closeModal}
+          accessibilityLabel="Cerrar menú de estilos"
+        >
           <Animated.View
             style={[
               styles.modalContent,
+              isTablet && styles.modalContentTablet,
+              isLandscape && styles.modalContentLandscape,
               {
                 opacity: fadeAnim,
-                transform: [{ translateY: slideAnim }],
+                transform: [
+                  { translateY: slideAnim },
+                  { scale: scaleAnim }
+                ],
               },
             ]}
           >
-            {mapStyles.map(opt => (
+            <View style={styles.modalHeader}>
+              <Text style={[
+                styles.modalTitle,
+                isTablet && styles.modalTitleTablet
+              ]}>
+                Estilo del Mapa
+              </Text>
+            </View>
+            
+            {mapStyles.map((opt, index) => (
               <TouchableOpacity
                 key={opt.value}
                 style={[
                   styles.option,
-                  mapStyle === opt.value && styles.selectedOption
+                  isTablet && styles.optionTablet,
+                  mapStyle === opt.value && styles.selectedOption,
+                  index === mapStyles.length - 1 && styles.lastOption
                 ]}
                 onPress={() => {
                   setMapStyle(opt.value);
                   closeModal();
                 }}
+                accessibilityLabel={`Cambiar a vista ${opt.label}`}
+                accessibilityState={{ selected: mapStyle === opt.value }}
+                activeOpacity={0.7}
               >
-                <Text style={[
-                  styles.optionText,
-                  mapStyle === opt.value && styles.selectedOptionText
-                ]}>
-                  {opt.label}
-                </Text>
+                <View style={styles.optionContent}>
+                  <MaterialIcons 
+                    name={opt.icon} 
+                    size={isTablet ? 24 : 18} 
+                    color={mapStyle === opt.value ? "#2A2A2A" : "#A0E67E"}
+                    style={styles.optionIcon}
+                  />
+                  <Text style={[
+                    styles.optionText,
+                    isTablet && styles.optionTextTablet,
+                    mapStyle === opt.value && styles.selectedOptionText
+                  ]}>
+                    {opt.label}
+                  </Text>
+                </View>
+                {mapStyle === opt.value && (
+                  <MaterialIcons 
+                    name="check" 
+                    size={isTablet ? 20 : 16} 
+                    color="#2A2A2A"
+                  />
+                )}
               </TouchableOpacity>
             ))}
           </Animated.View>
