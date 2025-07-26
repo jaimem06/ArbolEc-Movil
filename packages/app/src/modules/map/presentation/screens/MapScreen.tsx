@@ -1,5 +1,7 @@
 import React, { useEffect, useState, useMemo, useCallback } from 'react';
-import { View, ActivityIndicator, Text } from 'react-native';
+import { View, Text } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import NetInfo from '@react-native-community/netinfo';
 import MapboxGL from '@rnmapbox/maps';
 import { fetchTrees, fetchTreeDetailById } from '@modules/map/data/mapService';
 import TreeDetailBottomSheet from '@components/TreeDetailBottomSheet/TreeDetailBottomSheet';
@@ -8,6 +10,7 @@ import type { FeatureCollection, Point } from 'geojson';
 import { MAPBOX_TOKEN, INITIAL_LNG, INITIAL_LAT } from '@env';
 import { MapScreenStyles as styles } from '@modules/map/presentation/styles/MapScreenStyles';
 import { colors } from '@styles/theme';
+import Loader from '@components/Loader/Loader';
 
 MapboxGL.setAccessToken(MAPBOX_TOKEN);
 const INITIAL_COORDINATE: [number, number] = [
@@ -48,43 +51,62 @@ export default function MapScreen() {
     }
   }, []);
 
-  useEffect(() => {
-    fetchTrees()
-      .then(data => {
-        const validTrees = data.filter(tree => {
-          const lat = Number(tree.lat);
-          const lng = Number(tree.lng);
-          return !isNaN(lat) && !isNaN(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
-        });
+  const loadLocalTrees = async () => {
+    const localData = await AsyncStorage.getItem('DatosArbolesMap');
+    if (localData) {
+      setTrees(JSON.parse(localData));
+    } else {
+      setError('No hay datos locales disponibles');
+    }
+    setLoading(false);
+  };
 
-        if (validTrees.length === 0) {
-          setError('No se encontraron árboles con coordenadas válidas');
-        } else {
-          setTrees(validTrees);
-        }
-        setLoading(false);
-      })
-      .catch(err => {
-        console.error('Error al obtener árboles:', err);
-        setError(err.message || 'Error desconocido');
-        setLoading(false);
-      });
+  useEffect(() => {
+    NetInfo.fetch().then(state => {
+      if (state.isConnected) {
+        fetchTrees()
+          .then(async data => {
+            const validTrees = data.filter(tree => {
+              const lat = Number(tree.lat);
+              const lng = Number(tree.lng);
+              return !isNaN(lat) && !isNaN(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
+            });
+
+            if (validTrees.length === 0) {
+              setError('No se encontraron árboles con coordenadas válidas');
+            } else {
+              setTrees(validTrees);
+              await AsyncStorage.setItem('DatosArbolesMap', JSON.stringify(validTrees));
+            }
+            setLoading(false);
+          })
+          .catch(err => {
+            console.error('Error al obtener árboles:', err);
+            setError(err.message || 'Error desconocido');
+            setLoading(false);
+          });
+      } else {
+        loadLocalTrees();
+      }
+    });
   }, []);
 
   const shapeSourceData: FeatureCollection<Point, any> = useMemo(() => ({
     type: 'FeatureCollection',
-    features: trees.map(tree => ({
-      type: 'Feature',
-      properties: {
-        id: tree.id,
-        code: tree.code,
-        treeVerified: tree.treeVerified,
-      },
-      geometry: {
-        type: 'Point',
-        coordinates: [tree.lng, tree.lat],
-      },
-    }))
+    features: Array.isArray(trees) && trees.length > 0
+      ? trees.map(tree => ({
+        type: 'Feature',
+        properties: {
+          id: tree.id,
+          code: tree.code,
+          treeVerified: tree.treeVerified,
+        },
+        geometry: {
+          type: 'Point',
+          coordinates: [tree.lng, tree.lat],
+        },
+      }))
+      : [],
   }), [trees]);
 
   return (
@@ -97,16 +119,19 @@ export default function MapScreen() {
           {trees.length} Arboles Registrados
         </Text>
       </View>
-      {/* Loader encima del mapa, pero el mapa siempre está montado */}
-      {loading && (
-        <View style={styles.loaderOverlay}>
-          <ActivityIndicator size="large" color={colors.primary.green} />
-          <Text style={styles.loadingText}>Cargando Ubicaciones...</Text>
-        </View>
-      )}
-      {error && (
-        <View style={styles.errorContainer}>
-          <Text style={styles.errorText}>Error: {error}</Text>
+      {(error || loading) && (
+        <View
+          style={error ? styles.errorContainer : styles.loaderOverlay}
+          pointerEvents="none"
+        >
+          {error ? (
+            <Text style={styles.errorText}>Error: {error}</Text>
+          ) : (
+            <>
+              <Loader />
+              <Text style={styles.loadingText}>Cargando Ubicaciones...</Text>
+            </>
+          )}
         </View>
       )}
       <MapboxGL.MapView
@@ -128,10 +153,10 @@ export default function MapScreen() {
           <MapboxGL.CircleLayer
             id="treePoints"
             style={{
-              circleColor: ["case", ["==", ["get", "treeVerified"], true], "#3F7BFF", "#A0E67E"],
-              circleRadius: 4, 
+              circleColor: ["case", ["==", ["get", "treeVerified"], true], colors.pointsMap.verified, colors.pointsMap.unverified],
+              circleRadius: 4,
               circleStrokeWidth: 0.8,
-              circleStrokeColor: "#1c4922ff",
+              circleStrokeColor: colors.pointsMap.circleStroke,
             }}
           />
         </MapboxGL.ShapeSource>

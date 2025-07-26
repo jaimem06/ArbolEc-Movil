@@ -2,9 +2,10 @@ import React from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, Pressable, Platform } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors } from '@styles/theme';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 // Pantallas:
 import SplashScreen from '@modules/splash/presentation/screens/SplashScreen';
@@ -43,7 +44,7 @@ const tabRoutes: TabRouteConfig[] = [
   {
     name: 'QRScanner',
     component: QRScannerScreen,
-    iconName: 'qr-code',
+    iconName: 'qr-code-scanner',
     title: 'Escanear QR',
   },
   {
@@ -54,23 +55,37 @@ const tabRoutes: TabRouteConfig[] = [
   },
 ];
 
-const iconSize = 26;
+const iconSize = 32;
 
 const styles = StyleSheet.create({
   // No longer need tabIcon style
 });
 
-
 function MainTabNavigator() {
+  const insets = useSafeAreaInsets();
   return (
     <Tab.Navigator
       screenOptions={({ route }) => ({
         headerShown: false,
         tabBarShowLabel: false,
+        tabBarButton: (props) => {
+          return (
+            <Pressable
+              onPress={props.onPress}
+              accessibilityState={props.accessibilityState}
+              style={{
+                alignItems: 'center',
+                justifyContent: 'center',
+                flex: 1,
+              }}
+            >
+              {props.children}
+            </Pressable>
+          );
+        },
         tabBarIcon: ({ focused }) => {
           const config = tabRoutes.find(r => r.name === route.name);
           if (!config) return null;
-
           return (
             <MaterialIcons
               name={config.iconName}
@@ -83,9 +98,7 @@ function MainTabNavigator() {
         tabBarInactiveTintColor: colors.text.tertiary,
         tabBarStyle: {
           backgroundColor: colors.primary.dark,
-          height: 40,
-          borderTopWidth: 0, 
-          justifyContent: 'space-around',
+          paddingBottom: insets.bottom,
         },
         tabBarItemStyle: {
           alignItems: 'center',

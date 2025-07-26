@@ -1,7 +1,9 @@
 import React from 'react';
 import { Modal, View, Text, TouchableOpacity, ScrollView, TouchableWithoutFeedback } from 'react-native';
 import { treeDetailBottomSheetStyles as styles } from './TreeDetailBottomSheetStyles';
+import { colors } from '@styles/theme';
 import { MaterialIcons } from '@expo/vector-icons';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 
 // Nueva interfaz para los datos del detalle del árbol,
 // adaptada para coincidir con la estructura que construiremos en mapService.ts
@@ -61,7 +63,7 @@ const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({ visible, onClose, da
                   <>
                     <View style={styles.header}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                        <MaterialIcons name="park" size={22} color="#4CAF50" />
+                        <MaterialCommunityIcons name="tree" size={22} color={colors.primary.green} />
                         <Text style={styles.commonName}>{data.properties.specie?.commonName || 'N/A'}</Text>
                       </View>
                       <Text style={styles.scientificName}>{data.properties.specie?.scientificName || 'N/A'}</Text>

@@ -1,33 +1,40 @@
 import { Platform, StyleSheet } from 'react-native';
+import { scale } from './utils';
 
-// Color palette based on the most frequently used colors in the app
+// Paleta de colores:
 export const colors = {
-  // Primary Colors
+  // Colores primarios
   primary: {
-    dark: '#1E3B4F',      // Main dark blue - most used background color
-    green: '#A0E67E',     // Main green - most used accent color
-    medium: '#304D63',    // Medium blue for secondary elements
-    light: '#2C495F',     // Light blue for borders and dividers
+    dark: '#1E3B4F',      // Azul oscuro principal
+    green: '#A0E67E',     // Verde principal
+    medium: '#304D63',    // Azul medio para elementos secundarios
+    light: '#2C495F',     // Azul claro para bordes y divisores
+  },
+
+  pointsMap: {
+    unverified: '#A0E67E',  // Verde para puntos no verificados
+    verified: '#3F7BFF', // Azul para puntos verificados
+    circleStroke: '#1c4922ff',  // Color del borde de los círculos en el mapa
   },
   
-  // Secondary Colors
+  // Colores secundarios
   secondary: {
     darkOverlay: 'rgba(30, 59, 79, 0.85)',
     mediumOverlay: 'rgba(30, 59, 79, 0.7)',
     lightOverlay: 'rgba(255, 255, 255, 0.92)',
   },
   
-  // Text Colors
+  // Colores de texto
   text: {
-    primary: '#E0E0E0',    // Light text for dark backgrounds
-    secondary: '#B0B0B0',  // Secondary light text
-    tertiary: '#A0A0A0',   // Tertiary light text
-    dark: '#222',          // Dark text for light backgrounds
-    medium: '#888',        // Medium gray text
-    white: '#fff',         // Pure white text
+    primary: '#E0E0E0',    // Texto claro para fondos oscuros
+    secondary: '#B0B0B0',  // Texto claro secundario
+    tertiary: '#A0A0A0',   // Texto claro terciario
+    dark: '#222',          // Texto oscuro para fondos claros
+    medium: '#888',        // Texto gris medio
+    white: '#fff',         // Texto blanco puro
   },
   
-  // Status Colors
+  // Colores de estado
   status: {
     success: '#5cb85c',
     successDark: '#25a52e',
@@ -37,7 +44,7 @@ export const colors = {
     info: '#007BFF',
   },
   
-  // Background Colors
+  // Colores de fondo
   background: {
     transparent: 'transparent',
     primary: '#1E3B4F',
@@ -45,9 +52,9 @@ export const colors = {
   }
 };
 
-// Typography system with elegant font hierarchy
+// Sistema tipográfico:
 export const typography = {
-  // Font families - using system fonts for better performance and elegance
+  // Familias tipográficas:
   fontFamily: {
     primary: Platform.select({
       ios: 'System',
@@ -61,20 +68,20 @@ export const typography = {
     }),
   },
   
-  // Font sizes following a consistent scale
+  // Tamaños de fuente siguiendo una escala consistente (Responsiva)
   fontSize: {
-    xs: 10,
-    sm: 12,
-    base: 14,
-    lg: 16,
-    xl: 18,
-    '2xl': 20,
-    '3xl': 22,
-    '4xl': 24,
-    '5xl': 28,
+    xs: scale(10),
+    sm: scale(12),
+    base: scale(14),
+    lg: scale(16),
+    xl: scale(18),
+    '2xl': scale(20),
+    '3xl': scale(22),
+    '4xl': scale(24),
+    '5xl': scale(28),
   },
   
-  // Font weights
+  // Pesos de fuente
   fontWeight: {
     normal: '400' as const,
     medium: '500' as const,
@@ -82,7 +89,7 @@ export const typography = {
     bold: '700' as const,
   },
   
-  // Line heights for better readability
+  // Alturas de línea para mejor legibilidad
   lineHeight: {
     tight: 1.2,
     normal: 1.4,
@@ -90,32 +97,32 @@ export const typography = {
   }
 };
 
-// Spacing system for consistent layouts
+// Sistema de espaciado para layouts consistentes (Responsivo)
 export const spacing = {
-  xs: 2,
-  sm: 4,
-  base: 8,
-  md: 12,
-  lg: 16,
-  xl: 20,
-  '2xl': 24,
-  '3xl': 32,
-  '4xl': 40,
-  '5xl': 48,
+  xs: scale(2),
+  sm: scale(4),
+  base: scale(8),
+  md: scale(12),
+  lg: scale(16),
+  xl: scale(20),
+  '2xl': scale(24),
+  '3xl': scale(32),
+  '4xl': scale(40),
+  '5xl': scale(48),
 };
 
-// Border radius values
+// Valores de border radius (Responsivos)
 export const borderRadius = {
-  sm: 6,
-  base: 8,
-  md: 10,
-  lg: 15,
-  xl: 20,
-  '2xl': 25,
-  full: 50,
+  sm: scale(6),
+  base: scale(8),
+  md: scale(10),
+  lg: scale(15),
+  xl: scale(20),
+  '2xl': scale(25),
+  full: scale(50),
 };
 
-// Shadow configurations for elevation
+// Configuración de sombras para elevación
 export const shadows = {
   sm: {
     ...Platform.select({
@@ -170,7 +177,7 @@ export const shadows = {
   },
 };
 
-// Global theme object combining all style tokens
+// Objeto global de tema combinando todos los tokens de estilo
 export const theme = {
   colors,
   typography,
@@ -179,9 +186,9 @@ export const theme = {
   shadows,
 };
 
-// Global text styles for consistent typography
+// Estilos globales de texto para tipografía consistente
 export const globalTextStyles = StyleSheet.create({
-  // Headings
+  // Encabezados
   heading1: {
     fontSize: typography.fontSize['3xl'],
     fontWeight: typography.fontWeight.bold,
@@ -204,7 +211,7 @@ export const globalTextStyles = StyleSheet.create({
     fontFamily: typography.fontFamily.primary,
   },
   
-  // Body text
+  // Texto principal
   bodyLarge: {
     fontSize: typography.fontSize.lg,
     fontWeight: typography.fontWeight.normal,
@@ -227,7 +234,7 @@ export const globalTextStyles = StyleSheet.create({
     fontFamily: typography.fontFamily.primary,
   },
   
-  // Special text styles
+  // Estilos especiales de texto
   caption: {
     fontSize: typography.fontSize.xs,
     fontWeight: typography.fontWeight.normal,
@@ -247,7 +254,7 @@ export const globalTextStyles = StyleSheet.create({
     fontFamily: typography.fontFamily.primary,
   },
   
-  // Elegant text for special elements
+  // Texto elegante para elementos especiales
   elegantTitle: {
     fontSize: typography.fontSize['3xl'],
     fontWeight: typography.fontWeight.bold,
@@ -265,9 +272,9 @@ export const globalTextStyles = StyleSheet.create({
   },
 });
 
-// Common component styles
+// Estilos comunes de componentes
 export const globalComponentStyles = StyleSheet.create({
-  // Container styles
+  // Estilos de contenedor
   container: {
     flex: 1,
     backgroundColor: colors.background.primary,
@@ -277,7 +284,7 @@ export const globalComponentStyles = StyleSheet.create({
     paddingVertical: spacing.md,
   },
   
-  // Button styles
+  // Estilos de botón
   primaryButton: {
     backgroundColor: colors.primary.dark,
     paddingVertical: spacing.md,
@@ -291,7 +298,7 @@ export const globalComponentStyles = StyleSheet.create({
     color: colors.primary.green,
   },
   
-  // Input styles
+  // Estilos de input
   inputContainer: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -308,7 +315,7 @@ export const globalComponentStyles = StyleSheet.create({
     color: colors.text.dark,
   },
   
-  // Card styles
+  // Estilos de tarjeta
   card: {
     backgroundColor: colors.primary.dark,
     borderRadius: borderRadius.lg,
@@ -317,7 +324,7 @@ export const globalComponentStyles = StyleSheet.create({
     ...shadows.md,
   },
   
-  // Modal/overlay styles
+  // Estilos de modal/overlay
   overlay: {
     flex: 1,
     backgroundColor: colors.secondary.mediumOverlay,
@@ -333,5 +340,4 @@ export const globalComponentStyles = StyleSheet.create({
   },
 });
 
-// Export default theme for easy importing
 export default theme;

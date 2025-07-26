@@ -1,10 +1,11 @@
 import { theme } from './theme';
+import { Dimensions, PixelRatio } from 'react-native';
 
 /**
- * Utility functions for working with the global theme
+ * Funciones utilitarias para trabajar con el tema global
  */
 
-// Get color value by path (e.g., 'primary.dark', 'text.secondary')
+// Obtener color por ruta (ejemplo: 'primary.dark', 'text.secondary')
 export const getColor = (path: string): string => {
   const keys = path.split('.');
   let value: any = theme.colors;
@@ -20,29 +21,29 @@ export const getColor = (path: string): string => {
   return value;
 };
 
-// Get spacing value
+// Obtener valor de espaciado
 export const getSpacing = (size: keyof typeof theme.spacing): number => {
   return theme.spacing[size];
 };
 
-// Get font size
+// Obtener tamaño de fuente
 export const getFontSize = (size: keyof typeof theme.typography.fontSize): number => {
   return theme.typography.fontSize[size];
 };
 
-// Get border radius
+// Obtener border radius
 export const getBorderRadius = (size: keyof typeof theme.borderRadius): number => {
   return theme.borderRadius[size];
 };
 
-// Create consistent text shadows for better readability
+// Crear sombra de texto consistente para mejor legibilidad
 export const createTextShadow = (color = 'rgba(0,0,0,0.25)', offset = { width: 0, height: 1 }, radius = 2) => ({
   textShadowColor: color,
   textShadowOffset: offset,
   textShadowRadius: radius,
 });
 
-// Create opacity variations of colors
+// Crear variaciones de color con opacidad
 export const withOpacity = (color: string, opacity: number): string => {
   // Simple implementation for rgba colors
   if (color.startsWith('rgba(')) {
@@ -65,7 +66,7 @@ export const withOpacity = (color: string, opacity: number): string => {
   return color; // fallback
 };
 
-// Common style combinations
+// Combinaciones comunes de estilos
 export const createButtonStyle = (variant: 'primary' | 'secondary' | 'success' | 'warning' | 'error' = 'primary') => {
   const baseStyle = {
     paddingVertical: theme.spacing.md,
@@ -107,7 +108,7 @@ export const createButtonStyle = (variant: 'primary' | 'secondary' | 'success' |
   }
 };
 
-// Create input container style
+// Crear estilo de input container
 export const createInputStyle = (variant: 'default' | 'error' = 'default') => {
   const baseStyle = {
     flexDirection: 'row' as const,
@@ -131,13 +132,25 @@ export const createInputStyle = (variant: 'default' | 'error' = 'default') => {
   return baseStyle;
 };
 
-// Create card style with optional elevation
+// Crear estilo de tarjeta con elevación opcional
 export const createCardStyle = (elevation: 'sm' | 'md' | 'lg' = 'md') => ({
   backgroundColor: theme.colors.primary.dark,
   borderRadius: theme.borderRadius.lg,
   padding: theme.spacing.lg,
   ...theme.shadows[elevation],
 });
+
+/**
+ * Utilidades de escalado responsivo
+ */
+const { width, height } = Dimensions.get('window');
+const guidelineBaseWidth = 375; // Ancho base (iPhone 11 Pro)
+const guidelineBaseHeight = 812; // Alto base (iPhone 11 Pro)
+
+export const scale = (size: number) => width / guidelineBaseWidth * size;
+export const verticalScale = (size: number) => height / guidelineBaseHeight * size;
+export const moderateScale = (size: number, factor = 0.5) =>
+  size + (scale(size) - size) * factor;
 
 export default {
   getColor,
@@ -149,4 +162,7 @@ export default {
   createButtonStyle,
   createInputStyle,
   createCardStyle,
+  scale,
+  verticalScale,
+  moderateScale,
 };
