@@ -12,10 +12,37 @@ import SplashScreen from '@modules/splash/presentation/screens/SplashScreen';
 import MapScreen from '@modules/map/presentation/screens/MapScreen';
 import LoginScreen from '@modules/auth/presentation/screens/LoginScreen';
 import QRScannerScreen from '@modules/qr/presentation/screens/QRScannerScreen';
+import QRInfoScreen from '@modules/qr-infoTree/presentation/screens/QRInfoScreen';
 
 export type RootStackParamList = {
   Splash: undefined;
   MainTabs: { screen?: keyof MainTabParamList } | undefined;
+  QRInfo: {
+    treeData: {
+      properties: {
+        id: string;
+        code: string;
+        specie: {
+          commonName: string;
+          scientificName: string;
+          family: string;
+        };
+        site: {
+          name: string;
+          section: string;
+        };
+        diameter: string;
+        totalHeight: string;
+        carbonStored: string;
+        health: {
+          disease: number;
+          pest: number;
+          physicalProblem: number;
+          risks: string;
+        };
+      };
+    };
+  };
 };
 
 export type MainTabParamList = {
@@ -126,6 +153,7 @@ export default function AppNavigator() {
       <Stack.Navigator screenOptions={{ headerShown: false }}>
         <Stack.Screen name="Splash" component={SplashScreen} />
         <Stack.Screen name="MainTabs" component={MainTabNavigator} />
+        <Stack.Screen name="QRInfo" component={QRInfoScreen} />
       </Stack.Navigator>
     </NavigationContainer>
   );

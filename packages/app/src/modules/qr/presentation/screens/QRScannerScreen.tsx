@@ -2,14 +2,18 @@ import React, { useEffect, useRef } from 'react';
 import { View, Text, Button, Image, Animated, Easing, Alert } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useNavigation, useIsFocused } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import type { RootStackParamList } from '@navigation/AppNavigator';
 import { styles } from '@modules/qr/styles/QRScannerStyles';
 import { processQRCode } from '@modules/qr/data/qrService';
-import { fetchTreeDetailById } from '@modules/map/data/mapService';
+import { fetchTreeDetailById } from '@utils/mapService';
+
+type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
 export default function QRScannerScreen() {
   const [permission, requestPermission] = useCameraPermissions();
   const [scanned, setScanned] = React.useState(false);
-  const navigation = useNavigation();
+  const navigation = useNavigation<NavigationProp>();
   const isFocused = useIsFocused();
 
   const scanAnimation = useRef(new Animated.Value(0)).current;
@@ -64,29 +68,8 @@ export default function QRScannerScreen() {
         const detailedTreeInfo = await fetchTreeDetailById(treeData.id);
         
         if (detailedTreeInfo) {
-          // Mostrar información del árbol
-          const treeInfo = detailedTreeInfo.properties;
-          const alertMessage = `
-🌳 INFORMACIÓN DEL ÁRBOL
-
-📍 Código: ${treeInfo.code}
-🏷️ Nombre común: ${treeInfo.specie.commonName}
-🧬 Nombre científico: ${treeInfo.specie.scientificName}
-👥 Familia: ${treeInfo.specie.family}
-
-📏 Diámetro: ${treeInfo.diameter}
-📐 Altura total: ${treeInfo.totalHeight}
-🏞️ Sitio: ${treeInfo.site.name}
-📍 Sección: ${treeInfo.site.section}
-
-🌿 Estado de salud:
-• Enfermedades: ${treeInfo.health.disease}
-• Plagas: ${treeInfo.health.pest}
-• Problemas físicos: ${treeInfo.health.physicalProblem}
-• Riesgos: ${treeInfo.health.risks || 'Ninguno'}
-          `.trim();
-          
-          Alert.alert('Información del Árbol', alertMessage);
+          // Navegar a la pantalla de información del árbol
+          navigation.navigate('QRInfo', { treeData: detailedTreeInfo });
         } else {
           Alert.alert('Error', 'No se pudo obtener la información detallada del árbol');
         }

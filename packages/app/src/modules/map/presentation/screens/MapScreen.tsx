@@ -3,7 +3,7 @@ import { View, Text } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
 import MapboxGL from '@rnmapbox/maps';
-import { fetchTrees, fetchTreeDetailById } from '@modules/map/data/mapService';
+import { fetchTrees, fetchTreeDetailById } from '@utils/mapService';
 import TreeDetailBottomSheet from '@components/TreeDetailBottomSheet/TreeDetailBottomSheet';
 import MapStyleSelector from '@components/MapStyleSelector/MapStyleSelector';
 import QuantityTree from '@components/QuantityTree/QuantityTree';
