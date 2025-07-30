@@ -300,7 +300,7 @@ const QRInfoScreen: React.FC = () => {
               onPress={handleViewMore}
               activeOpacity={0.8}
             >
-              <MaterialIcons name="visibility" size={scale(16)} color={colors.background.input} />
+              <MaterialIcons name="visibility" size={scale(16)} color={colors.text.white} />
               <Text style={styles.viewMoreButtonText}>Ver más</Text>
             </TouchableOpacity>
             
@@ -309,7 +309,7 @@ const QRInfoScreen: React.FC = () => {
               onPress={handleReportProblem}
               activeOpacity={0.8}
             >
-              <MaterialIcons name="report" size={scale(16)} color={colors.background.input} />
+              <MaterialIcons name="report" size={scale(16)} color={colors.text.white} />
               <Text style={styles.reportButtonText}>Reportar</Text>
             </TouchableOpacity>
           </View>

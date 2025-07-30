@@ -1,32 +1,17 @@
-import React, { useRef, useEffect, useState } from 'react';
-import { Modal, View, Text, TouchableOpacity, ScrollView, Animated, Dimensions, PanResponder, } from 'react-native';
+import React, { useRef, useEffect, useState, useCallback } from 'react';
+import { Modal, View, Text, TouchableOpacity, ScrollView, Animated, Dimensions, PanResponder, Platform } from 'react-native';
 import { treeDetailBottomSheetStyles as styles } from './TreeDetailBottomSheetStyles';
 import { colors } from '@styles/theme';
-import { MaterialIcons } from '@expo/vector-icons';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { scale } from '@styles/utils';
 
 export interface TreeDetailData {
   properties: {
-    id: string;
-    code: string;
-    specie: {
-      commonName: string;
-      scientificName: string;
-      family: string;
-    };
-    site: {
-      name: string;
-      section: string;
-    };
-    diameter: string;
-    totalHeight: string;
-    carbonStored: string;
-    health: {
-      disease: number;
-      pest: number;
-      physicalProblem: number;
-      risks: string;
-    };
+    id: string; code: string;
+    specie: { commonName: string; scientificName: string; family: string; };
+    site: { name: string; section: string; };
+    diameter: string; totalHeight: string; carbonStored: string;
+    health: { disease: number; pest: number; physicalProblem: number; risks: string; };
   };
 }
 
@@ -37,90 +22,56 @@ interface TreeDetailProps {
   loadingDetail: boolean;
 }
 
-const { height: screenHeight } = Dimensions.get('window');
+const DRAG_HANDLE_HEIGHT = scale(40);
+const CLOSE_THRESHOLD = scale(120);
+const VELOCITY_THRESHOLD = 0.8;
 
-const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({ visible, onClose, data, loadingDetail }) => {
+const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({
+  visible,
+  onClose,
+  data,
+  loadingDetail
+}) => {
+  const { height: screenHeight } = Dimensions.get('window');
   const translateY = useRef(new Animated.Value(0)).current;
   const opacity = useRef(new Animated.Value(0)).current;
-  const scale = useRef(new Animated.Value(0.95)).current;
-  const [screenData, setScreenData] = useState(Dimensions.get('window'));
-
-  const isTablet = screenData.width >= 768;
-
-  useEffect(() => {
-    const onChange = (result: { window: any }) => {
-      setScreenData(result.window);
-    };
-    
-    const subscription = Dimensions.addEventListener('change', onChange);
-    return () => subscription?.remove();
-  }, []);
+  const scaleAnim = useRef(new Animated.Value(0.95)).current;
+  const [isScrollAtTop, setIsScrollAtTop] = useState(true);
+  const scrollViewRef = useRef<ScrollView>(null);
 
   useEffect(() => {
     if (visible) {
-      // Animación de entrada
+      scrollViewRef.current?.scrollTo({ y: 0, animated: false });
+      setIsScrollAtTop(true);
       Animated.parallel([
-        Animated.timing(opacity, {
-          toValue: 1,
-          duration: 300,
-          useNativeDriver: true,
-        }),
-        Animated.spring(translateY, {
-          toValue: 0,
-          tension: 100,
-          friction: 8,
-          useNativeDriver: true,
-        }),
-        Animated.spring(scale, {
-          toValue: 1,
-          tension: 100,
-          friction: 8,
-          useNativeDriver: true,
-        }),
+        Animated.timing(opacity, { toValue: 1, duration: 300, useNativeDriver: true }),
+        Animated.spring(translateY, { toValue: 0, tension: 100, friction: 8, useNativeDriver: true }),
+        Animated.spring(scaleAnim, { toValue: 1, tension: 100, friction: 8, useNativeDriver: true })
       ]).start();
     } else {
-      // Reset values
-      translateY.setValue(screenHeight);
-      opacity.setValue(0);
-      scale.setValue(0.95);
+      translateY.setValue(screenHeight); opacity.setValue(0); scaleAnim.setValue(0.95);
     }
-  }, [visible]);
+  }, [visible, screenHeight, opacity, translateY, scaleAnim]);
 
-  const closeModal = () => {
+  const closeModal = useCallback(() => {
     Animated.parallel([
-      Animated.timing(opacity, {
-        toValue: 0,
-        duration: 250,
-        useNativeDriver: true,
-      }),
-      Animated.timing(translateY, {
-        toValue: screenHeight,
-        duration: 250,
-        useNativeDriver: true,
-      }),
-      Animated.timing(scale, {
-        toValue: 0.95,
-        duration: 250,
-        useNativeDriver: true,
-      }),
-    ]).start(() => {
-      onClose();
-    });
-  };
+      Animated.timing(opacity, { toValue: 0, duration: 250, useNativeDriver: true }),
+      Animated.timing(translateY, { toValue: screenHeight, duration: 250, useNativeDriver: true }),
+      Animated.timing(scaleAnim, { toValue: 0.95, duration: 250, useNativeDriver: true })
+    ]).start(onClose);
+  }, [onClose, opacity, translateY, scaleAnim, screenHeight]);
 
-  const getHealthStatus = () => {
+  const getHealthStatus = useCallback(() => {
     if (!data?.properties.health) return 'Excelente';
-    
     const { disease, pest, physicalProblem } = data.properties.health;
     const totalIssues = disease + pest + physicalProblem;
-    
     if (totalIssues === 0) return 'Excelente';
     if (totalIssues <= 2) return 'Bueno';
     if (totalIssues <= 4) return 'Regular';
     return 'Crítico';
-  };
+  }, [data]);
 
-  const getHealthColor = () => {
+  const getHealthColor = useCallback(() => {
     const status = getHealthStatus();
     switch (status) {
       case 'Excelente': return colors.status.success;
@@ -129,33 +80,48 @@ const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({ visible, onClose, da
       case 'Crítico': return colors.status.error;
       default: return colors.status.success;
     }
-  };
+  }, [getHealthStatus]);
 
   const panResponder = useRef(
     PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: (_, gestureState) => {
-        return gestureState.dy > 0 && Math.abs(gestureState.dy) > Math.abs(gestureState.dx);
-      },
+      onStartShouldSetPanResponder: (evt) => evt.nativeEvent.locationY <= DRAG_HANDLE_HEIGHT && isScrollAtTop,
+      onMoveShouldSetPanResponder: (evt, gestureState) =>
+        evt.nativeEvent.locationY <= DRAG_HANDLE_HEIGHT &&
+        isScrollAtTop &&
+        gestureState.dy > 10 &&
+        Math.abs(gestureState.dy) > Math.abs(gestureState.dx),
       onPanResponderMove: (_, gestureState) => {
-        if (gestureState.dy > 0) {
+        if (gestureState.dy > 0 && isScrollAtTop) {
           translateY.setValue(gestureState.dy);
+          opacity.setValue(1 - Math.min(gestureState.dy / screenHeight, 0.4));
         }
       },
       onPanResponderRelease: (_, gestureState) => {
-        if (gestureState.dy > 100 || gestureState.vy > 0.5) {
+        if (gestureState.dy > CLOSE_THRESHOLD || gestureState.vy > VELOCITY_THRESHOLD) {
           closeModal();
         } else {
-          Animated.spring(translateY, {
-            toValue: 0,
-            tension: 100,
-            friction: 8,
-            useNativeDriver: true,
-          }).start();
+          Animated.parallel([
+            Animated.spring(translateY, { toValue: 0, tension: 100, friction: 8, useNativeDriver: true }),
+            Animated.spring(opacity, { toValue: 1, tension: 100, friction: 8, useNativeDriver: true }),
+          ]).start();
         }
+      },
+      onPanResponderTerminate: () => {
+        Animated.parallel([
+          Animated.spring(translateY, { toValue: 0, tension: 100, friction: 8, useNativeDriver: true }),
+          Animated.spring(opacity, { toValue: 1, tension: 100, friction: 8, useNativeDriver: true }),
+        ]).start();
       },
     })
   ).current;
+
+  const handleScroll = useCallback((event: any) => {
+    setIsScrollAtTop(event.nativeEvent.contentOffset.y <= 5);
+  }, []);
+
+  // Responsive sizes
+  const getIconSize = () => scale(38);
+  const getSecondaryIconSize = () => scale(22);
 
   if (!visible) return null;
 
@@ -163,180 +129,207 @@ const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({ visible, onClose, da
     <Modal
       visible={visible}
       animationType="none"
-      transparent={true}
+      transparent
       onRequestClose={closeModal}
       statusBarTranslucent
+      hardwareAccelerated
     >
-      <Animated.View style={[styles.overlay, { opacity }]}>        
+      <Animated.View style={[styles.overlay, { opacity }]}>
         <Animated.View
           style={[
             styles.container,
-            isTablet && styles.containerTablet,
-            {
-              transform: [
-                { translateY },
-                { scale }
-              ],
-            },
+            { transform: [{ translateY }, { scale: scaleAnim }] },
           ]}
-          {...panResponder.panHandlers}
         >
-          {/* Handle de arrastre */}
-          <View style={styles.dragHandle} />
+          {/* Drag Handle */}
+          <View
+            style={[styles.dragHandle, { height: DRAG_HANDLE_HEIGHT }]}
+            {...panResponder.panHandlers}
+          >
+            <View style={styles.dragIndicator} />
+          </View>
 
-          <ScrollView 
+          {/* ScrollView */}
+          <ScrollView
+            ref={scrollViewRef}
             showsVerticalScrollIndicator={false}
-            bounces={false}
+            bounces={Platform.OS === 'ios'}
             contentContainerStyle={styles.scrollContent}
-            scrollEnabled={true}
+            scrollEnabled
+            onScroll={handleScroll}
+            scrollEventThrottle={16}
+            keyboardShouldPersistTaps="handled"
           >
             {loadingDetail ? (
               <View style={styles.loadingContainer}>
-                <MaterialCommunityIcons name="tree" size={48} color={colors.primary.green} />
-                <Text style={[styles.loadingText, isTablet && styles.loadingTextTablet]}>
+                <MaterialCommunityIcons
+                  name="tree"
+                  size={getIconSize()}
+                  color={colors.primary.green}
+                />
+                <Text style={styles.loadingText}>
                   Cargando detalles del árbol...
                 </Text>
               </View>
             ) : data ? (
               <>
-                {/* Header con información principal */}
+                {/* Header */}
                 <View style={styles.header}>
                   <View style={styles.titleRow}>
-                    <View style={styles.treeIconContainer}>
-                      <MaterialCommunityIcons 
-                        name="tree" 
-                        size={isTablet ? 32 : 26} 
-                        color={colors.primary.green} 
+                    <View
+                      style={[
+                        styles.treeIconContainer,
+                        { width: scale(48), height: scale(48), borderRadius: scale(24) }
+                      ]}
+                    >
+                      <MaterialCommunityIcons
+                        name="tree"
+                        size={getIconSize()}
+                        color={colors.primary.green}
                       />
                     </View>
                     <View style={styles.titleContent}>
-                      <Text style={[
-                        styles.commonName,
-                        isTablet && styles.commonNameTablet
-                      ]}>
+                      <Text style={styles.commonName}>
                         {data.properties.specie?.commonName || 'Especie no identificada'}
                       </Text>
-                      <Text style={[
-                        styles.scientificName,
-                        isTablet && styles.scientificNameTablet
-                      ]}>
+                      <Text style={styles.scientificName}>
                         {data.properties.specie?.scientificName || 'N/A'}
                       </Text>
                     </View>
                   </View>
-                  
-                  {/* Estado de salud */}
-                  <View style={[
-                    styles.healthStatusBadge,
-                    { backgroundColor: getHealthColor() }
-                  ]}>
-                    <MaterialIcons name="health-and-safety" size={16} color="white" />
+                  <View style={[styles.healthStatusBadge, { backgroundColor: getHealthColor() }]}>
+                    <MaterialIcons
+                      name="health-and-safety"
+                      size={getSecondaryIconSize()}
+                      color="white"
+                    />
                     <Text style={styles.healthStatusText}>{getHealthStatus()}</Text>
                   </View>
                 </View>
 
-                {/* Estadísticas principales */}
+                {/* Stats */}
                 <View style={styles.statsContainer}>
-                  <View style={[styles.statCard, isTablet && styles.statCardTablet]}>
-                    <MaterialIcons name="straighten" size={20} color={colors.primary.green} />
+                  <View style={styles.statCard}>
+                    <MaterialIcons
+                      name="straighten"
+                      size={getSecondaryIconSize()}
+                      color={colors.primary.green}
+                    />
                     <Text style={styles.statLabel}>Diámetro</Text>
-                    <Text style={[styles.statValue, isTablet && styles.statValueTablet]}>
+                    <Text style={styles.statValue}>
                       {data.properties.diameter || 'N/A'}
                     </Text>
                   </View>
-                  
-                  <View style={[styles.statCard, isTablet && styles.statCardTablet]}>
-                    <MaterialIcons name="height" size={20} color={colors.primary.green} />
+                  <View style={styles.statCard}>
+                    <MaterialIcons
+                      name="height"
+                      size={getSecondaryIconSize()}
+                      color={colors.primary.green}
+                    />
                     <Text style={styles.statLabel}>Altura</Text>
-                    <Text style={[styles.statValue, isTablet && styles.statValueTablet]}>
+                    <Text style={styles.statValue}>
                       {data.properties.totalHeight || 'N/A'}
                     </Text>
                   </View>
-                  
-                  <View style={[styles.statCard, isTablet && styles.statCardTablet]}>
-                    <MaterialCommunityIcons name="molecule-co2" size={20} color={colors.primary.green} />
+                  <View style={styles.statCard}>
+                    <MaterialCommunityIcons
+                      name="molecule-co2"
+                      size={getSecondaryIconSize()}
+                      color={colors.primary.green}
+                    />
                     <Text style={styles.statLabel}>Carbono</Text>
-                    <Text style={[styles.statValue, isTablet && styles.statValueTablet]}>
+                    <Text style={styles.statValue}>
                       {data.properties.carbonStored || 'N/A'}
                     </Text>
                   </View>
                 </View>
 
-                {/* Información adicional */}
+                {/* Info */}
                 <View style={styles.infoSection}>
-                  <Text style={[styles.sectionTitle, isTablet && styles.sectionTitleTablet]}>
-                    Información General
-                  </Text>
-                  
+                  <Text style={styles.sectionTitle}>Información General</Text>
                   <View style={styles.infoItem}>
-                    <MaterialIcons name="forest" size={18} color={colors.primary.green} />
+                    <MaterialIcons
+                      name="forest"
+                      size={getSecondaryIconSize()}
+                      color={colors.primary.green}
+                    />
                     <Text style={styles.infoLabel}>Familia:</Text>
                     <Text style={styles.infoValue}>{data.properties.specie?.family || 'N/A'}</Text>
                   </View>
-                  
                   <View style={styles.infoItem}>
-                    <MaterialIcons name="location-on" size={18} color={colors.primary.green} />
+                    <MaterialIcons
+                      name="location-on"
+                      size={getSecondaryIconSize()}
+                      color={colors.primary.green}
+                    />
                     <Text style={styles.infoLabel}>Sitio:</Text>
                     <Text style={styles.infoValue}>{data.properties.site?.name || 'N/A'}</Text>
                   </View>
-                  
                   <View style={styles.infoItem}>
-                    <MaterialIcons name="map" size={18} color={colors.primary.green} />
+                    <MaterialIcons
+                      name="map"
+                      size={getSecondaryIconSize()}
+                      color={colors.primary.green}
+                    />
                     <Text style={styles.infoLabel}>Sección:</Text>
                     <Text style={styles.infoValue}>{data.properties.site?.section || 'N/A'}</Text>
                   </View>
                 </View>
 
-                {/* Problemas de salud */}
-                {(data.properties.health?.disease > 0 || 
-                  data.properties.health?.pest > 0 || 
-                  data.properties.health?.physicalProblem > 0 || 
+                {/* Health Problems */}
+                {(data.properties.health?.disease > 0 ||
+                  data.properties.health?.pest > 0 ||
+                  data.properties.health?.physicalProblem > 0 ||
                   data.properties.health?.risks) && (
                   <View style={styles.healthSection}>
-                    <Text style={[styles.sectionTitle, isTablet && styles.sectionTitleTablet]}>
-                      Estado de Salud
-                    </Text>
-                    
+                    <Text style={styles.sectionTitle}>Estado de Salud</Text>
                     <View style={styles.healthTags}>
                       {data.properties.health?.disease > 0 && (
                         <View style={styles.healthTag}>
-                          <MaterialIcons name="coronavirus" size={16} color="white" />
-                          <Text style={styles.healthTagText}>
-                            Enfermedad
-                          </Text>
+                          <MaterialIcons
+                            name="coronavirus"
+                            size={getSecondaryIconSize()}
+                            color="white"
+                          />
+                          <Text style={styles.healthTagText}>Enfermedad</Text>
                           <Text style={styles.healthTagSuperscript}>
                             {data.properties.health.disease}
                           </Text>
                         </View>
                       )}
-                      
                       {data.properties.health?.pest > 0 && (
                         <View style={styles.healthTag}>
-                          <MaterialCommunityIcons name="bacteria" size={16} color="white" />
-                          <Text style={styles.healthTagText}>
-                            Plaga
-                          </Text>
+                          <MaterialCommunityIcons
+                            name="bacteria"
+                            size={getSecondaryIconSize()}
+                            color="white"
+                          />
+                          <Text style={styles.healthTagText}>Plaga</Text>
                           <Text style={styles.healthTagSuperscript}>
                             {data.properties.health.pest}
                           </Text>
                         </View>
                       )}
-                      
                       {data.properties.health?.physicalProblem > 0 && (
                         <View style={styles.healthTag}>
-                          <MaterialIcons name="warning" size={16} color="white" />
-                          <Text style={styles.healthTagText}>
-                            Problema Físico
-                          </Text>
+                          <MaterialIcons
+                            name="warning"
+                            size={getSecondaryIconSize()}
+                            color="white"
+                          />
+                          <Text style={styles.healthTagText}>Problema Físico</Text>
                           <Text style={styles.healthTagSuperscript}>
                             {data.properties.health.physicalProblem}
                           </Text>
                         </View>
                       )}
-                      
                       {data.properties.health?.risks && data.properties.health.risks !== '' && (
                         <View style={styles.healthTagWarning}>
-                          <MaterialIcons name="priority-high" size={16} color="white" />
+                          <MaterialIcons
+                            name="priority-high"
+                            size={getSecondaryIconSize()}
+                            color="white"
+                          />
                           <Text style={styles.healthTagText}>
                             Riesgos: {data.properties.health.risks}
                           </Text>
@@ -346,28 +339,39 @@ const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({ visible, onClose, da
                   </View>
                 )}
 
-                {/* Footer con acciones */}
+                {/* Footer */}
                 <View style={styles.footer}>
                   <View style={styles.codeContainer}>
-                    <MaterialIcons name="qr-code" size={20} color={colors.primary.green} />
-                    <Text style={[styles.codeText, isTablet && styles.codeTextTablet]}>
+                    <MaterialIcons
+                      name="qr-code"
+                      size={getSecondaryIconSize()}
+                      color={colors.primary.green}
+                    />
+                    <Text style={styles.codeText}>
                       {data.properties.code || 'Sin código'}
                     </Text>
                   </View>
-                  
-                  <TouchableOpacity 
-                    style={[styles.actionButton, isTablet && styles.actionButtonTablet]}
+                  <TouchableOpacity
+                    style={styles.actionButton}
                     activeOpacity={0.8}
                   >
-                    <MaterialIcons name="visibility" size={18} color="white" />
+                    <MaterialIcons
+                      name="visibility"
+                      size={getSecondaryIconSize()}
+                      color="white"
+                    />
                     <Text style={styles.actionButtonText}>Ver más</Text>
                   </TouchableOpacity>
                 </View>
               </>
             ) : (
               <View style={styles.errorContainer}>
-                <MaterialIcons name="error-outline" size={48} color={colors.status.error} />
-                <Text style={[styles.errorText, isTablet && styles.errorTextTablet]}>
+                <MaterialIcons
+                  name="error-outline"
+                  size={getIconSize()}
+                  color={colors.status.error}
+                />
+                <Text style={styles.errorText}>
                   No hay información disponible
                 </Text>
               </View>

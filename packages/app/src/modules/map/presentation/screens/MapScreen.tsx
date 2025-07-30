@@ -1,11 +1,12 @@
-import React, { useEffect, useState, useMemo, useCallback } from 'react';
-import { View, Text } from 'react-native';
+import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
+import { View, Text, Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
 import MapboxGL from '@rnmapbox/maps';
 import { fetchTrees, fetchTreeDetailById } from '@utils/mapService';
 import TreeDetailBottomSheet from '@components/TreeDetailBottomSheet/TreeDetailBottomSheet';
 import MapStyleSelector from '@components/MapStyleSelector/MapStyleSelector';
+import GeolocationButton from '@components/GeolocationButton/GeolocationButton';
 import QuantityTree from '@components/QuantityTree/QuantityTree';
 import type { FeatureCollection, Point } from 'geojson';
 import { MAPBOX_TOKEN, INITIAL_LNG, INITIAL_LAT } from '@env';
@@ -39,6 +40,8 @@ export default function MapScreen() {
   const [detailVisible, setDetailVisible] = useState(false);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [mapStyle, setMapStyle] = useState(MapboxGL.StyleURL.Dark);
+  const [userLocation, setUserLocation] = useState<[number, number] | null>(null);
+  const cameraRef = useRef<MapboxGL.Camera>(null);
 
   const onTreePress = useCallback(async (e: any) => {
     const feature = e.features && e.features[0];
@@ -92,6 +95,19 @@ export default function MapScreen() {
     });
   }, []);
 
+  const handleLocationFound = (coordinates: [number, number]) => {
+    setUserLocation(coordinates);
+    
+    if (cameraRef.current) {
+      cameraRef.current.setCamera({
+        centerCoordinate: coordinates,
+        zoomLevel: 16,
+        animationMode: 'flyTo',
+        animationDuration: 2000,
+      });
+    }
+  };
+
   const shapeSourceData: FeatureCollection<Point, any> = useMemo(() => ({
     type: 'FeatureCollection',
     features: Array.isArray(trees) && trees.length > 0
@@ -116,6 +132,8 @@ export default function MapScreen() {
       <MapStyleSelector mapStyle={mapStyle} setMapStyle={setMapStyle} />
       {/* Cantidad de árboles registrados */}
       <QuantityTree count={trees.length} />
+      {/* Botón de geolocalización */}
+      <GeolocationButton onLocationFound={handleLocationFound} />
       {(error || loading) && (
         <View
           style={error ? styles.errorContainer : styles.loaderOverlay}
@@ -138,6 +156,7 @@ export default function MapScreen() {
         attributionEnabled={false}
       >
         <MapboxGL.Camera
+          ref={cameraRef}
           zoomLevel={13}
           centerCoordinate={INITIAL_COORDINATE}
           animationMode="flyTo"
@@ -157,6 +176,29 @@ export default function MapScreen() {
             }}
           />
         </MapboxGL.ShapeSource>
+        {userLocation && (
+          <MapboxGL.ShapeSource
+            id="userLocation"
+            shape={{
+              type: 'Feature',
+              properties: {},
+              geometry: {
+                type: 'Point',
+                coordinates: userLocation,
+              },
+            }}
+          >
+            <MapboxGL.CircleLayer
+              id="userLocationPoint"
+              style={{
+                circleColor: '#007AFF',
+                circleRadius: 8,
+                circleStrokeWidth: 3,
+                circleStrokeColor: '#FFFFFF',
+              }}
+            />
+          </MapboxGL.ShapeSource>
+        )}
       </MapboxGL.MapView>
       <TreeDetailBottomSheet
         visible={detailVisible}

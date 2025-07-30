@@ -85,12 +85,13 @@ export const styles = StyleSheet.create({
   modalContentTablet: {
     bottom: 90,
     right: spacing.xl,
-    minWidth: 180,
+    minWidth: 160, // Reducido de 180 a 160
+    maxWidth: width * 0.35, // Reducido de sin límite a 35% del ancho
     paddingVertical: spacing.md,
   },
   modalContentLandscape: {
     bottom: 60,
-    maxWidth: width * 0.4,
+    maxWidth: width * 0.3, // Reducido de 40% a 30%
   },
 
   // Header del modal
@@ -109,7 +110,7 @@ export const styles = StyleSheet.create({
     fontFamily: typography.fontFamily.primary,
   },
   modalTitleTablet: {
-    fontSize: typography.fontSize.base,
+    fontSize: typography.fontSize.sm, // Reducido de base a sm
   },
 
   // Opciones del menú
@@ -125,9 +126,9 @@ export const styles = StyleSheet.create({
     backgroundColor: 'transparent',
   },
   optionTablet: {
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.lg,
-    minHeight: 52,
+    paddingVertical: spacing.sm, // Reducido de md a sm
+    paddingHorizontal: spacing.md, // Reducido de lg a md
+    minHeight: 48, // Reducido de 52 a 48
   },
   lastOption: {
     marginBottom: 0,
@@ -157,7 +158,7 @@ export const styles = StyleSheet.create({
     flex: 1,
   },
   optionTextTablet: {
-    fontSize: typography.fontSize.base,
+    fontSize: typography.fontSize.sm, // Reducido de base a sm
   },
   selectedOptionText: {
     color: colors.primary.dark,
@@ -225,14 +226,15 @@ export const responsiveStyles = StyleSheet.create({
     borderRadius: 32,
   },
   largeScreenModalContent: {
-    minWidth: 200,
-    paddingVertical: spacing.lg,
+    minWidth: 180, // Reducido de 200 a 180
+    maxWidth: width * 0.4, // Añadido límite máximo
+    paddingVertical: spacing.md, // Reducido de lg a md
   },
   largeScreenOption: {
-    minHeight: 60,
-    paddingVertical: spacing.lg,
+    minHeight: 56, // Reducido de 60 a 56
+    paddingVertical: spacing.md, // Reducido de lg a md
   },
   largeScreenOptionText: {
-    fontSize: typography.fontSize.lg,
+    fontSize: typography.fontSize.base, // Reducido de lg a base
   },
 });

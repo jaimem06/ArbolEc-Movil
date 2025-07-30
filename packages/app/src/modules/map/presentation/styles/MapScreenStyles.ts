@@ -1,5 +1,6 @@
 import { StyleSheet } from 'react-native';
 import { colors, typography, spacing, borderRadius } from '@styles/theme';
+import { scale } from '@styles/utils';
 
 export const MapScreenStyles = StyleSheet.create({
   container: {
@@ -11,18 +12,18 @@ export const MapScreenStyles = StyleSheet.create({
   },
   statsContainer: {
     position: 'absolute',
-    top: spacing.lg,
-    right: spacing.lg,
+    top: scale(spacing.lg),
+    right: scale(spacing.lg),
     zIndex: 10,
     backgroundColor: colors.secondary.darkOverlay,
-    borderRadius: borderRadius.base,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 6,
+    borderRadius: scale(borderRadius.base),
+    paddingHorizontal: scale(spacing.sm),
+    paddingVertical: scale(6),
   },
   statsText: {
     color: colors.primary.green,
     fontWeight: typography.fontWeight.bold,
-    fontSize: typography.fontSize.base,
+    fontSize: scale(typography.fontSize.base),
     fontFamily: typography.fontFamily.primary,
   },
   loaderOverlay: {
@@ -35,27 +36,27 @@ export const MapScreenStyles = StyleSheet.create({
   },
   loadingText: {
     color: colors.primary.green,
-    marginTop: spacing.sm,
-    fontSize: typography.fontSize.base,
+    marginTop: scale(spacing.sm),
+    fontSize: scale(typography.fontSize.base),
     fontWeight: typography.fontWeight.medium,
     fontFamily: typography.fontFamily.primary,
   },
   errorContainer: {
     position: 'absolute',
-    top: 80,
+    top: scale(80),
     left: 0,
     right: 0,
     zIndex: 30,
     backgroundColor: colors.status.errorLight,
-    padding: spacing.sm,
-    borderRadius: borderRadius.base,
-    marginHorizontal: spacing.lg,
+    padding: scale(spacing.sm),
+    borderRadius: scale(borderRadius.base),
+    marginHorizontal: scale(spacing.lg),
     alignItems: 'center',
   },
   errorText: {
     color: colors.status.error,
     fontWeight: typography.fontWeight.bold,
-    fontSize: typography.fontSize.base,
+    fontSize: scale(typography.fontSize.base),
     fontFamily: typography.fontFamily.primary,
   },
 });

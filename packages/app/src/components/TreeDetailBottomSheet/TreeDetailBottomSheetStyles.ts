@@ -10,7 +10,7 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
     backgroundColor: 'rgba(0, 0, 0, 0.6)',
     justifyContent: 'flex-end',
   },
-  
+
   backdrop: {
     flex: 1,
   },
@@ -37,22 +37,25 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
       },
     }),
   },
-  containerTablet: {
-    borderTopLeftRadius: borderRadius['2xl'],
-    borderTopRightRadius: borderRadius['2xl'],
-    paddingHorizontal: spacing.xl,
-    maxHeight: '80%',
-  },
 
   // Handle de arrastre
   dragHandle: {
     width: 40,
     height: 4,
+    borderRadius: 2,
+    alignSelf: 'center',
+    marginTop: 4,
+    marginBottom: 4,
+  },
+
+  dragIndicator: {
+    width: 40,
+    height: 4,
     backgroundColor: 'rgba(160, 230, 126, 0.4)',
     borderRadius: 2,
     alignSelf: 'center',
-    marginTop: spacing.sm,
-    marginBottom: spacing.lg,
+    marginTop: 4,
+    marginBottom: 4,
   },
 
   // Contenido del scroll
@@ -64,13 +67,13 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
   header: {
     marginBottom: spacing.xl,
   },
-  
+
   titleRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     marginBottom: spacing.md,
   },
-  
+
   treeIconContainer: {
     width: 48,
     height: 48,
@@ -80,31 +83,24 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
     alignItems: 'center',
     marginRight: spacing.md,
   },
-  
+
   titleContent: {
     flex: 1,
   },
-  
+
   commonName: {
-    fontSize: typography.fontSize['2xl'],
+    fontSize: typography.fontSize.base,
     fontWeight: typography.fontWeight.bold,
     color: colors.primary.green,
     fontFamily: typography.fontFamily.primary,
     lineHeight: 28,
   },
-  commonNameTablet: {
-    fontSize: typography.fontSize['3xl'],
-    lineHeight: 36,
-  },
-  
+
   scientificName: {
-    fontSize: typography.fontSize.lg,
+    fontSize: typography.fontSize.base,
     color: colors.text.tertiary,
     marginTop: spacing.xs,
     fontFamily: typography.fontFamily.elegant,
-  },
-  scientificNameTablet: {
-    fontSize: typography.fontSize.xl,
   },
 
   // Badge de estado de salud
@@ -117,7 +113,7 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
     borderRadius: borderRadius.full,
     gap: spacing.xs,
   },
-  
+
   healthStatusText: {
     color: 'white',
     fontSize: typography.fontSize.sm,
@@ -132,7 +128,7 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
     marginBottom: spacing.xl,
     gap: spacing.sm,
   },
-  
+
   statCard: {
     flex: 1,
     backgroundColor: colors.primary.medium,
@@ -142,11 +138,7 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(160, 230, 126, 0.2)',
   },
-  statCardTablet: {
-    padding: spacing.lg,
-    borderRadius: borderRadius.xl,
-  },
-  
+
   statLabel: {
     fontSize: typography.fontSize.xs,
     color: colors.primary.green,
@@ -155,16 +147,13 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
     textAlign: 'center',
     fontFamily: typography.fontFamily.primary,
   },
-  
+
   statValue: {
     fontSize: typography.fontSize.lg,
     fontWeight: typography.fontWeight.bold,
     color: colors.primary.green,
     textAlign: 'center',
     fontFamily: typography.fontFamily.primary,
-  },
-  statValueTablet: {
-    fontSize: typography.fontSize.xl,
   },
 
   // Secciones
@@ -175,15 +164,12 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
     marginBottom: spacing.md,
     fontFamily: typography.fontFamily.primary,
   },
-  sectionTitleTablet: {
-    fontSize: typography.fontSize.xl,
-  },
 
   // Sección de información
   infoSection: {
     marginBottom: spacing.xl,
   },
-  
+
   infoItem: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -192,7 +178,7 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
     borderBottomColor: 'rgba(160, 230, 126, 0.1)',
     gap: spacing.sm,
   },
-  
+
   infoLabel: {
     fontSize: typography.fontSize.base,
     fontWeight: typography.fontWeight.medium,
@@ -200,7 +186,7 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
     fontFamily: typography.fontFamily.primary,
     minWidth: 80,
   },
-  
+
   infoValue: {
     fontSize: typography.fontSize.base,
     color: colors.text.secondary,
@@ -213,27 +199,17 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
   healthSection: {
     marginBottom: spacing.xl,
   },
-  
+
   healthTags: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: spacing.base,
   },
-  
+
   healthTag: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: colors.status.info,
-    borderRadius: borderRadius.lg,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.md,
-    gap: spacing.xs,
-  },
-  
-  healthTagYellow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.status.warning,
     borderRadius: borderRadius.lg,
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
@@ -259,7 +235,7 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
 
   healthTagSuperscript: {
     color: 'white',
-    fontSize: typography.fontSize.xs,
+    fontSize: typography.fontSize.sm,
     fontWeight: typography.fontWeight.bold,
     fontFamily: typography.fontFamily.primary,
     position: 'absolute',
@@ -283,23 +259,20 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: 'rgba(160, 230, 126, 0.2)',
   },
-  
+
   codeContainer: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
   },
-  
+
   codeText: {
     fontSize: typography.fontSize.base,
     color: colors.text.secondary,
     fontWeight: typography.fontWeight.medium,
     fontFamily: typography.fontFamily.primary,
   },
-  codeTextTablet: {
-    fontSize: typography.fontSize.lg,
-  },
-  
+
   actionButton: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -309,11 +282,7 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     gap: spacing.xs,
   },
-  actionButtonTablet: {
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.xl,
-  },
-  
+
   actionButtonText: {
     color: colors.text.primary,
     fontSize: typography.fontSize.sm,
@@ -327,7 +296,7 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
     justifyContent: 'center',
     paddingVertical: spacing.xl,
   },
-  
+
   loadingText: {
     fontSize: typography.fontSize.lg,
     color: colors.primary.green,
@@ -335,88 +304,18 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
     marginTop: spacing.lg,
     fontFamily: typography.fontFamily.primary,
   },
-  loadingTextTablet: {
-    fontSize: typography.fontSize.xl,
-  },
 
   errorContainer: {
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: spacing.xl,
   },
-  
+
   errorText: {
     fontSize: typography.fontSize.lg,
     color: colors.primary.green,
     textAlign: 'center',
     marginTop: spacing.lg,
-    fontFamily: typography.fontFamily.primary,
-  },
-  errorTextTablet: {
-    fontSize: typography.fontSize.xl,
-  },
-
-  // Estilos legacy mantenidos para compatibilidad
-  statsRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    marginBottom: spacing.xl,
-  },
-  statBox: {
-    backgroundColor: colors.primary.medium,
-    padding: spacing.sm,
-    borderRadius: borderRadius.md,
-    alignItems: 'center',
-    width: '32%',
-    marginHorizontal: spacing.xs,
-  },
-  statValueGreen: {
-    fontSize: typography.fontSize.base,
-    fontWeight: typography.fontWeight.bold,
-    color: colors.primary.green,
-    textAlign: 'center',
-    fontFamily: typography.fontFamily.primary,
-  },
-  infoRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: spacing.base,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(160, 230, 126, 0.2)',
-    paddingBottom: spacing.sm,
-  },
-  healthContainer: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    gap: spacing.sm,
-    marginVertical: spacing.md,
-  },
-  healthBadge: {
-    backgroundColor: colors.primary.dark,
-    borderRadius: borderRadius.sm, 
-    paddingHorizontal: spacing.xs,
-    paddingVertical: 2,
-    minWidth: 20,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  healthBadgeText: {
-    color: colors.primary.green,
-    fontSize: typography.fontSize.xs, 
-    fontWeight: typography.fontWeight.bold,
-    fontFamily: typography.fontFamily.primary,
-  },
-  viewMoreButton: {
-    backgroundColor: colors.primary.green,
-    borderRadius: borderRadius.base,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.md,
-  },
-  viewMoreButtonText: {
-    color: colors.primary.dark,
-    fontSize: typography.fontSize.sm,
-    fontWeight: typography.fontWeight.bold,
     fontFamily: typography.fontFamily.primary,
   },
 });

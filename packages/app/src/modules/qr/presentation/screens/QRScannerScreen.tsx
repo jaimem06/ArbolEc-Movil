@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { View, Text, Button, Image, Animated, Easing, Alert } from 'react-native';
+import { View, Text, Button, Image, Animated, Easing, Alert, Dimensions } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useNavigation, useIsFocused } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -7,6 +7,7 @@ import type { RootStackParamList } from '@navigation/AppNavigator';
 import { styles } from '@modules/qr/styles/QRScannerStyles';
 import { processQRCode } from '@modules/qr/data/qrService';
 import { fetchTreeDetailById } from '@utils/mapService';
+import { scale } from '@styles/utils';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
@@ -18,6 +19,16 @@ export default function QRScannerScreen() {
 
   const scanAnimation = useRef(new Animated.Value(0)).current;
   const animationRef = useRef<Animated.CompositeAnimation | null>(null);
+
+  const { height, width } = Dimensions.get('window');
+  const isTablet = Math.max(width, height) >= 900;
+
+  const scanLineMaxY = isTablet ? scale(275) : scale(220);
+  const instructionsMarginTop = isTablet ? scale(-40) : scale(0);
+  const suggestionFontSize = isTablet ? scale(12) : scale(16);
+  const suggestionSmallFontSize = isTablet ? scale(8) : scale(16);
+  const scannerFrameTop = isTablet ? scale(-90) : scale(-40);
+  const marginTop = isTablet ? scale(70) : scale(0);
 
   useEffect(() => {
     if (isFocused) {
@@ -83,7 +94,7 @@ export default function QRScannerScreen() {
 
   const scanLineTranslateY = scanAnimation.interpolate({
     inputRange: [0, 1],
-    outputRange: [0, 280],
+    outputRange: [0, scanLineMaxY],
   });
 
   if (!permission) {
@@ -113,16 +124,30 @@ export default function QRScannerScreen() {
         <View style={styles.headerContainer}>
           <Image source={require('@assets/logo-horiz.png')} style={styles.logo} resizeMode="contain" />
         </View>
-        <View style={styles.scannerFrame}>
+        <View style={[styles.scannerFrame, { top: scannerFrameTop }]}>
           <View style={[styles.corner, styles.topLeft]} />
           <View style={[styles.corner, styles.topRight]} />
           <View style={[styles.corner, styles.bottomLeft]} />
           <View style={[styles.corner, styles.bottomRight]} />
           <Animated.View style={[styles.scanLine, { transform: [{ translateY: scanLineTranslateY }] }]} />
         </View>
-        <View style={styles.instructionsContainer}>
-          <Text style={styles.suggestion}>Coloca el QR dentro del recuadro</Text>
-          <Text style={styles.suggestionSmall}>El escaneo es automático</Text>
+        <View style={[styles.instructionsContainer, { marginTop: instructionsMarginTop }]}>
+          <Text
+            style={[
+              styles.suggestion,
+              { fontSize: suggestionFontSize }
+            ]}
+          >
+            Coloca el QR dentro del recuadro
+          </Text>
+          <Text
+            style={[
+              styles.suggestionSmall,
+              { fontSize: suggestionSmallFontSize, marginTop}
+            ]}
+          >
+            El escaneo es automático
+          </Text>
         </View>
       </View>
     </View>
