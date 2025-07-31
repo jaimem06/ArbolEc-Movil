@@ -13,6 +13,7 @@ import { MAPBOX_TOKEN, INITIAL_LNG, INITIAL_LAT } from '@env';
 import { MapScreenStyles as styles } from '@modules/map/presentation/styles/MapScreenStyles';
 import { colors } from '@styles/theme';
 import Loader from '@components/Loader/Loader';
+import { useRoute } from '@react-navigation/native';
 
 MapboxGL.setAccessToken(MAPBOX_TOKEN);
 const INITIAL_COORDINATE: [number, number] = [
@@ -39,9 +40,10 @@ export default function MapScreen() {
   const [treeDetail, setTreeDetail] = useState<TreeDetailData | null>(null);
   const [detailVisible, setDetailVisible] = useState(false);
   const [loadingDetail, setLoadingDetail] = useState(false);
-  const [mapStyle, setMapStyle] = useState(MapboxGL.StyleURL.Dark);
+  const [mapStyle, setMapStyle] = useState(MapboxGL.StyleURL.Satellite);
   const [userLocation, setUserLocation] = useState<[number, number] | null>(null);
   const cameraRef = useRef<MapboxGL.Camera>(null);
+  const route = useRoute();
 
   const onTreePress = useCallback(async (e: any) => {
     const feature = e.features && e.features[0];
@@ -94,6 +96,28 @@ export default function MapScreen() {
       }
     });
   }, []);
+
+  useEffect(() => {
+    // Si vienen parámetros de lat/lng, centra el mapa en esa ubicación
+    if (
+      route.params &&
+      typeof route.params === 'object' &&
+      'centerLat' in route.params &&
+      'centerLng' in route.params
+    ) {
+      const lat = Number(route.params.centerLat);
+      const lng = Number(route.params.centerLng);
+      if (!isNaN(lat) && !isNaN(lng) && cameraRef.current) {
+        cameraRef.current.setCamera({
+          centerCoordinate: [lng, lat],
+          zoomLevel: 16,
+          animationMode: 'flyTo',
+          animationDuration: 2000,
+        });
+        setUserLocation([lng, lat]);
+      }
+    }
+  }, [route.params]);
 
   const handleLocationFound = (coordinates: [number, number]) => {
     setUserLocation(coordinates);

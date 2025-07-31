@@ -6,7 +6,7 @@ import { RootStackParamList } from '@navigation/AppNavigator';
 import { LoginScreenStyles as styles } from '@modules/auth/presentation/styles/LoginScreenStyles';
 import { MaterialIcons } from '@expo/vector-icons';
 
-const logoApp = require('../../../../assets/logo.png');
+const logoApp = require('../../../../assets/logo-arbol-ec.png');
 const fondoLogin = require('../../../../assets/fondo_login.png');
 
 export default function LoginScreen() {

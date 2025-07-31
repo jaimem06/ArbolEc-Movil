@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, TouchableOpacity, ScrollView, Dimensions, SafeAreaView, Alert } from 'react-native';
-import { useRoute, useNavigation, RouteProp } from '@react-navigation/native';
+import { NavigationProp, useNavigation } from '@react-navigation/native';
+import { useRoute, RouteProp } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { qrInfoScreenStyles as styles } from '../styles/QRInfoScreenStyles';
 import { colors } from '@styles/theme';
 import { MaterialIcons } from '@expo/vector-icons';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { scale } from '@styles/utils';
+import { RootStackParamList } from '@navigation/AppNavigator'; 
 
 export interface TreeDetailData {
   properties: {
@@ -39,7 +41,7 @@ type QRInfoRouteParams = {
 
 const QRInfoScreen: React.FC = () => {
   const route = useRoute<RouteProp<{ QRInfo: QRInfoRouteParams }, 'QRInfo'>>();
-  const navigation = useNavigation();
+  const navigation = useNavigation<NavigationProp<RootStackParamList>>();
   const insets = useSafeAreaInsets();
   const [screenData, setScreenData] = useState(Dimensions.get('window'));
   const { treeData } = route.params;
@@ -111,6 +113,18 @@ const QRInfoScreen: React.FC = () => {
       ],
       { cancelable: true }
     );
+  };
+
+  const handleGoToLocation = () => {
+    const latRaw = (treeData as any).lat ?? (treeData.properties as any).lat;
+    const lngRaw = (treeData as any).lng ?? (treeData.properties as any).lng;
+    const lat = typeof latRaw === 'string' ? Number(latRaw) : latRaw;
+    const lng = typeof lngRaw === 'string' ? Number(lngRaw) : lngRaw;
+    if (!isNaN(lat) && !isNaN(lng)) {
+      navigation.navigate('MainTabs', { screen: 'Map' });
+    } else {
+      Alert.alert('Ubicación no disponible', 'No se encontró la ubicación geográfica de este árbol.');
+    }
   };
 
   return (
@@ -311,6 +325,15 @@ const QRInfoScreen: React.FC = () => {
             >
               <MaterialIcons name="report" size={scale(16)} color={colors.text.white} />
               <Text style={styles.reportButtonText}>Reportar</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.reportButton} // reutiliza el estilo existente
+              onPress={handleGoToLocation}
+              activeOpacity={0.8}
+            >
+              <MaterialIcons name="location-searching" size={scale(16)} color={colors.text.white} />
+              <Text style={styles.reportButtonText}>Ir a ubicación</Text>
             </TouchableOpacity>
           </View>
         </View>

@@ -22,8 +22,8 @@ export const LoginScreenStyles = StyleSheet.create({
     backgroundColor: colors.background.transparent,
   },
   logo: {
-    width: wp(40),
-    height: wp(40),
+    width: wp(38),
+    height: wp(38),
     position: 'absolute',
     top: hp(7),
     alignSelf: 'center',
