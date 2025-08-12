@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
-import { View, Text, Alert } from 'react-native';
+import { View, Text, InteractionManager } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
 import MapboxGL from '@rnmapbox/maps';
@@ -13,7 +13,9 @@ import { MAPBOX_TOKEN, INITIAL_LNG, INITIAL_LAT } from '@env';
 import { MapScreenStyles as styles } from '@modules/map/presentation/styles/MapScreenStyles';
 import { colors } from '@styles/theme';
 import Loader from '@components/Loader/Loader';
-import { useRoute } from '@react-navigation/native';
+import { useRoute, RouteProp } from '@react-navigation/native';
+import { MainTabParamList } from '@navigation/AppNavigator';
+import type { TreeDetailData } from '@components/TreeDetailBottomSheet/TreeDetailBottomSheet';
 
 MapboxGL.setAccessToken(MAPBOX_TOKEN);
 const INITIAL_COORDINATE: [number, number] = [
@@ -29,8 +31,6 @@ type TreeLocation = {
   lng: number;
 };
 
-import type { TreeDetailData } from '@components/TreeDetailBottomSheet/TreeDetailBottomSheet';
-
 export default function MapScreen() {
   const [trees, setTrees] = useState<TreeLocation[]>([]);
   const [loading, setLoading] = useState(true);
@@ -43,86 +43,104 @@ export default function MapScreen() {
   const [mapStyle, setMapStyle] = useState(MapboxGL.StyleURL.Satellite);
   const [userLocation, setUserLocation] = useState<[number, number] | null>(null);
   const cameraRef = useRef<MapboxGL.Camera>(null);
-  const route = useRoute();
+  const route = useRoute<RouteProp<MainTabParamList, 'Map'>>();
+  const [isMapReady, setIsMapReady] = useState(false);
+  const mapReadyOnceRef = useRef(false);
+  const [layoutReady, setLayoutReady] = useState(false);
+
+  // Valida que las coordenadas de los árboles sean números finitos y estén en el rango correcto.
+  const validateTrees = (data: any[]): TreeLocation[] => {
+    const valid: TreeLocation[] = [];
+    data.forEach(t => {
+      const lat = Number(t.lat);
+      const lng = Number(t.lng);
+      if (isFinite(lat) && isFinite(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+        valid.push({ id: String(t.id), code: t.code ?? '', treeVerified: !!t.treeVerified, lat, lng });
+      }
+    });
+    return valid;
+  };
 
   const onTreePress = useCallback(async (e: any) => {
     const feature = e.features && e.features[0];
-    if (feature && feature.properties && feature.properties.id) {
-      setSelectedTreeId(feature.properties.id);
-      setLoadingDetail(true);
-      setDetailVisible(true);
-      const detail = await fetchTreeDetailById(feature.properties.id);
-      setTreeDetail(detail);
-      setLoadingDetail(false);
+    if (feature?.properties?.id) {
+      try {
+        setSelectedTreeId(feature.properties.id);
+        setLoadingDetail(true);
+        setDetailVisible(true);
+        const detail = await fetchTreeDetailById(feature.properties.id);
+        setTreeDetail(detail);
+      } catch (err) {
+        // Podrías manejar el error de la UI aquí, por ejemplo, mostrando una alerta.
+      } finally {
+        setLoadingDetail(false);
+      }
     }
   }, []);
 
   const loadLocalTrees = async () => {
-    const localData = await AsyncStorage.getItem('DatosArbolesMap');
-    if (localData) {
-      setTrees(JSON.parse(localData));
-    } else {
-      setError('No hay datos locales disponibles');
+    try {
+      const localData = await AsyncStorage.getItem('DatosArbolesMap');
+      if (localData) {
+        const parsed = JSON.parse(localData);
+        const validTrees = validateTrees(parsed);
+        setTrees(validTrees);
+      } else {
+        setError('No hay datos locales disponibles');
+      }
+    } catch (err) {
+      setError('Error al cargar datos locales.');
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
+  // Efecto para cargar los árboles desde la API si hay conexión, o desde el almacenamiento local si no la hay.
   useEffect(() => {
     NetInfo.fetch().then(state => {
       if (state.isConnected) {
         fetchTrees()
           .then(async data => {
-            const validTrees = data.filter(tree => {
-              const lat = Number(tree.lat);
-              const lng = Number(tree.lng);
-              return !isNaN(lat) && !isNaN(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
-            });
-
+            const validTrees = validateTrees(data);
             if (validTrees.length === 0) {
               setError('No se encontraron árboles con coordenadas válidas');
             } else {
               setTrees(validTrees);
               await AsyncStorage.setItem('DatosArbolesMap', JSON.stringify(validTrees));
             }
-            setLoading(false);
           })
           .catch(err => {
-            console.error('Error al obtener árboles:', err);
-            setError(err.message || 'Error desconocido');
-            setLoading(false);
-          });
+            setError(err.message || 'Error desconocido al obtener árboles');
+          })
+          .finally(() => setLoading(false));
       } else {
         loadLocalTrees();
       }
+    }).catch(() => {
+      loadLocalTrees();
     });
   }, []);
 
-  useEffect(() => {
-    // Si vienen parámetros de lat/lng, centra el mapa en esa ubicación
-    if (
-      route.params &&
-      typeof route.params === 'object' &&
-      'centerLat' in route.params &&
-      'centerLng' in route.params
-    ) {
-      const lat = Number(route.params.centerLat);
-      const lng = Number(route.params.centerLng);
-      if (!isNaN(lat) && !isNaN(lng) && cameraRef.current) {
-        cameraRef.current.setCamera({
-          centerCoordinate: [lng, lat],
-          zoomLevel: 16,
-          animationMode: 'flyTo',
-          animationDuration: 2000,
-        });
-        setUserLocation([lng, lat]);
-      }
-    }
-  }, [route.params]);
+  // Memoiza la transformación de los datos de árboles al formato GeoJSON.
+  const shapeSourceData: FeatureCollection<Point, any> = useMemo(() => ({
+    type: 'FeatureCollection',
+    features: trees.map(tree => ({
+      type: 'Feature',
+      properties: {
+        id: tree.id,
+        code: tree.code,
+        treeVerified: tree.treeVerified,
+      },
+      geometry: {
+        type: 'Point',
+        coordinates: [tree.lng, tree.lat],
+      },
+    })),
+  }), [trees]);
 
   const handleLocationFound = (coordinates: [number, number]) => {
     setUserLocation(coordinates);
-    
-    if (cameraRef.current) {
+    if (cameraRef.current && isMapReady) {
       cameraRef.current.setCamera({
         centerCoordinate: coordinates,
         zoomLevel: 16,
@@ -132,32 +150,33 @@ export default function MapScreen() {
     }
   };
 
-  const shapeSourceData: FeatureCollection<Point, any> = useMemo(() => ({
-    type: 'FeatureCollection',
-    features: Array.isArray(trees) && trees.length > 0
-      ? trees.map(tree => ({
-        type: 'Feature',
-        properties: {
-          id: tree.id,
-          code: tree.code,
-          treeVerified: tree.treeVerified,
-        },
-        geometry: {
-          type: 'Point',
-          coordinates: [tree.lng, tree.lat],
-        },
-      }))
-      : [],
-  }), [trees]);
+  // Efecto para centrar el mapa en una coordenada específica recibida por parámetros de navegación.
+  useEffect(() => {
+    if (!isMapReady || !route?.params) return;
+
+    const { centerLat, centerLng } = route.params;
+    const lat = Number(centerLat);
+    const lng = Number(centerLng);
+
+    if (!isNaN(lat) && !isNaN(lng) && cameraRef.current) {
+      requestAnimationFrame(() => {
+        cameraRef.current?.setCamera({
+          centerCoordinate: [lng, lat],
+          zoomLevel: 16,
+          animationMode: 'flyTo',
+          animationDuration: 2000,
+        });
+        setUserLocation([lng, lat]);
+      });
+    }
+  }, [route?.params, isMapReady]);
 
   return (
     <View style={styles.container}>
-      {/* Selector de tipo de capa */}
       <MapStyleSelector mapStyle={mapStyle} setMapStyle={setMapStyle} />
-      {/* Cantidad de árboles registrados */}
       <QuantityTree count={trees.length} />
-      {/* Botón de geolocalización */}
       <GeolocationButton onLocationFound={handleLocationFound} />
+
       {(error || loading) && (
         <View
           style={error ? styles.errorContainer : styles.loaderOverlay}
@@ -173,57 +192,97 @@ export default function MapScreen() {
           )}
         </View>
       )}
-      <MapboxGL.MapView
-        style={styles.map}
-        styleURL={mapStyle}
-        logoEnabled={false}
-        attributionEnabled={false}
+
+      {/* Contenedor para asegurar que el mapa tenga dimensiones antes de renderizarse */}
+      <View
+        style={styles.mapContainer}
+        collapsable={false}
+        onLayout={(e) => {
+          const { width, height } = e.nativeEvent.layout;
+          if (width > 0 && height > 0 && !layoutReady) {
+            setLayoutReady(true);
+          }
+        }}
       >
-        <MapboxGL.Camera
-          ref={cameraRef}
-          zoomLevel={13}
-          centerCoordinate={INITIAL_COORDINATE}
-          animationMode="flyTo"
-        />
-        <MapboxGL.ShapeSource
-          id="trees"
-          shape={shapeSourceData}
-          onPress={onTreePress}
-        >
-          <MapboxGL.CircleLayer
-            id="treePoints"
-            style={{
-              circleColor: ["case", ["==", ["get", "treeVerified"], true], colors.pointsMap.verified, colors.pointsMap.unverified],
-              circleRadius: 4,
-              circleStrokeWidth: 0.8,
-              circleStrokeColor: colors.pointsMap.circleStroke,
+        {layoutReady && (
+          <MapboxGL.MapView
+            style={styles.map}
+            styleURL={mapStyle}
+            logoEnabled={false}
+            attributionEnabled={false}
+            onWillStartRenderingMap={() => {
+              mapReadyOnceRef.current = false;
+              setIsMapReady(false);
             }}
-          />
-        </MapboxGL.ShapeSource>
-        {userLocation && (
-          <MapboxGL.ShapeSource
-            id="userLocation"
-            shape={{
-              type: 'Feature',
-              properties: {},
-              geometry: {
-                type: 'Point',
-                coordinates: userLocation,
-              },
+            onDidFinishLoadingMap={() => {
+              InteractionManager.runAfterInteractions(() => {
+                requestAnimationFrame(() => {
+                  if (!mapReadyOnceRef.current) {
+                    mapReadyOnceRef.current = true;
+                    setIsMapReady(true);
+                  }
+                });
+              });
             }}
           >
-            <MapboxGL.CircleLayer
-              id="userLocationPoint"
-              style={{
-                circleColor: '#007AFF',
-                circleRadius: 8,
-                circleStrokeWidth: 3,
-                circleStrokeColor: '#FFFFFF',
-              }}
-            />
-          </MapboxGL.ShapeSource>
+            {isMapReady && (
+              <>
+                <MapboxGL.Camera
+                  ref={cameraRef}
+                  zoomLevel={13}
+                  centerCoordinate={INITIAL_COORDINATE}
+                  animationMode="flyTo"
+                />
+
+                <MapboxGL.ShapeSource
+                  id="trees"
+                  shape={shapeSourceData}
+                  onPress={onTreePress}
+                >
+                  <MapboxGL.CircleLayer
+                    id="treePoints"
+                    style={{
+                      circleColor: ["case",
+                        ["==", ["get", "treeVerified"], true],
+                        colors.pointsMap.verified,
+                        colors.pointsMap.unverified
+                      ],
+                      circleRadius: 4,
+                      circleStrokeWidth: 0.8,
+                      circleStrokeColor: colors.pointsMap.circleStroke,
+                    }}
+                  />
+                </MapboxGL.ShapeSource>
+
+                {userLocation && (
+                  <MapboxGL.ShapeSource
+                    id="userLocation"
+                    shape={{
+                      type: 'Feature',
+                      properties: {},
+                      geometry: {
+                        type: 'Point',
+                        coordinates: userLocation,
+                      },
+                    }}
+                  >
+                    <MapboxGL.CircleLayer
+                      id="userLocationPoint"
+                      style={{
+                        circleColor: '#007AFF',
+                        circleRadius: 8,
+                        circleStrokeWidth: 3,
+                        circleStrokeColor: '#FFFFFF',
+                      }}
+                    />
+                  </MapboxGL.ShapeSource>
+                )}
+              </>
+            )}
+          </MapboxGL.MapView>
         )}
-      </MapboxGL.MapView>
+      </View>
+
       <TreeDetailBottomSheet
         visible={detailVisible}
         onClose={() => { setDetailVisible(false); setTreeDetail(null); }}

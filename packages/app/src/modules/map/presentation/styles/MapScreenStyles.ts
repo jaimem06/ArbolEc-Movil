@@ -7,6 +7,9 @@ export const MapScreenStyles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background.primary,
   },
+  mapContainer: {
+    flex: 1,
+  },
   map: {
     flex: 1,
   },

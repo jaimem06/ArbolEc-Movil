@@ -1,5 +1,5 @@
 import React from 'react';
-import { NavigationContainer } from '@react-navigation/native';
+import { NavigationContainer, NavigatorScreenParams } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { StyleSheet, Pressable, Platform } from 'react-native';
@@ -14,9 +14,15 @@ import LoginScreen from '@modules/auth/presentation/screens/LoginScreen';
 import QRScannerScreen from '@modules/qr/presentation/screens/QRScannerScreen';
 import QRInfoScreen from '@modules/qr-infoTree/presentation/screens/QRInfoScreen';
 
+export type MainTabParamList = {
+  Map: { centerLat?: number; centerLng?: number; targetId?: string; targetCode?: string } | undefined;
+  Login: undefined;
+  QRScanner: undefined;
+};
+
 export type RootStackParamList = {
   Splash: undefined;
-  MainTabs: { screen?: keyof MainTabParamList } | undefined;
+  MainTabs: NavigatorScreenParams<MainTabParamList> | undefined;
   QRInfo: {
     treeData: {
       properties: {
@@ -43,12 +49,6 @@ export type RootStackParamList = {
       };
     };
   };
-};
-
-export type MainTabParamList = {
-  Map: undefined;
-  Login: undefined;
-  QRScanner: undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();

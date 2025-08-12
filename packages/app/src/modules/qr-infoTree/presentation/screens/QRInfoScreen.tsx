@@ -120,10 +120,18 @@ const QRInfoScreen: React.FC = () => {
     const lngRaw = (treeData as any).lng ?? (treeData.properties as any).lng;
     const lat = typeof latRaw === 'string' ? Number(latRaw) : latRaw;
     const lng = typeof lngRaw === 'string' ? Number(lngRaw) : lngRaw;
+
     if (!isNaN(lat) && !isNaN(lng)) {
-      navigation.navigate('MainTabs', { screen: 'Map' });
+      navigation.navigate('MainTabs', {
+        screen: 'Map',
+        params: { centerLat: lat, centerLng: lng },
+      });
     } else {
-      Alert.alert('Ubicación no disponible', 'No se encontró la ubicación geográfica de este árbol.');
+      // Fallback: pasa el id para centrar en el mapa al cargar
+      navigation.navigate('MainTabs', {
+        screen: 'Map',
+        params: { targetId: treeData.properties.id },
+      });
     }
   };
 
