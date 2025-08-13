@@ -97,7 +97,7 @@ interface TransformedTreeDetail {
  * Devuelve un arreglo de TreeLocation.
  */
 export async function fetchTrees(): Promise<TreeLocation[]> {
-  const response = await fetch(`${BASE_URL}/locations`);
+  const response = await fetch(`${BASE_URL}/feature/locations`);
 
   if (!response.ok) {
     throw new Error(`Error al obtener ubicaciones: ${response.statusText}`);
@@ -126,7 +126,7 @@ export async function fetchTrees(): Promise<TreeLocation[]> {
  */
 export async function fetchTreeDetailById(id: string): Promise<TransformedTreeDetail | null> {
   try {
-    const response = await fetch(`${BASE_URL}/${id}`);
+    const response = await fetch(`${BASE_URL}/feature/${id}`);
     if (!response.ok) {
       throw new Error(`Error al obtener detalle del árbol: ${response.statusText}`);
     }

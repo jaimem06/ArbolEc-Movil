@@ -1,10 +1,12 @@
 import React from 'react';
-import { View, TextInput, TouchableOpacity, Text, Image, ImageBackground } from 'react-native';
+import { View, TextInput, TouchableOpacity, Text, Image, ImageBackground, Alert } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '@navigation/AppNavigator';
 import { LoginScreenStyles as styles } from '@modules/auth/presentation/styles/LoginScreenStyles';
 import { MaterialIcons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { login } from '@modules/auth/data/authService';
 
 const logoApp = require('../../../../assets/logo-arbol-ec.png');
 const fondoLogin = require('../../../../assets/fondo_login.png');
@@ -15,11 +17,18 @@ export default function LoginScreen() {
   const [pass, setPass] = React.useState('');
   const [showPass, setShowPass] = React.useState(false);
 
-  const handleLogin = () => {
-    // Aquí iría tu lógica de autenticación
-    console.log('Usuario:', user);
-    console.log('Clave:', pass);
-    nav.replace('MainTabs');
+  const handleLogin = async () => {
+    try {
+      const res = await login({ email: user, password: pass });
+      const token = res?.token ?? res;
+      if (!token) throw new Error('Token no recibido');
+
+      await AsyncStorage.setItem('userToken', String(token));
+      Alert.alert('Login correcto', 'Has iniciado sesión exitosamente.');
+      nav.replace('MainTabs');
+    } catch (error: any) {
+      Alert.alert('Error de Login', error?.message ?? 'Email o contraseña incorrectos.');
+    }
   };
 
   const handleForgotPassword = () => {
