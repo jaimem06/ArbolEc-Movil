@@ -1,10 +1,5 @@
 import { BASE_URL } from '@env';
 
-interface LoginRequest {
-  email: string;
-  contrasena: string;
-}
-
 interface LoginResponse {
   auth: boolean;
   accountLogin: 'approved' | 'pending' | 'rejected';

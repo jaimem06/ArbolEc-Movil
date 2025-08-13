@@ -20,12 +20,14 @@ export default function LoginScreen() {
   const handleLogin = async () => {
     try {
       const res = await login({ email: user, password: pass });
-      const token = res?.token ?? res;
-      if (!token) throw new Error('Token no recibido');
 
-      await AsyncStorage.setItem('userToken', String(token));
+      if (res.error || !res.auth || res.accountLogin !== 'approved' || !res.token) {
+        throw new Error(res.message ?? 'Email o contraseña incorrectos.');
+      }
+
+      await AsyncStorage.setItem('userToken', res.token);
       Alert.alert('Login correcto', 'Has iniciado sesión exitosamente.');
-      nav.replace('MainTabs');
+      nav.replace('AppDrawer');
     } catch (error: any) {
       Alert.alert('Error de Login', error?.message ?? 'Email o contraseña incorrectos.');
     }

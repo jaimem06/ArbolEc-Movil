@@ -2,7 +2,7 @@ import React from 'react';
 import { NavigationContainer, NavigatorScreenParams } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { StyleSheet, Pressable, Platform } from 'react-native';
+import { StyleSheet, Pressable } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors } from '@styles/theme';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -13,6 +13,7 @@ import MapScreen from '@modules/map/presentation/screens/MapScreen';
 import LoginScreen from '@modules/auth/presentation/screens/LoginScreen';
 import QRScannerScreen from '@modules/qr/presentation/screens/QRScannerScreen';
 import QRInfoScreen from '@modules/qr-infoTree/presentation/screens/QRInfoScreen';
+import DrawerNavigator, { DrawerParamList } from '@navigation/DrawerNavigator';
 
 export type MainTabParamList = {
   Map: { centerLat?: number; centerLng?: number; targetId?: string; targetCode?: string } | undefined;
@@ -23,6 +24,7 @@ export type MainTabParamList = {
 export type RootStackParamList = {
   Splash: undefined;
   MainTabs: NavigatorScreenParams<MainTabParamList> | undefined;
+  AppDrawer: NavigatorScreenParams<DrawerParamList> | undefined;
   QRInfo: {
     treeData: {
       properties: {
@@ -153,6 +155,7 @@ export default function AppNavigator() {
       <Stack.Navigator screenOptions={{ headerShown: false }}>
         <Stack.Screen name="Splash" component={SplashScreen} />
         <Stack.Screen name="MainTabs" component={MainTabNavigator} />
+        <Stack.Screen name="AppDrawer" component={DrawerNavigator} />
         <Stack.Screen name="QRInfo" component={QRInfoScreen} />
       </Stack.Navigator>
     </NavigationContainer>
