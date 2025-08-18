@@ -8,4 +8,3 @@ module.exports = function(api) {
     babelrcRoots: ['.', 'packages/*'], // Para monorepo
   };
 };
-};

@@ -1,0 +1,40 @@
+export type Fitosanitario = {
+  raiz: string; fuste: string; corteza: string; ramas: string; hojas: string; cima: string; copa: string;
+};
+
+export type Riesgos = {
+  caida: string; construcciones: string; circulacion: string; redesAereas: string; danoRaices: string; otros: string;
+};
+
+export type RegisterTreeForm = {
+  // Paso 1 - Valores mostrados al usuario
+  familia: string; especie: string; nombreComun: string;
+  parroquia: string; tipoSitio: string; sitio: string; seccion: string; acronimo: string;
+  estadoActual: string; estadoRegistro: string;
+  colector: string; comentario: string;
+
+  // IDs internos para cascadas
+  familiaId?: number; especieId?: number; nombreComunId?: number; parroquiaId?: number;
+
+  // Paso 2
+  altitud: string; lat: string; lng: string;
+  circunferencia: string; diametro: string; alturaTotal: string;
+  alturaComercial: string; copaNS: string; copaEO: string;
+  follaje: string; madurez: string; floracion: string; fructificacion: string;
+  rectitud: string; espacioCrec: string;
+
+  // Paso 3
+  fitosanitario: Fitosanitario;
+  enfermedades: string; ubicEnfermedades: string;
+  plagas: string; ubicPlagas: string;
+  problemasFisicos: string;
+  riesgos: Riesgos;
+  acciones: string;
+};
+
+export type PickerState = { 
+  open: boolean; 
+  field?: string; 
+  options?: { label: string; value: any }[]; 
+  relatedFields?: string[]; // Campos que deben resetearse cuando este campo cambia
+};

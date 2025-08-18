@@ -1,9 +1,10 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, ScrollView } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors, spacing, globalTextStyles, borderRadius, shadows } from '@styles/theme';
 import { useScreenDimensions } from '../hooks/useScreenDimensions';
+const logoHorizontal = require('../../../../assets/logo-horiz.png');
 
 interface CustomDrawerProps {
   navigation: any;
@@ -153,7 +154,6 @@ export default function CustomDrawer({ navigation, isOpen, onClose, currentRoute
           paddingVertical: spacing.md,
           borderTopWidth: 1,
           borderTopColor: colors.primary.medium,
-          backgroundColor: colors.primary.medium,
         }}>
           <View style={{ 
             flexDirection: 'row', 
@@ -161,17 +161,14 @@ export default function CustomDrawer({ navigation, isOpen, onClose, currentRoute
             justifyContent: 'center',
             marginBottom: spacing.sm,
           }}>
-            <MaterialIcons name="eco" size={16} color={colors.primary.green} />
-            <Text style={[
-              globalTextStyles.caption, 
-              { 
-                marginLeft: spacing.sm, 
-                color: colors.text.secondary,
-                textAlign: 'center' 
-              }
-            ]}>
-              App Árboles v1.0
-            </Text>
+            <Image 
+              source={logoHorizontal} 
+              style={{
+                width: 100,
+                height: 20,
+                resizeMode: 'contain',
+              }}
+            />
           </View>
           <TouchableOpacity
             style={{
@@ -180,7 +177,7 @@ export default function CustomDrawer({ navigation, isOpen, onClose, currentRoute
               justifyContent: 'center',
               paddingVertical: spacing.sm,
               borderRadius: borderRadius.sm,
-              backgroundColor: colors.primary.dark,
+              backgroundColor: colors.primary.medium,
             }}
             onPress={() => {
               console.log('Cerrar sesión');

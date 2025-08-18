@@ -126,13 +126,16 @@ export default function RegisterTreeWizard({ navigation, onToggleDrawer }: any) 
   const [step, setStep] = useState(0);
   const total = 3;
 
-  // Estado del formulario (simplificado)
+  // Estado del formulario
   const [form, setForm] = useState<any>({
-    // Paso 1
+    // Paso 1 - Valores mostrados
     familia: '', especie: '', nombreComun: '',
     parroquia: '', sitio: '', seccion: '', acronimo: '',
     estadoActual: 'Vivo', estadoRegistro: 'No verificado',
     colector: '', comentario: '',
+
+    // IDs internos para cascadas
+    familiaId: undefined, especieId: undefined, nombreComunId: undefined, parroquiaId: undefined,
 
     // Paso 2
     altitud: '', lat: '', lng: '',
@@ -197,6 +200,11 @@ export default function RegisterTreeWizard({ navigation, onToggleDrawer }: any) 
     setF('lng', lng.toString());
     setSelectedLocation([lng, lat]);
     setMapVisible(false);
+  };
+
+  // Función para manejar selección de opciones
+  const handleSelectPress = (field: string, options: string[]) => {
+    setPicker({ open: true, field, options });
   };
 
   return (
