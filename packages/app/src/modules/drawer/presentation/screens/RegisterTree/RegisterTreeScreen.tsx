@@ -88,9 +88,9 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
       </ScrollView>
 
       {/* Footer fijo */}
-      <View style={{ position:'absolute', left:0, right:0, bottom:0, backgroundColor: '#00000066', padding: spacing.md }}>
+      <View style={{ position:'absolute', left:0, right:0, bottom:0, backgroundColor: '#00000066', padding: spacing.md}}>
         <View style={{ flexDirection:'row', gap: spacing.md }}>
-          <TouchableOpacity onPress={()=>{/* guardar draft */}} style={[globalComponentStyles.primaryButton, { flex:1, backgroundColor: colors.primary.light }]}>
+          <TouchableOpacity onPress={()=>{/* guardar draft */}} style={[globalComponentStyles.primaryButton, { flex:1, backgroundColor: colors.background.primary }]}>
             <Text style={globalComponentStyles.primaryButtonText}>Guardar borrador</Text>
           </TouchableOpacity>
           {step>0 && (

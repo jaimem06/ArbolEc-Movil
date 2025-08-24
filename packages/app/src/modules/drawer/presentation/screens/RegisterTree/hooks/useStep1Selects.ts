@@ -99,36 +99,31 @@ export function useStep1Selects(selected: {
     [sites]
   );
 
-  const sitesFiltered = useMemo(
-    () => getSitesByParishAndType(sites, selected.parishId, selected.siteType),
-    [sites, selected.parishId, selected.siteType]
-  );
-
   const siteOptions: Option[] = useMemo(() =>
     dedupe(
-      uniqueSiteNames(sitesFiltered)
+      uniqueSiteNames(sites)
         .filter(Boolean)
         .map(n => ({ label: String(n), value: String(n) }))
     ),
-    [sitesFiltered]
+    [sites]
   );
 
   const sectionOptions: Option[] = useMemo(() =>
     dedupe(
-      uniqueSectionsBySites(sitesFiltered)
+      uniqueSectionsBySites(sites)
         .filter(Boolean)
         .map(s => ({ label: String(s), value: String(s) }))
     ),
-    [sitesFiltered]
+    [sites]
   );
 
   const acronymOptions: Option[] = useMemo(() =>
     dedupe(
-      uniqueAcronymsBySites(sitesFiltered)
+      uniqueAcronymsBySites(sites)
         .filter(Boolean)
         .map(a => ({ label: String(a), value: String(a) }))
     ),
-    [sitesFiltered]
+    [sites]
   );
 
   return {

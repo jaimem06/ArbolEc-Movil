@@ -6,25 +6,7 @@ import { Text } from 'react-native';
 import { globalTextStyles } from '@styles/theme';
 
 export default function StepGeneral({ form, setPicker, setF }: any) {
-  const { 
-    loading, 
-    error, 
-    familyOptions, 
-    specieOptions, 
-    commonNameOptions,
-    parishOptions,
-    siteTypeOptions, 
-    siteOptions, 
-    sectionOptions, 
-    acronymOptions 
-  } = useStep1Selects({
-    familyId: form.familiaId,
-    specieId: form.especieId,
-    parishId: form.parroquiaId,
-    siteName: form.sitio,
-    siteType: form.tipoSitio
-  });
-
+  const { loading, error, familyOptions, specieOptions, commonNameOptions, parishOptions, siteTypeOptions, siteOptions, sectionOptions, acronymOptions } = useStep1Selects({ familyId: form.familiaId, specieId: form.especieId, parishId: form.parroquiaId, siteName: form.sitio, siteType: form.tipoSitio });
   if (loading) {
     return (
       <SectionCard title="Información general">
@@ -81,7 +63,10 @@ export default function StepGeneral({ form, setPicker, setF }: any) {
         onPress={() => setPicker({
           open: true, 
           field: 'nombreComun', 
-          options: commonNameOptions
+          options: [
+            ...commonNameOptions,
+            { label: '+ Agregar nuevo nombre común', value: '__ADD_NEW__' }
+          ]
         })}
       />
 
@@ -152,7 +137,10 @@ export default function StepGeneral({ form, setPicker, setF }: any) {
         onPress={() => setPicker({
           open: true, 
           field: 'acronimo', 
-          options: acronymOptions
+          options: [
+            ...acronymOptions,
+            { label: '+ Agregar nuevo acrónimo', value: '__ADD_NEW__' }
+          ]
         })}
       />
 
