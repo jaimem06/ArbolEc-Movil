@@ -19,7 +19,8 @@ module.exports = function (api) {
           '@styles': './src/styles',
           '@utils': './src/utils'
         }
-      }]
+      }],
+      'react-native-reanimated/plugin' // DEBE ser el último plugin
     ]
   };
 };

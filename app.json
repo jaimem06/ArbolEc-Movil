@@ -6,6 +6,7 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/logo-arbol-ec.png",
+    "sdkVersion": "53.0.0",
     "updates": {
       "fallbackToCacheTimeout": 0
     },
@@ -22,14 +23,18 @@
         "backgroundColor": "#FFFFFF"
       },
       "package": "com.j41m306.app",
-      "kotlinVersion": "1.8.22"
+      "kotlinVersion": "1.8.22",
+      "compileSdkVersion": 34,
+      "targetSdkVersion": 34,
+      "minSdkVersion": 23
     },
     "plugins": [
       [
         "@rnmapbox/maps",
         {
           "RNMapboxMapsVersion": "10.13.0",
-          "RNMapboxMapsDownloadToken": "sk.eyJ1IjoiajRpbWUwNiIsImEiOiJjbWJscjh1c3MwaHU4MmpxOWY4ZGFlOW1wIn0.-BMv9M8pQESjf-Ji2rLNLQ"
+          "RNMapboxMapsDownloadToken": "sk.eyJ1IjoiajRpbWUwNiIsImEiOiJjbWJscjh1c3MwaHU4MmpxOWY4ZGFlOW1wIn0.-BMv9M8pQESjf-Ji2rLNLQ",
+          "RNMapboxMapsImpl": "mapbox"
         }
       ]
     ],
