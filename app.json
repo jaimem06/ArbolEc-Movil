@@ -1,3 +1,42 @@
 {
-  "expo": {}
+  "expo": {
+    "name": "ArbolEc",
+    "owner": "j41m3-06",
+    "slug": "app",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/logo-arbol-ec.png",
+    "updates": {
+      "fallbackToCacheTimeout": 0
+    },
+    "assetBundlePatterns": [
+      "**/*"
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.j41m306.app"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#FFFFFF"
+      },
+      "package": "com.j41m306.app",
+      "kotlinVersion": "1.8.22"
+    },
+    "plugins": [
+      [
+        "@rnmapbox/maps",
+        {
+          "RNMapboxMapsVersion": "10.13.0",
+          "RNMapboxMapsDownloadToken": "sk.eyJ1IjoiajRpbWUwNiIsImEiOiJjbWJscjh1c3MwaHU4MmpxOWY4ZGFlOW1wIn0.-BMv9M8pQESjf-Ji2rLNLQ"
+        }
+      ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "2cc3b0d1-58ee-4fd5-bf91-06e24b82b35d"
+      }
+    }
+  }
 }

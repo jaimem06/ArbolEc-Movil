@@ -28,11 +28,13 @@
     },
     "types": [
       "react",
-      "react-native"
+      "react-native",
+      "@rnmapbox/maps"
     ]
   },
   "include": [
     "src",
-    "src/env.d.ts"
+    "src/env.d.ts",
+    "metro.config.js"
   ],
 }
