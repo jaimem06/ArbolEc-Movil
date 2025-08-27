@@ -9,16 +9,11 @@
       "distribution": "internal"
     },
     "preview": {
-      "ios": {
-        "build": {
-          "simulator": true
-        }
-      },
-      "android": {
-        "buildType": "apk"
-      }
+      "distribution": "internal"
     },
-    "production": {}
+    "production": {
+      "autoIncrement": true
+    }
   },
   "submit": {
     "production": {}

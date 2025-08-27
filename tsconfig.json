@@ -1,5 +1,4 @@
 {
-  "extends": "expo/tsconfig.base",
   "compilerOptions": {
     "strict": true,
     "baseUrl": "src",
@@ -24,7 +23,7 @@
       ],
       "@assets/*": [
         "./assets/*"
-      ],
+      ]
     },
     "types": [
       "react",
@@ -35,4 +34,5 @@
     "src",
     "src/env.d.ts"
   ],
+  "extends": "expo/tsconfig.base"
 }
