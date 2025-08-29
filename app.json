@@ -2,6 +2,7 @@
   "expo": {
     "owner": "j41m3-06",
     "version": "1.0.0",
+    "name": "ArbolEc",
     "orientation": "default",
     "icon": "./assets/logo-arbol-ec.png",
     "userInterfaceStyle": "light",
@@ -15,7 +16,7 @@
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./assets/adaptive-icon.png",
+        "foregroundImage": "./assets/logo-arbol-ec.png",
         "backgroundColor": "#ffffff"
       },
       "edgeToEdgeEnabled": true,

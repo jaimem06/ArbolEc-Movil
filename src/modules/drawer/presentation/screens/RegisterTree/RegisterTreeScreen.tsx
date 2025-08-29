@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { View, Text, TouchableOpacity, ScrollView } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, Alert } from 'react-native';
 import HeaderBar from './components/HeaderBar';
 import Stepper from './components/Stepper';
 import SelectModal from './components/SelectModal';
@@ -11,6 +11,7 @@ import { colors, spacing, globalComponentStyles } from '@styles/theme';
 import { RegisterTreeForm, PickerState } from './types';
 import { useNestedSetter } from './useNestedSetter';
 import * as Location from 'expo-location';
+import * as ImagePicker from 'expo-image-picker';
 
 export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) {
   const [step, setStep] = useState(0);
@@ -19,6 +20,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
   const [form, setForm] = useState<RegisterTreeForm>({
     familia:'', especie:'', nombreComun:'', parroquia:'', tipoSitio:'', sitio:'', seccion:'', acronimo:'',
     estadoActual:'Vivo', estadoRegistro:'No verificado', colector:'', comentario:'',
+    photoUri: undefined,
     // IDs internos para cascadas
     familiaId: undefined, especieId: undefined, nombreComunId: undefined, parroquiaId: undefined,
     altitud:'', lat:'', lng:'', circunferencia:'', diametro:'', alturaTotal:'',
@@ -60,6 +62,37 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
     setSelectedLocation([coords.longitude, coords.latitude]);
   };
 
+  const handleTakePhoto = async () => {
+    // Verificar si el módulo nativo está disponible
+    if (!ImagePicker.launchCameraAsync) {
+      Alert.alert(
+        'Error',
+        'El módulo de cámara no está disponible. Asegúrate de haber reconstruido tu app de desarrollo después de instalar expo-image-picker.'
+      );
+      return;
+    }
+
+    const { status } = await ImagePicker.requestCameraPermissionsAsync();
+    if (status !== 'granted') {
+      alert('Se necesita permiso para acceder a la cámara.');
+      return;
+    }
+
+    const result = await ImagePicker.launchCameraAsync({
+      allowsEditing: true,
+      aspect: [3, 4],
+      quality: 0.5,
+    });
+
+    if (!result.canceled && result.assets && result.assets.length > 0) {
+      setF('photoUri', result.assets[0].uri);
+    }
+  };
+
+  const handleDeletePhoto = () => {
+    setF('photoUri', undefined);
+  };
+
   // Tabs del paso 3
   const [tab, setTab] = useState(0);
 
@@ -69,7 +102,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
       <Stepper step={step} total={total} />
 
       <ScrollView contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingVertical: spacing.lg }}>
-        {step===0 && <StepGeneral form={form} setPicker={setPicker} setF={setF} />}
+        {step===0 && <StepGeneral form={form} setPicker={setPicker} setF={setF} onTakePhoto={handleTakePhoto} onDeletePhoto={handleDeletePhoto} />}
         {step===1 && (
           <StepLocation
             form={form}

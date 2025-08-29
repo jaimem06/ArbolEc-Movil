@@ -12,6 +12,7 @@ export type RegisterTreeForm = {
   parroquia: string; tipoSitio: string; sitio: string; seccion: string; acronimo: string;
   estadoActual: string; estadoRegistro: string;
   colector: string; comentario: string;
+  photoUri?: string;
 
   // IDs internos para cascadas
   familiaId?: number; especieId?: number; nombreComunId?: number; parroquiaId?: number;

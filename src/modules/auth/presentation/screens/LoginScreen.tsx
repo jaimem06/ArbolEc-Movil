@@ -20,11 +20,9 @@ export default function LoginScreen() {
   const handleLogin = async () => {
     try {
       const res = await login({ email: user, password: pass });
-
       if (res.error || !res.auth || res.accountLogin !== 'approved' || !res.token) {
         throw new Error(res.message ?? 'Email o contraseña incorrectos.');
       }
-
       await AsyncStorage.setItem('userToken', res.token);
       Alert.alert('Login correcto', 'Has iniciado sesión exitosamente.');
       nav.replace('AppDrawer');
@@ -33,66 +31,62 @@ export default function LoginScreen() {
     }
   };
 
-  const handleForgotPassword = () => {
-    console.log('Olvidó su contraseña');
-    // nav.navigate('ForgotPasswordScreen');
-  };
-
-  const handleRegister = () => {
-    console.log('Registrarse');
-    // nav.navigate('RegisterScreen');
-  };
-
   return (
-    <ImageBackground source={fondoLogin} style={styles.background} resizeMode="cover">
+    <ImageBackground source={fondoLogin} style={styles.background} resizeMode="cover" /* blurRadius={1} */>
       <View style={styles.container}>
-        <Image source={logoApp} style={styles.logo} />
-        <View style={{ height: 120 }} />
-        <View style={styles.inputContainer}>
-          <MaterialIcons name="person" size={16} color="#666" style={styles.inputIcon} />
-          <TextInput
-            style={styles.inputText}
-            placeholder="Usuario"
-            placeholderTextColor={styles.placeholderText.color}
-            value={user}
-            onChangeText={setUser}
-            autoCapitalize="none"
-            keyboardType="email-address"
-          />
+        {/* ✅ Logo sin recortes */}
+        <View style={styles.logoWrapper}>
+          <Image source={logoApp} style={styles.logo} resizeMode="contain" />
         </View>
-        <View style={styles.inputContainer}>
-          <MaterialIcons name="lock" size={16} color="#666" style={styles.inputIcon} />
-          <TextInput
-            style={styles.inputText}
-            placeholder="Clave"
-            placeholderTextColor={styles.placeholderText.color}
-            secureTextEntry={!showPass}
-            value={pass}
-            onChangeText={setPass}
-          />
-          <TouchableOpacity
-            onPress={() => setShowPass(!showPass)}
-            style={{ padding: 4 }}
-            accessibilityLabel={showPass ? "Ocultar contraseña" : "Mostrar contraseña"}
-          >
-            <MaterialIcons name={showPass ? "visibility-off" : "visibility"} size={18} color="#666"
+
+        {/* Tarjeta con inputs */}
+        <View>
+          <View style={styles.inputContainer}>
+            <MaterialIcons name="person" size={18} color="#666" style={styles.inputIcon} />
+            <TextInput
+              style={styles.inputText}
+              placeholder="Usuario"
+              placeholderTextColor={styles.placeholderText.color}
+              value={user}
+              onChangeText={setUser}
+              autoCapitalize="none"
+              keyboardType="email-address"
+              returnKeyType="next"
             />
+          </View>
+
+          <View style={styles.inputContainer}>
+            <MaterialIcons name="lock" size={18} color="#666" style={styles.inputIcon} />
+            <TextInput
+              style={styles.inputText}
+              placeholder="Clave"
+              placeholderTextColor={styles.placeholderText.color}
+              secureTextEntry={!showPass}
+              value={pass}
+              onChangeText={setPass}
+              returnKeyType="done"
+            />
+            <TouchableOpacity
+              onPress={() => setShowPass((v) => !v)}
+              style={{ padding: 6 }}
+              accessibilityLabel={showPass ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+            >
+              <MaterialIcons name={showPass ? 'visibility-off' : 'visibility'} size={18} color="#666" />
+            </TouchableOpacity>
+          </View>
+
+          <TouchableOpacity style={styles.buttonContainer} onPress={handleLogin} activeOpacity={0.85}>
+            <View style={styles.button}>
+              <Text style={styles.buttonText}>Iniciar Sesión</Text>
+            </View>
           </TouchableOpacity>
         </View>
-        <TouchableOpacity
-          style={styles.buttonContainer}
-          onPress={handleLogin}
-          activeOpacity={0.7}
-        >
-          <View style={styles.button}>
-            <Text style={styles.buttonText}>Iniciar Sesión</Text>
-          </View>
-        </TouchableOpacity>
+
         <View style={styles.linksRow}>
-          <TouchableOpacity style={styles.linkButtonLeft} onPress={handleForgotPassword}>
+          <TouchableOpacity style={styles.linkButtonLeft} onPress={() => {}}>
             <Text style={styles.linkTextLight}>¿Olvidó su contraseña?</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.linkButtonRight} onPress={handleRegister}>
+          <TouchableOpacity style={styles.linkButtonRight} onPress={() => {}}>
             <Text style={styles.linkTextLight}>Registrarse</Text>
           </TouchableOpacity>
         </View>
