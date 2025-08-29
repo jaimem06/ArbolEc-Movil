@@ -1,0 +1,12 @@
+[
+  { "id": 1, "name": "Fabaceae" },
+  { "id": 2, "name": "Myrtaceae" },
+  { "id": 3, "name": "Rosaceae" },
+  { "id": 4, "name": "Lauraceae" },
+  { "id": 5, "name": "Rubiaceae" },
+  { "id": 6, "name": "Moraceae" },
+  { "id": 7, "name": "Malvaceae" },
+  { "id": 8, "name": "Euphorbiaceae" },
+  { "id": 9, "name": "Anacardiaceae" },
+  { "id": 10, "name": "Arecaceae" }
+]
