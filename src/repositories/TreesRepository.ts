@@ -48,30 +48,8 @@ export class TreesRepository extends BaseRepository<Tree, TreeRow> {
     const db = getDatabase();
     
     try {
-      try {
-        const result = db.getFirstSync('SELECT * FROM trees WHERE code = ? AND deleted = 0', [code]);
-        return result ? this.rowToEntity(result as TreeRow) : null;
-      } catch (syncError) {
-        // Fallback for older API
-        return await new Promise<Tree | null>((resolve, reject) => {
-          db.transaction(
-            (tx) => {
-              tx.executeSql(
-                'SELECT * FROM trees WHERE code = ? AND deleted = 0',
-                [code],
-                (_, result) => {
-                  resolve(result.rows.length > 0 ? this.rowToEntity(result.rows.item(0)) : null);
-                },
-                (_, error) => {
-                  reject(error);
-                  return false;
-                }
-              );
-            },
-            (error) => reject(error)
-          );
-        });
-      }
+      const result = db.getFirstSync('SELECT * FROM trees WHERE code = ? AND deleted = 0', [code]);
+      return result ? this.rowToEntity(result as TreeRow) : null;
     } catch (error) {
       console.error('[TreesRepo] Failed to find by code:', error);
       return null;
@@ -109,39 +87,13 @@ export class TreesRepository extends BaseRepository<Tree, TreeRow> {
     `;
     
     try {
-      try {
-        const result = db.getAllSync(sql, [
-          southWest.lat,
-          northEast.lat,
-          southWest.lng,
-          northEast.lng
-        ]);
-        return (result as TreeRow[]).map(row => this.rowToEntity(row));
-      } catch (syncError) {
-        // Fallback for older API
-        return await new Promise<Tree[]>((resolve, reject) => {
-          db.transaction(
-            (tx) => {
-              tx.executeSql(
-                sql,
-                [southWest.lat, northEast.lat, southWest.lng, northEast.lng],
-                (_, result) => {
-                  const trees: Tree[] = [];
-                  for (let i = 0; i < result.rows.length; i++) {
-                    trees.push(this.rowToEntity(result.rows.item(i)));
-                  }
-                  resolve(trees);
-                },
-                (_, error) => {
-                  reject(error);
-                  return false;
-                }
-              );
-            },
-            (error) => reject(error)
-          );
-        });
-      }
+      const result = db.getAllSync(sql, [
+        southWest.lat,
+        northEast.lat,
+        southWest.lng,
+        northEast.lng
+      ]);
+      return (result as TreeRow[]).map(row => this.rowToEntity(row));
     } catch (error) {
       console.error('[TreesRepo] Failed to find in bounds:', error);
       return [];
@@ -170,37 +122,11 @@ export class TreesRepository extends BaseRepository<Tree, TreeRow> {
     const db = getDatabase();
     
     try {
-      try {
-        const result = db.getAllSync(
-          'SELECT * FROM trees WHERE code LIKE ? AND deleted = 0',
-          [`%${pattern}%`]
-        );
-        return (result as TreeRow[]).map(row => this.rowToEntity(row));
-      } catch (syncError) {
-        // Fallback for older API
-        return await new Promise<Tree[]>((resolve, reject) => {
-          db.transaction(
-            (tx) => {
-              tx.executeSql(
-                'SELECT * FROM trees WHERE code LIKE ? AND deleted = 0',
-                [`%${pattern}%`],
-                (_, result) => {
-                  const trees: Tree[] = [];
-                  for (let i = 0; i < result.rows.length; i++) {
-                    trees.push(this.rowToEntity(result.rows.item(i)));
-                  }
-                  resolve(trees);
-                },
-                (_, error) => {
-                  reject(error);
-                  return false;
-                }
-              );
-            },
-            (error) => reject(error)
-          );
-        });
-      }
+      const result = db.getAllSync(
+        'SELECT * FROM trees WHERE code LIKE ? AND deleted = 0',
+        [`%${pattern}%`]
+      );
+      return (result as TreeRow[]).map(row => this.rowToEntity(row));
     } catch (error) {
       console.error('[TreesRepo] Failed to search by code:', error);
       return [];

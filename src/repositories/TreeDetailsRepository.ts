@@ -70,37 +70,11 @@ export class TreeDetailsRepository extends BaseRepository<TreeDetail, TreeDetail
     const db = getDatabase();
     
     try {
-      try {
-        const result = db.getAllSync(
-          'SELECT * FROM tree_details WHERE species = ? AND deleted = 0',
-          [species]
-        );
-        return (result as TreeDetailRow[]).map(row => this.rowToEntity(row));
-      } catch (syncError) {
-        // Fallback for older API
-        return await new Promise<TreeDetail[]>((resolve, reject) => {
-          db.transaction(
-            (tx) => {
-              tx.executeSql(
-                'SELECT * FROM tree_details WHERE species = ? AND deleted = 0',
-                [species],
-                (_, result) => {
-                  const details: TreeDetail[] = [];
-                  for (let i = 0; i < result.rows.length; i++) {
-                    details.push(this.rowToEntity(result.rows.item(i)));
-                  }
-                  resolve(details);
-                },
-                (_, error) => {
-                  reject(error);
-                  return false;
-                }
-              );
-            },
-            (error) => reject(error)
-          );
-        });
-      }
+      const result = db.getAllSync(
+        'SELECT * FROM tree_details WHERE species = ? AND deleted = 0',
+        [species]
+      );
+      return (result as TreeDetailRow[]).map(row => this.rowToEntity(row));
     } catch (error) {
       console.error('[TreeDetailsRepo] Failed to find by species:', error);
       return [];
@@ -119,61 +93,22 @@ export class TreeDetailsRepository extends BaseRepository<TreeDetail, TreeDetail
     const db = getDatabase();
     
     try {
-      try {
-        const result = db.getFirstSync(`
-          SELECT 
-            MIN(height) as min,
-            MAX(height) as max,
-            AVG(height) as avg,
-            COUNT(height) as count
-          FROM tree_details 
-          WHERE deleted = 0 AND height IS NOT NULL
-        `);
-        
-        return result ? {
-          min: (result as any).min,
-          max: (result as any).max,
-          avg: (result as any).avg,
-          count: (result as any).count
-        } : { min: null, max: null, avg: null, count: 0 };
-      } catch (syncError) {
-        // Fallback for older API
-        return await new Promise<{
-          min: number | null;
-          max: number | null;
-          avg: number | null;
-          count: number;
-        }>((resolve, reject) => {
-          db.transaction(
-            (tx) => {
-              tx.executeSql(
-                `SELECT 
-                   MIN(height) as min,
-                   MAX(height) as max,
-                   AVG(height) as avg,
-                   COUNT(height) as count
-                 FROM tree_details 
-                 WHERE deleted = 0 AND height IS NOT NULL`,
-                [],
-                (_, result) => {
-                  const row = result.rows.item(0);
-                  resolve({
-                    min: row.min,
-                    max: row.max,
-                    avg: row.avg,
-                    count: row.count
-                  });
-                },
-                (_, error) => {
-                  reject(error);
-                  return false;
-                }
-              );
-            },
-            (error) => reject(error)
-          );
-        });
-      }
+      const result = db.getFirstSync(`
+        SELECT 
+          MIN(height) as min,
+          MAX(height) as max,
+          AVG(height) as avg,
+          COUNT(height) as count
+        FROM tree_details 
+        WHERE deleted = 0 AND height IS NOT NULL
+      `);
+      
+      return result ? {
+        min: (result as any).min,
+        max: (result as any).max,
+        avg: (result as any).avg,
+        count: (result as any).count
+      } : { min: null, max: null, avg: null, count: 0 };
     } catch (error) {
       console.error('[TreeDetailsRepo] Failed to get height stats:', error);
       return { min: null, max: null, avg: null, count: 0 };

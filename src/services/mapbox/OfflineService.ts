@@ -117,7 +117,10 @@ export class MapboxOfflineService {
       const options = {
         name: region.id,
         styleURL: region.styleURL,
-        bounds: region.bounds,
+        bounds: [
+          [region.bounds[0], region.bounds[1]], // [west, south]
+          [region.bounds[2], region.bounds[3]]  // [east, north]
+        ] as [[number, number], [number, number]],
         minZoom: region.minZoom,
         maxZoom: region.maxZoom,
         metadata: {

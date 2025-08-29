@@ -3,7 +3,7 @@ import { getDatabase, runTransaction } from '../db/db';
 /**
  * Base repository class with common CRUD operations (simplified for SDK 53+)
  */
-export abstract class BaseRepository<TEntity, TRow = any> {
+export abstract class BaseRepository<TEntity, TRow extends Record<string, any> = any> {
   protected tableName: string;
 
   constructor(tableName: string) {

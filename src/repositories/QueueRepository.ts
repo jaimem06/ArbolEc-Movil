@@ -2,7 +2,7 @@ import { getDatabase, runTransaction } from '../db/db';
 import type { MutationQueueItem, MutationQueueRow } from '../db/types';
 
 /**
- * Repository for managing mutation queue (offline operations)
+ * Repository for managing mutation queue (offline operations) - simplified for SDK 53+
  */
 export class QueueRepository {
   private tableName = 'mutation_queue';
@@ -34,33 +34,11 @@ export class QueueRepository {
     const payload = JSON.stringify(data);
     
     try {
-      try {
-        const result = db.runSync(
-          'INSERT INTO mutation_queue (entity, op, payload, createdAt, attempts) VALUES (?, ?, ?, ?, 0)',
-          [entity, operation, payload, now]
-        );
-        return result.lastInsertRowId as number;
-      } catch (syncError) {
-        // Fallback for older API
-        return await new Promise<number>((resolve, reject) => {
-          db.transaction(
-            (tx) => {
-              tx.executeSql(
-                'INSERT INTO mutation_queue (entity, op, payload, createdAt, attempts) VALUES (?, ?, ?, ?, 0)',
-                [entity, operation, payload, now],
-                (_, result) => {
-                  resolve(result.insertId!);
-                },
-                (_, error) => {
-                  reject(error);
-                  return false;
-                }
-              );
-            },
-            (error) => reject(error)
-          );
-        });
-      }
+      const result = db.runSync(
+        'INSERT INTO mutation_queue (entity, op, payload, createdAt, attempts) VALUES (?, ?, ?, ?, 0)',
+        [entity, operation, payload, now]
+      );
+      return result.lastInsertRowId as number;
     } catch (error) {
       console.error('[QueueRepo] Failed to enqueue operation:', error);
       throw error;
@@ -74,34 +52,8 @@ export class QueueRepository {
     const db = getDatabase();
     
     try {
-      try {
-        const result = db.getAllSync('SELECT * FROM mutation_queue ORDER BY createdAt ASC');
-        return (result as MutationQueueRow[]).map(row => this.rowToEntity(row));
-      } catch (syncError) {
-        // Fallback for older API
-        return await new Promise<MutationQueueItem[]>((resolve, reject) => {
-          db.transaction(
-            (tx) => {
-              tx.executeSql(
-                'SELECT * FROM mutation_queue ORDER BY createdAt ASC',
-                [],
-                (_, result) => {
-                  const items: MutationQueueItem[] = [];
-                  for (let i = 0; i < result.rows.length; i++) {
-                    items.push(this.rowToEntity(result.rows.item(i)));
-                  }
-                  resolve(items);
-                },
-                (_, error) => {
-                  reject(error);
-                  return false;
-                }
-              );
-            },
-            (error) => reject(error)
-          );
-        });
-      }
+      const result = db.getAllSync('SELECT * FROM mutation_queue ORDER BY createdAt ASC');
+      return (result as MutationQueueRow[]).map(row => this.rowToEntity(row));
     } catch (error) {
       console.error('[QueueRepo] Failed to get all pending:', error);
       return [];
@@ -115,37 +67,11 @@ export class QueueRepository {
     const db = getDatabase();
     
     try {
-      try {
-        const result = db.getAllSync(
-          'SELECT * FROM mutation_queue WHERE entity = ? ORDER BY createdAt ASC',
-          [entity]
-        );
-        return (result as MutationQueueRow[]).map(row => this.rowToEntity(row));
-      } catch (syncError) {
-        // Fallback for older API
-        return await new Promise<MutationQueueItem[]>((resolve, reject) => {
-          db.transaction(
-            (tx) => {
-              tx.executeSql(
-                'SELECT * FROM mutation_queue WHERE entity = ? ORDER BY createdAt ASC',
-                [entity],
-                (_, result) => {
-                  const items: MutationQueueItem[] = [];
-                  for (let i = 0; i < result.rows.length; i++) {
-                    items.push(this.rowToEntity(result.rows.item(i)));
-                  }
-                  resolve(items);
-                },
-                (_, error) => {
-                  reject(error);
-                  return false;
-                }
-              );
-            },
-            (error) => reject(error)
-          );
-        });
-      }
+      const result = db.getAllSync(
+        'SELECT * FROM mutation_queue WHERE entity = ? ORDER BY createdAt ASC',
+        [entity]
+      );
+      return (result as MutationQueueRow[]).map(row => this.rowToEntity(row));
     } catch (error) {
       console.error('[QueueRepo] Failed to get by entity:', error);
       return [];
@@ -159,27 +85,7 @@ export class QueueRepository {
     const db = getDatabase();
     
     try {
-      try {
-        db.runSync('DELETE FROM mutation_queue WHERE id = ?', [id]);
-      } catch (syncError) {
-        // Fallback for older API
-        await new Promise<void>((resolve, reject) => {
-          db.transaction(
-            (tx) => {
-              tx.executeSql(
-                'DELETE FROM mutation_queue WHERE id = ?',
-                [id],
-                () => resolve(),
-                (_, error) => {
-                  reject(error);
-                  return false;
-                }
-              );
-            },
-            (error) => reject(error)
-          );
-        });
-      }
+      db.runSync('DELETE FROM mutation_queue WHERE id = ?', [id]);
     } catch (error) {
       console.error('[QueueRepo] Failed to dequeue operation:', error);
       throw error;
@@ -193,27 +99,7 @@ export class QueueRepository {
     const db = getDatabase();
     
     try {
-      try {
-        db.runSync('UPDATE mutation_queue SET attempts = attempts + 1 WHERE id = ?', [id]);
-      } catch (syncError) {
-        // Fallback for older API
-        await new Promise<void>((resolve, reject) => {
-          db.transaction(
-            (tx) => {
-              tx.executeSql(
-                'UPDATE mutation_queue SET attempts = attempts + 1 WHERE id = ?',
-                [id],
-                () => resolve(),
-                (_, error) => {
-                  reject(error);
-                  return false;
-                }
-              );
-            },
-            (error) => reject(error)
-          );
-        });
-      }
+      db.runSync('UPDATE mutation_queue SET attempts = attempts + 1 WHERE id = ?', [id]);
     } catch (error) {
       console.error('[QueueRepo] Failed to increment attempts:', error);
       throw error;
@@ -227,37 +113,11 @@ export class QueueRepository {
     const db = getDatabase();
     
     try {
-      try {
-        const result = db.getAllSync(
-          'SELECT * FROM mutation_queue WHERE attempts < ? ORDER BY createdAt ASC',
-          [maxAttempts]
-        );
-        return (result as MutationQueueRow[]).map(row => this.rowToEntity(row));
-      } catch (syncError) {
-        // Fallback for older API
-        return await new Promise<MutationQueueItem[]>((resolve, reject) => {
-          db.transaction(
-            (tx) => {
-              tx.executeSql(
-                'SELECT * FROM mutation_queue WHERE attempts < ? ORDER BY createdAt ASC',
-                [maxAttempts],
-                (_, result) => {
-                  const items: MutationQueueItem[] = [];
-                  for (let i = 0; i < result.rows.length; i++) {
-                    items.push(this.rowToEntity(result.rows.item(i)));
-                  }
-                  resolve(items);
-                },
-                (_, error) => {
-                  reject(error);
-                  return false;
-                }
-              );
-            },
-            (error) => reject(error)
-          );
-        });
-      }
+      const result = db.getAllSync(
+        'SELECT * FROM mutation_queue WHERE attempts < ? ORDER BY createdAt ASC',
+        [maxAttempts]
+      );
+      return (result as MutationQueueRow[]).map(row => this.rowToEntity(row));
     } catch (error) {
       console.error('[QueueRepo] Failed to get retryable:', error);
       return [];
@@ -271,37 +131,11 @@ export class QueueRepository {
     const db = getDatabase();
     
     try {
-      try {
-        const result = db.getAllSync(
-          'SELECT * FROM mutation_queue WHERE attempts >= ? ORDER BY createdAt ASC',
-          [maxAttempts]
-        );
-        return (result as MutationQueueRow[]).map(row => this.rowToEntity(row));
-      } catch (syncError) {
-        // Fallback for older API
-        return await new Promise<MutationQueueItem[]>((resolve, reject) => {
-          db.transaction(
-            (tx) => {
-              tx.executeSql(
-                'SELECT * FROM mutation_queue WHERE attempts >= ? ORDER BY createdAt ASC',
-                [maxAttempts],
-                (_, result) => {
-                  const items: MutationQueueItem[] = [];
-                  for (let i = 0; i < result.rows.length; i++) {
-                    items.push(this.rowToEntity(result.rows.item(i)));
-                  }
-                  resolve(items);
-                },
-                (_, error) => {
-                  reject(error);
-                  return false;
-                }
-              );
-            },
-            (error) => reject(error)
-          );
-        });
-      }
+      const result = db.getAllSync(
+        'SELECT * FROM mutation_queue WHERE attempts >= ? ORDER BY createdAt ASC',
+        [maxAttempts]
+      );
+      return (result as MutationQueueRow[]).map(row => this.rowToEntity(row));
     } catch (error) {
       console.error('[QueueRepo] Failed to get failed:', error);
       return [];
@@ -315,27 +149,7 @@ export class QueueRepository {
     const db = getDatabase();
     
     try {
-      try {
-        db.runSync('DELETE FROM mutation_queue');
-      } catch (syncError) {
-        // Fallback for older API
-        await new Promise<void>((resolve, reject) => {
-          db.transaction(
-            (tx) => {
-              tx.executeSql(
-                'DELETE FROM mutation_queue',
-                [],
-                () => resolve(),
-                (_, error) => {
-                  reject(error);
-                  return false;
-                }
-              );
-            },
-            (error) => reject(error)
-          );
-        });
-      }
+      db.runSync('DELETE FROM mutation_queue');
     } catch (error) {
       console.error('[QueueRepo] Failed to clear queue:', error);
       throw error;
@@ -349,30 +163,8 @@ export class QueueRepository {
     const db = getDatabase();
     
     try {
-      try {
-        const result = db.getFirstSync('SELECT COUNT(*) as count FROM mutation_queue');
-        return result ? (result as any).count : 0;
-      } catch (syncError) {
-        // Fallback for older API
-        return await new Promise<number>((resolve, reject) => {
-          db.transaction(
-            (tx) => {
-              tx.executeSql(
-                'SELECT COUNT(*) as count FROM mutation_queue',
-                [],
-                (_, result) => {
-                  resolve(result.rows.item(0).count);
-                },
-                (_, error) => {
-                  reject(error);
-                  return false;
-                }
-              );
-            },
-            (error) => reject(error)
-          );
-        });
-      }
+      const result = db.getFirstSync('SELECT COUNT(*) as count FROM mutation_queue');
+      return result ? (result as any).count : 0;
     } catch (error) {
       console.error('[QueueRepo] Failed to count:', error);
       return 0;

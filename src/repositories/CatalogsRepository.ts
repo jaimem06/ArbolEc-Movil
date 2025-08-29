@@ -22,43 +22,11 @@ export class CatalogsRepository {
     const db = getDatabase();
     
     try {
-      try {
-        const result = db.getFirstSync('SELECT * FROM catalogs WHERE key = ?', [key]);
-        if (!result) return null;
-        
-        const catalog = result as CatalogRow;
-        return JSON.parse(catalog.payload);
-      } catch (syncError) {
-        // Fallback for older API
-        return await new Promise<T | null>((resolve, reject) => {
-          db.transaction(
-            (tx) => {
-              tx.executeSql(
-                'SELECT * FROM catalogs WHERE key = ?',
-                [key],
-                (_, result) => {
-                  if (result.rows.length === 0) {
-                    resolve(null);
-                  } else {
-                    try {
-                      const catalog = result.rows.item(0);
-                      resolve(JSON.parse(catalog.payload));
-                    } catch (parseError) {
-                      console.error('[CatalogRepo] Failed to parse JSON:', parseError);
-                      resolve(null);
-                    }
-                  }
-                },
-                (_, error) => {
-                  reject(error);
-                  return false;
-                }
-              );
-            },
-            (error) => reject(error)
-          );
-        });
-      }
+      const result = db.getFirstSync('SELECT * FROM catalogs WHERE key = ?', [key]);
+      if (!result) return null;
+      
+      const catalog = result as CatalogRow;
+      return JSON.parse(catalog.payload);
     } catch (error) {
       console.error(`[CatalogRepo] Failed to get catalog ${key}:`, error);
       return null;
@@ -74,30 +42,10 @@ export class CatalogsRepository {
     const payload = JSON.stringify(data);
     
     try {
-      try {
-        db.runSync(
-          'INSERT OR REPLACE INTO catalogs (key, payload, updatedAt) VALUES (?, ?, ?)',
-          [key, payload, now]
-        );
-      } catch (syncError) {
-        // Fallback for older API
-        await new Promise<void>((resolve, reject) => {
-          db.transaction(
-            (tx) => {
-              tx.executeSql(
-                'INSERT OR REPLACE INTO catalogs (key, payload, updatedAt) VALUES (?, ?, ?)',
-                [key, payload, now],
-                () => resolve(),
-                (_, error) => {
-                  reject(error);
-                  return false;
-                }
-              );
-            },
-            (error) => reject(error)
-          );
-        });
-      }
+      db.runSync(
+        'INSERT OR REPLACE INTO catalogs (key, payload, updatedAt) VALUES (?, ?, ?)',
+        [key, payload, now]
+      );
     } catch (error) {
       console.error(`[CatalogRepo] Failed to set catalog ${key}:`, error);
       throw error;
@@ -114,52 +62,21 @@ export class CatalogsRepository {
     const placeholders = keys.map(() => '?').join(', ');
     
     try {
-      try {
-        const result = db.getAllSync(
-          `SELECT * FROM catalogs WHERE key IN (${placeholders})`,
-          keys
-        );
-        
-        const catalogs: Record<string, T> = {};
-        (result as CatalogRow[]).forEach(row => {
-          try {
-            catalogs[row.key] = JSON.parse(row.payload);
-          } catch (parseError) {
-            console.error(`[CatalogRepo] Failed to parse ${row.key}:`, parseError);
-          }
-        });
-        
-        return catalogs;
-      } catch (syncError) {
-        // Fallback for older API
-        return await new Promise<Record<string, T>>((resolve, reject) => {
-          db.transaction(
-            (tx) => {
-              tx.executeSql(
-                `SELECT * FROM catalogs WHERE key IN (${placeholders})`,
-                keys,
-                (_, result) => {
-                  const catalogs: Record<string, T> = {};
-                  for (let i = 0; i < result.rows.length; i++) {
-                    const row = result.rows.item(i);
-                    try {
-                      catalogs[row.key] = JSON.parse(row.payload);
-                    } catch (parseError) {
-                      console.error(`[CatalogRepo] Failed to parse ${row.key}:`, parseError);
-                    }
-                  }
-                  resolve(catalogs);
-                },
-                (_, error) => {
-                  reject(error);
-                  return false;
-                }
-              );
-            },
-            (error) => reject(error)
-          );
-        });
-      }
+      const result = db.getAllSync(
+        `SELECT * FROM catalogs WHERE key IN (${placeholders})`,
+        keys
+      );
+      
+      const catalogs: Record<string, T> = {};
+      (result as CatalogRow[]).forEach(row => {
+        try {
+          catalogs[row.key] = JSON.parse(row.payload);
+        } catch (parseError) {
+          console.error(`[CatalogRepo] Failed to parse ${row.key}:`, parseError);
+        }
+      });
+      
+      return catalogs;
     } catch (error) {
       console.error('[CatalogRepo] Failed to get many catalogs:', error);
       return {};
@@ -174,12 +91,13 @@ export class CatalogsRepository {
     if (entries.length === 0) return;
     
     const now = Date.now();
+    const db = getDatabase();
     
     try {
-      await runTransaction((tx) => {
+      await runTransaction((database) => {
         for (const [key, value] of entries) {
           const payload = JSON.stringify(value);
-          tx.executeSql(
+          database.runSync(
             'INSERT OR REPLACE INTO catalogs (key, payload, updatedAt) VALUES (?, ?, ?)',
             [key, payload, now]
           );
@@ -198,43 +116,12 @@ export class CatalogsRepository {
     const db = getDatabase();
     
     try {
-      try {
-        const result = db.getAllSync('SELECT * FROM catalogs WHERE updatedAt > ?', [timestamp]);
-        return (result as CatalogRow[]).map(row => ({
-          key: row.key,
-          payload: row.payload,
-          updatedAt: row.updatedAt
-        }));
-      } catch (syncError) {
-        // Fallback for older API
-        return await new Promise<Catalog[]>((resolve, reject) => {
-          db.transaction(
-            (tx) => {
-              tx.executeSql(
-                'SELECT * FROM catalogs WHERE updatedAt > ?',
-                [timestamp],
-                (_, result) => {
-                  const catalogs: Catalog[] = [];
-                  for (let i = 0; i < result.rows.length; i++) {
-                    const row = result.rows.item(i);
-                    catalogs.push({
-                      key: row.key,
-                      payload: row.payload,
-                      updatedAt: row.updatedAt
-                    });
-                  }
-                  resolve(catalogs);
-                },
-                (_, error) => {
-                  reject(error);
-                  return false;
-                }
-              );
-            },
-            (error) => reject(error)
-          );
-        });
-      }
+      const result = db.getAllSync('SELECT * FROM catalogs WHERE updatedAt > ?', [timestamp]);
+      return (result as CatalogRow[]).map(row => ({
+        key: row.key,
+        payload: row.payload,
+        updatedAt: row.updatedAt
+      }));
     } catch (error) {
       console.error('[CatalogRepo] Failed to get updated since:', error);
       return [];
@@ -248,27 +135,7 @@ export class CatalogsRepository {
     const db = getDatabase();
     
     try {
-      try {
-        db.runSync('DELETE FROM catalogs WHERE key = ?', [key]);
-      } catch (syncError) {
-        // Fallback for older API
-        await new Promise<void>((resolve, reject) => {
-          db.transaction(
-            (tx) => {
-              tx.executeSql(
-                'DELETE FROM catalogs WHERE key = ?',
-                [key],
-                () => resolve(),
-                (_, error) => {
-                  reject(error);
-                  return false;
-                }
-              );
-            },
-            (error) => reject(error)
-          );
-        });
-      }
+      db.runSync('DELETE FROM catalogs WHERE key = ?', [key]);
     } catch (error) {
       console.error(`[CatalogRepo] Failed to delete catalog ${key}:`, error);
       throw error;
@@ -282,27 +149,7 @@ export class CatalogsRepository {
     const db = getDatabase();
     
     try {
-      try {
-        db.runSync('DELETE FROM catalogs');
-      } catch (syncError) {
-        // Fallback for older API
-        await new Promise<void>((resolve, reject) => {
-          db.transaction(
-            (tx) => {
-              tx.executeSql(
-                'DELETE FROM catalogs',
-                [],
-                () => resolve(),
-                (_, error) => {
-                  reject(error);
-                  return false;
-                }
-              );
-            },
-            (error) => reject(error)
-          );
-        });
-      }
+      db.runSync('DELETE FROM catalogs');
     } catch (error) {
       console.error('[CatalogRepo] Failed to clear catalogs:', error);
       throw error;
