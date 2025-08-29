@@ -44,7 +44,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
   const [selectedLocation, setSelectedLocation] = useState<[number, number] | null>(null);
   const [mapVisible, setMapVisible] = useState(false);
 
-  const confirmMapLocation = () => {
+  const confirmMapLocation = (): void => {
     // usa coords existentes o valores manuales
     const lat = selectedLocation ? selectedLocation[1] : parseFloat(form.lat) || -0.2298;
     const lng = selectedLocation ? selectedLocation[0] : parseFloat(form.lng) || -78.5249;
