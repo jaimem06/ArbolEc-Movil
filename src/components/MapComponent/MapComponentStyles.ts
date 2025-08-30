@@ -14,6 +14,12 @@ export const MapComponentStyles = StyleSheet.create({
   map: {
     flex: 1,
   },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: colors.background.primary,
+  },
   loaderOverlay: {
     position: 'absolute',
     top: 0,
@@ -24,6 +30,22 @@ export const MapComponentStyles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     zIndex: 1000,
+  },
+  offlineIndicator: {
+    position: 'absolute',
+    top: spacing.lg,
+    left: spacing.lg,
+    right: spacing.lg,
+    backgroundColor: colors.status.warning,
+    padding: spacing.md,
+    borderRadius: spacing.sm,
+    zIndex: 1000,
+  },
+  offlineText: {
+    ...globalTextStyles.caption,
+    color: colors.text.white,
+    textAlign: 'center',
+    fontWeight: '600',
   },
   errorContainer: {
     position: 'absolute',
@@ -43,8 +65,29 @@ export const MapComponentStyles = StyleSheet.create({
   },
   loadingText: {
     ...globalTextStyles.bodyMedium,
-    color: colors.text.white,
+    color: colors.text.primary,
     marginTop: spacing.md,
     textAlign: 'center',
+  },
+  userLocationMarker: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#007AFF',
+    borderWidth: 3,
+    borderColor: colors.text.white,
+  },
+  countIndicator: {
+    position: 'absolute',
+    bottom: spacing.lg,
+    right: spacing.lg,
+    backgroundColor: 'rgba(0, 0, 0, 0.7)',
+    padding: spacing.md,
+    borderRadius: spacing.sm,
+  },
+  countText: {
+    ...globalTextStyles.caption,
+    color: colors.text.white,
+    fontWeight: '600',
   },
 });

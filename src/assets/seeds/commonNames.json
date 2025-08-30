@@ -1,0 +1,12 @@
+[
+  { "id": 1, "name": "Eucalipto", "specieId": 1 },
+  { "id": 2, "name": "Aliso", "specieId": 2 },
+  { "id": 3, "name": "Pino", "specieId": 3 },
+  { "id": 4, "name": "Guarumo", "specieId": 4 },
+  { "id": 5, "name": "Guaba", "specieId": 5 },
+  { "id": 6, "name": "Aguacate", "specieId": 6 },
+  { "id": 7, "name": "Laurel", "specieId": 7 },
+  { "id": 8, "name": "Caucho", "specieId": 8 },
+  { "id": 9, "name": "Mango", "specieId": 9 },
+  { "id": 10, "name": "Coco", "specieId": 10 }
+]

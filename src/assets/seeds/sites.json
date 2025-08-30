@@ -1,0 +1,7 @@
+[
+  { "id": 1, "name": "Parque Central", "type": "Parque", "acronym": "PC", "section": "Norte", "parishId": 1 },
+  { "id": 2, "name": "Campus Universidad", "type": "Universidad", "acronym": "CU", "section": "Sur", "parishId": 1 },
+  { "id": 3, "name": "Área Verde Municipal", "type": "Municipal", "acronym": "AVM", "section": "Este", "parishId": 2 },
+  { "id": 4, "name": "Reserva Natural", "type": "Reserva", "acronym": "RN", "section": "Oeste", "parishId": 3 },
+  { "id": 5, "name": "Jardín Botánico", "type": "Jardín", "acronym": "JB", "section": "Centro", "parishId": 1 }
+]

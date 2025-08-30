@@ -1,0 +1,12 @@
+[
+  { "id": 1, "name": "Quito" },
+  { "id": 2, "name": "Guayaquil" },
+  { "id": 3, "name": "Cuenca" },
+  { "id": 4, "name": "Ambato" },
+  { "id": 5, "name": "Manta" },
+  { "id": 6, "name": "Portoviejo" },
+  { "id": 7, "name": "Machala" },
+  { "id": 8, "name": "Loja" },
+  { "id": 9, "name": "Riobamba" },
+  { "id": 10, "name": "Esmeraldas" }
+]

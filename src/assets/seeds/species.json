@@ -1,0 +1,12 @@
+[
+  { "id": 1, "scientificName": "Eucalyptus globulus", "familyId": 2 },
+  { "id": 2, "scientificName": "Alnus acuminata", "familyId": 1 },
+  { "id": 3, "scientificName": "Pinus radiata", "familyId": 3 },
+  { "id": 4, "scientificName": "Cecropia peltata", "familyId": 6 },
+  { "id": 5, "scientificName": "Inga spectabilis", "familyId": 1 },
+  { "id": 6, "scientificName": "Persea americana", "familyId": 4 },
+  { "id": 7, "scientificName": "Cordia alliodora", "familyId": 5 },
+  { "id": 8, "scientificName": "Ficus benjamina", "familyId": 6 },
+  { "id": 9, "scientificName": "Mangifera indica", "familyId": 9 },
+  { "id": 10, "scientificName": "Cocos nucifera", "familyId": 10 }
+]
