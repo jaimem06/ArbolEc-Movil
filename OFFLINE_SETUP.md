@@ -392,22 +392,22 @@ Server should include `updatedAt` timestamps and soft delete support:
                   │
 ┌─────────────────▼───────────────────────────────┐
 │               Repository Layer                  │
-│  TreesRepo, CatalogsRepo, QueueRepo            │
+│  TreesRepo, CatalogsRepo, QueueRepo             │
 └─────────────────┬───────────────────────────────┘
                   │
 ┌─────────────────▼───────────────────────────────┐
 │              Database Layer                     │
-│  SQLite with migrations, transactions          │
+│  SQLite with migrations, transactions           │
 └─────────────────┬───────────────────────────────┘
                   │
 ┌─────────────────▼───────────────────────────────┐
 │               Sync Layer                        │
-│  Delta sync, conflict resolution, queue        │
+│  Delta sync, conflict resolution, queue         │
 └─────────────────┬───────────────────────────────┘
                   │
 ┌─────────────────▼───────────────────────────────┐
 │               Network Layer                     │
-│  API client, secure auth, background sync      │
+│  API client, secure auth, background sync       │
 └─────────────────────────────────────────────────┘
 ```
 
