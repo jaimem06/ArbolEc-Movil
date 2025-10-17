@@ -9,6 +9,7 @@ export const colors = {
     green: '#A0E67E',     // Verde principal
     medium: '#304D63',    // Azul medio para elementos secundarios
     light: '#2C495F',     // Azul claro para bordes y divisores
+    white: '#FFFFFF',     // Blanco puro
   },
 
   pointsMap: {
@@ -324,7 +325,15 @@ export const globalComponentStyles = StyleSheet.create({
     marginBottom: spacing.md,
     ...shadows.md,
   },
-  
+
+  cardlight: {
+    backgroundColor: colors.primary.white,
+    borderRadius: borderRadius.lg,
+    padding: spacing.lg,
+    marginBottom: spacing.md,
+    ...shadows.md,
+  },
+
   // Estilos de modal/overlay
   overlay: {
     flex: 1,

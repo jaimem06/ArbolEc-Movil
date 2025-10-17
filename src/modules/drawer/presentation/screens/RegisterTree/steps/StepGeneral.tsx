@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, Image, TouchableOpacity } from 'react-native';
+import { View, Text, Image, TouchableOpacity, ScrollView } from 'react-native';
 import SectionCard from '../components/SectionCard';
 import { Row, Col, Label, Input, Select } from '../components/FormPrimitives';
 import { useStep1Selects } from '../hooks/useStep1Selects';
@@ -10,20 +10,21 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onDele
   const { loading, error, familyOptions, specieOptions, commonNameOptions, parishOptions, siteTypeOptions, siteOptions, sectionOptions, acronymOptions } = useStep1Selects({ familyId: form.familiaId, specieId: form.especieId, parishId: form.parroquiaId, siteName: form.sitio, siteType: form.tipoSitio });
   
   const renderPhotoSection = () => (
-    <SectionCard title="Fotografía del árbol">
-      {form.photoUri ? (
-        <View style={{ alignItems: 'center', position: 'relative' }}>
-          <Image source={{ uri: form.photoUri }} style={{ width: '100%', height: 300, borderRadius: spacing.sm, backgroundColor: colors.background.dark }} />
-          <TouchableOpacity onPress={onDeletePhoto} style={{ position: 'absolute', top: spacing.sm, right: spacing.sm, backgroundColor: 'rgba(0,0,0,0.6)', borderRadius: 20, padding: spacing.xs }}>
-            <Ionicons name="close" size={24} color="white" />
-          </TouchableOpacity>
-        </View>
-      ) : (
-        <TouchableOpacity onPress={onTakePhoto} style={{ borderWidth: 1, borderStyle: 'dashed', borderColor: colors.background.dark, borderRadius: spacing.sm, padding: spacing.lg, alignItems: 'center', justifyContent: 'center', height: 150 }}>
+    <SectionCard title="Fotografías del árbol">
+      <ScrollView horizontal contentContainerStyle={{ gap: spacing.md, alignItems: 'center' }}>
+        {(form.photoUris || []).map((uri: string) => (
+          <View key={uri} style={{ position: 'relative' }}>
+            <Image source={{ uri }} style={{ width: 100, height: 100, borderRadius: spacing.sm, backgroundColor: colors.background.dark }} />
+            <TouchableOpacity onPress={() => onDeletePhoto(uri)} style={{ position: 'absolute', top: spacing.xs, right: spacing.xs, backgroundColor: 'rgba(0,0,0,0.6)', borderRadius: 20, padding: spacing.xs }}>
+              <Ionicons name="close" size={18} color="white" />
+            </TouchableOpacity>
+          </View>
+        ))}
+        <TouchableOpacity onPress={onTakePhoto} style={{ width: 100, height: 100, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.background.input, borderRadius: spacing.sm, alignItems: 'center', justifyContent: 'center' }}>
           <Ionicons name="camera" size={32} color={colors.text.secondary} />
-          <Text style={[globalTextStyles.bodyMedium, { color: colors.text.secondary, marginTop: spacing.sm }]}>Tomar foto</Text>
+          <Text style={[globalTextStyles.bodySmall, { color: colors.text.secondary, marginTop: spacing.xs }]}>Añadir foto</Text>
         </TouchableOpacity>
-      )}
+      </ScrollView>
     </SectionCard>
   );
 

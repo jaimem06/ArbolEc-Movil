@@ -20,7 +20,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
   const [form, setForm] = useState<RegisterTreeForm>({
     familia:'', especie:'', nombreComun:'', parroquia:'', tipoSitio:'', sitio:'', seccion:'', acronimo:'',
     estadoActual:'Vivo', estadoRegistro:'No verificado', colector:'', comentario:'',
-    photoUri: undefined,
+    photoUris: [],
     // IDs internos para cascadas
     familiaId: undefined, especieId: undefined, nombreComunId: undefined, parroquiaId: undefined,
     altitud:'', lat:'', lng:'', circunferencia:'', diametro:'', alturaTotal:'',
@@ -85,12 +85,12 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
     });
 
     if (!result.canceled && result.assets && result.assets.length > 0) {
-      setF('photoUri', result.assets[0].uri);
+      setForm(prev => ({ ...prev, photoUris: [...(prev.photoUris || []), result.assets[0].uri] }));
     }
   };
 
-  const handleDeletePhoto = () => {
-    setF('photoUri', undefined);
+  const handleDeletePhoto = (uri: string) => {
+    setForm(prev => ({ ...prev, photoUris: (prev.photoUris || []).filter(item => item !== uri) }));
   };
 
   // Tabs del paso 3
