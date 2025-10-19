@@ -4,8 +4,10 @@ import HeaderBar from './components/HeaderBar';
 import Stepper from './components/Stepper';
 import SelectModal from './components/SelectModal';
 import MapModal from './components/MapModal';
+import FooterActions from './components/FooterActions';
 import StepGeneral from './steps/StepGeneral';
 import StepLocation from './steps/StepLocation';
+import StepAdvanceMeasurement from './steps/StepAdvanceMeasurement';
 import StepHealthRisks from './steps/StepHealthRisks';
 import { colors, spacing, globalComponentStyles } from '@styles/theme';
 import { RegisterTreeForm, PickerState } from './types';
@@ -15,30 +17,30 @@ import * as ImagePicker from 'expo-image-picker';
 
 export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) {
   const [step, setStep] = useState(0);
-  const total = 3;
+  const total = 4;
 
   const [form, setForm] = useState<RegisterTreeForm>({
-    familia:'', especie:'', nombreComun:'', parroquia:'', tipoSitio:'', sitio:'', seccion:'', acronimo:'',
-    estadoActual:'Vivo', estadoRegistro:'No verificado', colector:'', comentario:'',
+    familia: '', especie: '', nombreComun: '', parroquia: '', tipoSitio: '', sitio: '', seccion: '', acronimo: '',
+    estadoActual: 'Vivo', estadoRegistro: 'No verificado', colector: '', comentario: '',
     photoUris: [],
     // IDs internos para cascadas
     familiaId: undefined, especieId: undefined, nombreComunId: undefined, parroquiaId: undefined,
-    altitud:'', lat:'', lng:'', circunferencia:'', diametro:'', alturaTotal:'',
-    alturaComercial:'', copaNS:'', copaEO:'', follaje:'', madurez:'', floracion:'', fructificacion:'',
-    rectitud:'', espacioCrec:'',
-    fitosanitario:{ raiz:'', fuste:'', corteza:'', ramas:'', hojas:'', cima:'', copa:'' },
-    enfermedades:'', ubicEnfermedades:'', plagas:'', ubicPlagas:'', problemasFisicos:'',
-    riesgos:{ caida:'', construcciones:'', circulacion:'', redesAereas:'', danoRaices:'', otros:'' },
-    acciones:'',
+    altitud: '', lat: '', lng: '', circunferencia: '', diametro: '', alturaTotal: '',
+    alturaComercial: '', copaNS: '', copaEO: '', follaje: '', madurez: '', floracion: '', fructificacion: '',
+    rectitud: '', espacioCrec: '',
+    fitosanitario: { raiz: '', fuste: '', corteza: '', ramas: '', hojas: '', cima: '', copa: '' },
+    tipoEnfermedad: '', enfermedades: '', ubicEnfermedades: '', plagas: '', ubicPlagas: '', problemasFisicos: '',
+    riesgos: { caida: '', construcciones: '', circulacion: '', redesAereas: '', danoRaices: '', otros: '' },
+    acciones: '',
   });
 
   const setF = useNestedSetter(setForm);
 
-  const next = () => setStep(s => Math.min(s+1, total-1));
-  const prev = () => setStep(s => Math.max(s-1, 0));
+  const next = () => setStep(s => Math.min(s + 1, total - 1));
+  const prev = () => setStep(s => Math.max(s - 1, 0));
 
   // Picker modal
-  const [picker, setPicker] = useState<PickerState>({ open:false });
+  const [picker, setPicker] = useState<PickerState>({ open: false });
 
   // Mapa
   const [selectedLocation, setSelectedLocation] = useState<[number, number] | null>(null);
@@ -93,61 +95,61 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
     setForm(prev => ({ ...prev, photoUris: (prev.photoUris || []).filter(item => item !== uri) }));
   };
 
+  const handleSaveDraft = () => {
+    // TODO: Implementar guardado de borrador
+    console.log('Guardar borrador', form);
+  };
+
+  const handleSubmit = () => {
+    // TODO: Implementar envío de formulario
+    console.log('Enviar formulario', form);
+  };
+
   // Tabs del paso 3
   const [tab, setTab] = useState(0);
 
   return (
     <View style={globalComponentStyles.container}>
-      <HeaderBar onMenu={onToggleDrawer} onBack={()=>navigation.goBack()} title="Registro de Árbol" />
+      <HeaderBar onMenu={onToggleDrawer} onBack={() => navigation.goBack()} title="Registro de Árbol" />
       <Stepper step={step} total={total} />
 
       <ScrollView contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingVertical: spacing.lg }}>
-        {step===0 && <StepGeneral form={form} setPicker={setPicker} setF={setF} onTakePhoto={handleTakePhoto} onDeletePhoto={handleDeletePhoto} />}
-        {step===1 && (
+        {step === 0 && (
           <StepLocation
             form={form}
-            setF={(k:string,v:any)=>{ setF(k,v); if(k==='lat'||k==='lng'){ const lat=parseFloat(k==='lat'?v:form.lat); const lng=parseFloat(k==='lng'?v:form.lng); if(!isNaN(lat)&&!isNaN(lng)) setSelectedLocation([lng,lat]); } }}
+            setF={(k: string, v: any) => { setF(k, v); if (k === 'lat' || k === 'lng') { const lat = parseFloat(k === 'lat' ? v : form.lat); const lng = parseFloat(k === 'lng' ? v : form.lng); if (!isNaN(lat) && !isNaN(lng)) setSelectedLocation([lng, lat]); } }}
             setPicker={setPicker}
             selectedLocation={selectedLocation}
             setMapVisible={setMapVisible}
             getCurrentLocation={getCurrentLocation}
           />
         )}
-        {step===2 && (
+        {step === 1 && <StepGeneral form={form} setPicker={setPicker} setF={setF} onTakePhoto={handleTakePhoto} onDeletePhoto={handleDeletePhoto} />}
+        {step === 2 && (
+          <StepAdvanceMeasurement form={form} setF={setF} setPicker={setPicker} />
+        )}
+        {step === 3 && (
           <StepHealthRisks form={form} setF={setF} picker={picker} setPicker={setPicker} tab={tab} setTab={setTab} />
         )}
 
         <View style={{ height: spacing['4xl'] }} />
       </ScrollView>
 
-      {/* Footer fijo */}
-      <View style={{ position:'absolute', left:0, right:0, bottom:0, backgroundColor: '#00000066', padding: spacing.md}}>
-        <View style={{ flexDirection:'row', gap: spacing.md }}>
-          <TouchableOpacity onPress={()=>{/* guardar draft */}} style={[globalComponentStyles.primaryButton, { flex:1, backgroundColor: colors.background.primary }]}>
-            <Text style={globalComponentStyles.primaryButtonText}>Guardar borrador</Text>
-          </TouchableOpacity>
-          {step>0 && (
-            <TouchableOpacity onPress={prev} style={[globalComponentStyles.primaryButton, { flex:1 }]}>
-              <Text style={globalComponentStyles.primaryButtonText}>Anterior</Text>
-            </TouchableOpacity>
-          )}
-          {step<total-1 ? (
-            <TouchableOpacity onPress={next} style={[globalComponentStyles.primaryButton, { flex:1, backgroundColor: colors.primary.green }]}>
-              <Text style={{ ...globalComponentStyles.primaryButtonText, color: colors.primary.dark }}>Siguiente</Text>
-            </TouchableOpacity>
-          ) : (
-            <TouchableOpacity onPress={()=>{/* submit */}} style={[globalComponentStyles.primaryButton, { flex:1, backgroundColor: colors.primary.green }]}>
-              <Text style={{ ...globalComponentStyles.primaryButtonText, color: colors.primary.dark }}>Registrar</Text>
-            </TouchableOpacity>
-          )}
-        </View>
-      </View>
+      {/* Footer con acciones */}
+      <FooterActions
+        step={step}
+        totalSteps={total}
+        onPrevious={prev}
+        onNext={next}
+        onSaveDraft={handleSaveDraft}
+        onSubmit={handleSubmit}
+      />
 
       {/* Modales reutilizables */}
       <SelectModal picker={picker} setPicker={setPicker} setForm={setForm} />
       <MapModal
         visible={mapVisible}
-        onClose={()=>setMapVisible(false)}
+        onClose={() => setMapVisible(false)}
         selectedLocation={selectedLocation}
         onConfirm={confirmMapLocation}
         form={form}

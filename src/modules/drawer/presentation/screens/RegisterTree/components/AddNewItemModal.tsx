@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity } from 'react-native';
 import { globalTextStyles, spacing, colors, borderRadius, shadows } from '@styles/theme';
-import { MaterialIcons } from '@expo/vector-icons';
 
 interface AddNewItemModalProps {
   fieldName: string;
@@ -44,11 +43,11 @@ export default function AddNewItemModal({ fieldName, onAdd, onCancel }: AddNewIt
           autoFocus
         />
       </View>
-      
-      <View style={{ 
-        flexDirection: 'row', 
-        justifyContent: 'space-between', 
-        marginHorizontal: -spacing.xs 
+
+      <View style={{
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        marginHorizontal: -spacing.xs
       }}>
         <TouchableOpacity
           onPress={onCancel}
@@ -66,7 +65,7 @@ export default function AddNewItemModal({ fieldName, onAdd, onCancel }: AddNewIt
             Cancelar
           </Text>
         </TouchableOpacity>
-        
+
         <TouchableOpacity
           onPress={handleAdd}
           disabled={!newItemValue.trim()}
@@ -75,15 +74,15 @@ export default function AddNewItemModal({ fieldName, onAdd, onCancel }: AddNewIt
             marginHorizontal: spacing.xs,
             paddingVertical: spacing.sm,
             paddingHorizontal: spacing.md,
-            backgroundColor: newItemValue.trim() ? colors.primary.light : colors.background.primary,
+            backgroundColor: newItemValue.trim() ? colors.primary.green : colors.background.primary,
             borderRadius: borderRadius.base,
             alignItems: 'center',
           }}
         >
-          <Text 
+          <Text
             style={[
-              globalTextStyles.bodyMedium, 
-              { color: newItemValue.trim() ? colors.primary.light : colors.primary.green }
+              globalTextStyles.bodyMedium,
+              { color: newItemValue.trim() ? colors.text.dark : colors.primary.green }
             ]}
           >
             Agregar

@@ -19,6 +19,11 @@ export default function SelectModal({
   const [query, setQuery] = useState('');
   const [showAddNew, setShowAddNew] = useState(false);
 
+  // Verificar si hay opción de agregar nuevo en las opciones
+  const hasAddNewOption = useMemo(() => {
+    return picker.options?.some(opt => opt.value === '__ADD_NEW__');
+  }, [picker.options]);
+
   const filteredOptions = useMemo(() => {
     if (!picker.options || !Array.isArray(picker.options)) return [];
 
@@ -118,7 +123,7 @@ export default function SelectModal({
               padding: spacing.lg,
               backgroundColor: colors.primary.light,
               borderColor: colors.primary.green,
-            borderWidth: 0.5,
+              borderWidth: 0.5,
             },
           ]}
         >
@@ -131,11 +136,23 @@ export default function SelectModal({
               marginBottom: spacing.md,
             }}
           >
-            <Text style={globalTextStyles.bodyLarge}>
-              {showAddNew ? `Agregar nuevo ${picker.field}` : `Seleccionar ${picker.field}`}
+            <Text
+              style={[
+                globalTextStyles.bodyMedium,
+                { flex: 1, marginRight: spacing.sm }
+              ]}
+              numberOfLines={1}
+              ellipsizeMode="tail"
+            >
+              {showAddNew
+                ? `Agregar nuevo ${picker.displayName || picker.field}`
+                : `Seleccionar ${picker.displayName || picker.field}`}
             </Text>
-            <TouchableOpacity onPress={handleClose}>
-              <MaterialIcons name="close" size={24} color={colors.text.white} />
+            <TouchableOpacity
+              onPress={handleClose}
+              style={{ padding: spacing.xs }}
+            >
+              <MaterialIcons name="close" size={22} color={colors.text.white} />
             </TouchableOpacity>
           </View>
 
@@ -179,16 +196,15 @@ export default function SelectModal({
                 />
               </View>
 
-              {/* Add new button for acronimo and nombreComun */}
-              {(picker.field === 'acronimo' || picker.field === 'nombreComun') && (
+              {/* Add new button - mostrar para cualquier campo que tenga __ADD_NEW__ */}
+              {hasAddNewOption && (
                 <TouchableOpacity
                   onPress={() => setShowAddNew(true)}
                   style={{
                     flexDirection: 'row',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    paddingVertical: spacing.xs,
-                    paddingHorizontal: spacing.xs,
+                    paddingVertical: spacing.sm,
                     backgroundColor: colors.primary.green + '30',
                     borderRadius: borderRadius.base,
                     marginBottom: spacing.md,
@@ -210,17 +226,14 @@ export default function SelectModal({
                       { color: colors.primary.green, fontWeight: 'bold' }
                     ]}
                   >
-                    {picker.field === 'acronimo' 
-                      ? 'Agregar nuevo acrónimo' 
-                      : 'Agregar nuevo nombre común'}
+                    Agregar Nueva Opción
                   </Text>
                 </TouchableOpacity>
               )}
 
               {/* Lista */}
-              {filteredOptions.filter(option => 
-                !(picker.field === 'acronimo' || picker.field === 'nombreComun') || 
-                option.value !== '__ADD_NEW__'
+              {filteredOptions.filter(option =>
+                !hasAddNewOption || option.value !== '__ADD_NEW__'
               ).length === 0 ? (
                 <View style={{ padding: spacing.lg, alignItems: 'center' }}>
                   <Text
@@ -242,8 +255,8 @@ export default function SelectModal({
                     const uniqueKey = `${option.label}-${option.value}-${index}`;
                     const isAddNew = option.value === '__ADD_NEW__';
 
-                    // Para acrónimo y nombreComun, no mostrar la opción __ADD_NEW__ en la lista ya que tenemos el botón arriba
-                    if ((picker.field === 'acronimo' || picker.field === 'nombreComun') && isAddNew) {
+                    // No mostrar la opción __ADD_NEW__ en la lista ya que tenemos el botón arriba
+                    if (hasAddNewOption && isAddNew) {
                       return null;
                     }
 
@@ -257,7 +270,7 @@ export default function SelectModal({
                           borderBottomWidth:
                             index === filteredOptions.length - 1 ? 0 : 0.5,
                           borderBottomColor: colors.primary.green,
-                          backgroundColor: isAddNew ? colors.primary.light + '20' : 'transparent',
+                          backgroundColor: 'transparent',
                         }}
                         activeOpacity={0.7}
                       >
@@ -265,8 +278,8 @@ export default function SelectModal({
                           style={[
                             globalTextStyles.bodyLarge,
                             {
-                              color: isAddNew ? colors.primary.light : colors.text.primary,
-                              fontWeight: isAddNew ? 'bold' : 'normal'
+                              color: colors.text.white,
+                              fontWeight: 'normal'
                             },
                           ]}
                         >

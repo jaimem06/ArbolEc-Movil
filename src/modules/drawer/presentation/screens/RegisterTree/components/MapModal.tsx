@@ -21,15 +21,15 @@ export default function MapModal({
 
         <View style={{ flex:1, position:'relative' }}>
           <MapComponent
-            mapStyle={MapboxGL.StyleURL.Street}
+            mapStyle={MapboxGL.StyleURL.Satellite}
             initialCenter={selectedLocation || undefined}
-            initialZoom={15}
+            initialZoom={18}
             showTreeDetails={false}
             onTreePress={() => {}}
             containerStyle={{ flex:1 }}
           />
           <View style={{ position:'absolute', top:'50%', left:'50%', transform:[{translateX:-12},{translateY:-12}] }}>
-            <MaterialIcons name="my-location" size={24} color={colors.primary.green} />
+            <MaterialIcons name="center-focus-strong" size={24} color={colors.primary.green} />
           </View>
 
           <View style={{ position:'absolute', bottom: spacing.xl, left: spacing.lg, right: spacing.lg }}>

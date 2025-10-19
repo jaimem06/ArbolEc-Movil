@@ -44,25 +44,3 @@ export const Accordion = ({ title, children }: any) => {
     </View>
   );
 };
-
-export const ChipTabs = ({ items, current, onChange }: any) => (
-  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: spacing.md }}>
-    <View style={{ flexDirection:'row', gap: spacing.sm }}>
-      {items.map((t: string, i: number) => {
-        const active = i === current;
-        return (
-          <TouchableOpacity key={t} onPress={() => onChange(i)} style={{
-            paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: borderRadius.full,
-            backgroundColor: active ? colors.primary.green : colors.primary.light, ...shadows.sm
-          }}>
-            <Text style={{
-              ...globalTextStyles.bodySmall,
-              color: active ? colors.primary.dark : colors.text.primary,
-              fontWeight: active ? '700' : '500'
-            }}>{t}</Text>
-          </TouchableOpacity>
-        );
-      })}
-    </View>
-  </ScrollView>
-);

@@ -8,21 +8,21 @@ import { Ionicons } from '@expo/vector-icons';
 
 export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onDeletePhoto }: any) {
   const { loading, error, familyOptions, specieOptions, commonNameOptions, parishOptions, siteTypeOptions, siteOptions, sectionOptions, acronymOptions } = useStep1Selects({ familyId: form.familiaId, specieId: form.especieId, parishId: form.parroquiaId, siteName: form.sitio, siteType: form.tipoSitio });
-  
+
   const renderPhotoSection = () => (
     <SectionCard title="Fotografías del árbol">
-      <ScrollView horizontal contentContainerStyle={{ gap: spacing.md, alignItems: 'center' }}>
+      <ScrollView horizontal contentContainerStyle={{ gap: spacing.sm, alignItems: 'center' }}>
         {(form.photoUris || []).map((uri: string) => (
           <View key={uri} style={{ position: 'relative' }}>
-            <Image source={{ uri }} style={{ width: 100, height: 100, borderRadius: spacing.sm, backgroundColor: colors.background.dark }} />
-            <TouchableOpacity onPress={() => onDeletePhoto(uri)} style={{ position: 'absolute', top: spacing.xs, right: spacing.xs, backgroundColor: 'rgba(0,0,0,0.6)', borderRadius: 20, padding: spacing.xs }}>
-              <Ionicons name="close" size={18} color="white" />
+            <Image source={{ uri }} style={{ width: 80, height: 80, borderRadius: spacing.xs, backgroundColor: colors.background.dark }} />
+            <TouchableOpacity onPress={() => onDeletePhoto(uri)} style={{ position: 'absolute', top: 4, right: 4, backgroundColor: 'rgba(0,0,0,0.7)', borderRadius: 12, padding: 4 }}>
+              <Ionicons name="close" size={14} color="white" />
             </TouchableOpacity>
           </View>
         ))}
-        <TouchableOpacity onPress={onTakePhoto} style={{ width: 100, height: 100, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.background.input, borderRadius: spacing.sm, alignItems: 'center', justifyContent: 'center' }}>
-          <Ionicons name="camera" size={32} color={colors.text.secondary} />
-          <Text style={[globalTextStyles.bodySmall, { color: colors.text.secondary, marginTop: spacing.xs }]}>Añadir foto</Text>
+        <TouchableOpacity onPress={onTakePhoto} style={{ width: 80, height: 80, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.primary.green, borderRadius: spacing.xs, alignItems: 'center', justifyContent: 'center' }}>
+          <Ionicons name="camera" size={24} color={colors.primary.green} />
+          <Text style={[globalTextStyles.bodySmall, { color: colors.primary.green, marginTop: 2, fontSize: 10 }]}>Añadir Foto</Text>
         </TouchableOpacity>
       </ScrollView>
     </SectionCard>
@@ -58,12 +58,12 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onDele
         <Row>
           <Col>
             <Label text="Familia" />
-            <Select 
-              value={form.familia} 
-              placeholder="Seleccionar familia" 
+            <Select
+              value={form.familia}
+              placeholder="Seleccionar familia"
               onPress={() => setPicker({
-                open: true, 
-                field: 'familia', 
+                open: true,
+                field: 'familia',
                 options: familyOptions,
                 relatedFields: ['especie', 'nombreComun']
               })}
@@ -71,12 +71,12 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onDele
           </Col>
           <Col>
             <Label text="Especie" />
-            <Select 
-              value={form.especie} 
-              placeholder="Seleccionar especie" 
+            <Select
+              value={form.especie}
+              placeholder="Seleccionar especie"
               onPress={() => setPicker({
-                open: true, 
-                field: 'especie', 
+                open: true,
+                field: 'especie',
                 options: specieOptions,
                 relatedFields: ['nombreComun']
               })}
@@ -86,12 +86,12 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onDele
 
         {/* Nombre común */}
         <Label text="Nombre común" />
-        <Select 
-          value={form.nombreComun} 
-          placeholder="Seleccionar nombre común" 
+        <Select
+          value={form.nombreComun}
+          placeholder="Seleccionar nombre común"
           onPress={() => setPicker({
-            open: true, 
-            field: 'nombreComun', 
+            open: true,
+            field: 'nombreComun',
             options: [
               ...commonNameOptions,
               { label: '+ Agregar nuevo nombre común', value: '__ADD_NEW__' }
@@ -103,12 +103,12 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onDele
         <Row>
           <Col>
             <Label text="Parroquia" />
-            <Select 
-              value={form.parroquia} 
-              placeholder="Seleccionar parroquia" 
+            <Select
+              value={form.parroquia}
+              placeholder="Seleccionar parroquia"
               onPress={() => setPicker({
-                open: true, 
-                field: 'parroquia', 
+                open: true,
+                field: 'parroquia',
                 options: parishOptions,
                 relatedFields: ['tipoSitio', 'sitio', 'seccion', 'acronimo']
               })}
@@ -116,12 +116,12 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onDele
           </Col>
           <Col>
             <Label text="Tipo de sitio" />
-            <Select 
-              value={form.tipoSitio} 
-              placeholder="Seleccionar tipo" 
+            <Select
+              value={form.tipoSitio}
+              placeholder="Seleccionar tipo"
               onPress={() => setPicker({
-                open: true, 
-                field: 'tipoSitio', 
+                open: true,
+                field: 'tipoSitio',
                 options: siteTypeOptions,
                 relatedFields: ['sitio', 'seccion', 'acronimo']
               })}
@@ -133,12 +133,12 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onDele
         <Row>
           <Col>
             <Label text="Sitio" />
-            <Select 
-              value={form.sitio} 
-              placeholder="Seleccionar sitio" 
+            <Select
+              value={form.sitio}
+              placeholder="Seleccionar sitio"
               onPress={() => setPicker({
-                open: true, 
-                field: 'sitio', 
+                open: true,
+                field: 'sitio',
                 options: siteOptions,
                 relatedFields: ['seccion', 'acronimo']
               })}
@@ -146,12 +146,12 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onDele
           </Col>
           <Col>
             <Label text="Sección" />
-            <Select 
-              value={form.seccion} 
-              placeholder="Seleccionar sección" 
+            <Select
+              value={form.seccion}
+              placeholder="Seleccionar sección"
               onPress={() => setPicker({
-                open: true, 
-                field: 'seccion', 
+                open: true,
+                field: 'seccion',
                 options: sectionOptions
               })}
             />
@@ -160,12 +160,12 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onDele
 
         {/* Acrónimo de ubicación */}
         <Label text="Acrónimo de ubicación" />
-        <Select 
-          value={form.acronimo} 
-          placeholder="Seleccionar acrónimo" 
+        <Select
+          value={form.acronimo}
+          placeholder="Seleccionar acrónimo"
           onPress={() => setPicker({
-            open: true, 
-            field: 'acronimo', 
+            open: true,
+            field: 'acronimo',
             options: [
               ...acronymOptions,
               { label: '+ Agregar nuevo acrónimo', value: '__ADD_NEW__' }
@@ -173,55 +173,20 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onDele
           })}
         />
 
-        {/* Estados */}
-        <Row>
-          <Col>
-            <Label text="Estado actual" />
-            <Select 
-              value={form.estadoActual} 
-              placeholder="Seleccionar estado" 
-              onPress={() => setPicker({
-                open: true, 
-                field: 'estadoActual', 
-                options: [
-                  { label: 'Vivo', value: 'Vivo' },
-                  { label: 'Muerto', value: 'Muerto' },
-                  { label: 'Desconocido', value: 'Desconocido' }
-                ]
-              })}
-            />
-          </Col>
-          <Col>
-            <Label text="Estado de registro" />
-            <Select 
-              value={form.estadoRegistro} 
-              placeholder="Seleccionar estado" 
-              onPress={() => setPicker({
-                open: true, 
-                field: 'estadoRegistro', 
-                options: [
-                  { label: 'No verificado', value: 'No verificado' },
-                  { label: 'Verificado', value: 'Verificado' }
-                ]
-              })}
-            />
-          </Col>
-        </Row>
-
         {/* Campos de texto */}
         <Label text="Nombre del colector" />
-        <Input 
-          value={form.colector} 
-          onChangeText={(t: string) => setF('colector', t)} 
-          placeholder="Quién registró" 
+        <Input
+          value={form.colector}
+          onChangeText={(t: string) => setF('colector', t)}
+          placeholder="Quién registró"
         />
-        
+
         <Label text="Comentario" />
-        <Input 
-          value={form.comentario} 
-          onChangeText={(t: string) => setF('comentario', t)} 
-          placeholder="Observaciones" 
-          multiline 
+        <Input
+          value={form.comentario}
+          onChangeText={(t: string) => setF('comentario', t)}
+          placeholder="Observaciones"
+          multiline
         />
       </SectionCard>
     </>

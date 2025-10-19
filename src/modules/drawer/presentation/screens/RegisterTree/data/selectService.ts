@@ -4,8 +4,19 @@ import { BASE_URL } from '@env';
 interface FamilyResponse { id_f: number; nombre: string; habilitado?: any; }
 interface SpecieResponse { id_e: number; nombre_cientifico: string; idFamilia: number; habilitado?: any; }
 interface ParishResponse { id_pa: number; nombre: string; idCanton?: number; tipo?: string; habilitado?: any; }
+interface CategoryResponse {
+  id_ctg: number;
+  nombre: string;
+  habilitado?: any;
+}
+interface CategoryTypeResponse {
+  id_ctgT: number;
+  key: string;
+  descripcion: string;
+  enum: string;
+  habilitado?: any;
+}
 
-// Lo que realmente regresa /pseudonym (según tus logs)
 interface PseudonymApiItem {
   id_ps: number;
   nombre_comun: string;
@@ -27,6 +38,18 @@ export interface Family { id: number; name: string; }
 export interface Specie { id: number; scientificName: string; familyId: number; }
 export interface Parish { id: number; name: string; }
 export interface CommonName { id: number; name: string; specieId: number; }
+
+export interface Category {
+  id: number;
+  name: string;
+}
+
+export interface CategoryType {
+  id: number;
+  key: string;
+  description: string;
+  enumValue: string;
+}
 
 export interface Site {
   id: number;
@@ -143,6 +166,69 @@ export const fetchSites = async (): Promise<Site[]> => {
   } catch (e) { return handleFetchError('sitios')(e); }
 };
 
+export const fetchCategories = async (): Promise<Category[]> => {
+  try {
+    const data = await validateResponse(await fetch(`${BASE_URL}/category`), 'categorías');
+    if (!data.res || !Array.isArray(data.res)) throw new Error('Formato de respuesta inválido para categorías');
+    return data.res
+      .filter((c: CategoryResponse) => isEnabled(c.habilitado))
+      .map((c: CategoryResponse) => ({
+        id: c.id_ctg,
+        name: c.nombre,
+      }));
+  } catch (e) { return handleFetchError('categorías')(e); }
+};
+
+export const fetchCategoryTypes = async (categoryId: number): Promise<CategoryType[]> => {
+  try {
+    const data = await validateResponse(
+      await fetch(`${BASE_URL}/category-type/category/${categoryId}`),
+      `tipos de categoría ${categoryId}`
+    );
+    if (!data.res || !Array.isArray(data.res)) throw new Error('Formato de respuesta inválido para tipos de categoría');
+    return data.res
+      .filter((ct: CategoryTypeResponse) => isEnabled(ct.habilitado))
+      .map((ct: CategoryTypeResponse) => ({
+        id: ct.id_ctgT,
+        key: ct.key,
+        description: ct.descripcion,
+        enumValue: ct.enum,
+      }));
+  } catch (e) { return handleFetchError(`tipos de categoría ${categoryId}`)(e); }
+};
+
+// Helper para agrupar opciones por key
+export const groupCategoryTypesByKey = (types: CategoryType[]): Record<string, { description: string; options: string[] }> => {
+  const grouped: Record<string, { description: string; options: string[] }> = {};
+  
+  types.forEach(type => {
+    if (!grouped[type.key]) {
+      grouped[type.key] = {
+        description: type.description,
+        options: []
+      };
+    }
+    if (type.enumValue) {
+      grouped[type.key].options.push(type.enumValue);
+    }
+  });
+  
+  return grouped;
+};
+
+// Helper para obtener opciones cuando enum es null (la descripción es la opción)
+export const getCategoryOptionsFromDescriptions = (types: CategoryType[]): string[] => {
+  return types
+    .filter(type => !type.enumValue) // Solo los que tienen enum null
+    .map(type => type.description);
+};
+
+// Helper para determinar si una categoría usa el patrón de múltiples campos o un solo select
+export const hasMultipleFields = (types: CategoryType[]): boolean => {
+  // Si alguno tiene enum, significa que usa el patrón de múltiples campos
+  return types.some(type => type.enumValue !== null && type.enumValue !== '');
+};
+
 // ───────── Helpers (cascadas) ─────────
 
 export const getSpeciesByFamily = (species: Specie[], familyId?: number) =>
@@ -174,10 +260,10 @@ export const uniqueAcronymsBySites = (sites: Site[]) => Array.from(new Set(sites
 
 export const fetchAllSelectData = async () => {
   try {
-    const [families, species, parishes, commonNames, sites] = await Promise.all([
-      fetchFamilies(), fetchSpecies(), fetchParishes(), fetchCommonNames(), fetchSites(),
+    const [families, species, parishes, commonNames, sites, categories] = await Promise.all([
+      fetchFamilies(), fetchSpecies(), fetchParishes(), fetchCommonNames(), fetchSites(), fetchCategories(),
     ]);
-    return { families, species, parishes, commonNames, sites };
+    return { families, species, parishes, commonNames, sites, categories };
   } catch (e) {
     console.error('Error fetching all select data:', e);
     throw new Error('Error al cargar los datos del formulario');

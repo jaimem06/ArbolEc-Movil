@@ -26,6 +26,7 @@ export type RegisterTreeForm = {
 
   // Paso 3
   fitosanitario: Fitosanitario;
+  tipoEnfermedad: string;
   enfermedades: string; ubicEnfermedades: string;
   plagas: string; ubicPlagas: string;
   problemasFisicos: string;
@@ -36,6 +37,7 @@ export type RegisterTreeForm = {
 export type PickerState = { 
   open: boolean; 
   field?: string; 
+  displayName?: string;
   options?: { label: string; value: any }[]; 
   relatedFields?: string[]; // Campos que deben resetearse cuando este campo cambia
 };
