@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, Alert } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, Alert, ImageBackground } from 'react-native';
 import HeaderBar from './components/HeaderBar';
 import Stepper from './components/Stepper';
 import SelectModal from './components/SelectModal';
@@ -8,16 +8,19 @@ import FooterActions from './components/FooterActions';
 import StepGeneral from './steps/StepGeneral';
 import StepLocation from './steps/StepLocation';
 import StepAdvanceMeasurement from './steps/StepAdvanceMeasurement';
-import StepHealthRisks from './steps/StepHealthRisks';
+import StepPhytosanitary from './steps/StepPhytosanitary';
+import StepRisks from './steps/StepRisks';
 import { colors, spacing, globalComponentStyles } from '@styles/theme';
 import { RegisterTreeForm, PickerState } from './types';
 import { useNestedSetter } from './useNestedSetter';
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
 
+const backgroundImage = require('../../../../../assets/fondo.jpg');
+
 export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) {
   const [step, setStep] = useState(0);
-  const total = 4;
+  const total = 5;
 
   const [form, setForm] = useState<RegisterTreeForm>({
     familia: '', especie: '', nombreComun: '', parroquia: '', tipoSitio: '', sitio: '', seccion: '', acronimo: '',
@@ -46,12 +49,13 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
   const [selectedLocation, setSelectedLocation] = useState<[number, number] | null>(null);
   const [mapVisible, setMapVisible] = useState(false);
 
-  const confirmMapLocation = (): void => {
-    // usa coords existentes o valores manuales
-    const lat = selectedLocation ? selectedLocation[1] : parseFloat(form.lat) || -0.2298;
-    const lng = selectedLocation ? selectedLocation[0] : parseFloat(form.lng) || -78.5249;
-    setF('lat', String(lat));
-    setF('lng', String(lng));
+  const confirmMapLocation = (center?: [number, number]): void => {
+    if (center) {
+      // center viene como [lng, lat]
+      setF('lat', String(center[1]));
+      setF('lng', String(center[0]));
+      setSelectedLocation(center);
+    }
     setMapVisible(false);
   };
 
@@ -109,7 +113,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
   const [tab, setTab] = useState(0);
 
   return (
-    <View style={globalComponentStyles.container}>
+    <ImageBackground source={backgroundImage} style={globalComponentStyles.container} resizeMode="cover">
       <HeaderBar onMenu={onToggleDrawer} onBack={() => navigation.goBack()} title="Registro de Árbol" />
       <Stepper step={step} total={total} />
 
@@ -129,7 +133,10 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
           <StepAdvanceMeasurement form={form} setF={setF} setPicker={setPicker} />
         )}
         {step === 3 && (
-          <StepHealthRisks form={form} setF={setF} picker={picker} setPicker={setPicker} tab={tab} setTab={setTab} />
+          <StepPhytosanitary form={form} setF={setF} setPicker={setPicker} />
+        )}
+        {step === 4 && (
+          <StepRisks form={form} setF={setF} setPicker={setPicker} />
         )}
 
         <View style={{ height: spacing['4xl'] }} />
@@ -154,6 +161,6 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
         onConfirm={confirmMapLocation}
         form={form}
       />
-    </View>
+    </ImageBackground>
   );
 }

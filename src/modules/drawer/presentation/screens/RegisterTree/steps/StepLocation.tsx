@@ -1,35 +1,69 @@
 import React, { useMemo } from 'react';
-import { View, Text, TouchableOpacity } from 'react-native';
+import { View, Text, TouchableOpacity, Animated } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import MapboxGL from '@rnmapbox/maps';
 import SectionCard from '../components/SectionCard';
-import { Row, Col, Label, Input, Select, Accordion } from '../components/FormPrimitives';
+import { Row, Col, Label, Input, Select } from '../components/FormPrimitives';
 import MapComponent from '@components/MapComponent';
 import { colors, spacing, borderRadius, shadows, globalTextStyles } from '@styles/theme';
+import { useStep1Selects } from '../hooks/useStep1Selects';
 
-// Paso 1: Registro de arbol para Ubicación y Altitud
 export default function StepLocation({
   form, setF, setPicker, selectedLocation, setMapVisible, getCurrentLocation
 }: any) {
+  const { parishOptions, siteTypeOptions, siteOptions, sectionOptions, acronymOptions } = useStep1Selects({
+    parishId: form.parroquiaId,
+    siteName: form.sitio,
+    siteType: form.tipoSitio
+  });
+
   const previewCenter = useMemo((): [number, number] | undefined => {
     const lat = parseFloat(form.lat);
     const lng = parseFloat(form.lng);
-    if (!isNaN(lat) && !isNaN(lng) && lat !== 0 && lng !== 0) {
-      return [lng, lat];
-    }
+    if (!isNaN(lat) && !isNaN(lng) && lat !== 0 && lng !== 0) return [lng, lat];
     return undefined;
   }, [form.lat, form.lng]);
 
   return (
     <SectionCard title="Ubicación Geográfica del Árbol">
-      {/* Mini-mapa clickable */}
-      <View style={{ marginBottom: spacing.lg }}>
-        <Label text="Ubicación en el mapa" help="Toca para seleccionar ubicación en el mapa" />
-        <TouchableOpacity onPress={getCurrentLocation} style={{ alignSelf: 'flex-start', paddingVertical: spacing.sm, paddingHorizontal: spacing.md, marginBottom: spacing.lg, borderRadius: borderRadius.base, backgroundColor: colors.primary.green, flexDirection: 'row', alignItems: 'center' }}>
-          <MaterialIcons name="emergency-share" size={16} color={colors.primary.dark} />
-          <Text style={{ ...globalTextStyles.button, color: colors.primary.dark, marginLeft: spacing.xs }}>Usar GPS actual</Text>
+      {/* --- BOTÓN GPS Y MAPA PREVISUAL --- */}
+      <View style={{ marginBottom: spacing.xl }}>
+        <Label text="Ubicación en el mapa" help="Usa el GPS o selecciona en el mapa" />
+
+        <TouchableOpacity
+          onPress={getCurrentLocation}
+          activeOpacity={0.85}
+          style={{
+            alignSelf: 'flex-start',
+            flexDirection: 'row',
+            alignItems: 'center',
+            backgroundColor: colors.primary.green,
+            borderRadius: borderRadius.full,
+            paddingVertical: spacing.sm,
+            paddingHorizontal: spacing.lg,
+            marginBottom: spacing.lg,
+            ...shadows.sm,
+          }}>
+          <MaterialIcons name="my-location" size={18} color={colors.primary.dark} />
+          <Text style={{
+            ...globalTextStyles.button,
+            color: colors.primary.dark,
+            marginLeft: spacing.sm,
+          }}>
+            Usar GPS actual
+          </Text>
         </TouchableOpacity>
-        <TouchableOpacity onPress={() => setMapVisible(true)} style={{ height: 200, borderRadius: borderRadius.md, overflow: 'hidden', marginBottom: spacing.md, ...shadows.md }}>
+
+        {/* --- MINI MAPA --- */}
+        <TouchableOpacity
+          onPress={() => setMapVisible(true)}
+          activeOpacity={0.9}
+          style={{
+            height: 220,
+            borderRadius: borderRadius.xl,
+            overflow: 'hidden',
+            ...shadows.md,
+          }}>
           {previewCenter ? (
             <>
               <MapComponent
@@ -37,20 +71,37 @@ export default function StepLocation({
                 mapStyle={MapboxGL.StyleURL.Satellite}
                 initialCenter={previewCenter}
                 initialZoom={18}
-                showTreeDetails={false}
-                loadTrees={false}
                 containerStyle={{ flex: 1 }}
               />
-              <View style={{ position: 'absolute', top: '50%', left: '50%', transform: [{ translateX: -12 }, { translateY: -24 }] }} pointerEvents="none">
-                <MaterialIcons name="circle" size={18} color={colors.primary.green} />
+              <View
+                style={{
+                  position: 'absolute',
+                  top: '50%',
+                  left: '50%',
+                  transform: [{ translateX: -10 }, { translateY: -20 }],
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                }}
+                pointerEvents="none">
+                <MaterialIcons name="location-pin" size={32} color={colors.primary.green} />
               </View>
             </>
           ) : (
-            <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
-              <View style={{ backgroundColor: colors.primary.green, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: borderRadius.full, flexDirection: 'row', alignItems: 'center' }}>
-                <MaterialIcons name="center-focus-strong" size={16} color={colors.primary.dark} />
-                <Text style={{ ...globalTextStyles.bodySmall, color: colors.primary.dark, marginLeft: spacing.xs, fontWeight: '600' }}>Seleccionar ubicación</Text>
-              </View>
+            <View style={{
+              flex: 1,
+              justifyContent: 'center',
+              alignItems: 'center',
+              backgroundColor: colors.primary.medium,
+            }}>
+              <MaterialIcons name="map" size={24} color={colors.primary.green} />
+              <Text style={{
+                ...globalTextStyles.bodySmall,
+                color: colors.primary.green,
+                marginTop: spacing.sm,
+                fontWeight: '600',
+              }}>
+                Toca para seleccionar ubicación
+              </Text>
             </View>
           )}
         </TouchableOpacity>
@@ -59,16 +110,105 @@ export default function StepLocation({
       <Row>
         <Col>
           <Label text="Latitud" />
-          <Input value={form.lat} onChangeText={(t: string) => setF('lat', t)} placeholder="Ingrese latitud" />
+          <Input
+            value={form.lat}
+            onChangeText={(t: string) => setF('lat', t)}
+            placeholder="Ingresa la latitud"
+            keyboardType="numeric"
+          />
         </Col>
         <Col>
           <Label text="Longitud" />
-          <Input value={form.lng} onChangeText={(t: string) => setF('lng', t)} placeholder="Ingrese longitud" />
+          <Input
+            value={form.lng}
+            onChangeText={(t: string) => setF('lng', t)}
+            placeholder="Ingresa la longitud"
+            keyboardType="numeric"
+          />
         </Col>
       </Row>
       <Row>
-        <Col><Label text="Altitud (m s.n.m.)" /><Input value={form.altitud} onChangeText={(t: string) => setF('altitud', t)} /></Col>
+        <Col>
+          <Label text="Altitud (m s.n.m.)" />
+          <Input
+            value={form.altitud}
+            onChangeText={(t: string) => setF('altitud', t)}
+            placeholder="Ingresa la altitud"
+            keyboardType="numeric"
+          />
+        </Col>
       </Row>
+
+      <Row>
+        <Col>
+          <Label text="Parroquia" />
+          <Select
+            value={form.parroquia}
+            placeholder="Seleccionar parroquia"
+            onPress={() => setPicker({
+              open: true,
+              field: 'parroquia',
+              options: parishOptions,
+              relatedFields: ['tipoSitio', 'sitio', 'seccion', 'acronimo']
+            })}
+          />
+        </Col>
+        <Col>
+          <Label text="Tipo de sitio" />
+          <Select
+            value={form.tipoSitio}
+            placeholder="Seleccionar tipo"
+            onPress={() => setPicker({
+              open: true,
+              field: 'tipoSitio',
+              options: siteTypeOptions,
+              relatedFields: ['sitio', 'seccion', 'acronimo']
+            })}
+          />
+        </Col>
+      </Row>
+
+      <Row>
+        <Col>
+          <Label text="Sitio" />
+          <Select
+            value={form.sitio}
+            placeholder="Seleccionar sitio"
+            onPress={() => setPicker({
+              open: true,
+              field: 'sitio',
+              options: siteOptions,
+              relatedFields: ['seccion', 'acronimo']
+            })}
+          />
+        </Col>
+        <Col>
+          <Label text="Sección" />
+          <Select
+            value={form.seccion}
+            placeholder="Seleccionar sección"
+            onPress={() => setPicker({
+              open: true,
+              field: 'seccion',
+              options: sectionOptions
+            })}
+          />
+        </Col>
+      </Row>
+
+      <Label text="Código de Árbol" />
+      <Select
+        value={form.codigoArbol}
+        placeholder="Seleccionar código de árbol"
+        onPress={() => setPicker({
+          open: true,
+          field: 'codigoArbol',
+          options: [
+            ...acronymOptions,
+            { label: '+ Agregar nuevo acrónimo', value: '__ADD_NEW__' }
+          ]
+        })}
+      />
     </SectionCard>
   );
 }

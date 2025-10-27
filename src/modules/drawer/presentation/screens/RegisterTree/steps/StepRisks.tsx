@@ -1,0 +1,196 @@
+import React, { useEffect, useState } from 'react';
+import { View, Text, ActivityIndicator, ScrollView } from 'react-native';
+import SectionCard from '../components/SectionCard';
+import { Row, Col, Label, Input, Select } from '../components/FormPrimitives';
+import { globalTextStyles, spacing, colors } from '@styles/theme';
+import { fetchCategoryTypes, groupCategoryTypesByKey, getCategoryOptionsFromDescriptions, hasMultipleFields } from '../data/selectService';
+
+// Configuración de categorías del paso 5
+const CATEGORIES = [
+  { id: 6, name: 'Problemas físicos' },
+  { id: 7, name: 'Riesgos potenciales' },
+  { id: 8, name: 'Acciones recomendadas' },
+];
+
+export default function StepRisks({ form, setF, setPicker }: any) {
+  const [categoryData, setCategoryData] = useState<Record<number, { isMultiField: boolean; data: any }>>({});
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const loadCategoryTypes = async () => {
+      try {
+        setLoading(true);
+        const results = await Promise.all(
+          CATEGORIES.map(cat => fetchCategoryTypes(cat.id))
+        );
+
+        const data = results.reduce((acc, result, index) => {
+          const categoryId = CATEGORIES[index].id;
+          const isMulti = hasMultipleFields(result);
+
+          acc[categoryId] = {
+            isMultiField: isMulti,
+            data: isMulti
+              ? groupCategoryTypesByKey(result)
+              : getCategoryOptionsFromDescriptions(result)
+          };
+          return acc;
+        }, {} as Record<number, { isMultiField: boolean; data: any }>);
+
+        setCategoryData(data);
+      } catch (error) {
+        console.error('Error loading category types:', error);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    loadCategoryTypes();
+  }, []);
+
+  const createOptions = (options: string[]) => 
+    (options || []).map(opt => ({ label: opt, value: opt }));
+
+  const createOptionsWithAdd = (options: string[]) => [
+    ...createOptions(options),
+    { label: '+ Agregar nuevo', value: '__ADD_NEW__' }
+  ];
+
+  const getSimpleOptions = (categoryId: number) =>
+    !categoryData[categoryId]?.isMultiField ? categoryData[categoryId]?.data || [] : [];
+
+  const getMultiFieldData = (categoryId: number) =>
+    categoryData[categoryId]?.isMultiField ? categoryData[categoryId].data : {};
+
+  if (loading) {
+    return (
+      <SectionCard title="Problemas y riesgos">
+        <View style={{ padding: spacing.lg, alignItems: 'center' }}>
+          <ActivityIndicator size="large" color={colors.primary.green} />
+          <Text style={[globalTextStyles.bodyMedium, { marginTop: spacing.md }]}>Cargando datos...</Text>
+        </View>
+      </SectionCard>
+    );
+  }
+
+  const riesgos = getMultiFieldData(7);
+
+  return (
+    <View style={{ flex: 1, gap: spacing.lg }}>
+      {/* Problemas Físicos */}
+      <SectionCard title="Problemas físicos">
+        <Label text="Tipo de problema físico" />
+        <Select
+          value={form.problemasFisicos}
+          placeholder="Seleccionar tipo"
+          onPress={() => setPicker({
+            open: true,
+            field: 'problemasFisicos',
+            displayName: 'Problemas Físicos',
+            options: createOptionsWithAdd(getSimpleOptions(6))
+          })}
+        />
+      </SectionCard>
+
+      {/* Riesgos Potenciales */}
+      <SectionCard title="Riesgos potenciales">
+        <ScrollView showsVerticalScrollIndicator={false}>
+          <Row>
+            <Col>
+              <Label text={riesgos.rsgoCaida?.description || "Caída"} />
+              <Select
+                value={form.riesgos?.caida}
+                placeholder="Riesgo"
+                onPress={() => setPicker({
+                  open: true,
+                  field: 'riesgos.caida',
+                  displayName: 'Riesgo de Caída',
+                  options: createOptionsWithAdd(riesgos.rsgoCaida?.options || [])
+                })}
+              />
+            </Col>
+            <Col>
+              <Label text={riesgos.rsgoAfeccionConstr?.description || "Afectación a construcciones"} />
+              <Select
+                value={form.riesgos?.construcciones}
+                placeholder="Riesgo"
+                onPress={() => setPicker({
+                  open: true,
+                  field: 'riesgos.construcciones',
+                  displayName: 'Afectación a Construcciones',
+                  options: createOptionsWithAdd(riesgos.rsgoAfeccionConstr?.options || [])
+                })}
+              />
+            </Col>
+          </Row>
+          <Row>
+            <Col>
+              <Label text={riesgos.rsgoInterfCirculacion?.description || "Interferencia circulación"} />
+              <Select
+                value={form.riesgos?.circulacion}
+                placeholder="Riesgo"
+                onPress={() => setPicker({
+                  open: true,
+                  field: 'riesgos.circulacion',
+                  displayName: 'Interferencia en Circulación',
+                  options: createOptionsWithAdd(riesgos.rsgoInterfCirculacion?.options || [])
+                })}
+              />
+            </Col>
+            <Col>
+              <Label text={riesgos.rsgoRedesElectricas?.description || "Interferencia redes aéreas"} />
+              <Select
+                value={form.riesgos?.redesAereas}
+                placeholder="Riesgo"
+                onPress={() => setPicker({
+                  open: true,
+                  field: 'riesgos.redesAereas',
+                  displayName: 'Interferencia en Redes Aéreas',
+                  options: createOptionsWithAdd(riesgos.rsgoRedesElectricas?.options || [])
+                })}
+              />
+            </Col>
+          </Row>
+          <Row>
+            <Col>
+              <Label text={riesgos.rsgoInfraestructura?.description || "Daño por raíces"} />
+              <Select
+                value={form.riesgos?.danoRaices}
+                placeholder="Riesgo"
+                onPress={() => setPicker({
+                  open: true,
+                  field: 'riesgos.danoRaices',
+                  displayName: 'Daño por Raíces',
+                  options: createOptionsWithAdd(riesgos.rsgoInfraestructura?.options || [])
+                })}
+              />
+            </Col>
+            <Col>
+              <Label text={riesgos.riesgoOtros?.description || "Otros riesgos"} />
+              <Input
+                value={form.riesgos?.otros}
+                onChangeText={(t: string) => setF('riesgos.otros', t)}
+                placeholder="Opcional"
+              />
+            </Col>
+          </Row>
+        </ScrollView>
+      </SectionCard>
+
+      {/* Acciones Recomendadas */}
+      <SectionCard title="Acciones recomendadas">
+        <Label text="Acciones recomendadas" />
+        <Select
+          value={form.acciones}
+          placeholder="Seleccionar acción"
+          onPress={() => setPicker({
+            open: true,
+            field: 'acciones',
+            displayName: 'Acciones Recomendadas',
+            options: createOptionsWithAdd(getSimpleOptions(8))
+          })}
+        />
+      </SectionCard>
+    </View>
+  );
+}

@@ -33,6 +33,15 @@ interface SiteResponse {
   idParroquia: number;
 }
 
+interface MetaFeatureResponse {
+  id_mc: number;
+  key: string;
+  nombre: string;
+  tipo_dato: string;
+  u_medida: string;
+  habilitado?: { type?: string; data?: number[] } | number | boolean | null;
+}
+
 // --- App models
 export interface Family { id: number; name: string; }
 export interface Specie { id: number; scientificName: string; familyId: number; }
@@ -60,7 +69,14 @@ export interface Site {
   parishId: number;
 }
 
-// ──────────────────────────────────────────────────────────────────────────────
+export interface MetaFeature {
+  id: number;
+  key: string;
+  name: string;
+  dataType: string;
+  measurementUnit: string;
+  options: string[];
+}
 
 const handleFetchError = (endpoint: string) => (error: any) => {
   console.error(`Error fetching ${endpoint}:`, error);
@@ -166,6 +182,24 @@ export const fetchSites = async (): Promise<Site[]> => {
   } catch (e) { return handleFetchError('sitios')(e); }
 };
 
+export const fetchMetaFeatures = async (): Promise<MetaFeature[]> => {
+  try {
+    const data = await validateResponse(await fetch(`${BASE_URL}/meta-feature`), 'meta-features');
+    if (!data.res || !Array.isArray(data.res)) throw new Error('Formato de respuesta inválido para meta-features');
+    
+    return data.res
+      .filter((mf: MetaFeatureResponse) => isEnabled(mf.habilitado))
+      .map((mf: MetaFeatureResponse) => ({
+        id: mf.id_mc,
+        key: mf.key,
+        name: mf.nombre,
+        dataType: mf.tipo_dato,
+        measurementUnit: mf.u_medida,
+        options: mf.u_medida ? mf.u_medida.split(',').map(opt => opt.trim()) : [],
+      }));
+  } catch (e) { return handleFetchError('meta-features')(e); }
+};
+
 export const fetchCategories = async (): Promise<Category[]> => {
   try {
     const data = await validateResponse(await fetch(`${BASE_URL}/category`), 'categorías');
@@ -260,10 +294,10 @@ export const uniqueAcronymsBySites = (sites: Site[]) => Array.from(new Set(sites
 
 export const fetchAllSelectData = async () => {
   try {
-    const [families, species, parishes, commonNames, sites, categories] = await Promise.all([
-      fetchFamilies(), fetchSpecies(), fetchParishes(), fetchCommonNames(), fetchSites(), fetchCategories(),
+    const [families, species, parishes, commonNames, sites, categories, metaFeatures] = await Promise.all([
+      fetchFamilies(), fetchSpecies(), fetchParishes(), fetchCommonNames(), fetchSites(), fetchCategories(), fetchMetaFeatures(),
     ]);
-    return { families, species, parishes, commonNames, sites, categories };
+    return { families, species, parishes, commonNames, sites, categories, metaFeatures };
   } catch (e) {
     console.error('Error fetching all select data:', e);
     throw new Error('Error al cargar los datos del formulario');
