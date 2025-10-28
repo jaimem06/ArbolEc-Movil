@@ -26,33 +26,39 @@ export default function StepLocation({
 
   return (
     <SectionCard title="Ubicación Geográfica del Árbol">
-      {/* --- BOTÓN GPS Y MAPA PREVISUAL --- */}
+      {/* --- LABEL Y BOTÓN GPS --- */}
       <View style={{ marginBottom: spacing.xl }}>
-        <Label text="Ubicación en el mapa" help="Usa el GPS o selecciona en el mapa" />
-
-        <TouchableOpacity
-          onPress={getCurrentLocation}
-          activeOpacity={0.85}
-          style={{
-            alignSelf: 'flex-start',
-            flexDirection: 'row',
-            alignItems: 'center',
-            backgroundColor: colors.primary.green,
-            borderRadius: borderRadius.full,
-            paddingVertical: spacing.sm,
-            paddingHorizontal: spacing.lg,
-            marginBottom: spacing.lg,
-            ...shadows.sm,
-          }}>
-          <MaterialIcons name="my-location" size={18} color={colors.primary.dark} />
-          <Text style={{
-            ...globalTextStyles.button,
-            color: colors.primary.dark,
-            marginLeft: spacing.sm,
-          }}>
-            Usar GPS actual
-          </Text>
-        </TouchableOpacity>
+        <View style={{
+          flexDirection: 'row',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          marginBottom: spacing.md,
+        }}>
+          <Label text="Ubicación en el mapa" help="Usa el GPS o selecciona en el mapa" />
+          
+          <TouchableOpacity
+            onPress={getCurrentLocation}
+            activeOpacity={0.85}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              backgroundColor: colors.primary.green,
+              borderRadius: borderRadius.full,
+              paddingVertical: spacing.sm,
+              paddingHorizontal: spacing.md,
+              ...shadows.sm,
+            }}>
+            <MaterialIcons name="my-location" size={16} color={colors.primary.dark} />
+            <Text style={{
+              ...globalTextStyles.button,
+              fontSize: spacing.md,
+              color: colors.primary.dark,
+              marginLeft: spacing.xs,
+            }}>
+              Usar GPS
+            </Text>
+          </TouchableOpacity>
+        </View>
 
         {/* --- MINI MAPA --- */}
         <TouchableOpacity
@@ -83,7 +89,7 @@ export default function StepLocation({
                   alignItems: 'center',
                 }}
                 pointerEvents="none">
-                <MaterialIcons name="location-pin" size={32} color={colors.primary.green} />
+                <MaterialIcons name="circle" size={20} color={colors.primary.green} />
               </View>
             </>
           ) : (

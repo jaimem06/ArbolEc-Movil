@@ -13,7 +13,11 @@ export default function MapModal({
 
   const handleConfirm = () => {
     if (currentCenter) {
-      onConfirm(currentCenter);
+      const limitedCenter: [number, number] = [
+        parseFloat(currentCenter[0].toFixed(12)),
+        parseFloat(currentCenter[1].toFixed(12))
+      ];
+      onConfirm(limitedCenter);
     }
   };
 
@@ -71,7 +75,7 @@ export default function MapModal({
               borderRadius: spacing.sm,
             }}>
               <Text style={[globalTextStyles.bodySmall, { color: colors.text.white }]}>
-                Lat: {currentCenter[1].toFixed(6)}, Lng: {currentCenter[0].toFixed(6)}
+                Lat: {currentCenter[1].toFixed(12).substring(0, 12)}, Lng: {currentCenter[0].toFixed(12).substring(0, 12)}
               </Text>
             </View>
           )}

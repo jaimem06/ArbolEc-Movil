@@ -1,13 +1,31 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { View, Text, Image, TouchableOpacity, ScrollView } from 'react-native';
 import SectionCard from '../components/SectionCard';
 import { Row, Col, Label, Input, Select } from '../components/FormPrimitives';
 import { useStep1Selects } from '../hooks/useStep1Selects';
 import { globalTextStyles, colors, spacing } from '@styles/theme';
 import { Ionicons } from '@expo/vector-icons';
+import { StorageService } from '@utils/storage';
 
 export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onDeletePhoto }: any) {
   const { loading, error, familyOptions, specieOptions, commonNameOptions } = useStep1Selects({ familyId: form.familiaId, specieId: form.especieId });
+
+  // Cargar datos del usuario al montar el componente
+  useEffect(() => {
+    const loadUserData = async () => {
+      try {
+        const userData = await StorageService.getUserData();
+        if (userData && !form.colector) {
+          const fullName = `${userData.nombre} ${userData.apellido}`.trim();
+          setF('colector', fullName);
+        }
+      } catch (error) {
+        console.error('Error loading user data for collector field:', error);
+      }
+    };
+
+    loadUserData();
+  }, []); // Solo ejecutar al montar el componente
 
   const renderPhotoSection = () => (
     <SectionCard title="Fotografías del árbol">
@@ -101,6 +119,7 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onDele
             value={form.colector}
             onChangeText={(t: string) => setF('colector', t)}
             placeholder="Quién registró"
+            editable={true}
           />
 
           <Label text="Comentario" />

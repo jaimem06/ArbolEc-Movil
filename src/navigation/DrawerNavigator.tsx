@@ -3,7 +3,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import InicioScreen from '@modules/drawer/presentation/screens/InicioScreen';
 import EjemploScreen from '@modules/drawer/presentation/screens/EjemploScreen';
 import RegisterTreeScreen from "@modules/drawer/presentation/screens/RegisterTree/RegisterTreeScreen"
-import CustomDrawer from '@modules/drawer/presentation/components/CustomDrawer';
+import CustomDrawer from '@modules/drawer/presentation/components/Drawer';
 
 export type DrawerParamList = {
   Inicio: undefined;

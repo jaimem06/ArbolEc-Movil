@@ -1,0 +1,200 @@
+import React, { useEffect, useState } from 'react';
+import { View, Text, TouchableOpacity, ScrollView, Image, Alert, Animated, PanResponder } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { MaterialIcons } from '@expo/vector-icons';
+import { colors } from '@styles/theme';
+import { useScreenDimensions } from '../hooks/useScreenDimensions';
+import { StorageService, UserData } from '@utils/storage';
+import { drawerStyles } from './DrawerStyles';
+
+const logoHorizontal = require('../../../../assets/logo-horiz.png');
+
+interface CustomDrawerProps {
+  navigation: any;
+  isOpen: boolean;
+  onClose: () => void;
+  currentRoute: string;
+}
+
+export default function CustomDrawer({ navigation, isOpen, onClose, currentRoute }: CustomDrawerProps) {
+  const { width: screenWidth } = useScreenDimensions();
+  const [userData, setUserData] = useState<UserData | null>(null);
+  const [slideAnim] = useState(new Animated.Value(-300));
+  const [fadeAnim] = useState(new Animated.Value(0));
+
+  const panResponder = PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onMoveShouldSetPanResponder: (_, gestureState) => gestureState.dx < -10,
+    onPanResponderMove: (_, gestureState) => {
+      if (gestureState.dx < 0) slideAnim.setValue(gestureState.dx);
+    },
+    onPanResponderRelease: (_, gestureState) => {
+      if (gestureState.dx < -100 || gestureState.vx < -0.5) {
+        closeDrawer();
+      } else {
+        Animated.spring(slideAnim, {
+          toValue: 0,
+          useNativeDriver: true,
+          tension: 65,
+          friction: 11,
+        }).start();
+      }
+    },
+  });
+
+  const closeDrawer = () => {
+    Animated.parallel([
+      Animated.timing(slideAnim, { toValue: -300, duration: 250, useNativeDriver: true }),
+      Animated.timing(fadeAnim, { toValue: 0, duration: 200, useNativeDriver: true }),
+    ]).start(() => onClose());
+  };
+
+  useEffect(() => {
+    const loadUserData = async () => {
+      try {
+        const data = await StorageService.getUserData();
+        setUserData(data);
+      } catch (error) {
+        console.error('Error loading user data in drawer:', error);
+      }
+    };
+
+    if (isOpen) {
+      loadUserData();
+      Animated.parallel([
+        Animated.spring(slideAnim, { toValue: 0, useNativeDriver: true, tension: 65, friction: 11 }),
+        Animated.timing(fadeAnim, { toValue: 1, duration: 300, useNativeDriver: true }),
+      ]).start();
+    }
+  }, [isOpen]);
+
+  if (!isOpen) return null;
+
+  const drawerWidth = Math.min(260, screenWidth * 0.85);
+
+  const drawerItems = [
+    { name: 'Inicio', icon: 'home', route: 'Inicio', badge: null },
+    { name: 'Registro de Árbol', icon: 'nature', route: 'RegisterTree', badge: null },
+    { name: 'Mis Registros', icon: 'list-alt', route: 'Ejemplo', badge: '5' },
+    { name: 'Estadísticas', icon: 'bar-chart', route: 'Ejemplo', badge: null },
+    { name: 'Perfil', icon: 'person', route: 'Ejemplo', badge: null },
+    { name: 'Configuración', icon: 'settings', route: 'Ejemplo', badge: null },
+  ];
+
+  const getInitials = (nombre?: string, apellido?: string): string => {
+    if (!nombre && !apellido) return 'U';
+    return `${nombre?.charAt(0) || ''}${apellido?.charAt(0) || ''}`.toUpperCase();
+  };
+
+  const handleLogout = () => {
+    Alert.alert('Cerrar Sesión', '¿Estás seguro que deseas cerrar sesión?', [
+      { text: 'Cancelar', style: 'cancel' },
+      {
+        text: 'Cerrar Sesión',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await StorageService.clearAll();
+            closeDrawer();
+            setTimeout(() => {
+              navigation.reset({ index: 0, routes: [{ name: 'MainTabs', params: { screen: 'Login' } }] });
+            }, 300);
+          } catch (error) {
+            console.error('Error during logout:', error);
+            Alert.alert('Error', 'Ocurrió un error al cerrar sesión. Por favor intente nuevamente.');
+          }
+        },
+      },
+    ]);
+  };
+
+  return (
+    <>
+      <Animated.View style={[drawerStyles.overlay, { opacity: fadeAnim }]}>
+        <TouchableOpacity style={{ flex: 1 }} onPress={closeDrawer} activeOpacity={1} />
+      </Animated.View>
+
+      <Animated.View
+        {...panResponder.panHandlers}
+        style={[drawerStyles.drawerContainer, { width: drawerWidth, transform: [{ translateX: slideAnim }] }]}
+      >
+        <SafeAreaView edges={['left', 'top', 'bottom']} style={drawerStyles.safeArea}>
+          <View style={drawerStyles.header}>
+            <TouchableOpacity onPress={closeDrawer} style={drawerStyles.closeButton}>
+              <MaterialIcons name="close" size={18} color={colors.text.primary} />
+            </TouchableOpacity>
+
+            <View style={drawerStyles.profileContainer}>
+              <View style={drawerStyles.avatarContainer}>
+                {userData?.foto ? (
+                  <Image source={{ uri: userData.foto }} style={drawerStyles.avatarImage} />
+                ) : (
+                  <Text style={drawerStyles.avatarText}>
+                    {getInitials(userData?.nombre, userData?.apellido)}
+                  </Text>
+                )}
+              </View>
+
+              <Text style={drawerStyles.userName}>
+                {userData ? `${userData.nombre} ${userData.apellido}` : 'Cargando...'}
+              </Text>
+
+              <View style={drawerStyles.emailContainer}>
+                <MaterialIcons name="email" size={12} color={colors.text.secondary} />
+                <Text style={drawerStyles.emailText} numberOfLines={1}>
+                  {userData?.email || 'usuario@ejemplo.com'}
+                </Text>
+              </View>
+            </View>
+          </View>
+
+          <ScrollView style={{ flex: 1 }} contentContainerStyle={drawerStyles.scrollContent} showsVerticalScrollIndicator={false}>
+            <View style={drawerStyles.navigationSection}>
+              <Text style={drawerStyles.sectionLabel}>NAVEGACIÓN</Text>
+
+              {drawerItems.map((item, index) => {
+                const isActive = currentRoute === item.route;
+                return (
+                  <TouchableOpacity
+                    key={index}
+                    style={[drawerStyles.menuItem, isActive ? drawerStyles.menuItemActive : drawerStyles.menuItemInactive]}
+                    onPress={() => { navigation.navigate(item.route); closeDrawer(); }}
+                    activeOpacity={0.7}
+                  >
+                    <View style={[drawerStyles.iconContainer, isActive ? drawerStyles.iconContainerActive : drawerStyles.iconContainerInactive]}>
+                      <MaterialIcons name={item.icon as any} size={22} color={isActive ? colors.primary.green : colors.text.secondary} />
+                    </View>
+
+                    <Text style={[drawerStyles.menuItemText, isActive ? drawerStyles.menuItemTextActive : drawerStyles.menuItemTextInactive]}>
+                      {item.name}
+                    </Text>
+
+                    {item.badge && (
+                      <View style={drawerStyles.badge}>
+                        <Text style={drawerStyles.badgeText}>{item.badge}</Text>
+                      </View>
+                    )}
+
+                    {isActive && <MaterialIcons name="chevron-right" size={18} color={colors.primary.green} />}
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </ScrollView>
+
+          <View style={drawerStyles.footer}>
+            <View style={drawerStyles.logoContainer}>
+              <Image source={logoHorizontal} style={drawerStyles.logo} />
+              <Text style={drawerStyles.versionText}>v1.0.0</Text>
+            </View>
+
+            <TouchableOpacity style={drawerStyles.logoutButton} onPress={handleLogout} activeOpacity={0.8}>
+              <MaterialIcons name="logout" size={16} color={colors.status.error} />
+              <Text style={drawerStyles.logoutText}>Cerrar Sesión</Text>
+            </TouchableOpacity>
+          </View>
+        </SafeAreaView>
+      </Animated.View>
+    </>
+  );
+}

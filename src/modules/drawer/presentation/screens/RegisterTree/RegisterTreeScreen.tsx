@@ -10,7 +10,7 @@ import StepLocation from './steps/StepLocation';
 import StepAdvanceMeasurement from './steps/StepAdvanceMeasurement';
 import StepPhytosanitary from './steps/StepPhytosanitary';
 import StepRisks from './steps/StepRisks';
-import { colors, spacing, globalComponentStyles } from '@styles/theme';
+import { spacing, globalComponentStyles } from '@styles/theme';
 import { RegisterTreeForm, PickerState } from './types';
 import { useNestedSetter } from './useNestedSetter';
 import * as Location from 'expo-location';
@@ -51,9 +51,8 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
 
   const confirmMapLocation = (center?: [number, number]): void => {
     if (center) {
-      // center viene como [lng, lat]
-      setF('lat', String(center[1]));
-      setF('lng', String(center[0]));
+      setF('lat', String(center[1]).substring(0, 12));
+      setF('lng', String(center[0]).substring(0, 12));
       setSelectedLocation(center);
     }
     setMapVisible(false);
@@ -63,9 +62,14 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
     const { status } = await Location.requestForegroundPermissionsAsync();
     if (status !== 'granted') { alert('Permiso de ubicación denegado'); return; }
     const { coords } = await Location.getCurrentPositionAsync({});
-    setF('lat', String(coords.latitude));
-    setF('lng', String(coords.longitude));
-    setSelectedLocation([coords.longitude, coords.latitude]);
+    
+    // Limitar coordenadas a 12 caracteres
+    const limitedLat = String(coords.latitude).substring(0, 12);
+    const limitedLng = String(coords.longitude).substring(0, 12);
+    
+    setF('lat', limitedLat);
+    setF('lng', limitedLng);
+    setSelectedLocation([parseFloat(limitedLng), parseFloat(limitedLat)]);
   };
 
   const handleTakePhoto = async () => {
