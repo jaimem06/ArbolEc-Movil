@@ -1,0 +1,1905 @@
+{
+  "version": "6",
+  "dialect": "sqlite",
+  "id": "fd475dee-444d-4e04-9634-70157ef0b7ab",
+  "prevId": "00000000-0000-0000-0000-000000000000",
+  "tables": {
+    "tb_familia": {
+      "name": "tb_familia",
+      "columns": {
+        "id_f": {
+          "name": "id_f",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "nombre": {
+          "name": "nombre",
+          "type": "text(30)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "habilitado": {
+          "name": "habilitado",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false,
+          "default": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "tb_especie": {
+      "name": "tb_especie",
+      "columns": {
+        "id_e": {
+          "name": "id_e",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "nombre_cientifico": {
+          "name": "nombre_cientifico",
+          "type": "text(35)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "clasificador": {
+          "name": "clasificador",
+          "type": "text(50)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "idFamilia": {
+          "name": "idFamilia",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "habilitado": {
+          "name": "habilitado",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false,
+          "default": true
+        }
+      },
+      "indexes": {
+        "nombre_cientifico": {
+          "name": "nombre_cientifico",
+          "columns": [
+            "nombre_cientifico"
+          ],
+          "isUnique": true
+        },
+        "idFamilia": {
+          "name": "idFamilia",
+          "columns": [
+            "idFamilia"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "tb_especie_idFamilia_tb_familia_id_f_fk": {
+          "name": "tb_especie_idFamilia_tb_familia_id_f_fk",
+          "tableFrom": "tb_especie",
+          "tableTo": "tb_familia",
+          "columnsFrom": [
+            "idFamilia"
+          ],
+          "columnsTo": [
+            "id_f"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "tb_canton": {
+      "name": "tb_canton",
+      "columns": {
+        "id_ca": {
+          "name": "id_ca",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "nombre": {
+          "name": "nombre",
+          "type": "text(50)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "idProvincia": {
+          "name": "idProvincia",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "habilitado": {
+          "name": "habilitado",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": true
+        }
+      },
+      "indexes": {
+        "idProvincia": {
+          "name": "idProvincia",
+          "columns": [
+            "idProvincia"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "tb_canton_idProvincia_tb_provincia_id_pv_fk": {
+          "name": "tb_canton_idProvincia_tb_provincia_id_pv_fk",
+          "tableFrom": "tb_canton",
+          "tableTo": "tb_provincia",
+          "columnsFrom": [
+            "idProvincia"
+          ],
+          "columnsTo": [
+            "id_pv"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "tb_parroquia": {
+      "name": "tb_parroquia",
+      "columns": {
+        "id_pa": {
+          "name": "id_pa",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "nombre": {
+          "name": "nombre",
+          "type": "text(100)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "idCanton": {
+          "name": "idCanton",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "tipo": {
+          "name": "tipo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "habilitado": {
+          "name": "habilitado",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false,
+          "default": true
+        }
+      },
+      "indexes": {
+        "fk_parroquia_canton": {
+          "name": "fk_parroquia_canton",
+          "columns": [
+            "idCanton"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "tb_parroquia_idCanton_tb_canton_id_ca_fk": {
+          "name": "tb_parroquia_idCanton_tb_canton_id_ca_fk",
+          "tableFrom": "tb_parroquia",
+          "tableTo": "tb_canton",
+          "columnsFrom": [
+            "idCanton"
+          ],
+          "columnsTo": [
+            "id_ca"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "tb_provincia": {
+      "name": "tb_provincia",
+      "columns": {
+        "id_pv": {
+          "name": "id_pv",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "nombre": {
+          "name": "nombre",
+          "type": "text(50)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "habilitado": {
+          "name": "habilitado",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "tb_sitio": {
+      "name": "tb_sitio",
+      "columns": {
+        "id_s": {
+          "name": "id_s",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "nombre": {
+          "name": "nombre",
+          "type": "text(60)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "tipo": {
+          "name": "tipo",
+          "type": "text(45)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "acronimoSitio": {
+          "name": "acronimoSitio",
+          "type": "text(20)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "seccion": {
+          "name": "seccion",
+          "type": "text(200)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "idParroquia": {
+          "name": "idParroquia",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "habilitado": {
+          "name": "habilitado",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false,
+          "default": true
+        }
+      },
+      "indexes": {
+        "idParroquia": {
+          "name": "idParroquia",
+          "columns": [
+            "idParroquia"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "tb_sitio_idParroquia_tb_parroquia_id_pa_fk": {
+          "name": "tb_sitio_idParroquia_tb_parroquia_id_pa_fk",
+          "tableFrom": "tb_sitio",
+          "tableTo": "tb_parroquia",
+          "columnsFrom": [
+            "idParroquia"
+          ],
+          "columnsTo": [
+            "id_pa"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "tb_rol": {
+      "name": "tb_rol",
+      "columns": {
+        "id_r": {
+          "name": "id_r",
+          "type": "text(36)",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "tipo": {
+          "name": "tipo",
+          "type": "text(20)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "habilitado": {
+          "name": "habilitado",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false,
+          "default": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "tb_tipo_solicitado": {
+      "name": "tb_tipo_solicitado",
+      "columns": {
+        "id_ts": {
+          "name": "id_ts",
+          "type": "text(36)",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "nombre": {
+          "name": "nombre",
+          "type": "text(50)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "habilitado": {
+          "name": "habilitado",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "tb_usuario": {
+      "name": "tb_usuario",
+      "columns": {
+        "id_u": {
+          "name": "id_u",
+          "type": "text(36)",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "nombre": {
+          "name": "nombre",
+          "type": "text(50)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "apellido": {
+          "name": "apellido",
+          "type": "text(50)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "email": {
+          "name": "email",
+          "type": "text(60)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "celular": {
+          "name": "celular",
+          "type": "text(15)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "contrasena": {
+          "name": "contrasena",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "estado_solicitud": {
+          "name": "estado_solicitud",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'pendiente'"
+        },
+        "habilitado": {
+          "name": "habilitado",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false,
+          "default": false
+        },
+        "fecha_registro": {
+          "name": "fecha_registro",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false,
+          "default": "(strftime('%s', 'now'))"
+        },
+        "fecha_actualizo": {
+          "name": "fecha_actualizo",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "foto": {
+          "name": "foto",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "idTipoSolicitado": {
+          "name": "idTipoSolicitado",
+          "type": "text(36)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "idRol": {
+          "name": "idRol",
+          "type": "text(36)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "email": {
+          "name": "email",
+          "columns": [
+            "email"
+          ],
+          "isUnique": true
+        },
+        "idRol": {
+          "name": "idRol",
+          "columns": [
+            "idRol"
+          ],
+          "isUnique": false
+        },
+        "fk_usuario_tipoSolicitado": {
+          "name": "fk_usuario_tipoSolicitado",
+          "columns": [
+            "idTipoSolicitado"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "tb_usuario_idTipoSolicitado_tb_tipo_solicitado_id_ts_fk": {
+          "name": "tb_usuario_idTipoSolicitado_tb_tipo_solicitado_id_ts_fk",
+          "tableFrom": "tb_usuario",
+          "tableTo": "tb_tipo_solicitado",
+          "columnsFrom": [
+            "idTipoSolicitado"
+          ],
+          "columnsTo": [
+            "id_ts"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "tb_usuario_idRol_tb_rol_id_r_fk": {
+          "name": "tb_usuario_idRol_tb_rol_id_r_fk",
+          "tableFrom": "tb_usuario",
+          "tableTo": "tb_rol",
+          "columnsFrom": [
+            "idRol"
+          ],
+          "columnsTo": [
+            "id_r"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "tb_arbol": {
+      "name": "tb_arbol",
+      "columns": {
+        "idInterno": {
+          "name": "idInterno",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "id_a": {
+          "name": "id_a",
+          "type": "text(36)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "codigo": {
+          "name": "codigo",
+          "type": "text(20)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "colectorRegistro": {
+          "name": "colectorRegistro",
+          "type": "text(75)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "idEspecie": {
+          "name": "idEspecie",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "idSitio": {
+          "name": "idSitio",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "comentario": {
+          "name": "comentario",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "foto": {
+          "name": "foto",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "idUsuarioHabilito": {
+          "name": "idUsuarioHabilito",
+          "type": "text(36)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "fechaRegistro": {
+          "name": "fechaRegistro",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false,
+          "default": "(strftime('%s', 'now'))"
+        },
+        "habilitado": {
+          "name": "habilitado",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false,
+          "default": true
+        },
+        "vivo": {
+          "name": "vivo",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false,
+          "default": true
+        },
+        "arbolVerificado": {
+          "name": "arbolVerificado",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false,
+          "default": false
+        },
+        "fecha_actualizo": {
+          "name": "fecha_actualizo",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "reason_deleted": {
+          "name": "reason_deleted",
+          "type": "text(300)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "idAdminDeshabilito": {
+          "name": "idAdminDeshabilito",
+          "type": "text(36)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "id_a_UNIQUE": {
+          "name": "id_a_UNIQUE",
+          "columns": [
+            "id_a"
+          ],
+          "isUnique": true
+        },
+        "codigo_UNIQUE": {
+          "name": "codigo_UNIQUE",
+          "columns": [
+            "codigo"
+          ],
+          "isUnique": true
+        },
+        "idEspecie": {
+          "name": "idEspecie",
+          "columns": [
+            "idEspecie"
+          ],
+          "isUnique": false
+        },
+        "idSitio": {
+          "name": "idSitio",
+          "columns": [
+            "idSitio"
+          ],
+          "isUnique": false
+        },
+        "idUsuarioHabilito": {
+          "name": "idUsuarioHabilito",
+          "columns": [
+            "idUsuarioHabilito"
+          ],
+          "isUnique": false
+        },
+        "idAdminDeshabilito": {
+          "name": "idAdminDeshabilito",
+          "columns": [
+            "idAdminDeshabilito"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "tb_arbol_idEspecie_tb_especie_id_e_fk": {
+          "name": "tb_arbol_idEspecie_tb_especie_id_e_fk",
+          "tableFrom": "tb_arbol",
+          "tableTo": "tb_especie",
+          "columnsFrom": [
+            "idEspecie"
+          ],
+          "columnsTo": [
+            "id_e"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "tb_arbol_idSitio_tb_sitio_id_s_fk": {
+          "name": "tb_arbol_idSitio_tb_sitio_id_s_fk",
+          "tableFrom": "tb_arbol",
+          "tableTo": "tb_sitio",
+          "columnsFrom": [
+            "idSitio"
+          ],
+          "columnsTo": [
+            "id_s"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "tb_arbol_idUsuarioHabilito_tb_usuario_id_u_fk": {
+          "name": "tb_arbol_idUsuarioHabilito_tb_usuario_id_u_fk",
+          "tableFrom": "tb_arbol",
+          "tableTo": "tb_usuario",
+          "columnsFrom": [
+            "idUsuarioHabilito"
+          ],
+          "columnsTo": [
+            "id_u"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "tb_arbol_idAdminDeshabilito_tb_usuario_id_u_fk": {
+          "name": "tb_arbol_idAdminDeshabilito_tb_usuario_id_u_fk",
+          "tableFrom": "tb_arbol",
+          "tableTo": "tb_usuario",
+          "columnsFrom": [
+            "idAdminDeshabilito"
+          ],
+          "columnsTo": [
+            "id_u"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "tb_caracteristica": {
+      "name": "tb_caracteristica",
+      "columns": {
+        "id_c": {
+          "name": "id_c",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "idArbol": {
+          "name": "idArbol",
+          "type": "text(36)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "idMetaCaracteristica": {
+          "name": "idMetaCaracteristica",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "valor": {
+          "name": "valor",
+          "type": "text(50)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "colectorRegistro": {
+          "name": "colectorRegistro",
+          "type": "text(75)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "fecha_registro": {
+          "name": "fecha_registro",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false,
+          "default": "(strftime('%s', 'now'))"
+        },
+        "verificado": {
+          "name": "verificado",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false,
+          "default": false
+        },
+        "idUsuarioVerifico": {
+          "name": "idUsuarioVerifico",
+          "type": "text(36)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "habilitado": {
+          "name": "habilitado",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false,
+          "default": true
+        }
+      },
+      "indexes": {
+        "idArbol": {
+          "name": "idArbol",
+          "columns": [
+            "idArbol"
+          ],
+          "isUnique": false
+        },
+        "idMetaCaracteristica": {
+          "name": "idMetaCaracteristica",
+          "columns": [
+            "idMetaCaracteristica"
+          ],
+          "isUnique": false
+        },
+        "idUsuarioVerifico": {
+          "name": "idUsuarioVerifico",
+          "columns": [
+            "idUsuarioVerifico"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "tb_caracteristica_idArbol_tb_arbol_id_a_fk": {
+          "name": "tb_caracteristica_idArbol_tb_arbol_id_a_fk",
+          "tableFrom": "tb_caracteristica",
+          "tableTo": "tb_arbol",
+          "columnsFrom": [
+            "idArbol"
+          ],
+          "columnsTo": [
+            "id_a"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "tb_caracteristica_idMetaCaracteristica_tb_meta_caracteristica_id_mc_fk": {
+          "name": "tb_caracteristica_idMetaCaracteristica_tb_meta_caracteristica_id_mc_fk",
+          "tableFrom": "tb_caracteristica",
+          "tableTo": "tb_meta_caracteristica",
+          "columnsFrom": [
+            "idMetaCaracteristica"
+          ],
+          "columnsTo": [
+            "id_mc"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "tb_caracteristica_idUsuarioVerifico_tb_usuario_id_u_fk": {
+          "name": "tb_caracteristica_idUsuarioVerifico_tb_usuario_id_u_fk",
+          "tableFrom": "tb_caracteristica",
+          "tableTo": "tb_usuario",
+          "columnsFrom": [
+            "idUsuarioVerifico"
+          ],
+          "columnsTo": [
+            "id_u"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "tb_meta_caracteristica": {
+      "name": "tb_meta_caracteristica",
+      "columns": {
+        "id_mc": {
+          "name": "id_mc",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "key": {
+          "name": "key",
+          "type": "text(15)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "nombre": {
+          "name": "nombre",
+          "type": "text(100)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "tipo_dato": {
+          "name": "tipo_dato",
+          "type": "text(20)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "u_medida": {
+          "name": "u_medida",
+          "type": "text(200)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "habilitado": {
+          "name": "habilitado",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false,
+          "default": true
+        }
+      },
+      "indexes": {
+        "key": {
+          "name": "key",
+          "columns": [
+            "key"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "tb_categoria": {
+      "name": "tb_categoria",
+      "columns": {
+        "id_ctg": {
+          "name": "id_ctg",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "nombre": {
+          "name": "nombre",
+          "type": "text(30)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "habilitado": {
+          "name": "habilitado",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false,
+          "default": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "tb_tipo_categoria": {
+      "name": "tb_tipo_categoria",
+      "columns": {
+        "id_ctgT": {
+          "name": "id_ctgT",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "idCategoria": {
+          "name": "idCategoria",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "key": {
+          "name": "key",
+          "type": "text(25)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "descripcion": {
+          "name": "descripcion",
+          "type": "text(60)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "enum": {
+          "name": "enum",
+          "type": "text(45)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "habilitado": {
+          "name": "habilitado",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false,
+          "default": true
+        }
+      },
+      "indexes": {
+        "idCategoria": {
+          "name": "idCategoria",
+          "columns": [
+            "idCategoria"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "tb_tipo_categoria_idCategoria_tb_categoria_id_ctg_fk": {
+          "name": "tb_tipo_categoria_idCategoria_tb_categoria_id_ctg_fk",
+          "tableFrom": "tb_tipo_categoria",
+          "tableTo": "tb_categoria",
+          "columnsFrom": [
+            "idCategoria"
+          ],
+          "columnsTo": [
+            "id_ctg"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "tb_conservacion_uicn": {
+      "name": "tb_conservacion_uicn",
+      "columns": {
+        "id_uicn": {
+          "name": "id_uicn",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "estado": {
+          "name": "estado",
+          "type": "text(40)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "habilitado": {
+          "name": "habilitado",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false,
+          "default": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "tb_descripcion_especie": {
+      "name": "tb_descripcion_especie",
+      "columns": {
+        "id_de": {
+          "name": "id_de",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "idEspecie": {
+          "name": "idEspecie",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "habitat": {
+          "name": "habitat",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "idProcedencia": {
+          "name": "idProcedencia",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "idHabitoCrecimiento": {
+          "name": "idHabitoCrecimiento",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "hojas": {
+          "name": "hojas",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "flores": {
+          "name": "flores",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "frutos": {
+          "name": "frutos",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "semillas": {
+          "name": "semillas",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "distr_geo": {
+          "name": "distr_geo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "usos": {
+          "name": "usos",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "idConservacionUICN": {
+          "name": "idConservacionUICN",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "crecimiento_d": {
+          "name": "crecimiento_d",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "anatomia_m": {
+          "name": "anatomia_m",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "habilitado": {
+          "name": "habilitado",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false,
+          "default": true
+        }
+      },
+      "indexes": {
+        "idEspecie": {
+          "name": "idEspecie",
+          "columns": [
+            "idEspecie"
+          ],
+          "isUnique": false
+        },
+        "idProcedencia": {
+          "name": "idProcedencia",
+          "columns": [
+            "idProcedencia"
+          ],
+          "isUnique": false
+        },
+        "idHabitoCrecimiento": {
+          "name": "idHabitoCrecimiento",
+          "columns": [
+            "idHabitoCrecimiento"
+          ],
+          "isUnique": false
+        },
+        "tb_descripcion_especie_ibfk_4": {
+          "name": "tb_descripcion_especie_ibfk_4",
+          "columns": [
+            "idConservacionUICN"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "tb_descripcion_especie_idEspecie_tb_especie_id_e_fk": {
+          "name": "tb_descripcion_especie_idEspecie_tb_especie_id_e_fk",
+          "tableFrom": "tb_descripcion_especie",
+          "tableTo": "tb_especie",
+          "columnsFrom": [
+            "idEspecie"
+          ],
+          "columnsTo": [
+            "id_e"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "tb_descripcion_especie_idProcedencia_tb_procedencia_id_pr_fk": {
+          "name": "tb_descripcion_especie_idProcedencia_tb_procedencia_id_pr_fk",
+          "tableFrom": "tb_descripcion_especie",
+          "tableTo": "tb_procedencia",
+          "columnsFrom": [
+            "idProcedencia"
+          ],
+          "columnsTo": [
+            "id_pr"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "tb_descripcion_especie_idHabitoCrecimiento_tb_habito_crecimiento_id_hc_fk": {
+          "name": "tb_descripcion_especie_idHabitoCrecimiento_tb_habito_crecimiento_id_hc_fk",
+          "tableFrom": "tb_descripcion_especie",
+          "tableTo": "tb_habito_crecimiento",
+          "columnsFrom": [
+            "idHabitoCrecimiento"
+          ],
+          "columnsTo": [
+            "id_hc"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "tb_descripcion_especie_idConservacionUICN_tb_conservacion_uicn_id_uicn_fk": {
+          "name": "tb_descripcion_especie_idConservacionUICN_tb_conservacion_uicn_id_uicn_fk",
+          "tableFrom": "tb_descripcion_especie",
+          "tableTo": "tb_conservacion_uicn",
+          "columnsFrom": [
+            "idConservacionUICN"
+          ],
+          "columnsTo": [
+            "id_uicn"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "tb_habito_crecimiento": {
+      "name": "tb_habito_crecimiento",
+      "columns": {
+        "id_hc": {
+          "name": "id_hc",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "descripcion": {
+          "name": "descripcion",
+          "type": "text(20)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "habilitado": {
+          "name": "habilitado",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false,
+          "default": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "tb_procedencia": {
+      "name": "tb_procedencia",
+      "columns": {
+        "id_pr": {
+          "name": "id_pr",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "nombre": {
+          "name": "nombre",
+          "type": "text(20)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "habilitado": {
+          "name": "habilitado",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false,
+          "default": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "tb_favorito_arbol": {
+      "name": "tb_favorito_arbol",
+      "columns": {
+        "id_fv": {
+          "name": "id_fv",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "idArbol": {
+          "name": "idArbol",
+          "type": "text(36)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "idUsuario": {
+          "name": "idUsuario",
+          "type": "text(36)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "habilitado": {
+          "name": "habilitado",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false,
+          "default": true
+        },
+        "fecha_actualizacion": {
+          "name": "fecha_actualizacion",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false,
+          "default": "(strftime('%s', 'now'))"
+        }
+      },
+      "indexes": {
+        "idArbol": {
+          "name": "idArbol",
+          "columns": [
+            "idArbol"
+          ],
+          "isUnique": false
+        },
+        "idUsuario": {
+          "name": "idUsuario",
+          "columns": [
+            "idUsuario"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "tb_favorito_arbol_idArbol_tb_arbol_id_a_fk": {
+          "name": "tb_favorito_arbol_idArbol_tb_arbol_id_a_fk",
+          "tableFrom": "tb_favorito_arbol",
+          "tableTo": "tb_arbol",
+          "columnsFrom": [
+            "idArbol"
+          ],
+          "columnsTo": [
+            "id_a"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "tb_favorito_arbol_idUsuario_tb_usuario_id_u_fk": {
+          "name": "tb_favorito_arbol_idUsuario_tb_usuario_id_u_fk",
+          "tableFrom": "tb_favorito_arbol",
+          "tableTo": "tb_usuario",
+          "columnsFrom": [
+            "idUsuario"
+          ],
+          "columnsTo": [
+            "id_u"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "tb_formula": {
+      "name": "tb_formula",
+      "columns": {
+        "id_formula": {
+          "name": "id_formula",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "idEspecie": {
+          "name": "idEspecie",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "nombre": {
+          "name": "nombre",
+          "type": "text(100)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "expresion": {
+          "name": "expresion",
+          "type": "text(255)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "variables": {
+          "name": "variables",
+          "type": "text(50)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "unidad": {
+          "name": "unidad",
+          "type": "text(30)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "densidad": {
+          "name": "densidad",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "rango_inicio": {
+          "name": "rango_inicio",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "rango_fin": {
+          "name": "rango_fin",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "fk_formula_especie": {
+          "name": "fk_formula_especie",
+          "columns": [
+            "idEspecie"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "tb_formula_idEspecie_tb_especie_id_e_fk": {
+          "name": "tb_formula_idEspecie_tb_especie_id_e_fk",
+          "tableFrom": "tb_formula",
+          "tableTo": "tb_especie",
+          "columnsFrom": [
+            "idEspecie"
+          ],
+          "columnsTo": [
+            "id_e"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "tb_grupo_medicion": {
+      "name": "tb_grupo_medicion",
+      "columns": {
+        "id_gm": {
+          "name": "id_gm",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "nombre": {
+          "name": "nombre",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "habilitado": {
+          "name": "habilitado",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false,
+          "default": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "tb_inconveniente": {
+      "name": "tb_inconveniente",
+      "columns": {
+        "id_i": {
+          "name": "id_i",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "idArbol": {
+          "name": "idArbol",
+          "type": "text(36)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "idTipoCategoria": {
+          "name": "idTipoCategoria",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "inforExtra": {
+          "name": "inforExtra",
+          "type": "text(75)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "fecha_registro": {
+          "name": "fecha_registro",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false,
+          "default": "(strftime('%s', 'now'))"
+        },
+        "habilitado": {
+          "name": "habilitado",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false,
+          "default": true
+        }
+      },
+      "indexes": {
+        "idArbol": {
+          "name": "idArbol",
+          "columns": [
+            "idArbol"
+          ],
+          "isUnique": false
+        },
+        "idTipoCategoria": {
+          "name": "idTipoCategoria",
+          "columns": [
+            "idTipoCategoria"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "tb_inconveniente_idArbol_tb_arbol_id_a_fk": {
+          "name": "tb_inconveniente_idArbol_tb_arbol_id_a_fk",
+          "tableFrom": "tb_inconveniente",
+          "tableTo": "tb_arbol",
+          "columnsFrom": [
+            "idArbol"
+          ],
+          "columnsTo": [
+            "id_a"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "tb_inconveniente_idTipoCategoria_tb_tipo_categoria_id_ctgT_fk": {
+          "name": "tb_inconveniente_idTipoCategoria_tb_tipo_categoria_id_ctgT_fk",
+          "tableFrom": "tb_inconveniente",
+          "tableTo": "tb_tipo_categoria",
+          "columnsFrom": [
+            "idTipoCategoria"
+          ],
+          "columnsTo": [
+            "id_ctgT"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "tb_pseudonimo": {
+      "name": "tb_pseudonimo",
+      "columns": {
+        "id_ps": {
+          "name": "id_ps",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "nombre_comun": {
+          "name": "nombre_comun",
+          "type": "text(30)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "idEspecie": {
+          "name": "idEspecie",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "habilitado": {
+          "name": "habilitado",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false,
+          "default": true
+        }
+      },
+      "indexes": {
+        "idEspecie": {
+          "name": "idEspecie",
+          "columns": [
+            "idEspecie"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "tb_pseudonimo_idEspecie_tb_especie_id_e_fk": {
+          "name": "tb_pseudonimo_idEspecie_tb_especie_id_e_fk",
+          "tableFrom": "tb_pseudonimo",
+          "tableTo": "tb_especie",
+          "columnsFrom": [
+            "idEspecie"
+          ],
+          "columnsTo": [
+            "id_e"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "tb_servicio_ecosistemico": {
+      "name": "tb_servicio_ecosistemico",
+      "columns": {
+        "id_se": {
+          "name": "id_se",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "idArbol": {
+          "name": "idArbol",
+          "type": "text(36)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "almac_carbono": {
+          "name": "almac_carbono",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "sum_carbono": {
+          "name": "sum_carbono",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "bell_escenica": {
+          "name": "bell_escenica",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "habilitado": {
+          "name": "habilitado",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false,
+          "default": true
+        }
+      },
+      "indexes": {
+        "idArbol": {
+          "name": "idArbol",
+          "columns": [
+            "idArbol"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "tb_servicio_ecosistemico_idArbol_tb_arbol_id_a_fk": {
+          "name": "tb_servicio_ecosistemico_idArbol_tb_arbol_id_a_fk",
+          "tableFrom": "tb_servicio_ecosistemico",
+          "tableTo": "tb_arbol",
+          "columnsFrom": [
+            "idArbol"
+          ],
+          "columnsTo": [
+            "id_a"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    }
+  },
+  "views": {
+    "vw_location": {
+      "columns": {
+        "id_a": {
+          "name": "id_a",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "codigo": {
+          "name": "codigo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "lng": {
+          "name": "lng",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "lat": {
+          "name": "lat",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "arbolVerificado": {
+          "name": "arbolVerificado",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "name": "vw_location",
+      "isExisting": false,
+      "definition": "\n  SELECT \n    a.id_a,\n    a.codigo,\n    MAX(CASE WHEN c.idMetaCaracteristica = 2 THEN CAST(c.valor AS REAL) ELSE NULL END) as lng,\n    MAX(CASE WHEN c.idMetaCaracteristica = 3 THEN CAST(c.valor AS REAL) ELSE NULL END) as lat,\n    a.arbolVerificado\n  FROM tb_arbol a\n  LEFT JOIN tb_caracteristica c ON a.id_a = c.idArbol\n  WHERE c.habilitado = 1 AND a.habilitado = 1\n  GROUP BY a.id_a, a.codigo, a.arbolVerificado\n"
+    }
+  },
+  "enums": {},
+  "_meta": {
+    "schemas": {},
+    "tables": {},
+    "columns": {}
+  },
+  "internal": {
+    "indexes": {}
+  }
+}

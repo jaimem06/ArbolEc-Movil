@@ -4,6 +4,8 @@ declare module '@env' {
   export const MAPBOX_TOKEN: string;
   export const INITIAL_LNG: string;
   export const INITIAL_LAT: string;
+  export const DATABASE_URL: string;
+  export const DATABASE_NAME: string;
 }
 declare module '@navigation/*';
 declare module '@components/*';
