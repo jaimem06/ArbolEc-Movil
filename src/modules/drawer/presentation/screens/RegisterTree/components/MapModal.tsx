@@ -4,12 +4,18 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import MapboxGL from '@rnmapbox/maps';
 import { colors, spacing, globalTextStyles, globalComponentStyles } from '@styles/theme';
+import { INITIAL_LNG, INITIAL_LAT } from '@env';
 
 export default function MapModal({
   visible, onClose, selectedLocation, onConfirm, form
 }: any) {
   const cameraRef = useRef<MapboxGL.Camera>(null);
   const [currentCenter, setCurrentCenter] = useState<[number, number] | undefined>(selectedLocation || undefined);
+
+  const defaultCenter: [number, number] = [
+    parseFloat(INITIAL_LNG),
+    parseFloat(INITIAL_LAT)
+  ];
 
   const handleConfirm = () => {
     if (currentCenter) {
@@ -45,8 +51,8 @@ export default function MapModal({
           >
             <MapboxGL.Camera
               ref={cameraRef}
-              zoomLevel={18}
-              centerCoordinate={selectedLocation || [-78.5249, -0.2299]}
+              zoomLevel={13}
+              centerCoordinate={selectedLocation || defaultCenter}
               animationMode="flyTo"
               animationDuration={1000}
             />

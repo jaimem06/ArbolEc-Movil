@@ -76,8 +76,7 @@ export default function CustomDrawer({ navigation, isOpen, onClose, currentRoute
     { name: 'Inicio', icon: 'home', route: 'Inicio', badge: null },
     { name: 'Registro de Árbol', icon: 'nature', route: 'RegisterTree', badge: null },
     { name: 'Mis Registros', icon: 'list-alt', route: 'Ejemplo', badge: '5' },
-    { name: 'Estadísticas', icon: 'bar-chart', route: 'Ejemplo', badge: null },
-    { name: 'Perfil', icon: 'person', route: 'Ejemplo', badge: null },
+    { name: 'Edicion de Árbol', icon: 'edit', route: 'EditTree', badge: null },
     { name: 'Configuración', icon: 'settings', route: 'Ejemplo', badge: null },
   ];
 

@@ -3,12 +3,14 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import InicioScreen from '@modules/drawer/presentation/screens/InicioScreen';
 import EjemploScreen from '@modules/drawer/presentation/screens/EjemploScreen';
 import RegisterTreeScreen from "@modules/drawer/presentation/screens/RegisterTree/RegisterTreeScreen"
+import EditTreeScreen from '@modules/drawer/presentation/screens/EditTreeScreen';
 import CustomDrawer from '@modules/drawer/presentation/components/Drawer';
 
 export type DrawerParamList = {
   Inicio: undefined;
   Ejemplo: undefined;
   RegisterTree: undefined;
+  EditTree: undefined;
 };
 
 const Stack = createNativeStackNavigator<DrawerParamList>();
@@ -59,6 +61,15 @@ export default function DrawerNavigator() {
           <DrawerScreenWrapper 
             {...props} 
             ScreenComponent={RegisterTreeScreen}
+          />
+        )}
+      />
+      <Stack.Screen
+        name="EditTree"
+        children={(props) => (
+          <DrawerScreenWrapper
+            {...props}
+            ScreenComponent={EditTreeScreen}
           />
         )}
       />
