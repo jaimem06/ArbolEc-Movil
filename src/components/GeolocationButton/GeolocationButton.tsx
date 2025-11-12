@@ -7,10 +7,11 @@ import { styles } from './GeolocationButtonStyles';
 import { scale } from '@styles/utils';
 
 interface GeolocationButtonProps {
-  onLocationFound: (coordinates: [number, number]) => void;
+  onLocationReceived: (coordinates: [number, number]) => void;
+  style?: any;
 }
 
-const GeolocationButton: React.FC<GeolocationButtonProps> = ({ onLocationFound }) => {
+const GeolocationButton: React.FC<GeolocationButtonProps> = ({ onLocationReceived, style }) => {
   const [locationPermission, setLocationPermission] = useState<boolean>(false);
   const [screenData, setScreenData] = useState(Dimensions.get('window'));
 
@@ -56,7 +57,7 @@ const GeolocationButton: React.FC<GeolocationButtonProps> = ({ onLocationFound }
         currentLocation.coords.longitude,
         currentLocation.coords.latitude
       ];
-      onLocationFound(coordinates);
+      onLocationReceived(coordinates);
     } catch (error) {
       Alert.alert('Error', 'No se pudo obtener la ubicación actual');
     }
@@ -67,7 +68,8 @@ const GeolocationButton: React.FC<GeolocationButtonProps> = ({ onLocationFound }
   return (
     <View style={[
       styles.fabContainer,
-      isTablet && styles.fabContainerTablet
+      isTablet && styles.fabContainerTablet,
+      style
     ]}>
       <TouchableOpacity
         style={[styles.fabButton, isTablet && styles.fabButtonTablet]}

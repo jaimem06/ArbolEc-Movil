@@ -5,6 +5,7 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { colors } from '@styles/theme';
 import { useScreenDimensions } from '../hooks/useScreenDimensions';
 import { StorageService, UserData } from '@utils/storage';
+import { verifyToken } from '@modules/auth/data/authService';
 import { drawerStyles } from './DrawerStyles';
 
 const logoHorizontal = require('../../../../assets/logo-horiz.png');
@@ -54,6 +55,31 @@ export default function CustomDrawer({ navigation, isOpen, onClose, currentRoute
       try {
         const data = await StorageService.getUserData();
         setUserData(data);
+
+        // Verificar token cuando se abre el drawer
+        const token = await StorageService.getToken();
+        if (token) {
+          const verifyResponse = await verifyToken(token);
+          if (!verifyResponse.auth) {
+            // Token expirado o inválido, cerrar sesión automáticamente
+            Alert.alert(
+              'Sesión expirada',
+              'Tu sesión ha expirado. Por favor inicia sesión nuevamente.',
+              [
+                {
+                  text: 'OK',
+                  onPress: async () => {
+                    await StorageService.clearAll();
+                    closeDrawer();
+                    setTimeout(() => {
+                      navigation.reset({ index: 0, routes: [{ name: 'MainTabs', params: { screen: 'Login' } }] });
+                    }, 300);
+                  },
+                },
+              ]
+            );
+          }
+        }
       } catch (error) {
         console.error('Error loading user data in drawer:', error);
       }

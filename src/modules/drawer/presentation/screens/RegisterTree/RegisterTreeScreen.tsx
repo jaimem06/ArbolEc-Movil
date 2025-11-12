@@ -62,11 +62,11 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
     const { status } = await Location.requestForegroundPermissionsAsync();
     if (status !== 'granted') { alert('Permiso de ubicación denegado'); return; }
     const { coords } = await Location.getCurrentPositionAsync({});
-    
-    // Limitar coordenadas a 12 caracteres
-    const limitedLat = String(coords.latitude).substring(0, 12);
-    const limitedLng = String(coords.longitude).substring(0, 12);
-    
+
+    // Limitar coordenadas a 15 caracteres
+    const limitedLat = String(coords.latitude).substring(0, 15);
+    const limitedLng = String(coords.longitude).substring(0, 15);
+
     setF('lat', limitedLat);
     setF('lng', limitedLng);
     setSelectedLocation([parseFloat(limitedLng), parseFloat(limitedLat)]);

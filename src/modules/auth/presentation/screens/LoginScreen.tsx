@@ -5,7 +5,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '@navigation/AppNavigator';
 import { LoginScreenStyles as styles } from '@modules/auth/presentation/styles/LoginScreenStyles';
 import { MaterialIcons } from '@expo/vector-icons';
-import { login, getUserData } from '@modules/auth/data/authService';
+import { login, getUserData, verifyToken } from '@modules/auth/data/authService';
 import { StorageService } from '@utils/storage';
 import { colors } from '@styles/theme';
 
@@ -47,24 +47,32 @@ export default function LoginScreen() {
         throw new Error('No se recibió el token de autenticación.');
       }
 
-      // 5. Guardar token
+      // 5. Verificar el token con el servidor (incluye fallback offline)
+      const verifyResponse = await verifyToken(loginResponse.token);
+      
+      if (!verifyResponse.auth) {
+        throw new Error('Token inválido. Por favor intente iniciar sesión nuevamente.');
+      }
+
+      // 6. Guardar token
       await StorageService.saveToken(loginResponse.token);
 
-      // 6. Obtener datos del usuario
+      // 7. Obtener datos del usuario usando el ID del token decodificado
       const userDataResponse = await getUserData(loginResponse.token);
 
       if (!userDataResponse.auth || !userDataResponse.user) {
         throw new Error('Error al obtener los datos del usuario.');
       }
 
-      // 7. Guardar datos del usuario
+      // 8. Guardar datos del usuario
       await StorageService.saveUserData(userDataResponse.user);
 
-      // 8. Mostrar mensaje de bienvenida personalizado
+      // 9. Mostrar mensaje de bienvenida personalizado
       const { nombre, apellido } = userDataResponse.user;
+      const offlineMessage = verifyResponse.isOffline ? '\n(Modo offline)' : '';
       Alert.alert(
         'Bienvenido',
-        `¡Hola ${nombre} ${apellido}! Has iniciado sesión exitosamente.`,
+        `¡Hola ${nombre} ${apellido}! Has iniciado sesión exitosamente.${offlineMessage}`,
         [
           {
             text: 'Continuar',

@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useEffect } from 'react';
 import { View, Text, TouchableOpacity, Animated } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import MapboxGL from '@rnmapbox/maps';
@@ -16,6 +16,14 @@ export default function StepLocation({
     siteName: form.sitio,
     siteType: form.tipoSitio
   });
+
+  // Obtener ubicación automáticamente al montar el componente
+  useEffect(() => {
+    // Obtener ubicación si no hay coordenadas establecidas
+    if (!form.lat || !form.lng || form.lat === '' || form.lng === '') {
+      getCurrentLocation();
+    }
+  }, []);
 
   const previewCenter = useMemo((): [number, number] | undefined => {
     const lat = parseFloat(form.lat);
@@ -74,7 +82,7 @@ export default function StepLocation({
             <>
               <MapComponent
                 key={`${previewCenter[0]}-${previewCenter[1]}`}
-                mapStyle={MapboxGL.StyleURL.Satellite}
+                mapStyle={MapboxGL.StyleURL.SatelliteStreet}
                 initialCenter={previewCenter}
                 initialZoom={18}
                 containerStyle={{ flex: 1 }}

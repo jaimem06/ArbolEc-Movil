@@ -37,6 +37,7 @@ interface MapComponentProps {
   containerStyle?: any;
   showTreeDetails?: boolean;
   loadTrees?: boolean;
+  flyToLocation?: boolean;
 }
 
 // ---- estilos memoizados para layers (evita objetos nuevos cada render)
@@ -48,7 +49,7 @@ const useTreePointStyle = () =>
         ['==', ['get', 'treeVerified'], true],
         colors.pointsMap.verified,
         colors.pointsMap.unverified,
-      ],
+      ] as any,
       circleRadius: 4,
       circleStrokeWidth: 0.8,
       circleStrokeColor: colors.pointsMap.circleStroke,
@@ -68,7 +69,7 @@ const useUserLocationStyle = () =>
   );
 
 export default function MapComponent({
-  mapStyle = MapboxGL.StyleURL.Satellite,
+  mapStyle = MapboxGL.StyleURL.SatelliteStreet,
   initialCenter,
   initialZoom = 13,
   onTreePress,
@@ -77,6 +78,7 @@ export default function MapComponent({
   containerStyle,
   showTreeDetails = true,
   loadTrees = true,
+  flyToLocation = false,
 }: MapComponentProps) {
   const [trees, setTrees] = useState<TreeLocation[]>([]);
   const [loading, setLoading] = useState(true);
@@ -208,17 +210,17 @@ export default function MapComponent({
       type: 'FeatureCollection',
       features: loadTrees
         ? trees.map((tree) => ({
-            type: 'Feature',
-            properties: {
-              id: tree.id,
-              code: tree.code,
-              treeVerified: tree.treeVerified,
-            },
-            geometry: {
-              type: 'Point',
-              coordinates: [tree.lng, tree.lat],
-            },
-          }))
+          type: 'Feature',
+          properties: {
+            id: tree.id,
+            code: tree.code,
+            treeVerified: tree.treeVerified,
+          },
+          geometry: {
+            type: 'Point',
+            coordinates: [tree.lng, tree.lat],
+          },
+        }))
         : [],
     }),
     [trees, loadTrees]
@@ -229,13 +231,13 @@ export default function MapComponent({
     () =>
       userLocation
         ? {
-            type: 'Feature' as const,
-            properties: {},
-            geometry: {
-              type: 'Point' as const,
-              coordinates: userLocation,
-            },
-          }
+          type: 'Feature' as const,
+          properties: {},
+          geometry: {
+            type: 'Point' as const,
+            coordinates: userLocation,
+          },
+        }
         : null,
     [userLocation]
   );
@@ -243,6 +245,17 @@ export default function MapComponent({
   // ---- Estilos memo
   const treePointStyle = useTreePointStyle();
   const userPointStyle = useUserLocationStyle();
+
+  // ---- Efecto para volar a la ubicación del usuario
+  useEffect(() => {
+    if (flyToLocation && userLocation && isMapReady && cameraRef.current) {
+      cameraRef.current.setCamera({
+        centerCoordinate: userLocation,
+        zoomLevel: 18,
+        animationDuration: 1000,
+      });
+    }
+  }, [userLocation, flyToLocation, isMapReady]);
 
   return (
     <View style={[styles.container, containerStyle]}>

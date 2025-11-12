@@ -5,6 +5,7 @@ import { MaterialIcons } from '@expo/vector-icons';
 import MapboxGL from '@rnmapbox/maps';
 import { colors, spacing, globalTextStyles, globalComponentStyles } from '@styles/theme';
 import { INITIAL_LNG, INITIAL_LAT } from '@env';
+import GeolocationButton from '@components/GeolocationButton/GeolocationButton';
 
 export default function MapModal({
   visible, onClose, selectedLocation, onConfirm, form
@@ -33,6 +34,15 @@ export default function MapModal({
     }
   };
 
+  const handleGeolocation = (userLocation: [number, number]) => {
+    setCurrentCenter(userLocation);
+    cameraRef.current?.setCamera({
+      centerCoordinate: userLocation,
+      zoomLevel: 19,
+      animationDuration: 1000,
+    });
+  };
+
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
       <View style={{ flex: 1 }}>
@@ -46,8 +56,10 @@ export default function MapModal({
         <View style={{ flex: 1, position: 'relative' }}>
           <MapboxGL.MapView
             style={{ flex: 1 }}
-            styleURL={MapboxGL.StyleURL.Satellite}
+            styleURL={MapboxGL.StyleURL.SatelliteStreet}
             onRegionDidChange={handleRegionDidChange}
+            logoEnabled={false}
+            attributionEnabled={false}
           >
             <MapboxGL.Camera
               ref={cameraRef}
@@ -73,18 +85,26 @@ export default function MapModal({
           {currentCenter && (
             <View style={{
               position: 'absolute',
-              top: spacing.lg,
-              left: spacing.lg,
-              right: spacing.lg,
-              backgroundColor: 'rgba(0,0,0,0.7)',
-              padding: spacing.md,
+              top: spacing.sm + 4,
+              right: spacing.sm,
+              backgroundColor: 'rgba(6, 37, 11, 0.53)',
+              padding: spacing.sm,
               borderRadius: spacing.sm,
             }}>
-              <Text style={[globalTextStyles.bodySmall, { color: colors.text.white }]}>
-                Lat: {currentCenter[1].toFixed(12).substring(0, 12)}, Lng: {currentCenter[0].toFixed(12).substring(0, 12)}
+              <Text style={[globalTextStyles.caption, { color: colors.text.white, fontSize: 12 }]}>
+                Lat: {currentCenter[1].toFixed(6)} | Lng: {currentCenter[0].toFixed(6)}
               </Text>
             </View>
           )}
+
+          <GeolocationButton
+            onLocationReceived={handleGeolocation}
+            style={{
+              position: 'absolute',
+              bottom: spacing.xl + 60,
+              right: spacing.lg,
+            }}
+          />
 
           <View style={{ position: 'absolute', bottom: spacing.xl, left: spacing.lg, right: spacing.lg }}>
             <TouchableOpacity onPress={handleConfirm} style={[globalComponentStyles.primaryButton, { backgroundColor: colors.primary.green }]}>

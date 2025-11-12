@@ -4,29 +4,30 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '@navigation/AppNavigator';
 import { StorageService } from '@utils/storage';
+import { verifyToken } from '@modules/auth/data/authService';
 import { colors } from '@styles/theme';
 
 export default function SplashScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  
+
   useEffect(() => {
     const checkAuthAndNavigate = async () => {
       try {
         // Esperar mínimo 2 segundos para mostrar el splash
         await new Promise(resolve => setTimeout(resolve, 2000));
-        
+
         // Verificar si existe un token guardado
         const token = await StorageService.getToken();
-        
+
         if (token) {
-          // Si hay token, verificar que también existan los datos del usuario
-          const userData = await StorageService.getUserData();
-          
-          if (userData) {
-            // Usuario autenticado, ir al drawer
+          // Verificar el token con el servidor
+          const verifyResponse = await verifyToken(token);
+          if (verifyResponse.auth) {
+            // Token válido, ir al drawer
+            console.log(verifyResponse.isOffline ? 'Token validado offline' : 'Token validado online');
             navigation.replace('AppDrawer', { screen: 'Inicio' });
           } else {
-            // Hay token pero no datos de usuario (caso extraño), limpiar y mandar a login
+            // Token inválido o expirado, limpiar storage y mandar a login
             await StorageService.clearAll();
             navigation.replace('MainTabs', { screen: 'Login' });
           }
@@ -36,8 +37,9 @@ export default function SplashScreen() {
         }
       } catch (error) {
         console.error('Error checking authentication:', error);
-        // En caso de error, ir a las tabs por seguridad
-        navigation.replace('MainTabs', { screen: 'Map' });
+        // En caso de error, limpiar storage y ir a login por seguridad
+        await StorageService.clearAll();
+        navigation.replace('MainTabs', { screen: 'Login' });
       }
     };
 
@@ -55,9 +57,9 @@ export default function SplashScreen() {
         resizeMode={ResizeMode.COVER}
       /> */}
       <Image source={require('@assets/logo-arbol-ec.png')} style={styles.logo} />
-      <ActivityIndicator 
-        size="large" 
-        color={colors.primary.green} 
+      <ActivityIndicator
+        size="large"
+        color={colors.primary.green}
         style={styles.loader}
       />
     </View>
@@ -65,15 +67,15 @@ export default function SplashScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { 
-    flex: 1, 
-    alignItems: 'center', 
+  container: {
+    flex: 1,
+    alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.primary.dark,
   },
-  logo: { 
-    width: 200, 
-    height: 200, 
+  logo: {
+    width: 200,
+    height: 200,
     resizeMode: 'contain',
   },
   loader: {

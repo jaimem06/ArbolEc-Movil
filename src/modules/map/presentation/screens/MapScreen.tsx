@@ -13,8 +13,9 @@ import { useRoute, RouteProp } from '@react-navigation/native';
 import { MainTabParamList } from '@navigation/AppNavigator';
 
 export default function MapScreen() {
-  const [mapStyle, setMapStyle] = useState(MapboxGL.StyleURL.Satellite);
+  const [mapStyle, setMapStyle] = useState(MapboxGL.StyleURL.SatelliteStreet);
   const [userLocation, setUserLocation] = useState<[number, number] | null>(null);
+  const [flyToUser, setFlyToUser] = useState(false);
   const [treeCount, setTreeCount] = useState(0);
   const [selectedTreeId, setSelectedTreeId] = useState<string | null>(null);
   const [treeDetail, setTreeDetail] = useState<TreeDetailData | null>(null);
@@ -36,6 +37,9 @@ export default function MapScreen() {
 
   const handleLocationFound = (coordinates: [number, number]) => {
     setUserLocation(coordinates);
+    setFlyToUser(true);
+    // Reset flag después de un momento para permitir futuros vuelos
+    setTimeout(() => setFlyToUser(false), 1500);
   };
 
   const handleTreeCountChange = (count: number) => {
@@ -66,13 +70,14 @@ export default function MapScreen() {
     <View style={styles.container}>
       <MapStyleSelector mapStyle={mapStyle} setMapStyle={setMapStyle} />
       <QuantityTree count={treeCount} />
-      <GeolocationButton onLocationFound={handleLocationFound} />
+      <GeolocationButton onLocationReceived={handleLocationFound} />
 
       <MapComponent
         mapStyle={mapStyle}
         initialCenter={initialCenter}
         initialZoom={13}
         userLocation={userLocation}
+        flyToLocation={flyToUser}
         onTreePress={handleTreePress}
         onTreeCountChange={handleTreeCountChange}
         showTreeDetails={false}

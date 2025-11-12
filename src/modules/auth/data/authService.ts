@@ -14,6 +14,79 @@ interface UserResponse {
   message?: string;
 }
 
+interface VerifyResponse {
+  auth: boolean;
+  message?: string;
+  isOffline?: boolean;
+}
+
+// Decodificar JWT sin verificar firma (solo para extraer payload)
+const decodeJWT = (token: string): any => {
+  try {
+    const base64Url = token.split('.')[1];
+    const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+    const jsonPayload = decodeURIComponent(
+      atob(base64)
+        .split('')
+        .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
+        .join('')
+    );
+    return JSON.parse(jsonPayload);
+  } catch (error) {
+    console.error('Error decoding JWT:', error);
+    return null;
+  }
+};
+
+// Validar token offline.
+const validateTokenOffline = (token: string): VerifyResponse => {
+  try {
+    const decoded = decodeJWT(token);
+    
+    if (!decoded) {
+      return {
+        auth: false,
+        message: 'Token inválido',
+        isOffline: true,
+      };
+    }
+    // Verificar si el token tiene fecha de expiración
+    if (!decoded.exp) {
+      return {
+        auth: false,
+        message: 'Token sin fecha de expiración',
+        isOffline: true,
+      };
+    }
+
+    // Verificar si el token ha expirado
+    const currentTime = Math.floor(Date.now() / 1000);
+    const isExpired = decoded.exp < currentTime;
+
+    if (isExpired) {
+      return {
+        auth: false,
+        message: 'Token expirado',
+        isOffline: true,
+      };
+    }
+
+    // Token válido según validación offline
+    return {
+      auth: true,
+      message: 'Token válido (validación offline)',
+      isOffline: true,
+    };
+  } catch (error) {
+    console.error('Error validating token offline:', error);
+    return {
+      auth: false,
+      message: 'Error al validar token offline',
+      isOffline: true,
+    };
+  }
+};
+
 export const login = async ({ email, password }: { email: string; password: string }): Promise<LoginResponse> => {
   try {
     const response = await fetch(`${BASE_URL}/auth/login`, {
@@ -48,9 +121,50 @@ export const login = async ({ email, password }: { email: string; password: stri
   }
 };
 
+export const verifyToken = async (token: string): Promise<VerifyResponse> => {
+  try {
+    const response = await fetch(`${BASE_URL}/auth/is-verify`, {
+      method: 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`,
+      },
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      return {
+        auth: false,
+        message: data.message || 'Token inválido',
+      };
+    }
+
+    return { ...data, isOffline: false };
+  } catch (error) {
+    console.error('Error al verificar token (intentando offline):', error);
+    // Si falla la verificación online, intentar validación offline
+    return validateTokenOffline(token);
+  }
+};
+
 export const getUserData = async (token: string): Promise<UserResponse> => {
   try {
-    const response = await fetch(`${BASE_URL}/app-user/me`, {
+    // Decodificar el token para obtener el ID del usuario
+    const decoded = decodeJWT(token);
+    
+    if (!decoded || !decoded.user || !decoded.user.id) {
+      return {
+        auth: false,
+        user: {} as UserData,
+        message: 'Token inválido o no contiene información del usuario',
+      };
+    }
+
+    const userId = decoded.user.id;
+
+    // Obtener datos del usuario usando el ID extraído del token
+    const response = await fetch(`${BASE_URL}/app-user/${userId}`, {
       method: 'GET',
       headers: {
         'Content-Type': 'application/json',
@@ -78,3 +192,6 @@ export const getUserData = async (token: string): Promise<UserResponse> => {
     };
   }
 };
+
+// Exportar también la función de validación offline para uso directo
+export { validateTokenOffline };
