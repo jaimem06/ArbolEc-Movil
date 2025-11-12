@@ -56,7 +56,7 @@ export default function SplashScreen() {
         isLooping
         resizeMode={ResizeMode.COVER}
       /> */}
-      <Image source={require('@assets/logo-arbol-ec.png')} style={styles.logo} />
+      <Image source={require('@assets/logo.png')} style={styles.logo} />
       <ActivityIndicator
         size="large"
         color={colors.primary.green}
@@ -71,11 +71,11 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.primary.dark,
+    backgroundColor: colors.primary.white,
   },
   logo: {
-    width: 200,
-    height: 200,
+    width: 300,
+    height: 300,
     resizeMode: 'contain',
   },
   loader: {

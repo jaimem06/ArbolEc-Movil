@@ -372,7 +372,8 @@ const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({
                   color={colors.status.error}
                 />
                 <Text style={styles.errorText}>
-                  No hay información disponible
+                  No hay información disponible.
+                  Verifique su conexión o intente nuevamente más tarde.
                 </Text>
               </View>
             )}

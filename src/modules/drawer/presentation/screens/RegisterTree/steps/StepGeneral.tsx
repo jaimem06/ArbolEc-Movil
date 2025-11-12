@@ -28,7 +28,7 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onDele
   }, []); // Solo ejecutar al montar el componente
 
   const renderPhotoSection = () => (
-    <SectionCard title="Fotografías del árbol">
+    <SectionCard title="Fotografías del Árbol:">
       <ScrollView horizontal contentContainerStyle={{ gap: spacing.sm, alignItems: 'center' }}>
         {(form.photoUris || []).map((uri: string) => (
           <View key={uri} style={{ position: 'relative' }}>
@@ -49,7 +49,7 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onDele
   const renderLoadingOrError = (message: string, isError = false) => (
     <View style={{ flex: 1, gap: spacing.lg }}>
       {renderPhotoSection()}
-      <SectionCard title="Información general">
+      <SectionCard title="Información General:">
         <Text style={[globalTextStyles.bodyMedium, isError && { color: 'red' }]}>{message}</Text>
       </SectionCard>
     </View>
@@ -66,70 +66,68 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onDele
   return (
     <View style={{ flex: 1, gap: spacing.lg }}>
       {renderPhotoSection()}
-      <SectionCard title="Información general">
-        <ScrollView>
-          {/* Familia y Especie */}
-          <Row>
-            <Col>
-              <Label text="Familia" />
-              <Select
-                value={form.familia}
-                placeholder="Seleccionar familia"
-                onPress={() => setPicker({
-                  open: true,
-                  field: 'familia',
-                  options: familyOptions,
-                  relatedFields: ['especie', 'nombreComun']
-                })}
-              />
-            </Col>
-            <Col>
-              <Label text="Especie" />
-              <Select
-                value={form.especie}
-                placeholder="Seleccionar especie"
-                onPress={() => setPicker({
-                  open: true,
-                  field: 'especie',
-                  options: specieOptions,
-                  relatedFields: ['nombreComun']
-                })}
-              />
-            </Col>
-          </Row>
+      <SectionCard title="Información General:">
+        {/* Familia y Especie */}
+        <Row>
+          <Col>
+            <Label text="Familia" />
+            <Select
+              value={form.familia}
+              placeholder="Seleccionar familia"
+              onPress={() => setPicker({
+                open: true,
+                field: 'familia',
+                options: familyOptions,
+                relatedFields: ['especie', 'nombreComun']
+              })}
+            />
+          </Col>
+          <Col>
+            <Label text="Especie" />
+            <Select
+              value={form.especie}
+              placeholder="Seleccionar especie"
+              onPress={() => setPicker({
+                open: true,
+                field: 'especie',
+                options: specieOptions,
+                relatedFields: ['nombreComun']
+              })}
+            />
+          </Col>
+        </Row>
 
-          {/* Nombre común */}
-          <Label text="Nombre común" />
-          <Select
-            value={form.nombreComun}
-            placeholder="Seleccionar nombre común"
-            onPress={() => setPicker({
-              open: true,
-              field: 'nombreComun',
-              options: [
-                ...commonNameOptions,
-                { label: '+ Agregar nuevo nombre común', value: '__ADD_NEW__' }
-              ]
-            })}
-          />
+        {/* Nombre común */}
+        <Label text="Nombre común" />
+        <Select
+          value={form.nombreComun}
+          placeholder="Seleccionar nombre común"
+          onPress={() => setPicker({
+            open: true,
+            field: 'nombreComun',
+            options: [
+              ...commonNameOptions,
+              { label: '+ Agregar nuevo nombre común', value: '__ADD_NEW__' }
+            ]
+          })}
+        />
 
-          {/* Campos de texto */}
-          <Label text="Nombre del colector" />
-          <Input
-            value={form.colector}
-            onChangeText={(t: string) => setF('colector', t)}
-            placeholder="Quién registró"
-            editable={true}
-          />
+        {/* Campos de texto */}
+        <Label text="Nombre del colector" />
+        <Input
+          value={form.colector}
+          onChangeText={(t: string) => setF('colector', t)}
+          placeholder="Quién registró"
+          editable={true}
+        />
 
-          <Label text="Comentario" />
-          <Input
-            value={form.comentario}
-            onChangeText={(t: string) => setF('comentario', t)}
-            placeholder="Observaciones"
-            multiline
-          />
-        </ScrollView>
+        <Label text="Comentario" />
+        <Input
+          value={form.comentario}
+          onChangeText={(t: string) => setF('comentario', t)}
+          placeholder="Observaciones"
+          multiline
+        />
       </SectionCard>
     </View>
   );

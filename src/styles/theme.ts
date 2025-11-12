@@ -17,14 +17,14 @@ export const colors = {
     verified: '#0dcaf0', // Azul para puntos verificados
     circleStroke: '#052c65',  // Color del borde de los círculos en el mapa
   },
-  
+
   // Colores secundarios
   secondary: {
     darkOverlay: 'rgba(30, 59, 79, 0.85)',
     mediumOverlay: 'rgba(30, 59, 79, 0.7)',
     lightOverlay: 'rgba(255, 255, 255, 0.92)',
   },
-  
+
   // Colores de texto
   text: {
     primary: '#E0E0E0',    // Texto claro para fondos oscuros
@@ -34,7 +34,7 @@ export const colors = {
     medium: '#888',        // Texto gris medio
     white: '#fff',         // Texto blanco puro
   },
-  
+
   // Colores de estado
   status: {
     success: '#5cb85c',
@@ -44,7 +44,7 @@ export const colors = {
     errorLight: '#ffdddd',
     info: '#003d66',
   },
-  
+
   // Colores de fondo
   background: {
     transparent: 'transparent',
@@ -69,7 +69,7 @@ export const typography = {
       web: 'Georgia, "Times New Roman", Times, serif',
     }),
   },
-  
+
   // Tamaños de fuente siguiendo una escala consistente (Responsiva)
   fontSize: {
     xs: scale(10),
@@ -82,7 +82,7 @@ export const typography = {
     '4xl': scale(24),
     '5xl': scale(28),
   },
-  
+
   // Pesos de fuente
   fontWeight: {
     normal: '400' as const,
@@ -90,7 +90,7 @@ export const typography = {
     semibold: '600' as const,
     bold: '700' as const,
   },
-  
+
   // Alturas de línea para mejor legibilidad
   lineHeight: {
     tight: 1.2,
@@ -212,7 +212,7 @@ export const globalTextStyles = StyleSheet.create({
     lineHeight: typography.fontSize.xl * typography.lineHeight.normal,
     fontFamily: typography.fontFamily.primary,
   },
-  
+
   // Texto principal
   bodyLarge: {
     fontSize: typography.fontSize.lg,
@@ -235,7 +235,7 @@ export const globalTextStyles = StyleSheet.create({
     lineHeight: typography.fontSize.sm * typography.lineHeight.normal,
     fontFamily: typography.fontFamily.primary,
   },
-  
+
   // Estilos especiales de texto
   caption: {
     fontSize: typography.fontSize.xs,
@@ -255,7 +255,7 @@ export const globalTextStyles = StyleSheet.create({
     textDecorationLine: 'underline',
     fontFamily: typography.fontFamily.primary,
   },
-  
+
   // Texto elegante para elementos especiales
   elegantTitle: {
     fontSize: typography.fontSize['3xl'],
@@ -285,7 +285,7 @@ export const globalComponentStyles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
   },
-  
+
   // Estilos de botón
   primaryButton: {
     backgroundColor: colors.primary.dark,
@@ -299,7 +299,7 @@ export const globalComponentStyles = StyleSheet.create({
     ...globalTextStyles.button,
     color: colors.primary.green,
   },
-  
+
   // Estilos de input
   inputContainer: {
     flexDirection: 'row',
@@ -316,7 +316,7 @@ export const globalComponentStyles = StyleSheet.create({
     ...globalTextStyles.bodyMedium,
     color: colors.text.dark,
   },
-  
+
   // Estilos de tarjeta
   card: {
     backgroundColor: colors.primary.dark,
@@ -347,6 +347,31 @@ export const globalComponentStyles = StyleSheet.create({
     padding: spacing.xl,
     maxWidth: '90%',
     ...shadows.lg,
+  },
+
+  // Estilos para formularios responsivos:
+  formRow: {
+    flexDirection: 'row',
+    width: '100%',
+    marginBottom: spacing.md,
+    gap: spacing.md,
+  },
+  formCol: {
+    flex: 1,
+    minWidth: 0,
+  },
+  formColFull: {
+    width: '100%',
+    marginBottom: spacing.md,
+  },
+  formLabel: {
+    marginBottom: spacing.sm,
+  },
+  formInput: {
+    width: '100%',
+  },
+  formSelect: {
+    width: '100%',
   },
 });
 

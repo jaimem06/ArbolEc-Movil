@@ -142,8 +142,6 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
         {step === 4 && (
           <StepRisks form={form} setF={setF} setPicker={setPicker} />
         )}
-
-        <View style={{ height: spacing['4xl'] }} />
       </ScrollView>
 
       {/* Footer con acciones */}

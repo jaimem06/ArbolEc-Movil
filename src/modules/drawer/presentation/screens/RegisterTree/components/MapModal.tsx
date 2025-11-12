@@ -66,7 +66,7 @@ export default function MapModal({
               zoomLevel={13}
               centerCoordinate={selectedLocation || defaultCenter}
               animationMode="flyTo"
-              animationDuration={1000}
+              animationDuration={100}
             />
           </MapboxGL.MapView>
 

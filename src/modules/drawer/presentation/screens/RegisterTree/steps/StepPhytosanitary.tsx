@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, ActivityIndicator, ScrollView } from 'react-native';
+import { View, Text, ActivityIndicator } from 'react-native';
 import SectionCard from '../components/SectionCard';
 import { Row, Col, Label, Select } from '../components/FormPrimitives';
 import { globalTextStyles, spacing, colors } from '@styles/theme';
@@ -81,103 +81,101 @@ export default function StepPhytosanitary({ form, setF, setPicker }: any) {
     <View style={{ flex: 1, gap: spacing.lg }}>
       {/* Estado Fitosanitario */}
       <SectionCard title="Estado fitosanitario">
-        <ScrollView showsVerticalScrollIndicator={false}>
-          <Row>
-            <Col>
-              <Label text={fitosanitario.calidadRaiz?.description || "Raíz"} />
-              <Select
-                value={form.fitosanitario?.raiz}
-                placeholder="Estado"
-                onPress={() => setPicker({
-                  open: true,
-                  field: 'fitosanitario.raiz',
-                  displayName: 'Estado de Raíz',
-                  options: createOptionsWithAdd(fitosanitario.calidadRaiz?.options || [])
-                })}
-              />
-            </Col>
-            <Col>
-              <Label text={fitosanitario.calidadFuste?.description || "Fuste"} />
-              <Select
-                value={form.fitosanitario?.fuste}
-                placeholder="Estado"
-                onPress={() => setPicker({
-                  open: true,
-                  field: 'fitosanitario.fuste',
-                  displayName: 'Estado de Fuste',
-                  options: createOptionsWithAdd(fitosanitario.calidadFuste?.options || [])
-                })}
-              />
-            </Col>
-          </Row>
-          <Row>
-            <Col>
-              <Label text={fitosanitario.calidadCorteza?.description || "Corteza"} />
-              <Select
-                value={form.fitosanitario?.corteza}
-                placeholder="Estado"
-                onPress={() => setPicker({
-                  open: true,
-                  field: 'fitosanitario.corteza',
-                  displayName: 'Estado de Corteza',
-                  options: createOptionsWithAdd(fitosanitario.calidadCorteza?.options || [])
-                })}
-              />
-            </Col>
-            <Col>
-              <Label text={fitosanitario.calidadRamas?.description || "Ramas"} />
-              <Select
-                value={form.fitosanitario?.ramas}
-                placeholder="Estado"
-                onPress={() => setPicker({
-                  open: true,
-                  field: 'fitosanitario.ramas',
-                  displayName: 'Estado de Ramas',
-                  options: createOptionsWithAdd(fitosanitario.calidadRamas?.options || [])
-                })}
-              />
-            </Col>
-          </Row>
-          <Row>
-            <Col>
-              <Label text={fitosanitario.calidadHojas?.description || "Hojas"} />
-              <Select
-                value={form.fitosanitario?.hojas}
-                placeholder="Estado"
-                onPress={() => setPicker({
-                  open: true,
-                  field: 'fitosanitario.hojas',
-                  displayName: 'Estado de Hojas',
-                  options: createOptionsWithAdd(fitosanitario.calidadHojas?.options || [])
-                })}
-              />
-            </Col>
-            <Col>
-              <Label text={fitosanitario.calidadCima?.description || "Cima"} />
-              <Select
-                value={form.fitosanitario?.cima}
-                placeholder="Estado"
-                onPress={() => setPicker({
-                  open: true,
-                  field: 'fitosanitario.cima',
-                  displayName: 'Estado de Cima',
-                  options: createOptionsWithAdd(fitosanitario.calidadCima?.options || [])
-                })}
-              />
-            </Col>
-          </Row>
-          <Label text={fitosanitario.calidadCopa?.description || "Copa"} />
-          <Select
-            value={form.fitosanitario?.copa}
-            placeholder="Estado"
-            onPress={() => setPicker({
-              open: true,
-              field: 'fitosanitario.copa',
-              displayName: 'Estado de Copa',
-              options: createOptionsWithAdd(fitosanitario.calidadCopa?.options || [])
-            })}
-          />
-        </ScrollView>
+        <Row>
+          <Col>
+            <Label text={fitosanitario.calidadRaiz?.description || "Raíz"} />
+            <Select
+              value={form.fitosanitario?.raiz}
+              placeholder="Estado"
+              onPress={() => setPicker({
+                open: true,
+                field: 'fitosanitario.raiz',
+                displayName: 'Estado de Raíz',
+                options: createOptionsWithAdd(fitosanitario.calidadRaiz?.options || [])
+              })}
+            />
+          </Col>
+          <Col>
+            <Label text={fitosanitario.calidadFuste?.description || "Fuste"} />
+            <Select
+              value={form.fitosanitario?.fuste}
+              placeholder="Estado"
+              onPress={() => setPicker({
+                open: true,
+                field: 'fitosanitario.fuste',
+                displayName: 'Estado de Fuste',
+                options: createOptionsWithAdd(fitosanitario.calidadFuste?.options || [])
+              })}
+            />
+          </Col>
+        </Row>
+        <Row>
+          <Col>
+            <Label text={fitosanitario.calidadCorteza?.description || "Corteza"} />
+            <Select
+              value={form.fitosanitario?.corteza}
+              placeholder="Estado"
+              onPress={() => setPicker({
+                open: true,
+                field: 'fitosanitario.corteza',
+                displayName: 'Estado de Corteza',
+                options: createOptionsWithAdd(fitosanitario.calidadCorteza?.options || [])
+              })}
+            />
+          </Col>
+          <Col>
+            <Label text={fitosanitario.calidadRamas?.description || "Ramas"} />
+            <Select
+              value={form.fitosanitario?.ramas}
+              placeholder="Estado"
+              onPress={() => setPicker({
+                open: true,
+                field: 'fitosanitario.ramas',
+                displayName: 'Estado de Ramas',
+                options: createOptionsWithAdd(fitosanitario.calidadRamas?.options || [])
+              })}
+            />
+          </Col>
+        </Row>
+        <Row>
+          <Col>
+            <Label text={fitosanitario.calidadHojas?.description || "Hojas"} />
+            <Select
+              value={form.fitosanitario?.hojas}
+              placeholder="Estado"
+              onPress={() => setPicker({
+                open: true,
+                field: 'fitosanitario.hojas',
+                displayName: 'Estado de Hojas',
+                options: createOptionsWithAdd(fitosanitario.calidadHojas?.options || [])
+              })}
+            />
+          </Col>
+          <Col>
+            <Label text={fitosanitario.calidadCima?.description || "Cima"} />
+            <Select
+              value={form.fitosanitario?.cima}
+              placeholder="Estado"
+              onPress={() => setPicker({
+                open: true,
+                field: 'fitosanitario.cima',
+                displayName: 'Estado de Cima',
+                options: createOptionsWithAdd(fitosanitario.calidadCima?.options || [])
+              })}
+            />
+          </Col>
+        </Row>
+        <Label text={fitosanitario.calidadCopa?.description || "Copa"} />
+        <Select
+          value={form.fitosanitario?.copa}
+          placeholder="Estado"
+          onPress={() => setPicker({
+            open: true,
+            field: 'fitosanitario.copa',
+            displayName: 'Estado de Copa',
+            options: createOptionsWithAdd(fitosanitario.calidadCopa?.options || [])
+          })}
+        />
       </SectionCard>
 
       {/* Enfermedades */}

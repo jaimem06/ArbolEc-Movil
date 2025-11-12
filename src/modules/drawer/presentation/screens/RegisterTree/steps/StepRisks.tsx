@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, ActivityIndicator, ScrollView } from 'react-native';
+import { View, Text, ActivityIndicator } from 'react-native';
 import SectionCard from '../components/SectionCard';
 import { Row, Col, Label, Input, Select } from '../components/FormPrimitives';
 import { globalTextStyles, spacing, colors } from '@styles/theme';
@@ -94,87 +94,85 @@ export default function StepRisks({ form, setF, setPicker }: any) {
 
       {/* Riesgos Potenciales */}
       <SectionCard title="Riesgos potenciales">
-        <ScrollView showsVerticalScrollIndicator={false}>
-          <Row>
-            <Col>
-              <Label text={riesgos.rsgoCaida?.description || "Caída"} />
-              <Select
-                value={form.riesgos?.caida}
-                placeholder="Riesgo"
-                onPress={() => setPicker({
-                  open: true,
-                  field: 'riesgos.caida',
-                  displayName: 'Riesgo de Caída',
-                  options: createOptionsWithAdd(riesgos.rsgoCaida?.options || [])
-                })}
-              />
-            </Col>
-            <Col>
-              <Label text={riesgos.rsgoAfeccionConstr?.description || "Afectación a construcciones"} />
-              <Select
-                value={form.riesgos?.construcciones}
-                placeholder="Riesgo"
-                onPress={() => setPicker({
-                  open: true,
-                  field: 'riesgos.construcciones',
-                  displayName: 'Afectación a Construcciones',
-                  options: createOptionsWithAdd(riesgos.rsgoAfeccionConstr?.options || [])
-                })}
-              />
-            </Col>
-          </Row>
-          <Row>
-            <Col>
-              <Label text={riesgos.rsgoInterfCirculacion?.description || "Interferencia circulación"} />
-              <Select
-                value={form.riesgos?.circulacion}
-                placeholder="Riesgo"
-                onPress={() => setPicker({
-                  open: true,
-                  field: 'riesgos.circulacion',
-                  displayName: 'Interferencia en Circulación',
-                  options: createOptionsWithAdd(riesgos.rsgoInterfCirculacion?.options || [])
-                })}
-              />
-            </Col>
-            <Col>
-              <Label text={riesgos.rsgoRedesElectricas?.description || "Interferencia redes aéreas"} />
-              <Select
-                value={form.riesgos?.redesAereas}
-                placeholder="Riesgo"
-                onPress={() => setPicker({
-                  open: true,
-                  field: 'riesgos.redesAereas',
-                  displayName: 'Interferencia en Redes Aéreas',
-                  options: createOptionsWithAdd(riesgos.rsgoRedesElectricas?.options || [])
-                })}
-              />
-            </Col>
-          </Row>
-          <Row>
-            <Col>
-              <Label text={riesgos.rsgoInfraestructura?.description || "Daño por raíces"} />
-              <Select
-                value={form.riesgos?.danoRaices}
-                placeholder="Riesgo"
-                onPress={() => setPicker({
-                  open: true,
-                  field: 'riesgos.danoRaices',
-                  displayName: 'Daño por Raíces',
-                  options: createOptionsWithAdd(riesgos.rsgoInfraestructura?.options || [])
-                })}
-              />
-            </Col>
-            <Col>
-              <Label text={riesgos.riesgoOtros?.description || "Otros riesgos"} />
-              <Input
-                value={form.riesgos?.otros}
-                onChangeText={(t: string) => setF('riesgos.otros', t)}
-                placeholder="Opcional"
-              />
-            </Col>
-          </Row>
-        </ScrollView>
+        <Row>
+          <Col>
+            <Label text={riesgos.rsgoCaida?.description || "Caída"} />
+            <Select
+              value={form.riesgos?.caida}
+              placeholder="Riesgo"
+              onPress={() => setPicker({
+                open: true,
+                field: 'riesgos.caida',
+                displayName: 'Riesgo de Caída',
+                options: createOptionsWithAdd(riesgos.rsgoCaida?.options || [])
+              })}
+            />
+          </Col>
+          <Col>
+            <Label text={riesgos.rsgoAfeccionConstr?.description || "Afectación a construcciones"} />
+            <Select
+              value={form.riesgos?.construcciones}
+              placeholder="Riesgo"
+              onPress={() => setPicker({
+                open: true,
+                field: 'riesgos.construcciones',
+                displayName: 'Afectación a Construcciones',
+                options: createOptionsWithAdd(riesgos.rsgoAfeccionConstr?.options || [])
+              })}
+            />
+          </Col>
+        </Row>
+        <Row>
+          <Col>
+            <Label text={riesgos.rsgoInterfCirculacion?.description || "Interferencia circulación"} />
+            <Select
+              value={form.riesgos?.circulacion}
+              placeholder="Riesgo"
+              onPress={() => setPicker({
+                open: true,
+                field: 'riesgos.circulacion',
+                displayName: 'Interferencia en Circulación',
+                options: createOptionsWithAdd(riesgos.rsgoInterfCirculacion?.options || [])
+              })}
+            />
+          </Col>
+          <Col>
+            <Label text={riesgos.rsgoRedesElectricas?.description || "Interferencia redes aéreas"} />
+            <Select
+              value={form.riesgos?.redesAereas}
+              placeholder="Riesgo"
+              onPress={() => setPicker({
+                open: true,
+                field: 'riesgos.redesAereas',
+                displayName: 'Interferencia en Redes Aéreas',
+                options: createOptionsWithAdd(riesgos.rsgoRedesElectricas?.options || [])
+              })}
+            />
+          </Col>
+        </Row>
+        <Row>
+          <Col>
+            <Label text={riesgos.rsgoInfraestructura?.description || "Daño por raíces"} />
+            <Select
+              value={form.riesgos?.danoRaices}
+              placeholder="Riesgo"
+              onPress={() => setPicker({
+                open: true,
+                field: 'riesgos.danoRaices',
+                displayName: 'Daño por Raíces',
+                options: createOptionsWithAdd(riesgos.rsgoInfraestructura?.options || [])
+              })}
+            />
+          </Col>
+          <Col>
+            <Label text={riesgos.riesgoOtros?.description || "Otros riesgos"} />
+            <Input
+              value={form.riesgos?.otros}
+              onChangeText={(t: string) => setF('riesgos.otros', t)}
+              placeholder="Opcional"
+            />
+          </Col>
+        </Row>
       </SectionCard>
 
       {/* Acciones Recomendadas */}
