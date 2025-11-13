@@ -64,10 +64,10 @@ export default function StepRisks({ form, setF, setPicker }: any) {
 
   if (loading) {
     return (
-      <SectionCard title="Problemas y riesgos">
-        <View style={{ padding: spacing.lg, alignItems: 'center' }}>
+      <SectionCard title="Problemas y Riesgos" icon="warning" subtitle="Cargando información...">
+        <View style={{ padding: spacing.xl, alignItems: 'center' }}>
           <ActivityIndicator size="large" color={colors.primary.green} />
-          <Text style={[globalTextStyles.bodyMedium, { marginTop: spacing.md }]}>Cargando datos...</Text>
+          <Text style={[globalTextStyles.bodyMedium, { marginTop: spacing.md, color: colors.text.primary }]}>Cargando datos...</Text>
         </View>
       </SectionCard>
     );
@@ -78,7 +78,7 @@ export default function StepRisks({ form, setF, setPicker }: any) {
   return (
     <View style={{ flex: 1, gap: spacing.lg }}>
       {/* Problemas Físicos */}
-      <SectionCard title="Problemas físicos">
+      <SectionCard title="Problemas Físicos" icon="report-problem" subtitle="Daños y defectos estructurales">
         <Label text="Tipo de problema físico" />
         <Select
           value={form.problemasFisicos}
@@ -93,7 +93,7 @@ export default function StepRisks({ form, setF, setPicker }: any) {
       </SectionCard>
 
       {/* Riesgos Potenciales */}
-      <SectionCard title="Riesgos potenciales">
+      <SectionCard title="Riesgos Potenciales" icon="warning" subtitle="Evaluación de riesgos y amenazas">
         <Row>
           <Col>
             <Label text={riesgos.rsgoCaida?.description || "Caída"} />
@@ -176,7 +176,7 @@ export default function StepRisks({ form, setF, setPicker }: any) {
       </SectionCard>
 
       {/* Acciones Recomendadas */}
-      <SectionCard title="Acciones recomendadas">
+      <SectionCard title="Acciones Recomendadas" icon="build" subtitle="Medidas de manejo y corrección">
         <Label text="Acciones recomendadas" />
         <Select
           value={form.acciones}

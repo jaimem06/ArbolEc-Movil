@@ -3,44 +3,128 @@ import { View, Text, TextInput, TouchableOpacity, ScrollView } from 'react-nativ
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors, spacing, globalTextStyles, globalComponentStyles, borderRadius, shadows } from '@styles/theme';
 
-export const Label = ({ text, help }: { text: string; help?: string }) => (
+export const Label = ({ text, help, required }: { text: string; help?: string; required?: boolean }) => (
   <View style={{ marginBottom: spacing.xs }}>
-    <Text style={[globalTextStyles.bodySmall, { color: colors.text.secondary }]}>{text}</Text>
-    {!!help && <Text style={globalTextStyles.caption}>{help}</Text>}
+    <Text style={[globalTextStyles.bodySmall, { color: colors.text.primary, fontWeight: '600', fontSize: 13 }]}>
+      {text}{required && <Text style={{ color: colors.primary.green }}> *</Text>}
+    </Text>
+    {!!help && <Text style={[globalTextStyles.caption, { color: colors.text.tertiary, marginTop: 2 }]}>{help}</Text>}
   </View>
 );
 
-export const Input = (props: any) => (
-  <View style={globalComponentStyles.inputContainer}>
-    <TextInput
-      {...props}
-      style={[globalComponentStyles.inputText, { paddingVertical: spacing.sm }]}
-      placeholderTextColor={colors.text.medium}
-    />
-  </View>
-);
+export const Input = (props: any) => {
+  const [isFocused, setIsFocused] = React.useState(false);
 
-export const Select = ({ value, placeholder, onPress }: any) => (
-  <TouchableOpacity onPress={onPress} style={[globalComponentStyles.inputContainer, { justifyContent:'space-between' }]}>
-    <Text style={[globalComponentStyles.inputText, { color: value ? colors.text.dark : colors.text.medium }]}>
+  return (
+    <View style={[
+      globalComponentStyles.inputContainer,
+      isFocused && {
+        borderWidth: 1.5,
+        borderColor: colors.primary.green,
+        shadowColor: colors.primary.green,
+        shadowOpacity: 0.2,
+        shadowRadius: 4,
+        elevation: 3,
+      }
+    ]}>
+      <TextInput
+        {...props}
+        style={[globalComponentStyles.inputText, { paddingVertical: spacing.sm + 2 }]}
+        placeholderTextColor={colors.text.medium}
+        onFocus={(e) => { setIsFocused(true); props.onFocus?.(e); }}
+        onBlur={(e) => { setIsFocused(false); props.onBlur?.(e); }}
+      />
+    </View>
+  );
+};
+
+export const Select = ({ value, placeholder, onPress, disabled }: any) => (
+  <TouchableOpacity
+    onPress={onPress}
+    disabled={disabled}
+    activeOpacity={0.7}
+    style={[
+      globalComponentStyles.inputContainer,
+      {
+        justifyContent: 'space-between',
+        opacity: disabled ? 0.5 : 1,
+        paddingVertical: spacing.sm + 2,
+      }
+    ]}>
+    <Text
+      numberOfLines={1}
+      style={[
+        globalComponentStyles.inputText,
+        {
+          color: value ? colors.text.dark : colors.text.medium,
+          fontWeight: value ? '500' : '400',
+        }
+      ]}>
       {value || placeholder}
     </Text>
-    <MaterialIcons name="arrow-drop-down" size={22} color={colors.text.dark} />
+    <MaterialIcons name="arrow-drop-down" size={24} color={value ? colors.primary.green : colors.text.dark} />
   </TouchableOpacity>
 );
 
-export const Row = ({ children }: any) => <View style={{ flexDirection:'row', gap: spacing.md }}>{children}</View>;
-export const Col = ({ children, flex=1 }: any) => <View style={{ flex }}>{children}</View>;
+export const Row = ({ children, style }: any) => (
+  <View style={[{ flexDirection: 'row', gap: spacing.md, marginBottom: spacing.xs }, style]}>
+    {children}
+  </View>
+);
 
-export const Accordion = ({ title, children }: any) => {
-  const [open, setOpen] = useState(false);
+export const Col = ({ children, flex = 1, style }: any) => (
+  <View style={[{ flex, minWidth: 0 }, style]}>
+    {children}
+  </View>
+);
+
+export const Accordion = ({ title, children, defaultOpen = false }: any) => {
+  const [open, setOpen] = useState(defaultOpen);
+
   return (
-    <View style={[globalComponentStyles.card, { padding: spacing.md }]}>
-      <TouchableOpacity onPress={() => setOpen(!open)} style={{ flexDirection:'row', justifyContent:'space-between', alignItems:'center' }}>
-        <Text style={globalTextStyles.bodyLarge}>{title}</Text>
-        <MaterialIcons name={open ? 'expand-less' : 'expand-more'} size={22} color={colors.primary.green}/>
+    <View style={[
+      globalComponentStyles.card,
+      {
+        padding: spacing.md,
+        marginBottom: spacing.md,
+        borderWidth: 1,
+        borderColor: open ? colors.primary.green : 'rgba(160, 230, 126, 0.2)',
+      }
+    ]}>
+      <TouchableOpacity
+        onPress={() => setOpen(!open)}
+        activeOpacity={0.7}
+        style={{
+          flexDirection: 'row',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          paddingVertical: spacing.xs,
+        }}>
+        <Text style={[globalTextStyles.bodyLarge, { color: colors.text.primary, fontWeight: '600' }]}>
+          {title}
+        </Text>
+        <View style={{
+          backgroundColor: open ? colors.primary.green : 'rgba(160, 230, 126, 0.2)',
+          borderRadius: borderRadius.full,
+          padding: 4,
+        }}>
+          <MaterialIcons
+            name={open ? 'expand-less' : 'expand-more'}
+            size={20}
+            color={open ? colors.primary.dark : colors.primary.green}
+          />
+        </View>
       </TouchableOpacity>
-      {open && <View style={{ marginTop: spacing.md }}>{children}</View>}
+      {open && (
+        <View style={{
+          marginTop: spacing.md,
+          paddingTop: spacing.md,
+          borderTopWidth: 1,
+          borderTopColor: 'rgba(160, 230, 126, 0.2)',
+        }}>
+          {children}
+        </View>
+      )}
     </View>
   );
 };

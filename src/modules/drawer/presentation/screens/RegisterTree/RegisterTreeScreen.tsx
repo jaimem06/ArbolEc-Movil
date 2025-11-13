@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, Alert, ImageBackground } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, Alert, ImageBackground, useWindowDimensions } from 'react-native';
 import HeaderBar from './components/HeaderBar';
 import Stepper from './components/Stepper';
 import SelectModal from './components/SelectModal';
@@ -116,12 +116,18 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
   // Tabs del paso 3
   const [tab, setTab] = useState(0);
 
+  // Altura dinámica del footer:
+  const { height } = useWindowDimensions();
+  const footerHeight = height < 700 ? 60 : 70;
+
   return (
     <ImageBackground source={backgroundImage} style={globalComponentStyles.container} resizeMode="cover">
       <HeaderBar onMenu={onToggleDrawer} onBack={() => navigation.goBack()} title="Registro de Árbol" />
       <Stepper step={step} total={total} />
 
-      <ScrollView contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingVertical: spacing.lg }}>
+      <ScrollView 
+        style={{ flex: 1, marginBottom: footerHeight }}
+        contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingVertical: spacing.lg, paddingBottom: spacing.lg }}>
         {step === 0 && (
           <StepLocation
             form={form}

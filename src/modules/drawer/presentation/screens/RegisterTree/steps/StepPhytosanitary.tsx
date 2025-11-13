@@ -66,10 +66,10 @@ export default function StepPhytosanitary({ form, setF, setPicker }: any) {
 
   if (loading) {
     return (
-      <SectionCard title="Estado fitosanitario y plagas">
-        <View style={{ padding: spacing.lg, alignItems: 'center' }}>
+      <SectionCard title="Estado Fitosanitario" icon="healing" subtitle="Cargando información...">
+        <View style={{ padding: spacing.xl, alignItems: 'center' }}>
           <ActivityIndicator size="large" color={colors.primary.green} />
-          <Text style={[globalTextStyles.bodyMedium, { marginTop: spacing.md }]}>Cargando datos...</Text>
+          <Text style={[globalTextStyles.bodyMedium, { marginTop: spacing.md, color: colors.text.primary }]}>Cargando datos...</Text>
         </View>
       </SectionCard>
     );
@@ -80,7 +80,7 @@ export default function StepPhytosanitary({ form, setF, setPicker }: any) {
   return (
     <View style={{ flex: 1, gap: spacing.lg }}>
       {/* Estado Fitosanitario */}
-      <SectionCard title="Estado fitosanitario">
+      <SectionCard title="Estado Fitosanitario" icon="healing" subtitle="Condición de las partes del árbol">
         <Row>
           <Col>
             <Label text={fitosanitario.calidadRaiz?.description || "Raíz"} />
@@ -179,7 +179,7 @@ export default function StepPhytosanitary({ form, setF, setPicker }: any) {
       </SectionCard>
 
       {/* Enfermedades */}
-      <SectionCard title="Enfermedades">
+      <SectionCard title="Enfermedades" icon="bug-report" subtitle="Presencia y ubicación de enfermedades">
         <Row>
           <Col>
             <Label text="Presencia de enfermedades" />
@@ -211,7 +211,7 @@ export default function StepPhytosanitary({ form, setF, setPicker }: any) {
       </SectionCard>
 
       {/* Plagas */}
-      <SectionCard title="Plagas">
+      <SectionCard title="Plagas" icon="pest-control" subtitle="Presencia y ubicación de plagas">
         <Row>
           <Col>
             <Label text="Presencia de plagas" />

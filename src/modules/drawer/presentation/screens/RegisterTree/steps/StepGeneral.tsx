@@ -28,19 +28,62 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onDele
   }, []); // Solo ejecutar al montar el componente
 
   const renderPhotoSection = () => (
-    <SectionCard title="Fotografías del Árbol:">
-      <ScrollView horizontal contentContainerStyle={{ gap: spacing.sm, alignItems: 'center' }}>
-        {(form.photoUris || []).map((uri: string) => (
+    <SectionCard title="Fotografías del Árbol" icon="photo-camera" subtitle={`${(form.photoUris || []).length} foto(s) agregada(s)`}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.md, alignItems: 'center', paddingVertical: spacing.xs }}>
+        {(form.photoUris || []).map((uri: string, index: number) => (
           <View key={uri} style={{ position: 'relative' }}>
-            <Image source={{ uri }} style={{ width: 80, height: 80, borderRadius: spacing.xs, backgroundColor: colors.background.dark }} />
-            <TouchableOpacity onPress={() => onDeletePhoto(uri)} style={{ position: 'absolute', top: 4, right: 4, backgroundColor: 'rgba(0,0,0,0.7)', borderRadius: 12, padding: 4 }}>
-              <Ionicons name="close" size={14} color="white" />
+            <Image
+              source={{ uri }}
+              style={{
+                width: 100,
+                height: 100,
+                borderRadius: spacing.md,
+                backgroundColor: colors.background.dark,
+                borderWidth: 2,
+                borderColor: colors.primary.green,
+              }}
+            />
+            <View style={{
+              position: 'absolute',
+              bottom: 4,
+              left: 4,
+              backgroundColor: 'rgba(160, 230, 126, 0.9)',
+              borderRadius: spacing.sm,
+              paddingHorizontal: spacing.xs,
+              paddingVertical: 2,
+            }}>
+              <Text style={[globalTextStyles.caption, { color: colors.primary.dark, fontWeight: '700', fontSize: 10 }]}>#{index + 1}</Text>
+            </View>
+            <TouchableOpacity
+              onPress={() => onDeletePhoto(uri)}
+              style={{
+                position: 'absolute',
+                top: 4,
+                right: 4,
+                backgroundColor: 'rgba(176, 0, 32, 0.9)',
+                borderRadius: spacing.md,
+                padding: 3,
+              }}>
+              <Ionicons name="close" size={16} color="white" />
             </TouchableOpacity>
           </View>
         ))}
-        <TouchableOpacity onPress={onTakePhoto} style={{ width: 80, height: 80, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.primary.green, borderRadius: spacing.xs, alignItems: 'center', justifyContent: 'center' }}>
-          <Ionicons name="camera" size={24} color={colors.primary.green} />
-          <Text style={[globalTextStyles.bodySmall, { color: colors.primary.green, marginTop: 2, fontSize: 10 }]}>Añadir Foto</Text>
+        <TouchableOpacity
+          onPress={onTakePhoto}
+          activeOpacity={0.7}
+          style={{
+            width: 100,
+            height: 100,
+            borderWidth: 2,
+            borderStyle: 'dashed',
+            borderColor: colors.primary.green,
+            borderRadius: spacing.md,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: 'rgba(160, 230, 126, 0.1)',
+          }}>
+          <Ionicons name="camera" size={32} color={colors.primary.green} />
+          <Text style={[globalTextStyles.bodySmall, { color: colors.primary.green, marginTop: spacing.xs, fontSize: 11, fontWeight: '600' }]}>Añadir</Text>
         </TouchableOpacity>
       </ScrollView>
     </SectionCard>
@@ -66,7 +109,7 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onDele
   return (
     <View style={{ flex: 1, gap: spacing.lg }}>
       {renderPhotoSection()}
-      <SectionCard title="Información General:">
+      <SectionCard title="Información General" icon="nature" subtitle="Datos de identificación del árbol">
         {/* Familia y Especie */}
         <Row>
           <Col>

@@ -34,7 +34,7 @@ export default function StepLocation({
 
   return (
     <View style={{ flex: 1, gap: spacing.lg }}>
-      <SectionCard title="Ubicación Geográfica del Árbol">
+      <SectionCard title="Ubicación Geográfica" icon="location-on" subtitle="Coordenadas y datos del sitio">
         {/* --- LABEL Y BOTÓN GPS --- */}
         <View style={{ marginBottom: spacing.xl }}>
           <View style={{
@@ -74,10 +74,12 @@ export default function StepLocation({
             onPress={() => setMapVisible(true)}
             activeOpacity={0.9}
             style={{
-              height: 180,
-              borderRadius: borderRadius.sm,
+              height: 200,
+              borderRadius: borderRadius.md,
               overflow: 'hidden',
               ...shadows.md,
+              borderWidth: 1.5,
+              borderColor: previewCenter ? colors.primary.green : 'rgba(160, 230, 126, 0.3)',
             }}>
             {previewCenter ? (
               <>
@@ -93,12 +95,40 @@ export default function StepLocation({
                     position: 'absolute',
                     top: '50%',
                     left: '50%',
-                    transform: [{ translateX: -10 }, { translateY: -20 }],
+                    transform: [{ translateX: -12 }, { translateY: -24 }],
                     justifyContent: 'center',
                     alignItems: 'center',
                   }}
                   pointerEvents="none">
-                  <MaterialIcons name="circle" size={20} color={colors.primary.green} />
+                  <View style={{
+                    borderRadius: borderRadius.full,
+                    borderWidth: 2,
+                    borderColor: colors.primary.dark,
+                    backgroundColor: colors.primary.green,
+                  }}>
+                    <MaterialIcons name="circle" size={16} color={colors.primary.green} />
+                  </View>
+                </View>
+                <View style={{
+                  position: 'absolute',
+                  bottom: spacing.sm,
+                  left: spacing.sm,
+                  right: spacing.sm,
+                  backgroundColor: 'rgba(30, 59, 79, 0.9)',
+                  borderRadius: borderRadius.sm,
+                  padding: spacing.sm,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                }}>
+                  <MaterialIcons name="info-outline" size={16} color={colors.primary.green} />
+                  <Text style={{
+                    ...globalTextStyles.caption,
+                    color: colors.primary.green,
+                    marginLeft: spacing.xs,
+                    flex: 1,
+                  }}>
+                    Toca para ajustar la ubicación.
+                  </Text>
                 </View>
               </>
             ) : (
@@ -108,14 +138,32 @@ export default function StepLocation({
                 alignItems: 'center',
                 backgroundColor: colors.primary.medium,
               }}>
-                <MaterialIcons name="map" size={24} color={colors.primary.green} />
+                <View style={{
+                  width: 80,
+                  height: 80,
+                  borderRadius: borderRadius.full,
+                  backgroundColor: 'rgba(160, 230, 126, 0.15)',
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                  marginBottom: spacing.md,
+                }}>
+                  <MaterialIcons name="map" size={40} color={colors.primary.green} />
+                </View>
+                <Text style={{
+                  ...globalTextStyles.bodyMedium,
+                  color: colors.primary.green,
+                  fontWeight: '700',
+                  marginBottom: spacing.xs,
+                }}>
+                  Sin ubicación seleccionada
+                </Text>
                 <Text style={{
                   ...globalTextStyles.bodySmall,
-                  color: colors.primary.green,
-                  marginTop: spacing.sm,
-                  fontWeight: '600',
+                  color: colors.text.secondary,
+                  textAlign: 'center',
+                  paddingHorizontal: spacing.lg,
                 }}>
-                  Toca para seleccionar ubicación
+                  Toca aquí o usa el botón GPS
                 </Text>
               </View>
             )}

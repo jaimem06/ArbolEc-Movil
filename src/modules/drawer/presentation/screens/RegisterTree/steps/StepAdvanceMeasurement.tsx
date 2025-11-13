@@ -1,9 +1,10 @@
 import React from 'react';
-import { Text, View, StyleSheet } from 'react-native';
+import { Text, View, StyleSheet, ActivityIndicator } from 'react-native';
+import { MaterialIcons } from '@expo/vector-icons';
 import SectionCard from '../components/SectionCard';
 import { Row, Col, Label, Input, Select } from '../components/FormPrimitives';
 import { useStep3Selects } from '../hooks/useStep3Selects';
-import { globalTextStyles, spacing } from '@styles/theme';
+import { globalTextStyles, spacing, colors } from '@styles/theme';
 
 // Paso 3: Registro de árbol para Mediciones avanzadas
 export default function StepAdvanceMeasurement({
@@ -21,22 +22,28 @@ export default function StepAdvanceMeasurement({
 
   if (loading) {
     return (
-      <SectionCard title="Mediciones avanzadas">
-        <Text style={globalTextStyles.bodyMedium}>Cargando datos...</Text>
+      <SectionCard title="Mediciones Avanzadas" icon="straighten" subtitle="Cargando información...">
+        <View style={{alignItems: 'center' }}>
+          <ActivityIndicator size="large" color={colors.primary.green} />
+          <Text style={[globalTextStyles.bodyMedium, { marginTop: spacing.md, color: colors.text.primary }]}>Cargando datos...</Text>
+        </View>
       </SectionCard>
     );
   }
 
   if (error) {
     return (
-      <SectionCard title="Mediciones avanzadas">
-        <Text style={[globalTextStyles.bodyMedium, { color: 'red' }]}>Error: {error}</Text>
+      <SectionCard title="Mediciones Avanzadas" icon="error" subtitle="Error al cargar">
+        <View style={{ alignItems: 'center' }}>
+          <MaterialIcons name="error-outline" size={48} color={colors.status.error} />
+          <Text style={[globalTextStyles.bodyMedium, { color: colors.status.error, marginTop: spacing.md, textAlign: 'center' }]}>Error: {error}</Text>
+        </View>
       </SectionCard>
     );
   }
 
   return (
-    <SectionCard title="Mediciones Avanzadas:">
+    <SectionCard title="Mediciones Avanzadas" icon="straighten" subtitle="Dimensiones y características del árbol">
       <View style={styles.formWrapper}>
         <Row style={styles.row}>
           <Col style={styles.colFull}>
@@ -192,12 +199,10 @@ export default function StepAdvanceMeasurement({
 const styles = StyleSheet.create({
   formWrapper: {
     width: '100%',
-    gap: spacing.base,
+    gap: spacing.sm,
   },
   row: {
     flexDirection: 'row',
-    gap: spacing.md,
-    marginBottom: spacing.sm,
   },
   col: {
     flex: 1,
@@ -208,6 +213,9 @@ const styles = StyleSheet.create({
   },
   fullWidth: {
     width: '100%',
-    marginTop: spacing.xs,
+  },
+  sectionDivider: {
+    height: 1,
+    backgroundColor: 'rgba(160, 230, 126, 0.2)',
   },
 });

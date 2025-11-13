@@ -305,16 +305,19 @@ export const globalComponentStyles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: colors.background.input,
-    borderRadius: borderRadius.base,
+    borderRadius: borderRadius.md,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
     marginBottom: spacing.sm,
     ...shadows.sm,
+    borderWidth: 1,
+    borderColor: 'rgba(160, 230, 126, 0.1)',
   },
   inputText: {
     flex: 1,
     ...globalTextStyles.bodyMedium,
     color: colors.text.dark,
+    fontWeight: '500',
   },
 
   // Estilos de tarjeta
