@@ -6,13 +6,15 @@ import MapboxGL from '@rnmapbox/maps';
 import { fetchTrees, fetchTreeDetailById } from '@utils/mapService';
 import TreeDetailBottomSheet from '@components/TreeDetailBottomSheet/TreeDetailBottomSheet';
 import type { FeatureCollection, Point } from 'geojson';
-import { MAPBOX_TOKEN, INITIAL_LNG, INITIAL_LAT } from '@env';
+import { RNMAPBOX_MAPS_DOWNLOAD_TOKEN, INITIAL_LNG, INITIAL_LAT } from '@env';
 import { colors } from '@styles/theme';
 import Loader from '@components/Loader/Loader';
 import type { TreeDetailData } from '@components/TreeDetailBottomSheet/TreeDetailBottomSheet';
 import { MapComponentStyles as styles } from './MapComponentStyles';
 
-MapboxGL.setAccessToken(MAPBOX_TOKEN);
+MapboxGL.setAccessToken(RNMAPBOX_MAPS_DOWNLOAD_TOKEN);
+
+type LightingPreset = 'day' | 'night' | 'dawn' | 'dusk';
 
 const INITIAL_COORDINATE: [number, number] = [
   Number(INITIAL_LNG),
@@ -29,6 +31,7 @@ type TreeLocation = {
 
 interface MapComponentProps {
   mapStyle?: string;
+  lightingPreset?: LightingPreset;
   initialCenter?: [number, number];
   initialZoom?: number;
   onTreePress?: (treeId: string) => void;
@@ -70,8 +73,9 @@ const useUserLocationStyle = () =>
 
 export default function MapComponent({
   mapStyle = MapboxGL.StyleURL.SatelliteStreet,
+  lightingPreset = 'day',
   initialCenter,
-  initialZoom = 13,
+  initialZoom = 16,
   onTreePress,
   onTreeCountChange,
   userLocation,
@@ -163,8 +167,11 @@ export default function MapComponent({
             .then(async (data) => {
               const validTrees = validateTrees(data);
               if (validTrees.length === 0) {
-                setError('No se encontraron árboles con coordenadas válidas');
+                if (trees.length === 0) {
+                  setError('No se encontraron árboles con coordenadas válidas');
+                }
               } else {
+                setError(null);
                 setTrees(validTrees);
                 onTreeCountChange?.(validTrees.length);
                 await AsyncStorage.setItem(
@@ -246,19 +253,26 @@ export default function MapComponent({
   const treePointStyle = useTreePointStyle();
   const userPointStyle = useUserLocationStyle();
 
+  const is3DStyle = useMemo(() => mapStyle?.includes('mapbox://styles/j4ime06/'), [mapStyle]);
+
   // ---- Efecto para volar a la ubicación del usuario
   useEffect(() => {
     if (flyToLocation && userLocation && isMapReady && cameraRef.current) {
       cameraRef.current.setCamera({
         centerCoordinate: userLocation,
-        zoomLevel: 18,
+        zoomLevel: is3DStyle ? 18 : 18,
+        pitch: is3DStyle ? 60 : 0,
         animationDuration: 1000,
       });
     }
-  }, [userLocation, flyToLocation, isMapReady]);
+  }, [userLocation, flyToLocation, isMapReady, is3DStyle]);
+
+  const handleMapIdle = useCallback(() => {
+    setIsMapReady(true);
+  }, []);
 
   return (
-    <View style={[styles.container, containerStyle]}>
+    <View style={[styles.container, containerStyle]} onLayout={() => setLayoutReady(true)}>
       {(error || loading) && (
         <View
           style={error ? styles.errorContainer : styles.loaderOverlay}
@@ -289,60 +303,66 @@ export default function MapComponent({
           <MapboxGL.MapView
             style={styles.map}
             styleURL={mapStyle}
+            zoomEnabled
+            rotateEnabled
+            pitchEnabled={is3DStyle} // Habilita pitch solo si es estilo 3D
             logoEnabled={false}
             attributionEnabled={false}
-            collapsable={false}
-            // Reinicia flags cuando empieza a renderizar un estilo nuevo
-            onWillStartRenderingMap={() => {
-              mapReadyOnceRef.current = false;
-              setIsMapReady(false);
-            }}
-            // Marca listo cuando el ESTILO terminó de cargar (más estable)
-            onDidFinishLoadingStyle={() => {
+            onMapIdle={handleMapIdle}
+            onDidFinishRenderingMapFully={() => {
               if (!mapReadyOnceRef.current) {
-                mapReadyOnceRef.current = true;
                 setIsMapReady(true);
+                mapReadyOnceRef.current = true;
               }
             }}
           >
-            {isMapReady && (
-              <>
-                <MapboxGL.Camera
-                  ref={cameraRef}
-                  zoomLevel={initialZoom}
-                  centerCoordinate={initialCenter || INITIAL_COORDINATE}
-                  animationMode="flyTo"
+            {is3DStyle && (
+              <MapboxGL.StyleImport
+                id="basemap"
+                existing
+                config={{
+                  lightPreset: lightingPreset,
+                  showPointOfInterestLabels: true as any,
+                }}
+              />
+            )}
+
+            <MapboxGL.Camera
+              ref={cameraRef}
+              zoomLevel={is3DStyle ? 16 : initialZoom}
+              centerCoordinate={initialCenter || INITIAL_COORDINATE}
+              pitch={is3DStyle ? 60 : 0}
+              animationMode="flyTo"
+              animationDuration={2000}
+            />
+
+            {loadTrees && (
+              <MapboxGL.ShapeSource
+                id="trees"
+                key="trees"
+                shape={shapeSourceData}
+                onPress={handleTreePress}
+              >
+                <MapboxGL.CircleLayer
+                  id="treePoints"
+                  key="treePoints"
+                  style={treePointStyle}
                 />
+              </MapboxGL.ShapeSource>
+            )}
 
-                {loadTrees && (
-                  <MapboxGL.ShapeSource
-                    id="trees"
-                    key="trees"
-                    shape={shapeSourceData}
-                    onPress={handleTreePress}
-                  >
-                    <MapboxGL.CircleLayer
-                      id="treePoints"
-                      key="treePoints"
-                      style={treePointStyle}
-                    />
-                  </MapboxGL.ShapeSource>
-                )}
-
-                {userLocationFeature && (
-                  <MapboxGL.ShapeSource
-                    id="userLocation"
-                    key="userLocation"
-                    shape={userLocationFeature}
-                  >
-                    <MapboxGL.CircleLayer
-                      id="userLocationPoint"
-                      key="userLocationPoint"
-                      style={userPointStyle}
-                    />
-                  </MapboxGL.ShapeSource>
-                )}
-              </>
+            {userLocationFeature && (
+              <MapboxGL.ShapeSource
+                id="userLocation"
+                key="userLocation"
+                shape={userLocationFeature}
+              >
+                <MapboxGL.CircleLayer
+                  id="userLocationPoint"
+                  key="userLocationPoint"
+                  style={userPointStyle}
+                />
+              </MapboxGL.ShapeSource>
             )}
           </MapboxGL.MapView>
         )}

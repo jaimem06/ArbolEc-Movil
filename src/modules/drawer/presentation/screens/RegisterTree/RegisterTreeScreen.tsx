@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, Alert, ImageBackground, useWindowDimensions } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, ImageBackground, useWindowDimensions } from 'react-native';
 import HeaderBar from './components/HeaderBar';
 import Stepper from './components/Stepper';
 import SelectModal from './components/SelectModal';
@@ -13,10 +13,11 @@ import StepRisks from './steps/StepRisks';
 import { spacing, globalComponentStyles } from '@styles/theme';
 import { RegisterTreeForm, PickerState } from './types';
 import { useNestedSetter } from './useNestedSetter';
+import { ErrorAlert } from '@components/Alerts';
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
 
-const backgroundImage = require('../../../../../assets/fondo.jpg');
+const backgroundImage = require('../../../../../assets/fondoRegisterTree.png');
 
 export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) {
   const [step, setStep] = useState(0);
@@ -41,6 +42,9 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
 
   const next = () => setStep(s => Math.min(s + 1, total - 1));
   const prev = () => setStep(s => Math.max(s - 1, 0));
+
+  // Alerta de error de cámara
+  const [cameraErrorAlert, setCameraErrorAlert] = useState(false);
 
   // Picker modal
   const [picker, setPicker] = useState<PickerState>({ open: false });
@@ -75,10 +79,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
   const handleTakePhoto = async () => {
     // Verificar si el módulo nativo está disponible
     if (!ImagePicker.launchCameraAsync) {
-      Alert.alert(
-        'Error',
-        'El módulo de cámara no está disponible. Asegúrate de haber reconstruido tu app de desarrollo después de instalar expo-image-picker.'
-      );
+      setCameraErrorAlert(true);
       return;
     }
 
@@ -168,6 +169,14 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
         selectedLocation={selectedLocation}
         onConfirm={confirmMapLocation}
         form={form}
+      />
+
+      {/* Alerta de Error */}
+      <ErrorAlert
+        visible={cameraErrorAlert}
+        title="Error"
+        message="El módulo de cámara no está disponible. Asegúrate de haber reconstruido tu app de desarrollo después de instalar expo-image-picker."
+        onClose={() => setCameraErrorAlert(false)}
       />
     </ImageBackground>
   );

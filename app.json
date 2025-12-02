@@ -29,8 +29,7 @@
       [
         "@rnmapbox/maps",
         {
-          "RNMapboxMapsImpl": "mapbox",
-          "RNMapboxMapsDownloadToken": "sk.eyJ1IjoiajRpbWUwNiIsImEiOiJjbWJscjh1c3MwaHU4MmpxOWY4ZGFlOW1wIn0.-BMv9M8pQESjf-Ji2rLNLQ"
+          "RNMapboxMapsVersion": "11.16.2"
         }
       ],
       "expo-font",

@@ -1,44 +1,60 @@
 import React, { useState, Dispatch, SetStateAction, useEffect } from 'react';
-import { View, TouchableOpacity, Text, Modal, Pressable, Animated, Easing, Dimensions, } from 'react-native';
-import MapboxGL, { StyleURL } from '@rnmapbox/maps';
+import { View, TouchableOpacity, Text, Modal, Pressable, Animated, Easing, Dimensions } from 'react-native';
+import Mapbox, { StyleURL } from '@rnmapbox/maps';
 import { MaterialIcons } from '@expo/vector-icons';
 import { styles } from './MapStyleSelectorStyles';
+import LightingSelector from '../LightingSelector/LightingSelector';
+
+type LightingPreset = 'day' | 'night' | 'dawn' | 'dusk';
 
 type MapStyleSelectorProps = {
   mapStyle: StyleURL;
   setMapStyle: Dispatch<SetStateAction<StyleURL>>;
+  lightingPreset: LightingPreset;
+  setLightingPreset: Dispatch<SetStateAction<LightingPreset>>;
 };
 
 const mapStyles = [
-  { 
-    label: 'Noche', 
-    value: MapboxGL.StyleURL.Dark,
+  {
+    label: 'Noche',
+    value: Mapbox.StyleURL.Dark,
     icon: 'nightlight-round' as const
   },
-  { 
-    label: 'Satélite', 
-    value: MapboxGL.StyleURL.SatelliteStreet,
+  {
+    label: 'Satélite',
+    value: Mapbox.StyleURL.SatelliteStreet,
     icon: 'satellite-alt' as const
   },
-  { 
-    label: 'Calles', 
-    value: MapboxGL.StyleURL.Street,
+  {
+    label: 'Calles',
+    value: Mapbox.StyleURL.Street,
     icon: 'map' as const
+  },
+  {
+    label: 'Tridimensional',
+    value: ('mapbox://styles/j4ime06/cmhyammdp00gi01schuoo5t3f' as StyleURL),
+    icon: 'public' as const
   },
 ];
 
-export default function MapStyleSelector({ mapStyle, setMapStyle }: MapStyleSelectorProps) {
+export default function MapStyleSelector({
+  mapStyle,
+  setMapStyle,
+  lightingPreset,
+  setLightingPreset
+}: MapStyleSelectorProps) {
   const [modalVisible, setModalVisible] = useState(false);
   const [fadeAnim] = useState(new Animated.Value(0));
   const [slideAnim] = useState(new Animated.Value(300));
   const [scaleAnim] = useState(new Animated.Value(0.3));
   const [screenData, setScreenData] = useState(Dimensions.get('window'));
+  const is3DStyle = mapStyle === ('mapbox://styles/j4ime06/cmhyammdp00gi01schuoo5t3f' as StyleURL);
 
   useEffect(() => {
     const onChange = (result: { window: any }) => {
       setScreenData(result.window);
     };
-    
+
     const subscription = Dimensions.addEventListener('change', onChange);
     return () => subscription?.remove();
   }, []);
@@ -95,28 +111,37 @@ export default function MapStyleSelector({ mapStyle, setMapStyle }: MapStyleSele
   const isLandscape = screenData.width > screenData.height;
 
   return (
-    <View style={[
-      styles.fabContainer,
-      isTablet && styles.fabContainerTablet,
-      isLandscape && styles.fabContainerLandscape
-    ]}>
-      <TouchableOpacity
-        style={[
-          styles.fabButton,
-          isTablet && styles.fabButtonTablet
-        ]}
-        onPress={openModal}
-        accessibilityLabel="Seleccionar estilo de mapa"
-        accessibilityHint="Abre el menú para cambiar entre vista nocturna, satélite y calles"
-        activeOpacity={0.8}
-      >
-        <MaterialIcons 
-          name={currentStyle?.icon || "layers"} 
-          size={isTablet ? 28 : 22} 
-          color="#A0E67E" 
+    <>
+      <View style={[
+        styles.fabContainer,
+        isTablet && styles.fabContainerTablet,
+        isLandscape && styles.fabContainerLandscape
+      ]}>
+        <TouchableOpacity
+          style={[
+            styles.fabButton,
+            isTablet && styles.fabButtonTablet
+          ]}
+          onPress={openModal}
+          accessibilityLabel="Seleccionar estilo de mapa"
+          accessibilityHint="Abre el menú para cambiar entre vista nocturna, satélite y calles"
+          activeOpacity={0.8}
+        >
+          <MaterialIcons
+            name={currentStyle?.icon || "layers"}
+            size={isTablet ? 28 : 22}
+            color="#A0E67E"
+          />
+        </TouchableOpacity>
+      </View>
+
+      {is3DStyle && (
+        <LightingSelector
+          preset={lightingPreset}
+          onSelectPreset={setLightingPreset}
         />
-      </TouchableOpacity>
-      
+      )}
+
       <Modal
         transparent
         visible={modalVisible}
@@ -124,8 +149,8 @@ export default function MapStyleSelector({ mapStyle, setMapStyle }: MapStyleSele
         onRequestClose={closeModal}
         statusBarTranslucent
       >
-        <Pressable 
-          style={styles.modalOverlay} 
+        <Pressable
+          style={styles.modalOverlay}
           onPress={closeModal}
           accessibilityLabel="Cerrar menú de estilos"
         >
@@ -151,7 +176,7 @@ export default function MapStyleSelector({ mapStyle, setMapStyle }: MapStyleSele
                 Estilo del Mapa
               </Text>
             </View>
-            
+
             {mapStyles.map((opt, index) => (
               <TouchableOpacity
                 key={opt.value}
@@ -170,9 +195,9 @@ export default function MapStyleSelector({ mapStyle, setMapStyle }: MapStyleSele
                 activeOpacity={0.7}
               >
                 <View style={styles.optionContent}>
-                  <MaterialIcons 
-                    name={opt.icon} 
-                    size={isTablet ? 24 : 18} 
+                  <MaterialIcons
+                    name={opt.icon}
+                    size={isTablet ? 24 : 18}
                     color={mapStyle === opt.value ? "#2A2A2A" : "#A0E67E"}
                     style={styles.optionIcon}
                   />
@@ -185,9 +210,9 @@ export default function MapStyleSelector({ mapStyle, setMapStyle }: MapStyleSele
                   </Text>
                 </View>
                 {mapStyle === opt.value && (
-                  <MaterialIcons 
-                    name="check" 
-                    size={isTablet ? 20 : 16} 
+                  <MaterialIcons
+                    name="check"
+                    size={isTablet ? 20 : 16}
                     color="#2A2A2A"
                   />
                 )}
@@ -196,6 +221,6 @@ export default function MapStyleSelector({ mapStyle, setMapStyle }: MapStyleSele
           </Animated.View>
         </Pressable>
       </Modal>
-    </View>
+    </>
   );
 }

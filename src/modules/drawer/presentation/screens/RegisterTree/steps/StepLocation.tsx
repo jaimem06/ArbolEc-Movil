@@ -103,7 +103,7 @@ export default function StepLocation({
                   <View style={{
                     borderRadius: borderRadius.full,
                     borderWidth: 2,
-                    borderColor: colors.primary.dark,
+                    borderColor: colors.primary.white,
                     backgroundColor: colors.primary.green,
                   }}>
                     <MaterialIcons name="circle" size={16} color={colors.primary.green} />

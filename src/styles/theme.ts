@@ -37,12 +37,15 @@ export const colors = {
 
   // Colores de estado
   status: {
-    success: '#5cb85c',
-    successDark: '#25a52e',
-    warning: '#8b6914',
-    error: '#b00020',
+    success: '#4CAF50',      // Verde Material Design
+    successDark: '#388E3C',  // Verde oscuro
+    warning: '#FF9800',      // Naranja Material Design
+    warningDark: '#F57C00',  // Naranja oscuro
+    error: '#F44336',        // Rojo Material Design
     errorLight: '#ffdddd',
-    info: '#003d66',
+    errorDark: '#D32F2F',    // Rojo oscuro
+    info: '#2196F3',         // Azul Material Design
+    infoDark: '#1976D2',     // Azul oscuro
   },
 
   // Colores de fondo
@@ -51,7 +54,20 @@ export const colors = {
     primary: '#1E3B4F',
     dark: '#15212bff',
     input: 'rgba(255, 255, 255, 0.92)',
-  }
+    card: '#263d51',  // Card background color
+  },
+
+  // Colores de borde
+  border: {
+    light: 'rgba(255, 255, 255, 0.1)',  // Light border for dark backgrounds
+    medium: 'rgba(255, 255, 255, 0.2)',
+  },
+
+  // Colores de acento
+  accent: {
+    blue: '#3498DB',  // Accent blue for location icons
+    orange: '#F39C12',  // Accent orange for warnings
+  },
 };
 
 // Sistema tipográfico:

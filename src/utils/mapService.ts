@@ -103,18 +103,23 @@ export async function fetchTrees(): Promise<TreeLocation[]> {
     throw new Error(`Error al obtener ubicaciones: ${response.statusText}`);
   }
 
-  const data = (await response.json()) as { locations: Array<any> };
-  const mappedData = data.locations.map(feature => {
+  const data = await response.json();
+  const features = data?.locations?.features;
+  
+  if (!Array.isArray(features)) {
+    console.error("La respuesta de la API no contiene un arreglo 'features' en la ruta `locations.features`", data);
+    return [];
+  }
 
-    const mapped = {
-      id: feature.properties.id,
-      code: feature.properties.code,
-      treeVerified: feature.properties.treeVerified === 'Y',
-      lat: feature.geometry.coordinates[1],
-      lng: feature.geometry.coordinates[0],
+  const mappedData = features.map((feature: any) => {
+    const { properties, geometry } = feature;
+    return {
+      id: properties.id,
+      code: properties.code,
+      treeVerified: properties.treeVerified,
+      lat: geometry.coordinates[1],
+      lng: geometry.coordinates[0],
     };
-
-    return mapped;
   });
 
   return mappedData;

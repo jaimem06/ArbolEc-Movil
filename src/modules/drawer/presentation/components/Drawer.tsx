@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, Image, Alert, Animated, PanResponder } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, Image, Animated, PanResponder } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors } from '@styles/theme';
 import { useScreenDimensions } from '../hooks/useScreenDimensions';
+import { ErrorAlert, ConfirmationAlert } from '@components/Alerts';
 import { StorageService, UserData } from '@utils/storage';
 import { verifyToken } from '@modules/auth/data/authService';
 import { drawerStyles } from './DrawerStyles';
@@ -22,6 +23,11 @@ export default function CustomDrawer({ navigation, isOpen, onClose, currentRoute
   const [userData, setUserData] = useState<UserData | null>(null);
   const [slideAnim] = useState(new Animated.Value(-300));
   const [fadeAnim] = useState(new Animated.Value(0));
+  
+  // Estados para alertas personalizadas
+  const [sessionExpiredAlert, setSessionExpiredAlert] = useState(false);
+  const [logoutConfirmAlert, setLogoutConfirmAlert] = useState(false);
+  const [logoutErrorAlert, setLogoutErrorAlert] = useState(false);
 
   const panResponder = PanResponder.create({
     onStartShouldSetPanResponder: () => true,
@@ -62,22 +68,7 @@ export default function CustomDrawer({ navigation, isOpen, onClose, currentRoute
           const verifyResponse = await verifyToken(token);
           if (!verifyResponse.auth) {
             // Token expirado o inválido, cerrar sesión automáticamente
-            Alert.alert(
-              'Sesión expirada',
-              'Tu sesión ha expirado. Por favor inicia sesión nuevamente.',
-              [
-                {
-                  text: 'OK',
-                  onPress: async () => {
-                    await StorageService.clearAll();
-                    closeDrawer();
-                    setTimeout(() => {
-                      navigation.reset({ index: 0, routes: [{ name: 'MainTabs', params: { screen: 'Login' } }] });
-                    }, 300);
-                  },
-                },
-              ]
-            );
+            setSessionExpiredAlert(true);
           }
         }
       } catch (error) {
@@ -100,9 +91,11 @@ export default function CustomDrawer({ navigation, isOpen, onClose, currentRoute
 
   const drawerItems = [
     { name: 'Inicio', icon: 'home', route: 'Inicio', badge: null },
+    { name: 'Lista de Árboles', icon: 'list', route: 'TreeList', badge: null },
     { name: 'Registro de Árbol', icon: 'nature', route: 'RegisterTree', badge: null },
     { name: 'Mis Registros', icon: 'list-alt', route: 'Ejemplo', badge: '5' },
     { name: 'Edicion de Árbol', icon: 'edit', route: 'EditTree', badge: null },
+    { name: 'Vista 3D', icon: 'public', route: 'Map3D', badge: null },
     { name: 'Configuración', icon: 'settings', route: 'Ejemplo', badge: null },
   ];
 
@@ -112,25 +105,30 @@ export default function CustomDrawer({ navigation, isOpen, onClose, currentRoute
   };
 
   const handleLogout = () => {
-    Alert.alert('Cerrar Sesión', '¿Estás seguro que deseas cerrar sesión?', [
-      { text: 'Cancelar', style: 'cancel' },
-      {
-        text: 'Cerrar Sesión',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await StorageService.clearAll();
-            closeDrawer();
-            setTimeout(() => {
-              navigation.reset({ index: 0, routes: [{ name: 'MainTabs', params: { screen: 'Login' } }] });
-            }, 300);
-          } catch (error) {
-            console.error('Error during logout:', error);
-            Alert.alert('Error', 'Ocurrió un error al cerrar sesión. Por favor intente nuevamente.');
-          }
-        },
-      },
-    ]);
+    setLogoutConfirmAlert(true);
+  };
+
+  const handleLogoutConfirm = async () => {
+    setLogoutConfirmAlert(false);
+    try {
+      await StorageService.clearAll();
+      closeDrawer();
+      setTimeout(() => {
+        navigation.reset({ index: 0, routes: [{ name: 'MainTabs', params: { screen: 'Login' } }] });
+      }, 300);
+    } catch (error) {
+      console.error('Error during logout:', error);
+      setLogoutErrorAlert(true);
+    }
+  };
+
+  const handleSessionExpiredClose = async () => {
+    setSessionExpiredAlert(false);
+    await StorageService.clearAll();
+    closeDrawer();
+    setTimeout(() => {
+      navigation.reset({ index: 0, routes: [{ name: 'MainTabs', params: { screen: 'Login' } }] });
+    }, 300);
   };
 
   return (
@@ -220,6 +218,32 @@ export default function CustomDrawer({ navigation, isOpen, onClose, currentRoute
           </View>
         </SafeAreaView>
       </Animated.View>
+
+      {/* Alertas Personalizadas */}
+      <ErrorAlert
+        visible={sessionExpiredAlert}
+        title="Sesión expirada"
+        message="Tu sesión ha expirado. Por favor inicia sesión nuevamente."
+        onClose={handleSessionExpiredClose}
+      />
+
+      <ConfirmationAlert
+        visible={logoutConfirmAlert}
+        title="Cerrar Sesión"
+        message="¿Estás seguro que deseas cerrar sesión?"
+        onCancel={() => setLogoutConfirmAlert(false)}
+        onConfirm={handleLogoutConfirm}
+        cancelText="Cancelar"
+        confirmText="Cerrar Sesión"
+        variant="warning"
+      />
+
+      <ErrorAlert
+        visible={logoutErrorAlert}
+        title="Error"
+        message="Ocurrió un error al cerrar sesión. Por favor intente nuevamente."
+        onClose={() => setLogoutErrorAlert(false)}
+      />
     </>
   );
 }

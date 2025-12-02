@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, Dimensions, SafeAreaView, Alert } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, Dimensions, SafeAreaView } from 'react-native';
 import { NavigationProp, useNavigation } from '@react-navigation/native';
 import { useRoute, RouteProp } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -8,7 +8,8 @@ import { colors } from '@styles/theme';
 import { MaterialIcons } from '@expo/vector-icons';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { scale } from '@styles/utils';
-import { RootStackParamList } from '@navigation/AppNavigator'; 
+import { RootStackParamList } from '@navigation/AppNavigator';
+import { SuccessAlert, ConfirmationAlert, WarningAlert } from '@components/Alerts'; 
 
 export interface TreeDetailData {
   properties: {
@@ -47,6 +48,11 @@ const QRInfoScreen: React.FC = () => {
   const { treeData } = route.params;
 
   const isTablet = screenData.width >= 768;
+  
+  // Estados para alertas personalizadas
+  const [reportConfirmAlert, setReportConfirmAlert] = useState(false);
+  const [reportSuccessAlert, setReportSuccessAlert] = useState(false);
+  const [viewMoreAlert, setViewMoreAlert] = useState(false);
 
   useEffect(() => {
     const onChange = (result: { window: any }) => {
@@ -81,38 +87,16 @@ const QRInfoScreen: React.FC = () => {
   };
 
   const handleReportProblem = () => {
-    Alert.alert(
-      'Reportar Problema',
-      `¿Deseas reportar un problema con el árbol ${treeData.properties.code}?`,
-      [
-        {
-          text: 'Cancelar',
-          style: 'cancel',
-        },
-        {
-          text: 'Reportar',
-          style: 'destructive',
-          onPress: () => {
-            Alert.alert('Reporte Enviado', 'Tu reporte ha sido enviado exitosamente.');
-          },
-        },
-      ],
-      { cancelable: true }
-    );
+    setReportConfirmAlert(true);
+  };
+
+  const handleReportConfirm = () => {
+    setReportConfirmAlert(false);
+    setReportSuccessAlert(true);
   };
 
   const handleViewMore = () => {
-    Alert.alert(
-      'Ver más información',
-      'Aquí se mostraría información adicional del árbol.',
-      [
-        {
-          text: 'Cerrar',
-          style: 'cancel',
-        },
-      ],
-      { cancelable: true }
-    );
+    setViewMoreAlert(true);
   };
 
   const handleGoToLocation = () => {
@@ -346,6 +330,33 @@ const QRInfoScreen: React.FC = () => {
           </View>
         </View>
       </ScrollView>
+
+      {/* Alertas Personalizadas */}
+      <ConfirmationAlert
+        visible={reportConfirmAlert}
+        title="Reportar Problema"
+        message={`¿Deseas reportar un problema con el árbol ${treeData.properties.code}?`}
+        onCancel={() => setReportConfirmAlert(false)}
+        onConfirm={handleReportConfirm}
+        cancelText="Cancelar"
+        confirmText="Reportar"
+        variant="warning"
+      />
+
+      <SuccessAlert
+        visible={reportSuccessAlert}
+        title="Reporte Enviado"
+        message="Tu reporte ha sido enviado exitosamente."
+        onClose={() => setReportSuccessAlert(false)}
+      />
+
+      <WarningAlert
+        visible={viewMoreAlert}
+        title="Ver más información"
+        message="Aquí se mostraría información adicional del árbol."
+        onClose={() => setViewMoreAlert(false)}
+        buttonText="Cerrar"
+      />
     </View>
   );
 };

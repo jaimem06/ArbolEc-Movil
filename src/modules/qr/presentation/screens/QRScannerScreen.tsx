@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { View, Text, Button, Image, Animated, Easing, Alert, Dimensions } from 'react-native';
+import { View, Text, Button, Image, Animated, Easing, Dimensions } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useNavigation, useIsFocused } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -8,6 +8,7 @@ import { styles } from '@modules/qr/styles/QRScannerStyles';
 import { processQRCode } from '@modules/qr/data/qrService';
 import { fetchTreeDetailById } from '@utils/mapService';
 import { scale } from '@styles/utils';
+import { ErrorAlert } from '@components/Alerts';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
@@ -16,6 +17,11 @@ export default function QRScannerScreen() {
   const [scanned, setScanned] = React.useState(false);
   const navigation = useNavigation<NavigationProp>();
   const isFocused = useIsFocused();
+  
+  // Estados para alertas de error
+  const [errorDetailAlert, setErrorDetailAlert] = React.useState(false);
+  const [errorNotFoundAlert, setErrorNotFoundAlert] = React.useState(false);
+  const [errorProcessAlert, setErrorProcessAlert] = React.useState(false);
 
   const scanAnimation = useRef(new Animated.Value(0)).current;
   const animationRef = useRef<Animated.CompositeAnimation | null>(null);
@@ -82,13 +88,13 @@ export default function QRScannerScreen() {
           // Navegar a la pantalla de información del árbol
           navigation.navigate('QRInfo', { treeData: detailedTreeInfo });
         } else {
-          Alert.alert('Error', 'No se pudo obtener la información detallada del árbol');
+          setErrorDetailAlert(true);
         }
       } else {
-        Alert.alert('Árbol no encontrado', 'Este código QR no corresponde a ningún árbol en los datos locales');
+        setErrorNotFoundAlert(true);
       }
     } catch (error) {
-      Alert.alert('Error', 'Error al procesar el código QR');
+      setErrorProcessAlert(true);
     }
   };
 
@@ -150,6 +156,28 @@ export default function QRScannerScreen() {
           </Text>
         </View>
       </View>
+
+      {/* Alertas de Error */}
+      <ErrorAlert
+        visible={errorDetailAlert}
+        title="Error"
+        message="No se pudo obtener la información detallada del árbol"
+        onClose={() => { setErrorDetailAlert(false); setScanned(false); }}
+      />
+
+      <ErrorAlert
+        visible={errorNotFoundAlert}
+        title="Árbol no encontrado"
+        message="Este código QR no corresponde a ningún árbol en los datos locales"
+        onClose={() => { setErrorNotFoundAlert(false); setScanned(false); }}
+      />
+
+      <ErrorAlert
+        visible={errorProcessAlert}
+        title="Error"
+        message="Error al procesar el código QR"
+        onClose={() => { setErrorProcessAlert(false); setScanned(false); }}
+      />
     </View>
   );
 }

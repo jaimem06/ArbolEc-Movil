@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { TouchableOpacity, Alert, View, Dimensions } from 'react-native';
+import { TouchableOpacity, View, Dimensions } from 'react-native';
 import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '@styles/theme';
 import { styles } from './GeolocationButtonStyles';
 import { scale } from '@styles/utils';
+import { WarningAlert, ErrorAlert, ConfirmationAlert } from '@components/Alerts';
 
 interface GeolocationButtonProps {
   onLocationReceived: (coordinates: [number, number]) => void;
@@ -14,6 +15,10 @@ interface GeolocationButtonProps {
 const GeolocationButton: React.FC<GeolocationButtonProps> = ({ onLocationReceived, style }) => {
   const [locationPermission, setLocationPermission] = useState<boolean>(false);
   const [screenData, setScreenData] = useState(Dimensions.get('window'));
+  
+  // Estados para alertas
+  const [permissionAlert, setPermissionAlert] = useState(false);
+  const [locationErrorAlert, setLocationErrorAlert] = useState(false);
 
   useEffect(() => {
     const onChange = (result: { window: any }) => {
@@ -38,14 +43,7 @@ const GeolocationButton: React.FC<GeolocationButtonProps> = ({ onLocationReceive
 
   const getCurrentLocation = async () => {
     if (!locationPermission) {
-      Alert.alert(
-        'Permiso requerido',
-        'Necesitamos acceso a la ubicación para mostrar tu posición',
-        [
-          { text: 'Cancelar', style: 'cancel' },
-          { text: 'Configurar', onPress: requestLocationPermission }
-        ]
-      );
+      setPermissionAlert(true);
       return;
     }
 
@@ -59,7 +57,7 @@ const GeolocationButton: React.FC<GeolocationButtonProps> = ({ onLocationReceive
       ];
       onLocationReceived(coordinates);
     } catch (error) {
-      Alert.alert('Error', 'No se pudo obtener la ubicación actual');
+      setLocationErrorAlert(true);
     }
   };
 
@@ -82,6 +80,28 @@ const GeolocationButton: React.FC<GeolocationButtonProps> = ({ onLocationReceive
           color={colors.primary.green}
         />
       </TouchableOpacity>
+
+      {/* Alertas */}
+      <ConfirmationAlert
+        visible={permissionAlert}
+        title="Permiso requerido"
+        message="Necesitamos acceso a la ubicación para mostrar tu posición"
+        onCancel={() => setPermissionAlert(false)}
+        onConfirm={() => {
+          setPermissionAlert(false);
+          requestLocationPermission();
+        }}
+        cancelText="Cancelar"
+        confirmText="Configurar"
+        variant="warning"
+      />
+
+      <ErrorAlert
+        visible={locationErrorAlert}
+        title="Error"
+        message="No se pudo obtener la ubicación actual"
+        onClose={() => setLocationErrorAlert(false)}
+      />
     </View>
   );
 };

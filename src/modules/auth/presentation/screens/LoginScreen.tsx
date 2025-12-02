@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, TextInput, TouchableOpacity, Text, Image, ImageBackground, Alert, ActivityIndicator } from 'react-native';
+import { View, TextInput, TouchableOpacity, Text, Image, ImageBackground, ActivityIndicator } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '@navigation/AppNavigator';
@@ -8,6 +8,7 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { login, getUserData, verifyToken } from '@modules/auth/data/authService';
 import { StorageService } from '@utils/storage';
 import { colors } from '@styles/theme';
+import { SuccessAlert } from '@components/Alerts';
 
 const logoApp = require('../../../../assets/logo-arbol-ec.png');
 const fondoLogin = require('../../../../assets/fondo_login.png');
@@ -18,11 +19,18 @@ export default function LoginScreen() {
   const [pass, setPass] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [successAlert, setSuccessAlert] = useState({
+    visible: false,
+    message: ''
+  });
 
   const handleLogin = async () => {
     // Validación básica
     if (!user.trim() || !pass.trim()) {
-      Alert.alert('Campos requeridos', 'Por favor ingrese su email y contraseña.');
+      setSuccessAlert({
+        visible: true,
+        message: 'Por favor ingrese su email y contraseña.'
+      });
       return;
     }
 
@@ -49,7 +57,7 @@ export default function LoginScreen() {
 
       // 5. Verificar el token con el servidor (incluye fallback offline)
       const verifyResponse = await verifyToken(loginResponse.token);
-      
+
       if (!verifyResponse.auth) {
         throw new Error('Token inválido. Por favor intente iniciar sesión nuevamente.');
       }
@@ -70,28 +78,28 @@ export default function LoginScreen() {
       // 9. Mostrar mensaje de bienvenida personalizado
       const { nombre, apellido } = userDataResponse.user;
       const offlineMessage = verifyResponse.isOffline ? '\n(Modo offline)' : '';
-      Alert.alert(
-        'Bienvenido',
-        `¡Hola ${nombre} ${apellido}! Has iniciado sesión exitosamente.${offlineMessage}`,
-        [
-          {
-            text: 'Continuar',
-            onPress: () => {
-              // Usar reset para limpiar el stack de navegación
-              nav.reset({
-                index: 0,
-                routes: [{ name: 'AppDrawer', params: { screen: 'Inicio' } }],
-              });
-            },
-          },
-        ]
-      );
+
+      setSuccessAlert({
+        visible: true,
+        message: `¡Hola ${nombre} ${apellido}! Has iniciado sesión exitosamente.${offlineMessage}`
+      });
+
     } catch (error: any) {
-      console.error('Error en handleLogin:', error);
-      Alert.alert('Error de inicio de sesión', error?.message || 'Ocurrió un error inesperado. Por favor intente nuevamente.');
+      setSuccessAlert({
+        visible: true,
+        message: error?.message || 'Ocurrió un error inesperado. Por favor intente nuevamente.'
+      });
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleSuccessAlertClose = () => {
+    setSuccessAlert({ visible: false, message: '' });
+    nav.reset({
+      index: 0,
+      routes: [{ name: 'AppDrawer', params: { screen: 'Inicio' } }],
+    });
   };
 
   return (
@@ -158,14 +166,22 @@ export default function LoginScreen() {
         </View>
 
         <View style={styles.linksRow}>
-          <TouchableOpacity style={styles.linkButtonLeft} onPress={() => {}} disabled={loading}>
+          <TouchableOpacity style={styles.linkButtonLeft} onPress={() => { }} disabled={loading}>
             <Text style={styles.linkTextLight}>¿Olvidó su contraseña?</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.linkButtonRight} onPress={() => {}} disabled={loading}>
+          <TouchableOpacity style={styles.linkButtonRight} onPress={() => { }} disabled={loading}>
             <Text style={styles.linkTextLight}>Registrarse</Text>
           </TouchableOpacity>
         </View>
       </View>
+
+      <SuccessAlert
+        visible={successAlert.visible}
+        title="Bienvenido"
+        message={successAlert.message}
+        onClose={handleSuccessAlertClose}
+        buttonText="Continuar"
+      />
     </ImageBackground>
   );
 }

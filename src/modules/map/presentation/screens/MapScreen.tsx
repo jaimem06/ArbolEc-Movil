@@ -12,8 +12,11 @@ import { MapScreenStyles as styles } from '@modules/map/presentation/styles/MapS
 import { useRoute, RouteProp } from '@react-navigation/native';
 import { MainTabParamList } from '@navigation/AppNavigator';
 
+type LightingPreset = 'day' | 'night' | 'dawn' | 'dusk';
+
 export default function MapScreen() {
-  const [mapStyle, setMapStyle] = useState(MapboxGL.StyleURL.SatelliteStreet);
+  const [mapStyle, setMapStyle] = useState(MapboxGL.StyleURL.SatelliteStreet as any);
+  const [lightingPreset, setLightingPreset] = useState<LightingPreset>('day');
   const [userLocation, setUserLocation] = useState<[number, number] | null>(null);
   const [flyToUser, setFlyToUser] = useState(false);
   const [treeCount, setTreeCount] = useState(0);
@@ -68,12 +71,18 @@ export default function MapScreen() {
 
   return (
     <View style={styles.container}>
-      <MapStyleSelector mapStyle={mapStyle} setMapStyle={setMapStyle} />
+      <MapStyleSelector
+        mapStyle={mapStyle}
+        setMapStyle={setMapStyle}
+        lightingPreset={lightingPreset}
+        setLightingPreset={setLightingPreset}
+      />
       <QuantityTree count={treeCount} />
       <GeolocationButton onLocationReceived={handleLocationFound} />
 
       <MapComponent
         mapStyle={mapStyle}
+        lightingPreset={lightingPreset}
         initialCenter={initialCenter}
         initialZoom={13}
         userLocation={userLocation}

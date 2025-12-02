@@ -1,7 +1,7 @@
 // Para que TypeScript reconozca las variables de entorno definidas en el archivo .env
 declare module '@env' {
   export const BASE_URL: string;
-  export const MAPBOX_TOKEN: string;
+  export const RNMAPBOX_MAPS_DOWNLOAD_TOKEN: string;
   export const INITIAL_LNG: string;
   export const INITIAL_LAT: string;
   export const DATABASE_URL: string;
