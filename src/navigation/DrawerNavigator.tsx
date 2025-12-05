@@ -6,7 +6,6 @@ import RegisterTreeScreen from "@modules/drawer/presentation/screens/RegisterTre
 import EditTreeScreen from '@modules/drawer/presentation/screens/EditTreeScreen';
 import TreeListScreen from '@modules/tree-list/presentation/screens/TreeListScreen';
 import CustomDrawer from '@modules/drawer/presentation/components/Drawer';
-import Map3DScreen from '@modules/drawer/presentation/screens/Map3DScreen';
 
 export type DrawerParamList = {
   Inicio: undefined;
@@ -24,11 +23,11 @@ function DrawerScreenWrapper({ ScreenComponent, route, navigation }: any) {
 
   return (
     <>
-      <ScreenComponent 
+      <ScreenComponent
         navigation={navigation}
         onToggleDrawer={() => setDrawerVisible(true)}
       />
-      <CustomDrawer 
+      <CustomDrawer
         navigation={navigation}
         isOpen={drawerVisible}
         onClose={() => setDrawerVisible(false)}
@@ -41,29 +40,29 @@ function DrawerScreenWrapper({ ScreenComponent, route, navigation }: any) {
 export default function DrawerNavigator() {
   return (
     <Stack.Navigator screenOptions={{ headerShown: false }}>
-      <Stack.Screen 
-        name="Inicio" 
+      <Stack.Screen
+        name="Inicio"
         children={(props) => (
-          <DrawerScreenWrapper 
-            {...props} 
+          <DrawerScreenWrapper
+            {...props}
             ScreenComponent={InicioScreen}
           />
         )}
       />
-      <Stack.Screen 
-        name="Ejemplo" 
+      <Stack.Screen
+        name="Ejemplo"
         children={(props) => (
-          <DrawerScreenWrapper 
-            {...props} 
+          <DrawerScreenWrapper
+            {...props}
             ScreenComponent={EjemploScreen}
           />
         )}
       />
-      <Stack.Screen 
-        name="RegisterTree" 
+      <Stack.Screen
+        name="RegisterTree"
         children={(props) => (
-          <DrawerScreenWrapper 
-            {...props} 
+          <DrawerScreenWrapper
+            {...props}
             ScreenComponent={RegisterTreeScreen}
           />
         )}
@@ -83,15 +82,6 @@ export default function DrawerNavigator() {
           <DrawerScreenWrapper
             {...props}
             ScreenComponent={TreeListScreen}
-          />
-        )}
-      />
-      <Stack.Screen
-        name="Map3D"
-        children={(props) => (
-          <DrawerScreenWrapper
-            {...props}
-            ScreenComponent={Map3DScreen}
           />
         )}
       />

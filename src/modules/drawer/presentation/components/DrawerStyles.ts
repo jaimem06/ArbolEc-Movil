@@ -177,12 +177,6 @@ export const drawerStyles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: spacing.sm,
   },
-  logo: {
-    width: 100,
-    height: 20,
-    resizeMode: 'contain',
-    opacity: 0.8,
-  },
   versionText: {
     ...globalTextStyles.caption,
     color: colors.text.tertiary,

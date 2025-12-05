@@ -13,10 +13,10 @@ import {
 type LightingPreset = 'day' | 'night' | 'dawn' | 'dusk';
 
 const presetIcons: Record<LightingPreset, any> = {
-  day: require('../../assets/Lighting/dia.png'),
-  night: require('../../assets/Lighting/anochecer.png'),
-  dawn: require('../../assets/Lighting/amanecer.png'),
-  dusk: require('../../assets/Lighting/atardecer.png'),
+  day: require('../../assets/lighting/dia.png'),
+  night: require('../../assets/lighting/anochecer.png'),
+  dawn: require('../../assets/lighting/amanecer.png'),
+  dusk: require('../../assets/lighting/atardecer.png'),
 };
 
 const presetLabels: Record<LightingPreset, string> = {

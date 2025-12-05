@@ -1,4 +1,7 @@
 import { BASE_URL } from '@env';
+import { db } from '../../database/config';
+import { tb_arbol, tb_especie, tb_familia, tb_sitio, tb_caracteristica, tb_parroquia } from '../../../db/schema';
+import { eq, like, and, sql, inArray, desc } from 'drizzle-orm';
 
 export interface TreeDataItem {
   code: string;
@@ -40,12 +43,157 @@ export interface TreeFilters {
   section?: string;
 }
 
+const META_IDS = {
+  DAP: 5,
+  HT: 6,
+  HC: 7,
+  COPA_NS: 8,
+  COPA_EW: 9,
+  MADUREZ: 10,
+  FUSTE: 14,
+  ESPACIAMIENTO: 15,
+};
+
+const fetchLocalTreeData = async (
+  page: number,
+  limit: number,
+  filters?: TreeFilters
+): Promise<PaginatedTreeResponse | null> => {
+  try {
+    const offset = (page - 1) * limit;
+
+    // Build where clause
+    const whereConditions = [eq(tb_arbol.habilitado, true)];
+
+    if (filters?.codigo) {
+      whereConditions.push(like(tb_arbol.codigo, `%${filters.codigo}%`));
+    }
+    if (filters?.especie) {
+      whereConditions.push(like(tb_especie.nombre_cientifico, `%${filters.especie}%`));
+    }
+    if (filters?.sitio) {
+      whereConditions.push(like(tb_sitio.nombre, `%${filters.sitio}%`));
+    }
+    if (filters?.section) {
+      whereConditions.push(like(tb_sitio.seccion, `%${filters.section}%`));
+    }
+
+    // Count total
+    const totalResult = await db
+      .select({ count: sql<number>`count(*)` })
+      .from(tb_arbol)
+      .leftJoin(tb_especie, eq(tb_arbol.idEspecie, tb_especie.id_e))
+      .leftJoin(tb_sitio, eq(tb_arbol.idSitio, tb_sitio.id_s))
+      .where(and(...whereConditions));
+
+    const total = totalResult[0]?.count || 0;
+
+    if (total === 0) return { resultALL: [], total, page, limit };
+
+    // Fetch trees
+    const trees = await db
+      .select({
+        id_a: tb_arbol.id_a,
+        code: tb_arbol.codigo,
+        specieName: tb_especie.nombre_cientifico,
+        familyName: tb_familia.nombre,
+        pseudonym: tb_especie.nombre_cientifico, // Fallback or fetch pseudonym
+        siteName: tb_sitio.nombre,
+        siteType: tb_sitio.tipo,
+        siteSection: tb_sitio.seccion,
+        siteParish: tb_parroquia.nombre,
+        commit: tb_arbol.comentario,
+        dateLog: tb_arbol.fechaRegistro,
+      })
+      .from(tb_arbol)
+      .leftJoin(tb_especie, eq(tb_arbol.idEspecie, tb_especie.id_e))
+      .leftJoin(tb_familia, eq(tb_especie.idFamilia, tb_familia.id_f))
+      .leftJoin(tb_sitio, eq(tb_arbol.idSitio, tb_sitio.id_s))
+      .leftJoin(tb_parroquia, eq(tb_sitio.idParroquia, tb_parroquia.id_pa))
+      .where(and(...whereConditions))
+      .limit(limit)
+      .offset(offset)
+      .orderBy(desc(tb_arbol.fechaRegistro));
+
+    const treeIds = trees.map(t => t.id_a);
+
+    // Fetch characteristics
+    const characteristics = await db
+      .select()
+      .from(tb_caracteristica)
+      .where(and(
+        inArray(tb_caracteristica.idArbol, treeIds),
+        eq(tb_caracteristica.habilitado, true)
+      ));
+
+    // Map characteristics to trees
+    const resultALL: TreeDataItem[] = trees.map(tree => {
+      const treeChars = characteristics.filter(c => c.idArbol === tree.id_a);
+
+      const getCharValue = (metaId: number, isNumber: boolean = false) => {
+        const char = treeChars.find(c => c.idMetaCaracteristica === metaId);
+        if (!char) return isNumber ? 0 : '';
+        return isNumber ? Number(char.valor) || 0 : char.valor;
+      };
+
+      return {
+        code: tree.code,
+        specieName: tree.specieName || '',
+        familyName: tree.familyName || '',
+        pseudonym: tree.pseudonym || '', // TODO: Fetch real pseudonym if available
+        siteName: tree.siteName || '',
+        siteType: tree.siteType || '',
+        siteSection: tree.siteSection || '',
+        siteParish: tree.siteParish || '',
+        dap: getCharValue(META_IDS.DAP, true) as number,
+        ht: getCharValue(META_IDS.HT, true) as number,
+        hc: getCharValue(META_IDS.HC, true) as number,
+        copaNS: getCharValue(META_IDS.COPA_NS, true) as number,
+        copaEW: getCharValue(META_IDS.COPA_EW, true) as number,
+        madurez: getCharValue(META_IDS.MADUREZ) as string,
+        fusteRectitud: getCharValue(META_IDS.FUSTE) as string,
+        espaciamiento: getCharValue(META_IDS.ESPACIAMIENTO) as string,
+        diseaseIssues: 0, // Placeholder
+        pestIssues: 0, // Placeholder
+        physicalIssues: '', // Placeholder
+        riskIssues: '', // Placeholder
+        weighing: '', // Placeholder
+        commit: tree.commit || '',
+        dateLog: tree.dateLog ? new Date(tree.dateLog).toISOString() : new Date().toISOString(),
+      };
+    });
+
+    return {
+      resultALL,
+      total,
+      page,
+      limit
+    };
+
+  } catch (error) {
+    console.error('Error fetching local tree data:', error);
+    return null;
+  }
+};
+
 export const fetchTreeData = async (
   page: number = 1,
   limit: number = 20,
   filters?: TreeFilters
 ): Promise<PaginatedTreeResponse> => {
   try {
+    // 1. Try Local DB
+    console.log('✉︎ Intentando cargar datos locales...');
+    const localData = await fetchLocalTreeData(page, limit, filters);
+
+    if (localData && localData.resultALL.length > 0) {
+      console.log(`✔ Datos locales cargados: ${localData.resultALL.length} árboles`);
+      return localData;
+    } else {
+      console.log('⚠️ No se encontraron datos locales o hubo error, usando fallback a servidor.');
+    }
+
+    // 2. Fallback to Server
     // Build query parameters
     const params = new URLSearchParams();
     params.append('page', page.toString());

@@ -9,8 +9,6 @@ import { StorageService, UserData } from '@utils/storage';
 import { verifyToken } from '@modules/auth/data/authService';
 import { drawerStyles } from './DrawerStyles';
 
-const logoHorizontal = require('../../../../assets/logo-horiz.png');
-
 interface CustomDrawerProps {
   navigation: any;
   isOpen: boolean;
@@ -23,7 +21,7 @@ export default function CustomDrawer({ navigation, isOpen, onClose, currentRoute
   const [userData, setUserData] = useState<UserData | null>(null);
   const [slideAnim] = useState(new Animated.Value(-300));
   const [fadeAnim] = useState(new Animated.Value(0));
-  
+
   // Estados para alertas personalizadas
   const [sessionExpiredAlert, setSessionExpiredAlert] = useState(false);
   const [logoutConfirmAlert, setLogoutConfirmAlert] = useState(false);
@@ -95,7 +93,6 @@ export default function CustomDrawer({ navigation, isOpen, onClose, currentRoute
     { name: 'Registro de Árbol', icon: 'nature', route: 'RegisterTree', badge: null },
     { name: 'Mis Registros', icon: 'list-alt', route: 'Ejemplo', badge: '5' },
     { name: 'Edicion de Árbol', icon: 'edit', route: 'EditTree', badge: null },
-    { name: 'Vista 3D', icon: 'public', route: 'Map3D', badge: null },
     { name: 'Configuración', icon: 'settings', route: 'Ejemplo', badge: null },
   ];
 
@@ -207,7 +204,6 @@ export default function CustomDrawer({ navigation, isOpen, onClose, currentRoute
 
           <View style={drawerStyles.footer}>
             <View style={drawerStyles.logoContainer}>
-              <Image source={logoHorizontal} style={drawerStyles.logo} />
               <Text style={drawerStyles.versionText}>v1.0.0</Text>
             </View>
 

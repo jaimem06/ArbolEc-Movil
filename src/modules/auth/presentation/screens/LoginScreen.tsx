@@ -8,7 +8,7 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { login, getUserData, verifyToken } from '@modules/auth/data/authService';
 import { StorageService } from '@utils/storage';
 import { colors } from '@styles/theme';
-import { SuccessAlert } from '@components/Alerts';
+import { SuccessAlert, ErrorAlert } from '@components/Alerts';
 
 const logoApp = require('../../../../assets/logo-arbol-ec.png');
 const fondoLogin = require('../../../../assets/fondo_login.png');
@@ -19,6 +19,10 @@ export default function LoginScreen() {
   const [pass, setPass] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [errorAlert, setErrorAlert] = useState({
+    visible: false,
+    message: ''
+  });
   const [successAlert, setSuccessAlert] = useState({
     visible: false,
     message: ''
@@ -27,7 +31,7 @@ export default function LoginScreen() {
   const handleLogin = async () => {
     // Validación básica
     if (!user.trim() || !pass.trim()) {
-      setSuccessAlert({
+      setErrorAlert({
         visible: true,
         message: 'Por favor ingrese su email y contraseña.'
       });
@@ -85,7 +89,7 @@ export default function LoginScreen() {
       });
 
     } catch (error: any) {
-      setSuccessAlert({
+      setErrorAlert({
         visible: true,
         message: error?.message || 'Ocurrió un error inesperado. Por favor intente nuevamente.'
       });
@@ -100,6 +104,10 @@ export default function LoginScreen() {
       index: 0,
       routes: [{ name: 'AppDrawer', params: { screen: 'Inicio' } }],
     });
+  };
+
+  const handleErrorAlertClose = () => {
+    setErrorAlert({ visible: false, message: '' });
   };
 
   return (
@@ -181,6 +189,14 @@ export default function LoginScreen() {
         message={successAlert.message}
         onClose={handleSuccessAlertClose}
         buttonText="Continuar"
+      />
+
+      <ErrorAlert
+        visible={errorAlert.visible}
+        title="Error"
+        message={errorAlert.message}
+        onClose={handleErrorAlertClose}
+        buttonText="Entendido"
       />
     </ImageBackground>
   );

@@ -7,7 +7,7 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",
-    "db:generate": "drizzle-kit generate"
+    "db:generate": "tsx scripts/generate-db.ts"
   },
   "dependencies": {
     "@expo/vector-icons": "^14.1.0",
@@ -19,12 +19,14 @@
     "@rnmapbox/maps": "^10.2.8",
     "drizzle-orm": "^0.44.7",
     "expo": "~53.0.24",
+    "expo-asset": "~11.1.7",
     "expo-av": "~15.1.7",
     "expo-blur": "~14.1.5",
     "expo-camera": "^16.1.11",
     "expo-crypto": "^14.1.5",
     "expo-dev-client": "^5.2.4",
     "expo-drizzle-studio-plugin": "^0.2.1",
+    "expo-file-system": "~18.1.11",
     "expo-font": "~13.3.2",
     "expo-image-manipulator": "~13.1.7",
     "expo-image-picker": "^16.1.4",
@@ -38,20 +40,30 @@
   },
   "devDependencies": {
     "@react-native-community/cli": "latest",
+    "@types/better-sqlite3": "^7.6.13",
     "@types/geojson": "^7946.0.16",
     "@types/react": "~19.0.10",
     "babel-plugin-inline-import": "^3.0.0",
     "babel-plugin-module-resolver": "^5.0.2",
+    "better-sqlite3": "^12.5.0",
+    "dotenv": "^17.2.3",
     "drizzle-kit": "^0.31.6",
     "react-native-dotenv": "^3.4.11",
+    "tsx": "^4.21.0",
     "typescript": "~5.8.3"
   },
   "expo": {
     "doctor": {
       "reactNativeDirectoryCheck": {
-        "exclude": ["expo-av", "sql.js"]
+        "exclude": [
+          "expo-av",
+          "sql.js"
+        ]
       }
     }
   },
-  "expo.install.exclude": ["expo-av", "sql.js"]
+  "expo.install.exclude": [
+    "expo-av",
+    "sql.js"
+  ]
 }

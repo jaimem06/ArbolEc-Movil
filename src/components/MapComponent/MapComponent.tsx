@@ -3,7 +3,7 @@ import { View, Text } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
 import MapboxGL from '@rnmapbox/maps';
-import { fetchTrees, fetchTreeDetailById } from '@utils/mapService';
+import { fetchTrees, fetchTreeDetailById, fetchLocalTreeLocations } from '@utils/mapService';
 import TreeDetailBottomSheet from '@components/TreeDetailBottomSheet/TreeDetailBottomSheet';
 import type { FeatureCollection, Point } from 'geojson';
 import { RNMAPBOX_MAPS_DOWNLOAD_TOKEN, INITIAL_LNG, INITIAL_LAT } from '@env';
@@ -11,6 +11,8 @@ import { colors } from '@styles/theme';
 import Loader from '@components/Loader/Loader';
 import type { TreeDetailData } from '@components/TreeDetailBottomSheet/TreeDetailBottomSheet';
 import { MapComponentStyles as styles } from './MapComponentStyles';
+
+const TREE_MODEL = require('../../assets/models/tree.glb');
 
 MapboxGL.setAccessToken(RNMAPBOX_MAPS_DOWNLOAD_TOKEN);
 
@@ -160,40 +162,54 @@ export default function MapComponent({
       return;
     }
 
-    NetInfo.fetch()
-      .then((state) => {
-        if (state.isConnected) {
-          fetchTrees()
-            .then(async (data) => {
-              const validTrees = validateTrees(data);
-              if (validTrees.length === 0) {
-                if (trees.length === 0) {
-                  setError('No se encontraron árboles con coordenadas válidas');
-                }
-              } else {
-                setError(null);
-                setTrees(validTrees);
-                onTreeCountChange?.(validTrees.length);
-                await AsyncStorage.setItem(
-                  'DatosArbolesMap',
-                  JSON.stringify(validTrees)
-                );
-              }
-            })
-            .catch((err) => {
-              setError(err.message || 'Error desconocido al obtener árboles');
-            })
-            .finally(() => setLoading(false));
-        } else {
-          loadLocalTrees();
+    const loadData = async () => {
+      try {
+        // 1. Intentar cargar desde DB local
+        console.log('✉︎ Intentando cargar ubicaciones desde DB local...');
+        const localTrees = await fetchLocalTreeLocations();
+
+        if (localTrees && localTrees.length > 0) {
+          console.log(`✔ Ubicaciones locales cargadas: ${localTrees.length}`);
+          const validTrees = validateTrees(localTrees);
+          setTrees(validTrees);
+          onTreeCountChange?.(validTrees.length);
+          setLoading(false);
+          return; // Éxito local, terminamos
         }
-      })
-      .catch(() => {
-        loadLocalTrees();
-      });
+
+        console.log('⚠️ No se encontraron ubicaciones locales, usando fallback a servidor.');
+
+        // 2. Fallback a API
+        const state = await NetInfo.fetch();
+        if (state.isConnected) {
+          const apiTrees = await fetchTrees();
+          const validTrees = validateTrees(apiTrees);
+
+          if (validTrees.length === 0) {
+            // Si API falla o devuelve 0, intentar cache AsyncStorage como último recurso
+            loadFromAsyncStorage();
+          } else {
+            setError(null);
+            setTrees(validTrees);
+            onTreeCountChange?.(validTrees.length);
+            await AsyncStorage.setItem('DatosArbolesMap', JSON.stringify(validTrees));
+          }
+        } else {
+          loadFromAsyncStorage();
+        }
+      } catch (err: any) {
+        console.error('Error en carga de árboles:', err);
+        setError(err.message || 'Error desconocido');
+        loadFromAsyncStorage();
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    loadData();
   }, [onTreeCountChange, loadTrees]);
 
-  const loadLocalTrees = async () => {
+  const loadFromAsyncStorage = async () => {
     try {
       const localData = await AsyncStorage.getItem('DatosArbolesMap');
       if (localData) {
@@ -202,12 +218,10 @@ export default function MapComponent({
         setTrees(validTrees);
         onTreeCountChange?.(validTrees.length);
       } else {
-        setError('No hay datos locales disponibles');
+        if (trees.length === 0) setError('No hay datos disponibles');
       }
     } catch (err) {
-      setError('Error al cargar datos locales.');
-    } finally {
-      setLoading(false);
+      setError('Error al cargar datos cacheados.');
     }
   };
 
@@ -253,7 +267,14 @@ export default function MapComponent({
   const treePointStyle = useTreePointStyle();
   const userPointStyle = useUserLocationStyle();
 
-  const is3DStyle = useMemo(() => mapStyle?.includes('mapbox://styles/j4ime06/'), [mapStyle]);
+  const is3DStyle = useMemo(() => {
+    if (!mapStyle) return false;
+    // Check for specific 3D style URL or prefix
+    return (
+      mapStyle === 'mapbox://styles/j4ime06/cmhyammdp00gi01schuoo5t3f' ||
+      mapStyle.includes('mapbox://styles/j4ime06/')
+    );
+  }, [mapStyle]);
 
   // ---- Efecto para volar a la ubicación del usuario
   useEffect(() => {
@@ -270,6 +291,17 @@ export default function MapComponent({
   const handleMapIdle = useCallback(() => {
     setIsMapReady(true);
   }, []);
+
+  // ---- Debug logs
+  useEffect(() => {
+    console.log('MapComponent State Update:', {
+      treesCount: trees.length,
+      is3DStyle,
+      loadTrees,
+      mapStyle,
+      hasModel: !!TREE_MODEL
+    });
+  }, [trees.length, is3DStyle, loadTrees, mapStyle]);
 
   return (
     <View style={[styles.container, containerStyle]} onLayout={() => setLayoutReady(true)}>
@@ -336,10 +368,27 @@ export default function MapComponent({
               animationDuration={2000}
             />
 
-            {loadTrees && (
+            {loadTrees && is3DStyle ? (
               <MapboxGL.ShapeSource
-                id="trees"
-                key="trees"
+                id="trees-3d"
+                key="trees-3d"
+                shape={shapeSourceData}
+                onPress={handleTreePress}
+                {...({ models: { tree: TREE_MODEL } } as any)}
+              >
+                <MapboxGL.ModelLayer
+                  id="treeModels"
+                  style={{
+                    modelId: 'tree',
+                    modelScale: [1.5, 1.5, 1.5],
+                    modelTranslation: [0, 0, 0],
+                  }}
+                />
+              </MapboxGL.ShapeSource>
+            ) : loadTrees ? (
+              <MapboxGL.ShapeSource
+                id="trees-2d"
+                key="trees-2d"
                 shape={shapeSourceData}
                 onPress={handleTreePress}
               >
@@ -349,7 +398,7 @@ export default function MapComponent({
                   style={treePointStyle}
                 />
               </MapboxGL.ShapeSource>
-            )}
+            ) : null}
 
             {userLocationFeature && (
               <MapboxGL.ShapeSource

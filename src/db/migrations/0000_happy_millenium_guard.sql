@@ -111,7 +111,7 @@ CREATE TABLE `tb_arbol` (
 --> statement-breakpoint
 CREATE UNIQUE INDEX `id_a_UNIQUE` ON `tb_arbol` (`id_a`);--> statement-breakpoint
 CREATE UNIQUE INDEX `codigo_UNIQUE` ON `tb_arbol` (`codigo`);--> statement-breakpoint
-CREATE INDEX `idEspecie` ON `tb_arbol` (`idEspecie`);--> statement-breakpoint
+CREATE INDEX `idx_arbol_idEspecie` ON `tb_arbol` (`idEspecie`);--> statement-breakpoint
 CREATE INDEX `idSitio` ON `tb_arbol` (`idSitio`);--> statement-breakpoint
 CREATE INDEX `idUsuarioHabilito` ON `tb_arbol` (`idUsuarioHabilito`);--> statement-breakpoint
 CREATE INDEX `idAdminDeshabilito` ON `tb_arbol` (`idAdminDeshabilito`);--> statement-breakpoint
@@ -130,7 +130,7 @@ CREATE TABLE `tb_caracteristica` (
 	FOREIGN KEY (`idUsuarioVerifico`) REFERENCES `tb_usuario`(`id_u`) ON UPDATE no action ON DELETE no action
 );
 --> statement-breakpoint
-CREATE INDEX `idArbol` ON `tb_caracteristica` (`idArbol`);--> statement-breakpoint
+CREATE INDEX `idx_carac_idArbol` ON `tb_caracteristica` (`idArbol`);--> statement-breakpoint
 CREATE INDEX `idMetaCaracteristica` ON `tb_caracteristica` (`idMetaCaracteristica`);--> statement-breakpoint
 CREATE INDEX `idUsuarioVerifico` ON `tb_caracteristica` (`idUsuarioVerifico`);--> statement-breakpoint
 CREATE TABLE `tb_meta_caracteristica` (
@@ -188,7 +188,7 @@ CREATE TABLE `tb_descripcion_especie` (
 	FOREIGN KEY (`idConservacionUICN`) REFERENCES `tb_conservacion_uicn`(`id_uicn`) ON UPDATE no action ON DELETE no action
 );
 --> statement-breakpoint
-CREATE INDEX `idEspecie` ON `tb_descripcion_especie` (`idEspecie`);--> statement-breakpoint
+CREATE INDEX `idx_desc_esp_idEspecie` ON `tb_descripcion_especie` (`idEspecie`);--> statement-breakpoint
 CREATE INDEX `idProcedencia` ON `tb_descripcion_especie` (`idProcedencia`);--> statement-breakpoint
 CREATE INDEX `idHabitoCrecimiento` ON `tb_descripcion_especie` (`idHabitoCrecimiento`);--> statement-breakpoint
 CREATE INDEX `tb_descripcion_especie_ibfk_4` ON `tb_descripcion_especie` (`idConservacionUICN`);--> statement-breakpoint
@@ -214,7 +214,7 @@ CREATE TABLE `tb_favorito_arbol` (
 	FOREIGN KEY (`idUsuario`) REFERENCES `tb_usuario`(`id_u`) ON UPDATE no action ON DELETE no action
 );
 --> statement-breakpoint
-CREATE INDEX `idArbol` ON `tb_favorito_arbol` (`idArbol`);--> statement-breakpoint
+CREATE INDEX `idx_fav_idArbol` ON `tb_favorito_arbol` (`idArbol`);--> statement-breakpoint
 CREATE INDEX `idUsuario` ON `tb_favorito_arbol` (`idUsuario`);--> statement-breakpoint
 CREATE TABLE `tb_formula` (
 	`id_formula` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
@@ -247,7 +247,7 @@ CREATE TABLE `tb_inconveniente` (
 	FOREIGN KEY (`idTipoCategoria`) REFERENCES `tb_tipo_categoria`(`id_ctgT`) ON UPDATE no action ON DELETE no action
 );
 --> statement-breakpoint
-CREATE INDEX `idArbol` ON `tb_inconveniente` (`idArbol`);--> statement-breakpoint
+CREATE INDEX `idx_inc_idArbol` ON `tb_inconveniente` (`idArbol`);--> statement-breakpoint
 CREATE INDEX `idTipoCategoria` ON `tb_inconveniente` (`idTipoCategoria`);--> statement-breakpoint
 CREATE TABLE `tb_pseudonimo` (
 	`id_ps` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
@@ -257,7 +257,7 @@ CREATE TABLE `tb_pseudonimo` (
 	FOREIGN KEY (`idEspecie`) REFERENCES `tb_especie`(`id_e`) ON UPDATE no action ON DELETE no action
 );
 --> statement-breakpoint
-CREATE INDEX `idEspecie` ON `tb_pseudonimo` (`idEspecie`);--> statement-breakpoint
+CREATE INDEX `idx_pseudo_idEspecie` ON `tb_pseudonimo` (`idEspecie`);--> statement-breakpoint
 CREATE TABLE `tb_servicio_ecosistemico` (
 	`id_se` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
 	`idArbol` text(36) NOT NULL,
@@ -268,7 +268,7 @@ CREATE TABLE `tb_servicio_ecosistemico` (
 	FOREIGN KEY (`idArbol`) REFERENCES `tb_arbol`(`id_a`) ON UPDATE no action ON DELETE no action
 );
 --> statement-breakpoint
-CREATE INDEX `idArbol` ON `tb_servicio_ecosistemico` (`idArbol`);--> statement-breakpoint
+CREATE INDEX `idx_serv_idArbol` ON `tb_servicio_ecosistemico` (`idArbol`);--> statement-breakpoint
 CREATE VIEW `vw_location` AS 
   SELECT 
     a.id_a,

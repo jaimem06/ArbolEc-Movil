@@ -1,4 +1,29 @@
 import AppNavigator from './src/navigation/AppNavigator';
+import { useEffect, useState } from 'react';
+import { initializeDatabase } from './src/modules/database/config';
+import { View, ActivityIndicator } from 'react-native';
+import { useDrizzleStudio } from 'expo-drizzle-studio-plugin';
+import { expoDb } from './src/db';
+
 export default function App() {
+  useDrizzleStudio(expoDb);
+  const [isDbReady, setIsDbReady] = useState(false);
+
+  useEffect(() => {
+    const init = async () => {
+      await initializeDatabase();
+      setIsDbReady(true);
+    };
+    init();
+  }, []);
+
+  if (!isDbReady) {
+    return (
+      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
+        <ActivityIndicator size="large" />
+      </View>
+    );
+  }
+
   return <AppNavigator />;
 }
