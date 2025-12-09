@@ -113,7 +113,7 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onDele
         {/* Familia y Especie */}
         <Row>
           <Col>
-            <Label text="Familia" />
+            <Label text="Familia" required={true} />
             <Select
               value={form.familia}
               placeholder="Seleccionar familia"
@@ -126,7 +126,7 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onDele
             />
           </Col>
           <Col>
-            <Label text="Especie" />
+            <Label text="Especie" required={true} />
             <Select
               value={form.especie}
               placeholder="Seleccionar especie"
@@ -141,7 +141,7 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onDele
         </Row>
 
         {/* Nombre común */}
-        <Label text="Nombre común" />
+        <Label text="Nombre común" required={true} />
         <Select
           value={form.nombreComun}
           placeholder="Seleccionar nombre común"
@@ -156,7 +156,7 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onDele
         />
 
         {/* Campos de texto */}
-        <Label text="Nombre del colector" />
+        <Label text="Nombre del colector" required={true} />
         <Input
           value={form.colector}
           onChangeText={(t: string) => setF('colector', t)}

@@ -9,3 +9,4 @@ export * from "./schema/categorias";
 export * from "./schema/descripciones";
 export * from "./schema/extras";
 export * from "./schema/views";
+export * from "./schema/local_drafts";

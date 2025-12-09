@@ -9,6 +9,7 @@ import {
   Platform,
   StyleSheet,
 } from 'react-native';
+import { colors, typography, spacing, borderRadius } from '@styles/theme';
 
 type LightingPreset = 'day' | 'night' | 'dawn' | 'dusk';
 
@@ -41,11 +42,12 @@ export default function LightingSelector({ preset, onSelectPreset }: LightingSel
 
   return (
     <>
-      <View style={styles.fabContainer}>
-        <TouchableOpacity style={styles.fabButton} onPress={() => setModalVisible(true)}>
-          <Image source={presetIcons[preset]} style={styles.icon} />
-        </TouchableOpacity>
-      </View>
+      <TouchableOpacity style={styles.container} onPress={() => setModalVisible(true)}>
+        <View style={styles.content}>
+          <Image source={presetIcons[preset]} style={styles.iconImage} />
+          <Text style={styles.text}>{presetLabels[preset]}</Text>
+        </View>
+      </TouchableOpacity>
 
       <Modal
         transparent={true}
@@ -65,7 +67,7 @@ export default function LightingSelector({ preset, onSelectPreset }: LightingSel
                   onPress={() => handleSelectPreset(key)}
                 >
                   <View style={styles.optionContent}>
-                    <Image source={presetIcons[key]} style={[styles.icon, styles.optionIcon]} />
+                    <Image source={presetIcons[key]} style={[styles.optionIcon]} />
                     <Text style={[styles.optionText, preset === key && styles.selectedOptionText]}>
                       {presetLabels[key]}
                     </Text>
@@ -80,52 +82,66 @@ export default function LightingSelector({ preset, onSelectPreset }: LightingSel
   );
 };
 
-const theme = {
-  colors: {
-    primary: { dark: '#2A2A2A', green: '#A0E67E' },
-    white: '#FFFFFF',
-  },
-  spacing: { xs: 4, sm: 8, md: 16, lg: 24, xl: 32 },
-  borderRadius: { sm: 4, lg: 12 },
-  typography: {
-    fontSize: { sm: 14 },
-    fontWeight: { medium: '500' as '500', bold: '700' as '700' },
-  },
-};
-
 const styles = StyleSheet.create({
-  fabContainer: {
+  container: {
     position: 'absolute',
-    top: 50,
-    left: theme.spacing.lg,
-    zIndex: 30,
-  },
-  fabButton: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: theme.colors.primary.dark,
-    justifyContent: 'center',
-    alignItems: 'center',
+    top: spacing.xl + spacing.lg + (Platform.OS === 'ios' ? 0 : 0),
+    left: spacing.lg,
+    zIndex: 20,
+    backgroundColor: colors.primary.dark,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: borderRadius.base,
     borderWidth: 1,
     borderColor: 'rgba(160, 230, 126, 0.2)',
     ...Platform.select({
-      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8 },
-      android: { elevation: 8 },
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.2,
+        shadowRadius: 4,
+      },
+      android: {
+        elevation: 4,
+      },
     }),
   },
-  icon: { width: 28, height: 28 },
+
+  // Texto principal
+  text: {
+    color: colors.primary.green,
+    fontWeight: typography.fontWeight.bold,
+    fontSize: typography.fontSize.sm,
+    fontFamily: typography.fontFamily.primary,
+    textAlign: 'center',
+  },
+
+  // Contenedor del contenido
+  content: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  iconImage: {
+    width: 20,
+    height: 20,
+    marginRight: spacing.xs,
+    resizeMode: 'contain',
+  },
+
+  // Modal Styles
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.4)',
   },
   modalContent: {
     position: 'absolute',
-    top: 105,
-    left: theme.spacing.lg,
-    backgroundColor: theme.colors.primary.dark,
-    borderRadius: theme.borderRadius.lg,
-    paddingVertical: theme.spacing.sm,
+    top: spacing.xl + spacing.lg + 50, // Slightly adjusted relative to the button
+    left: spacing.lg,
+    backgroundColor: colors.primary.dark,
+    borderRadius: borderRadius.lg,
+    paddingVertical: spacing.sm,
     minWidth: 150,
     borderWidth: 1,
     borderColor: 'rgba(160, 230, 126, 0.15)',
@@ -135,45 +151,46 @@ const styles = StyleSheet.create({
     }),
   },
   modalHeader: {
-    paddingHorizontal: theme.spacing.md,
-    paddingBottom: theme.spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingBottom: spacing.sm,
     borderBottomWidth: 1,
     borderBottomColor: 'rgba(160, 230, 126, 0.2)',
-    marginBottom: theme.spacing.xs,
+    marginBottom: spacing.xs,
   },
   modalTitle: {
-    color: theme.colors.primary.green,
-    fontSize: theme.typography.fontSize.sm,
-    fontWeight: theme.typography.fontWeight.bold,
+    color: colors.primary.green,
+    fontSize: typography.fontSize.sm,
+    fontWeight: typography.fontWeight.bold,
     textAlign: 'center',
   },
   option: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: theme.spacing.sm,
-    paddingHorizontal: theme.spacing.md,
-    marginHorizontal: theme.spacing.xs,
-    borderRadius: theme.borderRadius.sm,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    marginHorizontal: spacing.xs,
+    borderRadius: borderRadius.sm,
   },
   selectedOption: {
-    backgroundColor: theme.colors.primary.green,
+    backgroundColor: colors.primary.green,
   },
   optionContent: {
     flexDirection: 'row',
     alignItems: 'center',
   },
   optionIcon: {
-    marginRight: theme.spacing.sm,
+    marginRight: spacing.sm,
     width: 24,
     height: 24,
+    resizeMode: 'contain',
   },
   optionText: {
-    color: theme.colors.primary.green,
-    fontSize: theme.typography.fontSize.sm,
-    fontWeight: theme.typography.fontWeight.medium,
+    color: colors.primary.green,
+    fontSize: typography.fontSize.sm,
+    fontWeight: typography.fontWeight.medium,
   },
   selectedOptionText: {
-    color: theme.colors.primary.dark,
-    fontWeight: theme.typography.fontWeight.bold,
+    color: colors.primary.dark,
+    fontWeight: typography.fontWeight.bold,
   },
 });

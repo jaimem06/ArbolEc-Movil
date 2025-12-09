@@ -8,6 +8,7 @@ import { ErrorAlert, ConfirmationAlert } from '@components/Alerts';
 import { StorageService, UserData } from '@utils/storage';
 import { verifyToken } from '@modules/auth/data/authService';
 import { drawerStyles } from './DrawerStyles';
+import { getLocalTreeCount } from '../screens/RegisterTree/data/localTreeService';
 
 interface CustomDrawerProps {
   navigation: any;
@@ -19,6 +20,7 @@ interface CustomDrawerProps {
 export default function CustomDrawer({ navigation, isOpen, onClose, currentRoute }: CustomDrawerProps) {
   const { width: screenWidth } = useScreenDimensions();
   const [userData, setUserData] = useState<UserData | null>(null);
+  const [recordsCount, setRecordsCount] = useState(0);
   const [slideAnim] = useState(new Animated.Value(-300));
   const [fadeAnim] = useState(new Animated.Value(0));
 
@@ -74,8 +76,14 @@ export default function CustomDrawer({ navigation, isOpen, onClose, currentRoute
       }
     };
 
+    const loadRecordsCount = async () => {
+      const count = await getLocalTreeCount();
+      setRecordsCount(count);
+    };
+
     if (isOpen) {
       loadUserData();
+      loadRecordsCount();
       Animated.parallel([
         Animated.spring(slideAnim, { toValue: 0, useNativeDriver: true, tension: 65, friction: 11 }),
         Animated.timing(fadeAnim, { toValue: 1, duration: 300, useNativeDriver: true }),
@@ -91,9 +99,9 @@ export default function CustomDrawer({ navigation, isOpen, onClose, currentRoute
     { name: 'Inicio', icon: 'home', route: 'Inicio', badge: null },
     { name: 'Lista de Árboles', icon: 'list', route: 'TreeList', badge: null },
     { name: 'Registro de Árbol', icon: 'nature', route: 'RegisterTree', badge: null },
-    { name: 'Mis Registros', icon: 'list-alt', route: 'Ejemplo', badge: '5' },
+    { name: 'Mis Registros', icon: 'list-alt', route: 'MyRecords', badge: recordsCount > 0 ? String(recordsCount) : null },
     { name: 'Edicion de Árbol', icon: 'edit', route: 'EditTree', badge: null },
-    { name: 'Configuración', icon: 'settings', route: 'Ejemplo', badge: null },
+    { name: 'Configuración', icon: 'settings', route: 'Inicio', badge: null },
   ];
 
   const getInitials = (nombre?: string, apellido?: string): string => {

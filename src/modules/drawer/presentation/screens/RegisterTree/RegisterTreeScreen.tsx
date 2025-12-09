@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, ImageBackground, useWindowDimensions } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, ImageBackground, useWindowDimensions, Alert } from 'react-native';
 import HeaderBar from './components/HeaderBar';
 import Stepper from './components/Stepper';
 import SelectModal from './components/SelectModal';
@@ -10,18 +10,20 @@ import StepLocation from './steps/StepLocation';
 import StepAdvanceMeasurement from './steps/StepAdvanceMeasurement';
 import StepPhytosanitary from './steps/StepPhytosanitary';
 import StepRisks from './steps/StepRisks';
+import StepReview from './steps/StepReview';
 import { spacing, globalComponentStyles } from '@styles/theme';
 import { RegisterTreeForm, PickerState } from './types';
 import { useNestedSetter } from './useNestedSetter';
 import { ErrorAlert } from '@components/Alerts';
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
+import { saveLocalTree } from './data/localTreeService';
 
 const backgroundImage = require('../../../../../assets/fondoRegisterTree.png');
 
 export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) {
   const [step, setStep] = useState(0);
-  const total = 5;
+  const total = 6;
 
   const [form, setForm] = useState<RegisterTreeForm>({
     familia: '', especie: '', nombreComun: '', parroquia: '', tipoSitio: '', sitio: '', seccion: '', acronimo: '',
@@ -110,8 +112,27 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
   };
 
   const handleSubmit = () => {
-    // TODO: Implementar envío de formulario
-    console.log('Enviar formulario', form);
+    Alert.alert(
+      "Confirmar Registro",
+      "¿Estás seguro de que deseas registrar este árbol con los datos proporcionados?",
+      [
+        { text: "Cancelar", style: "cancel" },
+        {
+          text: "Sí, Registrar",
+          onPress: async () => {
+            try {
+              await saveLocalTree(form);
+              Alert.alert("Éxito", "Árbol guardado localmente.", [
+                { text: "OK", onPress: () => navigation.navigate('MyRecords') }
+              ]);
+            } catch (error) {
+              console.error(error);
+              Alert.alert("Error", "No se pudo guardar el árbol. Verifica los datos obligatorios.");
+            }
+          }
+        }
+      ]
+    );
   };
 
   // Tabs del paso 3
@@ -126,7 +147,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
       <HeaderBar onMenu={onToggleDrawer} onBack={() => navigation.goBack()} title="Registro de Árbol" />
       <Stepper step={step} total={total} />
 
-      <ScrollView 
+      <ScrollView
         style={{ flex: 1, marginBottom: footerHeight }}
         contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingVertical: spacing.lg, paddingBottom: spacing.lg }}>
         {step === 0 && (
@@ -148,6 +169,9 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
         )}
         {step === 4 && (
           <StepRisks form={form} setF={setF} setPicker={setPicker} />
+        )}
+        {step === 5 && (
+          <StepReview form={form} />
         )}
       </ScrollView>
 

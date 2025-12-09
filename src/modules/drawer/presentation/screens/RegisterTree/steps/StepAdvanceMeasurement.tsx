@@ -23,7 +23,7 @@ export default function StepAdvanceMeasurement({
   if (loading) {
     return (
       <SectionCard title="Mediciones Avanzadas" icon="straighten" subtitle="Cargando información...">
-        <View style={{alignItems: 'center' }}>
+        <View style={{ alignItems: 'center' }}>
           <ActivityIndicator size="large" color={colors.primary.green} />
           <Text style={[globalTextStyles.bodyMedium, { marginTop: spacing.md, color: colors.text.primary }]}>Cargando datos...</Text>
         </View>
@@ -47,7 +47,7 @@ export default function StepAdvanceMeasurement({
       <View style={styles.formWrapper}>
         <Row style={styles.row}>
           <Col style={styles.colFull}>
-            <Label text="Altura total (m)" />
+            <Label text="Altura total (m)" required={true} />
             <Input
               value={form.alturaTotal}
               onChangeText={(t: string) => setF('alturaTotal', t)}
@@ -59,7 +59,7 @@ export default function StepAdvanceMeasurement({
 
         <Row style={styles.row}>
           <Col style={styles.col}>
-            <Label text="Circ. fuste (cm)" />
+            <Label text="Circ. fuste (cm)" required={true} />
             <Input
               value={form.circunferencia}
               onChangeText={(t: string) => setF('circunferencia', t)}
@@ -68,7 +68,7 @@ export default function StepAdvanceMeasurement({
             />
           </Col>
           <Col style={styles.col}>
-            <Label text="Diámetro (cm)" />
+            <Label text="Diámetro (cm)" required={true} />
             <Input
               value={form.diametro}
               onChangeText={(t: string) => setF('diametro', t)}
@@ -80,7 +80,7 @@ export default function StepAdvanceMeasurement({
 
         <Row style={styles.row}>
           <Col style={styles.col}>
-            <Label text="Alt. comercial (m)" />
+            <Label text="Alt. comercial (m)" required={true} />
             <Input
               value={form.alturaComercial}
               onChangeText={(t: string) => setF('alturaComercial', t)}
@@ -89,7 +89,7 @@ export default function StepAdvanceMeasurement({
             />
           </Col>
           <Col style={styles.col}>
-            <Label text="Copa N-S (m)" />
+            <Label text="Copa N-S (m)" required={true} />
             <Input
               value={form.copaNS}
               onChangeText={(t: string) => setF('copaNS', t)}
@@ -101,7 +101,7 @@ export default function StepAdvanceMeasurement({
 
         <Row style={styles.row}>
           <Col style={styles.col}>
-            <Label text="Copa E-O (m)" />
+            <Label text="Copa E-O (m)" required={true} />
             <Input
               value={form.copaEO}
               onChangeText={(t: string) => setF('copaEO', t)}
@@ -110,7 +110,7 @@ export default function StepAdvanceMeasurement({
             />
           </Col>
           <Col style={styles.col}>
-            <Label text="% Follaje" />
+            <Label text="% Follaje" required={true} />
             <Input
               value={form.follaje}
               onChangeText={(t: string) => setF('follaje', t)}
@@ -122,7 +122,7 @@ export default function StepAdvanceMeasurement({
 
         <Row style={styles.row}>
           <Col style={styles.col}>
-            <Label text="Madurez" />
+            <Label text="Madurez" required={true} />
             <Select
               value={form.madurez}
               placeholder="Seleccione"
@@ -135,7 +135,7 @@ export default function StepAdvanceMeasurement({
             />
           </Col>
           <Col style={styles.col}>
-            <Label text="Floración" />
+            <Label text="Floración" required={true} />
             <Select
               value={form.floracion}
               placeholder="Seleccione"
@@ -151,7 +151,7 @@ export default function StepAdvanceMeasurement({
 
         <Row style={styles.row}>
           <Col style={styles.col}>
-            <Label text="Fructificación" />
+            <Label text="Fructificación" required={true} />
             <Select
               value={form.fructificacion}
               placeholder="Seleccione"
@@ -164,7 +164,7 @@ export default function StepAdvanceMeasurement({
             />
           </Col>
           <Col style={styles.col}>
-            <Label text="Rectitud fuste" />
+            <Label text="Rectitud fuste" required={true} />
             <Select
               value={form.rectitud}
               placeholder="Seleccione"
@@ -179,7 +179,7 @@ export default function StepAdvanceMeasurement({
         </Row>
 
         <View style={styles.fullWidth}>
-          <Label text="Espacio de crecimiento" />
+          <Label text="Espacio de crecimiento" required={true} />
           <Select
             value={form.espacioCrec}
             placeholder="Seleccione"

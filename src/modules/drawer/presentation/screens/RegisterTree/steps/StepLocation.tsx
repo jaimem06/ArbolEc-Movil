@@ -171,7 +171,7 @@ export default function StepLocation({
         </View>
         <Row>
           <Col>
-            <Label text="Latitud" />
+            <Label text="Latitud" required={true} />
             <Input
               value={form.lat}
               onChangeText={(t: string) => setF('lat', t)}
@@ -180,7 +180,7 @@ export default function StepLocation({
             />
           </Col>
           <Col>
-            <Label text="Longitud" />
+            <Label text="Longitud" required={true} />
             <Input
               value={form.lng}
               onChangeText={(t: string) => setF('lng', t)}
@@ -202,7 +202,7 @@ export default function StepLocation({
         </Row>
         <Row title="Datos del Sitio">
           <Col>
-            <Label text="Parroquia" />
+            <Label text="Parroquia" required={true} />
             <Select
               value={form.parroquia}
               placeholder="Seleccionar parroquia"
@@ -215,7 +215,7 @@ export default function StepLocation({
             />
           </Col>
           <Col>
-            <Label text="Tipo de sitio" />
+            <Label text="Tipo de sitio" required={true} />
             <Select
               value={form.tipoSitio}
               placeholder="Seleccionar tipo"
@@ -231,7 +231,7 @@ export default function StepLocation({
 
         <Row>
           <Col>
-            <Label text="Sitio" />
+            <Label text="Sitio" required={true} />
             <Select
               value={form.sitio}
               placeholder="Seleccionar sitio"
