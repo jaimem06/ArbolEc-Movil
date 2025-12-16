@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { spacing, globalTextStyles, colors, shadows, borderRadius } from '@styles/theme';
 import { MaterialIcons } from '@expo/vector-icons';
+import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
 
 interface SectionCardProps {
   title: string;
@@ -12,22 +13,28 @@ interface SectionCardProps {
 }
 
 export default function SectionCard({ title, subtitle, children, right, icon }: SectionCardProps) {
+  const { isTablet } = useScreenDimensions();
+
   return (
     <View style={styles.cardContainer}>
       <View style={styles.glassBackground} />
 
       {/* Green Header Section */}
-      <View style={styles.headerContainer}>
+      <View style={[styles.headerContainer, isTablet && { paddingVertical: spacing.xs }]}>
         <View style={styles.headerContent}>
           {icon && (
-            <View style={styles.iconContainer}>
-              <MaterialIcons name={icon} size={22} color={colors.primary.dark} />
+            <View style={[styles.iconContainer, isTablet && { width: 50, height: 50 }]}>
+              <MaterialIcons name={icon} size={isTablet ? 30 : 22} color={colors.primary.dark} />
             </View>
           )}
           <View style={styles.headerTextContainer}>
-            <Text style={[globalTextStyles.heading3, styles.headerTitle]}>{title}</Text>
+            <Text style={[globalTextStyles.heading3, styles.headerTitle, isTablet && { fontSize: 22 }]}>{title}</Text>
             {subtitle && (
-              <Text style={[globalTextStyles.bodySmall, styles.headerSubtitle]}>
+              <Text style={[
+                globalTextStyles.bodySmall,
+                styles.headerSubtitle,
+                isTablet && { fontSize: 16 } // Reduce gap on tablet
+              ]}>
                 {subtitle}
               </Text>
             )}
@@ -101,7 +108,6 @@ const styles = StyleSheet.create({
   headerSubtitle: {
     color: colors.primary.dark,
     opacity: 0.75,
-    marginTop: spacing.xs / 2,
     fontSize: 12,
   },
   headerRight: {

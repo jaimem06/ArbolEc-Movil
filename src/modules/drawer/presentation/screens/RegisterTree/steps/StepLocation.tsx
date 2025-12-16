@@ -8,6 +8,8 @@ import MapComponent from '@components/MapComponent';
 import { colors, spacing, borderRadius, shadows, globalTextStyles } from '@styles/theme';
 import { useStep1Selects } from '../hooks/useStep1Selects';
 
+import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
+
 export default function StepLocation({
   form, setF, setPicker, selectedLocation, setMapVisible, getCurrentLocation
 }: any) {
@@ -16,6 +18,7 @@ export default function StepLocation({
     siteName: form.sitio,
     siteType: form.tipoSitio
   });
+  const { isTablet } = useScreenDimensions();
 
   // Obtener ubicación automáticamente al montar el componente
   useEffect(() => {
@@ -57,10 +60,10 @@ export default function StepLocation({
                 paddingHorizontal: spacing.md,
                 ...shadows.sm,
               }}>
-              <MaterialIcons name="my-location" size={16} color={colors.primary.dark} />
+              <MaterialIcons name="my-location" size={isTablet ? 24 : 16} color={colors.primary.dark} />
               <Text style={{
                 ...globalTextStyles.button,
-                fontSize: spacing.md,
+                fontSize: isTablet ? 14 : spacing.md,
                 color: colors.primary.dark,
                 marginLeft: spacing.xs,
               }}>

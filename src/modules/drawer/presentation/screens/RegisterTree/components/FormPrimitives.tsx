@@ -2,18 +2,23 @@ import React, { useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, ScrollView } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors, spacing, globalTextStyles, globalComponentStyles, borderRadius, shadows } from '@styles/theme';
+import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
 
-export const Label = ({ text, help, required }: { text: string; help?: string; required?: boolean }) => (
-  <View style={{ marginBottom: spacing.xs }}>
-    <Text style={[globalTextStyles.bodySmall, { color: colors.text.primary, fontWeight: '600', fontSize: 13 }]}>
-      {text}{required && <Text style={{ color: colors.primary.green }}> *</Text>}
-    </Text>
-    {!!help && <Text style={[globalTextStyles.caption, { color: colors.text.tertiary, marginTop: 2 }]}>{help}</Text>}
-  </View>
-);
+export const Label = ({ text, help, required }: { text: string; help?: string; required?: boolean }) => {
+  const { isTablet } = useScreenDimensions();
+  return (
+    <View style={{ marginBottom: isTablet ? 10 : spacing.xs }}>
+      <Text style={[globalTextStyles.bodySmall, { color: colors.text.primary, fontWeight: '600', fontSize: isTablet ? 18 : 13 }]}>
+        {text}{required && <Text style={{ color: colors.primary.green }}> *</Text>}
+      </Text>
+      {!!help && <Text style={[globalTextStyles.caption, { color: colors.text.tertiary, marginTop: 2, fontSize: isTablet ? 14 : undefined }]}>{help}</Text>}
+    </View>
+  );
+};
 
 export const Input = (props: any) => {
   const [isFocused, setIsFocused] = React.useState(false);
+  const { isTablet } = useScreenDimensions();
 
   return (
     <View style={[
@@ -25,11 +30,16 @@ export const Input = (props: any) => {
         shadowOpacity: 0.2,
         shadowRadius: 4,
         elevation: 3,
-      }
+      },
+      isTablet && { paddingVertical: 8, marginBottom: 10 } // Reduce height/margin on tablet
     ]}>
       <TextInput
         {...props}
-        style={[globalComponentStyles.inputText, { paddingVertical: spacing.sm + 2 }]}
+        style={[
+          globalComponentStyles.inputText,
+          { paddingVertical: isTablet ? 8 : spacing.sm + 2 },
+          isTablet && { fontSize: 18 } // Override huge scaled font
+        ]}
         placeholderTextColor={colors.text.medium}
         onFocus={(e) => { setIsFocused(true); props.onFocus?.(e); }}
         onBlur={(e) => { setIsFocused(false); props.onBlur?.(e); }}
@@ -38,39 +48,47 @@ export const Input = (props: any) => {
   );
 };
 
-export const Select = ({ value, placeholder, onPress, disabled }: any) => (
-  <TouchableOpacity
-    onPress={onPress}
-    disabled={disabled}
-    activeOpacity={0.7}
-    style={[
-      globalComponentStyles.inputContainer,
-      {
-        justifyContent: 'space-between',
-        opacity: disabled ? 0.5 : 1,
-        paddingVertical: spacing.sm + 2,
-      }
-    ]}>
-    <Text
-      numberOfLines={1}
+export const Select = ({ value, placeholder, onPress, disabled }: any) => {
+  const { isTablet } = useScreenDimensions();
+  return (
+    <TouchableOpacity
+      onPress={onPress}
+      disabled={disabled}
+      activeOpacity={0.7}
       style={[
-        globalComponentStyles.inputText,
+        globalComponentStyles.inputContainer,
         {
-          color: value ? colors.text.dark : colors.text.medium,
-          fontWeight: value ? '500' : '400',
-        }
+          justifyContent: 'space-between',
+          opacity: disabled ? 0.5 : 1,
+          paddingVertical: isTablet ? 8 : spacing.sm + 2,
+        },
+        isTablet && { marginBottom: 10 }
       ]}>
-      {value || placeholder}
-    </Text>
-    <MaterialIcons name="arrow-drop-down" size={24} color={value ? colors.primary.green : colors.text.dark} />
-  </TouchableOpacity>
-);
+      <Text
+        numberOfLines={1}
+        style={[
+          globalComponentStyles.inputText,
+          {
+            color: value ? colors.text.dark : colors.text.medium,
+            fontWeight: value ? '500' : '400',
+          },
+          isTablet && { fontSize: 18 }
+        ]}>
+        {value || placeholder}
+      </Text>
+      <MaterialIcons name="arrow-drop-down" size={isTablet ? 32 : 24} color={value ? colors.primary.green : colors.text.dark} />
+    </TouchableOpacity>
+  );
+};
 
-export const Row = ({ children, style }: any) => (
-  <View style={[{ flexDirection: 'row', gap: spacing.md, marginBottom: spacing.xs }, style]}>
-    {children}
-  </View>
-);
+export const Row = ({ children, style }: any) => {
+  const { isTablet } = useScreenDimensions();
+  return (
+    <View style={[{ flexDirection: 'row', gap: isTablet ? 15 : spacing.md, marginBottom: isTablet ? 10 : spacing.xs }, style]}>
+      {children}
+    </View>
+  );
+};
 
 export const Col = ({ children, flex = 1, style }: any) => (
   <View style={[{ flex, minWidth: 0 }, style]}>
@@ -80,6 +98,7 @@ export const Col = ({ children, flex = 1, style }: any) => (
 
 export const Accordion = ({ title, children, defaultOpen = false }: any) => {
   const [open, setOpen] = useState(defaultOpen);
+  const { isTablet } = useScreenDimensions();
 
   return (
     <View style={[
@@ -100,7 +119,7 @@ export const Accordion = ({ title, children, defaultOpen = false }: any) => {
           alignItems: 'center',
           paddingVertical: spacing.xs,
         }}>
-        <Text style={[globalTextStyles.bodyLarge, { color: colors.text.primary, fontWeight: '600' }]}>
+        <Text style={[globalTextStyles.bodyLarge, { color: colors.text.primary, fontWeight: '600', fontSize: isTablet ? 20 : undefined }]}>
           {title}
         </Text>
         <View style={{
@@ -110,7 +129,7 @@ export const Accordion = ({ title, children, defaultOpen = false }: any) => {
         }}>
           <MaterialIcons
             name={open ? 'expand-less' : 'expand-more'}
-            size={20}
+            size={isTablet ? 28 : 20}
             color={open ? colors.primary.dark : colors.primary.green}
           />
         </View>

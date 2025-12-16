@@ -18,8 +18,14 @@ export type DrawerParamList = {
 
 const Stack = createNativeStackNavigator<DrawerParamList>();
 
+import { View } from 'react-native';
+import { useScreenDimensions } from '@modules/drawer/presentation/hooks/useScreenDimensions';
+
+// ... imports
+
 function DrawerScreenWrapper({ ScreenComponent, route, navigation }: any) {
   const [drawerVisible, setDrawerVisible] = React.useState(false);
+  const { isTablet } = useScreenDimensions();
 
   return (
     <>

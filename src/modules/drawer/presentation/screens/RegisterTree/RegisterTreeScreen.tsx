@@ -18,10 +18,12 @@ import { ErrorAlert } from '@components/Alerts';
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
 import { saveLocalTree } from './data/localTreeService';
+import { useScreenDimensions } from '../../hooks/useScreenDimensions';
 
 const backgroundImage = require('../../../../../assets/fondoRegisterTree.png');
 
 export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) {
+  const { isTablet } = useScreenDimensions();
   const [step, setStep] = useState(0);
   const total = 6;
 
@@ -148,7 +150,14 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
       <Stepper step={step} total={total} />
 
       <ScrollView
-        style={{ flex: 1, marginBottom: footerHeight }}
+        style={{
+          flex: 1,
+          width: '100%',
+          maxWidth: isTablet ? '90%' : 800,
+          alignSelf: 'center',
+          marginTop: isTablet ? spacing.lg : 0,
+          marginBottom: isTablet ? footerHeight + spacing.lg : footerHeight,
+        }}
         contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingVertical: spacing.lg, paddingBottom: spacing.lg }}>
         {step === 0 && (
           <StepLocation

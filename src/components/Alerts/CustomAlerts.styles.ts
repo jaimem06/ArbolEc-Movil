@@ -3,7 +3,7 @@ import { theme } from '../../styles/theme';
 
 export const styles = StyleSheet.create({
   container: {
-    width: Dimensions.get('window').width * 0.82,
+    width: Dimensions.get('window').width * 0.80,
     maxWidth: 340,
     alignItems: 'center',
     paddingVertical: theme.spacing.lg,
@@ -99,5 +99,33 @@ export const styles = StyleSheet.create({
   },
   confirmButtonPrimary: {
     ...theme.shadows.md,
+  },
+  // Tablet Styles
+  tabletContainer: {
+    maxWidth: 500,
+    width: '60%',
+    paddingVertical: theme.spacing.md,
+    paddingHorizontal: theme.spacing.md,
+  },
+  tabletIconContainer: {
+    width: 65,
+    height: 65,
+    borderRadius: 32.5,
+    marginRight: theme.spacing.lg,
+  },
+  tabletTitle: {
+    fontSize: 24,
+  },
+  tabletMessage: {
+    fontSize: 20,
+    marginBottom: theme.spacing.md,
+  },
+  tabletButton: {
+    paddingVertical: theme.spacing.sm,
+    paddingHorizontal: theme.spacing.xl,
+    justifyContent: 'center',
+  },
+  tabletButtonText: {
+    fontSize: 16,
   },
 });

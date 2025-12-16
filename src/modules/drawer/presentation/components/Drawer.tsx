@@ -18,10 +18,10 @@ interface CustomDrawerProps {
 }
 
 export default function CustomDrawer({ navigation, isOpen, onClose, currentRoute }: CustomDrawerProps) {
-  const { width: screenWidth } = useScreenDimensions();
+  const { width: screenWidth, isTablet } = useScreenDimensions();
   const [userData, setUserData] = useState<UserData | null>(null);
   const [recordsCount, setRecordsCount] = useState(0);
-  const [slideAnim] = useState(new Animated.Value(-300));
+  const [slideAnim] = useState(new Animated.Value(-400)); // Increased offset for wider drawer
   const [fadeAnim] = useState(new Animated.Value(0));
 
   // Estados para alertas personalizadas
@@ -50,8 +50,10 @@ export default function CustomDrawer({ navigation, isOpen, onClose, currentRoute
   });
 
   const closeDrawer = () => {
+    // Determine closed value based on drawer width (approx)
+    const closedValue = isTablet ? -400 : -300;
     Animated.parallel([
-      Animated.timing(slideAnim, { toValue: -300, duration: 250, useNativeDriver: true }),
+      Animated.timing(slideAnim, { toValue: closedValue, duration: 250, useNativeDriver: true }),
       Animated.timing(fadeAnim, { toValue: 0, duration: 200, useNativeDriver: true }),
     ]).start(() => onClose());
   };
@@ -93,7 +95,15 @@ export default function CustomDrawer({ navigation, isOpen, onClose, currentRoute
 
   if (!isOpen) return null;
 
-  const drawerWidth = Math.min(260, screenWidth * 0.85);
+  // Responsive Styles Configuration
+  const drawerWidth = isTablet ? 380 : Math.min(280, screenWidth * 0.85);
+  const iconSize = isTablet ? 28 : 22;
+  const avatarSize = isTablet ? 90 : 64;
+  const avatarTextSize = isTablet ? 36 : 26;
+  const fontSizeName = isTablet ? 22 : 16;
+  const fontSizeEmail = isTablet ? 14 : 10;
+  const fontSizeItem = isTablet ? 18 : 14;
+  const itemPadding = isTablet ? 16 : 12;
 
   const drawerItems = [
     { name: 'Inicio', icon: 'home', route: 'Inicio', badge: null },
@@ -147,29 +157,29 @@ export default function CustomDrawer({ navigation, isOpen, onClose, currentRoute
         style={[drawerStyles.drawerContainer, { width: drawerWidth, transform: [{ translateX: slideAnim }] }]}
       >
         <SafeAreaView edges={['left', 'top', 'bottom']} style={drawerStyles.safeArea}>
-          <View style={drawerStyles.header}>
-            <TouchableOpacity onPress={closeDrawer} style={drawerStyles.closeButton}>
-              <MaterialIcons name="close" size={18} color={colors.text.primary} />
+          <View style={[drawerStyles.header, isTablet && { paddingVertical: 30 }]}>
+            <TouchableOpacity onPress={closeDrawer} style={[drawerStyles.closeButton, isTablet && { width: 40, height: 40, borderRadius: 20 }]}>
+              <MaterialIcons name="close" size={isTablet ? 24 : 18} color={colors.text.primary} />
             </TouchableOpacity>
 
             <View style={drawerStyles.profileContainer}>
-              <View style={drawerStyles.avatarContainer}>
+              <View style={[drawerStyles.avatarContainer, { width: avatarSize, height: avatarSize, borderRadius: avatarSize / 2 }]}>
                 {userData?.foto ? (
-                  <Image source={{ uri: userData.foto }} style={drawerStyles.avatarImage} />
+                  <Image source={{ uri: userData.foto }} style={[drawerStyles.avatarImage, { width: avatarSize, height: avatarSize, borderRadius: avatarSize / 2 }]} />
                 ) : (
-                  <Text style={drawerStyles.avatarText}>
+                  <Text style={[drawerStyles.avatarText, { fontSize: avatarTextSize }]}>
                     {getInitials(userData?.nombre, userData?.apellido)}
                   </Text>
                 )}
               </View>
 
-              <Text style={drawerStyles.userName}>
+              <Text style={[drawerStyles.userName, { fontSize: fontSizeName }]}>
                 {userData ? `${userData.nombre} ${userData.apellido}` : 'Cargando...'}
               </Text>
 
-              <View style={drawerStyles.emailContainer}>
-                <MaterialIcons name="email" size={12} color={colors.text.secondary} />
-                <Text style={drawerStyles.emailText} numberOfLines={1}>
+              <View style={[drawerStyles.emailContainer, isTablet && { paddingHorizontal: 16, paddingVertical: 6 }]}>
+                <MaterialIcons name="email" size={isTablet ? 16 : 12} color={colors.text.secondary} />
+                <Text style={[drawerStyles.emailText, { fontSize: fontSizeEmail }]} numberOfLines={1}>
                   {userData?.email || 'usuario@ejemplo.com'}
                 </Text>
               </View>
@@ -178,46 +188,62 @@ export default function CustomDrawer({ navigation, isOpen, onClose, currentRoute
 
           <ScrollView style={{ flex: 1 }} contentContainerStyle={drawerStyles.scrollContent} showsVerticalScrollIndicator={false}>
             <View style={drawerStyles.navigationSection}>
-              <Text style={drawerStyles.sectionLabel}>NAVEGACIÓN</Text>
+              <Text style={[drawerStyles.sectionLabel, isTablet && { fontSize: 13, marginLeft: 20 }]}>NAVEGACIÓN</Text>
 
               {drawerItems.map((item, index) => {
                 const isActive = currentRoute === item.route;
                 return (
                   <TouchableOpacity
                     key={index}
-                    style={[drawerStyles.menuItem, isActive ? drawerStyles.menuItemActive : drawerStyles.menuItemInactive]}
+                    style={[
+                      drawerStyles.menuItem,
+                      isActive ? drawerStyles.menuItemActive : drawerStyles.menuItemInactive,
+                      { paddingVertical: itemPadding }
+                    ]}
                     onPress={() => { navigation.navigate(item.route); closeDrawer(); }}
                     activeOpacity={0.7}
                   >
-                    <View style={[drawerStyles.iconContainer, isActive ? drawerStyles.iconContainerActive : drawerStyles.iconContainerInactive]}>
-                      <MaterialIcons name={item.icon as any} size={22} color={isActive ? colors.primary.green : colors.text.secondary} />
+                    <View style={[
+                      drawerStyles.iconContainer,
+                      isActive ? drawerStyles.iconContainerActive : drawerStyles.iconContainerInactive,
+                      isTablet && { width: 48, height: 48, borderRadius: 24 }
+                    ]}>
+                      <MaterialIcons name={item.icon as any} size={iconSize} color={isActive ? colors.primary.green : colors.text.secondary} />
                     </View>
 
-                    <Text style={[drawerStyles.menuItemText, isActive ? drawerStyles.menuItemTextActive : drawerStyles.menuItemTextInactive]}>
+                    <Text style={[
+                      drawerStyles.menuItemText,
+                      isActive ? drawerStyles.menuItemTextActive : drawerStyles.menuItemTextInactive,
+                      { fontSize: fontSizeItem }
+                    ]}>
                       {item.name}
                     </Text>
 
                     {item.badge && (
-                      <View style={drawerStyles.badge}>
-                        <Text style={drawerStyles.badgeText}>{item.badge}</Text>
+                      <View style={[drawerStyles.badge, isTablet && { minWidth: 26, height: 26 }]}>
+                        <Text style={[drawerStyles.badgeText, isTablet && { fontSize: 12 }]}>{item.badge}</Text>
                       </View>
                     )}
 
-                    {isActive && <MaterialIcons name="chevron-right" size={18} color={colors.primary.green} />}
+                    {isActive && <MaterialIcons name="chevron-right" size={isTablet ? 24 : 18} color={colors.primary.green} />}
                   </TouchableOpacity>
                 );
               })}
             </View>
           </ScrollView>
 
-          <View style={drawerStyles.footer}>
+          <View style={[drawerStyles.footer, isTablet && { paddingVertical: 24 }]}>
             <View style={drawerStyles.logoContainer}>
-              <Text style={drawerStyles.versionText}>v1.0.0</Text>
+              <Text style={[drawerStyles.versionText, isTablet && { fontSize: 12 }]}>v1.0.0</Text>
             </View>
 
-            <TouchableOpacity style={drawerStyles.logoutButton} onPress={handleLogout} activeOpacity={0.8}>
-              <MaterialIcons name="logout" size={16} color={colors.status.error} />
-              <Text style={drawerStyles.logoutText}>Cerrar Sesión</Text>
+            <TouchableOpacity
+              style={[drawerStyles.logoutButton, isTablet && { paddingVertical: 12 }]}
+              onPress={handleLogout}
+              activeOpacity={0.8}
+            >
+              <MaterialIcons name="logout" size={isTablet ? 20 : 16} color={colors.status.error} />
+              <Text style={[drawerStyles.logoutText, isTablet && { fontSize: 16 }]}>Cerrar Sesión</Text>
             </TouchableOpacity>
           </View>
         </SafeAreaView>

@@ -5,6 +5,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors, spacing, globalTextStyles, globalComponentStyles, borderRadius, shadows, theme } from '@styles/theme';
 import { getLocalTrees, deleteLocalTree } from './RegisterTree/data/localTreeService';
+import { useScreenDimensions } from '../hooks/useScreenDimensions';
 
 // Habilitar LayoutAnimation para Android
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
@@ -31,6 +32,7 @@ const SectionHeader = ({ title, icon }: { title: string, icon: any }) => (
 // Componente individual para cada registro para manejar su propio estado de expansión
 const RecordItem = ({ item, onDelete }: { item: any, onDelete: (id: number) => void }) => {
   const [expanded, setExpanded] = useState(false);
+  const { isTablet } = useScreenDimensions();
 
   const toggleExpand = () => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
@@ -38,7 +40,14 @@ const RecordItem = ({ item, onDelete }: { item: any, onDelete: (id: number) => v
   };
 
   return (
-    <View style={styles.card}>
+    <View style={[
+      styles.card,
+      isTablet && {
+        width: '100%',
+        maxWidth: 600,
+        alignSelf: 'center'
+      }
+    ]}>
       <TouchableOpacity activeOpacity={0.8} onPress={toggleExpand}>
         <View style={styles.cardHeader}>
           <View style={{ flex: 1, marginRight: spacing.md }}>
@@ -190,12 +199,6 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
   return (
     <View style={styles.container}>
       <SafeAreaView edges={['top']} style={{ backgroundColor: colors.background.primary }}>
-        {/* Use primary (dark) for header safe area to match header bar if we want contrast, 
-             OR use white if we want full light theme. 
-             Since headerBar is usually dark in this app, let's keep the top safe area dark 
-             but change the rest. Or let's make the header bar light too? 
-             The user asked for "fondo a color claro". Let's make the main container light.
-         */}
         <View style={styles.header}>
           <TouchableOpacity onPress={onToggleDrawer} style={styles.menuButton}>
             <MaterialIcons name="menu" size={24} color={colors.primary.white} />
@@ -237,11 +240,11 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F5F5F5', // Light background
+    backgroundColor: colors.background.dark
   },
   contentContainer: {
     flex: 1,
-    backgroundColor: '#F5F5F5', // Light background
+    backgroundColor: colors.background.input
   },
   header: {
     flexDirection: 'row',
@@ -249,7 +252,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
-    backgroundColor: colors.primary.dark, // Keep header dark for contrast
+    backgroundColor: colors.primary.dark,
   },
   headerTitle: {
     ...globalTextStyles.heading3,

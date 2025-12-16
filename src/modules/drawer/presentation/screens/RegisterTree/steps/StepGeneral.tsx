@@ -7,8 +7,12 @@ import { globalTextStyles, colors, spacing } from '@styles/theme';
 import { Ionicons } from '@expo/vector-icons';
 import { StorageService } from '@utils/storage';
 
+// ... imports
+import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
+
 export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onDeletePhoto }: any) {
   const { loading, error, familyOptions, specieOptions, commonNameOptions } = useStep1Selects({ familyId: form.familiaId, specieId: form.especieId });
+  const { isTablet } = useScreenDimensions();
 
   // Cargar datos del usuario al montar el componente
   useEffect(() => {
@@ -83,7 +87,17 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onDele
             backgroundColor: 'rgba(160, 230, 126, 0.1)',
           }}>
           <Ionicons name="camera" size={32} color={colors.primary.green} />
-          <Text style={[globalTextStyles.bodySmall, { color: colors.primary.green, marginTop: spacing.xs, fontSize: 11, fontWeight: '600' }]}>Añadir</Text>
+          <Text style={[
+            globalTextStyles.bodySmall,
+            {
+              color: colors.primary.green,
+              marginTop: isTablet ? 2 : spacing.xs, // Reduce gap on tablet
+              fontSize: 11,
+              fontWeight: '600'
+            }
+          ]}>
+            Añadir
+          </Text>
         </TouchableOpacity>
       </ScrollView>
     </SectionCard>
@@ -110,7 +124,7 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onDele
     <View style={{ flex: 1, gap: spacing.lg }}>
       {renderPhotoSection()}
       <SectionCard title="Información General" icon="nature" subtitle="Datos de identificación del árbol">
-        {/* Familia y Especie */}
+        {/* Familia y Especie - Already in Row, keep it */}
         <Row>
           <Col>
             <Label text="Familia" required={true} />
@@ -155,22 +169,47 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onDele
           })}
         />
 
-        {/* Campos de texto */}
-        <Label text="Nombre del colector" required={true} />
-        <Input
-          value={form.colector}
-          onChangeText={(t: string) => setF('colector', t)}
-          placeholder="Quién registró"
-          editable={true}
-        />
+        {/* Colector y Comentarios - Responsive Grid */}
+        {isTablet ? (
+          <Row>
+            <Col>
+              <Label text="Nombre del colector" required={true} />
+              <Input
+                value={form.colector}
+                onChangeText={(t: string) => setF('colector', t)}
+                placeholder="Quién registró"
+                editable={true}
+              />
+            </Col>
+            <Col>
+              <Label text="Comentario" />
+              <Input
+                value={form.comentario}
+                onChangeText={(t: string) => setF('comentario', t)}
+                placeholder="Observaciones"
+                multiline={false}
+              />
+            </Col>
+          </Row>
+        ) : (
+          <>
+            <Label text="Nombre del colector" required={true} />
+            <Input
+              value={form.colector}
+              onChangeText={(t: string) => setF('colector', t)}
+              placeholder="Quién registró"
+              editable={true}
+            />
 
-        <Label text="Comentario" />
-        <Input
-          value={form.comentario}
-          onChangeText={(t: string) => setF('comentario', t)}
-          placeholder="Observaciones"
-          multiline
-        />
+            <Label text="Comentario" />
+            <Input
+              value={form.comentario}
+              onChangeText={(t: string) => setF('comentario', t)}
+              placeholder="Observaciones"
+              multiline
+            />
+          </>
+        )}
       </SectionCard>
     </View>
   );

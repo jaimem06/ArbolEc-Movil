@@ -3,6 +3,7 @@ import { Modal, View, Text, TouchableOpacity } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { theme, globalTextStyles, globalComponentStyles } from '../../styles/theme';
 import { styles } from './CustomAlerts.styles';
+import { useScreenDimensions } from '../../modules/drawer/presentation/hooks/useScreenDimensions';
 
 // Tipos de alertas
 type AlertVariant = 'success' | 'error' | 'warning';
@@ -16,29 +17,29 @@ interface BaseAlertProps {
 }
 
 // Configuración visual por variante
-const alertConfig: Record<AlertVariant, { 
-  icon: keyof typeof MaterialIcons.glyphMap; 
+const alertConfig: Record<AlertVariant, {
+  icon: keyof typeof MaterialIcons.glyphMap;
   primaryColor: string;
   lightColor: string;
   iconBgColor: string;
   buttonBgColor: string;
 }> = {
-  success: { 
-    icon: 'check-circle', 
+  success: {
+    icon: 'check-circle',
     primaryColor: '#4CAF50',
     lightColor: '#66BB6A',
     iconBgColor: 'rgba(76, 175, 80, 0.15)',
     buttonBgColor: '#4CAF50',
   },
-  error: { 
-    icon: 'error', 
+  error: {
+    icon: 'error',
     primaryColor: '#F44336',
     lightColor: '#EF5350',
     iconBgColor: 'rgba(244, 67, 54, 0.15)',
     buttonBgColor: '#F44336',
   },
-  warning: { 
-    icon: 'warning', 
+  warning: {
+    icon: 'warning',
     primaryColor: '#FF9800',
     lightColor: '#FFA726',
     iconBgColor: 'rgba(255, 152, 0, 0.15)',
@@ -56,6 +57,7 @@ const BaseAlert = ({
   variant
 }: BaseAlertProps & { variant: AlertVariant }) => {
   const config = alertConfig[variant];
+  const { isTablet } = useScreenDimensions();
 
   return (
     <Modal
@@ -66,38 +68,38 @@ const BaseAlert = ({
       onRequestClose={onClose}
     >
       <View style={globalComponentStyles.overlay}>
-        <View style={[globalComponentStyles.modal, styles.container]}>
+        <View style={[globalComponentStyles.modal, styles.container, isTablet && styles.tabletContainer]}>
           {/* Barra superior decorativa */}
           <View style={[styles.topBar, { backgroundColor: config.primaryColor }]} />
 
           {/* Contenedor horizontal: Icono + Título */}
           <View style={styles.headerRow}>
-            <View style={[styles.iconContainer, { backgroundColor: config.iconBgColor }]}>
-              <MaterialIcons 
-                name={config.icon} 
-                size={32} 
-                color={config.primaryColor} 
+            <View style={[styles.iconContainer, { backgroundColor: config.iconBgColor }, isTablet && styles.tabletIconContainer]}>
+              <MaterialIcons
+                name={config.icon}
+                size={isTablet ? 40 : 32}
+                color={config.primaryColor}
               />
             </View>
-            
-            <Text style={[globalTextStyles.heading3, styles.title, { color: config.primaryColor }]}>
+
+            <Text style={[globalTextStyles.heading3, styles.title, { color: config.primaryColor }, isTablet && styles.tabletTitle]}>
               {title}
             </Text>
           </View>
-          
+
           {/* Mensaje */}
-          <Text style={[globalTextStyles.bodyMedium, styles.message]}>
+          <Text style={[globalTextStyles.bodyMedium, styles.message, isTablet && styles.tabletMessage]}>
             {message}
           </Text>
 
           {/* Contenedor del botón */}
           <View style={styles.buttonContainer}>
-            <TouchableOpacity 
-              style={[styles.button, { backgroundColor: config.buttonBgColor }]}
+            <TouchableOpacity
+              style={[styles.button, { backgroundColor: config.buttonBgColor }, isTablet && styles.tabletButton]}
               onPress={onClose}
               activeOpacity={0.85}
             >
-              <Text style={[globalComponentStyles.primaryButtonText, styles.buttonText]}>
+              <Text style={[globalComponentStyles.primaryButtonText, styles.buttonText, isTablet && styles.tabletButtonText]}>
                 {buttonText}
               </Text>
             </TouchableOpacity>
@@ -143,6 +145,7 @@ export const ConfirmationAlert = ({
   variant = 'warning'
 }: ConfirmationAlertProps) => {
   const config = alertConfig[variant];
+  const { isTablet } = useScreenDimensions();
 
   return (
     <Modal
@@ -153,48 +156,48 @@ export const ConfirmationAlert = ({
       onRequestClose={onCancel}
     >
       <View style={globalComponentStyles.overlay}>
-        <View style={[globalComponentStyles.modal, styles.container]}>
+        <View style={[globalComponentStyles.modal, styles.container, isTablet && styles.tabletContainer]}>
           {/* Barra superior decorativa */}
           <View style={[styles.topBar, { backgroundColor: config.primaryColor }]} />
 
           {/* Contenedor horizontal: Icono + Título */}
           <View style={styles.headerRow}>
-            <View style={[styles.iconContainer, { backgroundColor: config.iconBgColor }]}>
-              <MaterialIcons 
-                name={config.icon} 
-                size={32} 
-                color={config.primaryColor} 
+            <View style={[styles.iconContainer, { backgroundColor: config.iconBgColor }, isTablet && styles.tabletIconContainer]}>
+              <MaterialIcons
+                name={config.icon}
+                size={isTablet ? 40 : 32}
+                color={config.primaryColor}
               />
             </View>
-            
-            <Text style={[globalTextStyles.heading3, styles.title, { color: config.primaryColor }]}>
+
+            <Text style={[globalTextStyles.heading3, styles.title, { color: config.primaryColor }, isTablet && styles.tabletTitle]}>
               {title}
             </Text>
           </View>
-          
+
           {/* Mensaje */}
-          <Text style={[globalTextStyles.bodyMedium, styles.message]}>
+          <Text style={[globalTextStyles.bodyMedium, styles.message, isTablet && styles.tabletMessage]}>
             {message}
           </Text>
 
           {/* Contenedor de botones */}
           <View style={styles.confirmButtonContainer}>
-            <TouchableOpacity 
-              style={[styles.confirmButton, styles.cancelButton]}
+            <TouchableOpacity
+              style={[styles.confirmButton, styles.cancelButton, isTablet && styles.tabletButton]}
               onPress={onCancel}
               activeOpacity={0.85}
             >
-              <Text style={[styles.buttonText, styles.cancelButtonText]}>
+              <Text style={[styles.buttonText, styles.cancelButtonText, isTablet && styles.tabletButtonText]}>
                 {cancelText}
               </Text>
             </TouchableOpacity>
 
-            <TouchableOpacity 
-              style={[styles.confirmButton, styles.confirmButtonPrimary, { backgroundColor: config.buttonBgColor }]}
+            <TouchableOpacity
+              style={[styles.confirmButton, styles.confirmButtonPrimary, { backgroundColor: config.buttonBgColor }, isTablet && styles.tabletButton]}
               onPress={onConfirm}
               activeOpacity={0.85}
             >
-              <Text style={[globalComponentStyles.primaryButtonText, styles.buttonText]}>
+              <Text style={[globalComponentStyles.primaryButtonText, styles.buttonText, isTablet && styles.tabletButtonText]}>
                 {confirmText}
               </Text>
             </TouchableOpacity>

@@ -2,6 +2,14 @@ import { BASE_URL } from '@env';
 import { db } from '../modules/database/config';
 import { vw_location, tb_arbol, tb_especie, tb_sitio, tb_caracteristica, tb_inconveniente, tb_tipo_categoria, tb_familia, tb_pseudonimo } from '../db/schema';
 import { eq, and } from 'drizzle-orm';
+import NetInfo from '@react-native-community/netinfo';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+// Keys for AsyncStorage
+const STORAGE_KEYS = {
+  DASHBOARD_DATA: 'dashboard_data_cache',
+  LOCATIONS_DATA: 'locations_data_cache',
+};
 
 // Interface para la ubicación de un árbol
 type TreeLocation = {
@@ -11,6 +19,23 @@ type TreeLocation = {
   lat: number;
   lng: number;
 };
+
+// Interface para la metadata del dashboard
+export interface DashboardMeta {
+  generatedAt: string;
+  totalTrees: number;
+  totalSpecies: number;
+  aliveTrees: number;
+  deadTrees: number;
+  verifiedTrees: number;
+  unverifiedTrees: number;
+  speciesCounts: Record<string, number>;
+}
+
+export interface DashboardData {
+  locations: TreeLocation[];
+  meta: DashboardMeta | null;
+}
 
 // Interface para la respuesta del backend
 interface RawTreeDetailResponse {
@@ -102,24 +127,98 @@ const META_IDS = {
 
 /**
  * Obtiene todas las ubicaciones de árboles.
- * Devuelve un arreglo de TreeLocation.
+ * Prioriza SERVER si hay internet, sino LOCAL.
  */
 export async function fetchTrees(): Promise<TreeLocation[]> {
-  const response = await fetch(`${BASE_URL}/feature/locations`);
+  const netState = await NetInfo.fetch();
 
-  if (!response.ok) {
-    throw new Error(`Error al obtener ubicaciones: ${response.statusText}`);
+  if (netState.isConnected) {
+    try {
+      console.log('🌐 Online: Fetching trees from API');
+      const response = await fetch(`${BASE_URL}/feature/locations`);
+
+      if (!response.ok) {
+        throw new Error(`Error al obtener ubicaciones: ${response.statusText}`);
+      }
+
+      const data = await response.json();
+      const features = data?.locations?.features;
+
+      if (Array.isArray(features)) {
+        const mappedData = mapFeaturesToLocations(features);
+        // Cache for offline use
+        await AsyncStorage.setItem(STORAGE_KEYS.LOCATIONS_DATA, JSON.stringify(mappedData));
+        return mappedData;
+      }
+    } catch (error) {
+      console.error('⚠️ API Error, falling back to local:', error);
+    }
+  } else {
+    console.log('constants Offline: Using local data');
   }
 
-  const data = await response.json();
-  const features = data?.locations?.features;
+  // Fallback: Local DB
+  const localTrees = await fetchLocalTreeLocations();
+  if (localTrees.length > 0) return localTrees;
 
-  if (!Array.isArray(features)) {
-    console.error("La respuesta de la API no contiene un arreglo 'features' en la ruta `locations.features`", data);
-    return [];
+  // Fallback: Cache
+  const cached = await AsyncStorage.getItem(STORAGE_KEYS.LOCATIONS_DATA);
+  if (cached) return JSON.parse(cached);
+
+  return [];
+}
+
+/**
+ * Obtiene datos completos para el Dashboard (Home).
+ * Incluye Meta + Locations.
+ */
+export async function fetchDashboardData(): Promise<DashboardData> {
+  const netState = await NetInfo.fetch();
+  let dashboardData: DashboardData = { locations: [], meta: null };
+
+  if (netState.isConnected) {
+    try {
+      console.log('🌐 Online: Fetching dashboard data from API');
+      const response = await fetch(`${BASE_URL}/feature/locations`);
+
+      if (response.ok) {
+        const data = await response.json();
+        const features = data?.locations?.features || [];
+        const meta = data?.locations?.meta || null;
+
+        const mappedLocations = mapFeaturesToLocations(features);
+
+        dashboardData = {
+          locations: mappedLocations,
+          meta: meta
+        };
+
+        // Update Cache
+        await AsyncStorage.setItem(STORAGE_KEYS.DASHBOARD_DATA, JSON.stringify(dashboardData));
+        return dashboardData;
+      }
+    } catch (error) {
+      console.error('⚠️ Dashboard API Error:', error);
+    }
   }
 
-  const mappedData = features.map((feature: any) => {
+  // Offline or Error: Load from Cache
+  console.log('constants Offline: Loading dashboard from cache');
+  const cached = await AsyncStorage.getItem(STORAGE_KEYS.DASHBOARD_DATA);
+  if (cached) {
+    return JSON.parse(cached);
+  }
+
+  // If no cache, try at least getting locations from DB
+  const localLocations = await fetchLocalTreeLocations();
+  return {
+    locations: localLocations,
+    meta: null // Cannot generate meta from local DB easily without heavy query
+  };
+}
+
+function mapFeaturesToLocations(features: any[]): TreeLocation[] {
+  return features.map((feature: any) => {
     const { properties, geometry } = feature;
     return {
       id: properties.id,
@@ -129,8 +228,6 @@ export async function fetchTrees(): Promise<TreeLocation[]> {
       lng: geometry.coordinates[0],
     };
   });
-
-  return mappedData;
 }
 
 /**
@@ -248,65 +345,59 @@ export async function fetchLocalTreeDetailById(id: string): Promise<TransformedT
  * Devuelve un objeto con la respuesta transformada o null si falla.
  */
 export async function fetchTreeDetailById(id: string): Promise<TransformedTreeDetail | null> {
-  try {
-    // 1. Try Local DB
-    console.log('✉︎ Fetching tree detail locally for:', id);
-    const localDetail = await fetchLocalTreeDetailById(id);
-    if (localDetail) {
-      console.log('✔ Local tree detail found');
-      return localDetail;
+  const netState = await NetInfo.fetch();
+
+  if (netState.isConnected) {
+    try {
+      console.log('🌐 Online: Fetching tree detail from API:', id);
+      const response = await fetch(`${BASE_URL}/feature/${id}`);
+      if (response.ok) {
+        const rawData: RawTreeDetailResponse = await response.json();
+        const properties = rawData.properties;
+
+        // Extraer Diámetro y Altura total de 'attributes'
+        const diameterAttr = properties.attributes.find(attr => attr.metaFeature.key === 'dap');
+        const totalHeightAttr = properties.attributes.find(attr => attr.metaFeature.key === 'ht');
+
+        // Contar ocurrencias para salud
+        const diseaseCount = properties.inconveniences.filter(inc => inc.name === 'Presencia de enfermedades').length;
+        const pestCount = properties.inconveniences.filter(inc => inc.name === 'Presencia de plagas').length;
+        const physicalProblemCount = properties.inconveniences.filter(inc => inc.name === 'Problemas físicos').length;
+
+        const hasRisks = properties.inconveniences.some(inc => inc.name === 'Riesgos potenciales');
+        const risksValue = hasRisks ? 'B' : '';
+
+        return {
+          properties: {
+            id: properties.id,
+            code: properties.code,
+            specie: {
+              commonName: properties.specie.pseudonym.length > 0 ? properties.specie.pseudonym[0].name : 'N/A',
+              scientificName: `${properties.specie.name} ${properties.specie.classifier || ''}`.trim(),
+              family: properties.specie.family?.name || 'N/A',
+            },
+            site: {
+              name: properties.site?.name || 'N/A',
+              section: properties.site?.section || 'N/A',
+            },
+            diameter: diameterAttr ? `${diameterAttr.value} ${diameterAttr.metaFeature.u_medida}` : 'Sin estimar',
+            totalHeight: totalHeightAttr ? `${totalHeightAttr.value} ${totalHeightAttr.metaFeature.u_medida}` : 'Sin estimar',
+            carbonStored: 'Sin estimar',
+            health: {
+              disease: diseaseCount,
+              pest: pestCount,
+              physicalProblem: physicalProblemCount,
+              risks: risksValue,
+            },
+          },
+        };
+      }
+    } catch (error) {
+      console.error('⚠️ API Error for Detail, falling back to local', error);
     }
-    console.log('⚠️ Local detail not found, falling back to API');
-
-    const response = await fetch(`${BASE_URL}/feature/${id}`);
-    if (!response.ok) {
-      throw new Error(`Error al obtener detalle del árbol: ${response.statusText}`);
-    }
-    const rawData: RawTreeDetailResponse = await response.json();
-
-    const properties = rawData.properties;
-
-    // Extraer Diámetro y Altura total de 'attributes'
-    const diameterAttr = properties.attributes.find(attr => attr.metaFeature.key === 'dap');
-    const totalHeightAttr = properties.attributes.find(attr => attr.metaFeature.key === 'ht');
-
-    // Contar ocurrencias para salud
-    const diseaseCount = properties.inconveniences.filter(inc => inc.name === 'Presencia de enfermedades').length;
-    const pestCount = properties.inconveniences.filter(inc => inc.name === 'Presencia de plagas').length;
-    const physicalProblemCount = properties.inconveniences.filter(inc => inc.name === 'Problemas físicos').length;
-
-    // Determinar 'Riesgos'. Si hay al menos un riesgo potencial, se mostrará 'B'.
-    const hasRisks = properties.inconveniences.some(inc => inc.name === 'Riesgos potenciales');
-    const risksValue = hasRisks ? 'B' : ''; // Asumiendo 'B' si hay riesgos, vacío si no.
-
-    const transformedData: TransformedTreeDetail = {
-      properties: {
-        id: properties.id,
-        code: properties.code,
-        specie: {
-          commonName: properties.specie.pseudonym.length > 0 ? properties.specie.pseudonym[0].name : 'N/A',
-          scientificName: `${properties.specie.name} ${properties.specie.classifier || ''}`.trim(),
-          family: properties.specie.family?.name || 'N/A',
-        },
-        site: {
-          name: properties.site?.name || 'N/A',
-          section: properties.site?.section || 'N/A',
-        },
-        diameter: diameterAttr ? `${diameterAttr.value} ${diameterAttr.metaFeature.u_medida}` : 'Sin estimar',
-        totalHeight: totalHeightAttr ? `${totalHeightAttr.value} ${totalHeightAttr.metaFeature.u_medida}` : 'Sin estimar',
-        carbonStored: 'Sin estimar',
-        health: {
-          disease: diseaseCount,
-          pest: pestCount,
-          physicalProblem: physicalProblemCount,
-          risks: risksValue,
-        },
-      },
-    };
-
-    return transformedData;
-  } catch (error) {
-    console.error('Error en fetchTreeDetailById:', error);
-    return null;
   }
+
+  // Fallback to local
+  console.log('constants Offline: Fetching tree detail locally for:', id);
+  return await fetchLocalTreeDetailById(id);
 }

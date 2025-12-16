@@ -6,6 +6,9 @@ import { Row, Col, Label, Input, Select } from '../components/FormPrimitives';
 import { useStep3Selects } from '../hooks/useStep3Selects';
 import { globalTextStyles, spacing, colors } from '@styles/theme';
 
+// ... imports
+import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
+
 // Paso 3: Registro de árbol para Mediciones avanzadas
 export default function StepAdvanceMeasurement({
   form, setF, setPicker
@@ -20,6 +23,9 @@ export default function StepAdvanceMeasurement({
     espacioCrecOptions
   } = useStep3Selects();
 
+  const { isTablet } = useScreenDimensions();
+
+  // ... (keep loading/error checks)
   if (loading) {
     return (
       <SectionCard title="Mediciones Avanzadas" icon="straighten" subtitle="Cargando información...">
@@ -45,124 +51,253 @@ export default function StepAdvanceMeasurement({
   return (
     <SectionCard title="Mediciones Avanzadas" icon="straighten" subtitle="Dimensiones y características del árbol">
       <View style={styles.formWrapper}>
-        <Row style={styles.row}>
-          <Col style={styles.colFull}>
-            <Label text="Altura total (m)" required={true} />
-            <Input
-              value={form.alturaTotal}
-              onChangeText={(t: string) => setF('alturaTotal', t)}
-              placeholder="Ej: 15.5"
-              keyboardType="decimal-pad"
-            />
-          </Col>
-        </Row>
+
+        {/* Tablet: 4 columns for first few metrics */}
+        {isTablet ? (
+          <>
+            <Row style={styles.row}>
+              <Col style={styles.colFull}>
+                <Label text="Altura total (m)" required={true} />
+                <Input
+                  value={form.alturaTotal}
+                  onChangeText={(t: string) => setF('alturaTotal', t)}
+                  placeholder="Ej: 15.5"
+                  keyboardType="decimal-pad"
+                />
+              </Col>
+            </Row>
+
+            <Row style={styles.row}>
+              <Col style={styles.col}>
+                <Label text="Circ. fuste (cm)" required={true} />
+                <Input
+                  value={form.circunferencia}
+                  onChangeText={(t: string) => setF('circunferencia', t)}
+                  placeholder="Ej: 80"
+                  keyboardType="decimal-pad"
+                />
+              </Col>
+              <Col style={styles.col}>
+                <Label text="Diámetro (cm)" required={true} />
+                <Input
+                  value={form.diametro}
+                  onChangeText={(t: string) => setF('diametro', t)}
+                  placeholder="Ej: 25"
+                  keyboardType="decimal-pad"
+                />
+              </Col>
+              <Col style={styles.col}>
+                <Label text="Alt. comercial (m)" required={true} />
+                <Input
+                  value={form.alturaComercial}
+                  onChangeText={(t: string) => setF('alturaComercial', t)}
+                  placeholder="Ej: 8.5"
+                  keyboardType="decimal-pad"
+                />
+              </Col>
+            </Row>
+
+            <Row style={styles.row}>
+              <Col style={styles.col}>
+                <Label text="Copa N-S (m)" required={true} />
+                <Input
+                  value={form.copaNS}
+                  onChangeText={(t: string) => setF('copaNS', t)}
+                  placeholder="Ej: 4.2"
+                  keyboardType="decimal-pad"
+                />
+              </Col>
+              <Col style={styles.col}>
+                <Label text="Copa E-O (m)" required={true} />
+                <Input
+                  value={form.copaEO}
+                  onChangeText={(t: string) => setF('copaEO', t)}
+                  placeholder="Ej: 3.8"
+                  keyboardType="decimal-pad"
+                />
+              </Col>
+              <Col style={styles.col}>
+                <Label text="% Follaje" required={true} />
+                <Input
+                  value={form.follaje}
+                  onChangeText={(t: string) => setF('follaje', t)}
+                  placeholder="Ej: 75"
+                  keyboardType="number-pad"
+                />
+              </Col>
+            </Row>
+
+            <Row style={styles.row}>
+              <Col style={styles.col}>
+                <Label text="Madurez" required={true} />
+                <Select
+                  value={form.madurez}
+                  placeholder="Seleccione"
+                  onPress={() => setPicker({
+                    open: true,
+                    field: 'madurez',
+                    displayName: 'Madurez',
+                    options: madurezOptions
+                  })}
+                />
+              </Col>
+              <Col style={styles.col}>
+                <Label text="Floración" required={true} />
+                <Select
+                  value={form.floracion}
+                  placeholder="Seleccione"
+                  onPress={() => setPicker({
+                    open: true,
+                    field: 'floracion',
+                    displayName: 'Floración',
+                    options: floracionOptions
+                  })}
+                />
+              </Col>
+            </Row>
+
+            <Row style={styles.row}>
+              <Col style={styles.colFull}>
+                <Label text="Fructificación" required={true} />
+                <Select
+                  value={form.fructificacion}
+                  placeholder="Seleccione"
+                  onPress={() => setPicker({
+                    open: true,
+                    field: 'fructificacion',
+                    displayName: 'Fructificación',
+                    options: fructificacionOptions
+                  })}
+                />
+              </Col>
+            </Row>
+          </>
+        ) : (
+          // Mobile Layout (Existing)
+          <>
+            <Row style={styles.row}>
+              <Col style={styles.colFull}>
+                <Label text="Altura total (m)" required={true} />
+                <Input
+                  value={form.alturaTotal}
+                  onChangeText={(t: string) => setF('alturaTotal', t)}
+                  placeholder="Ej: 15.5"
+                  keyboardType="decimal-pad"
+                />
+              </Col>
+            </Row>
+            {/* ... other mobile rows ... */}
+            <Row style={styles.row}>
+              <Col style={styles.col}>
+                <Label text="Circ. fuste (cm)" required={true} />
+                <Input
+                  value={form.circunferencia}
+                  onChangeText={(t: string) => setF('circunferencia', t)}
+                  placeholder="Ej: 80"
+                  keyboardType="decimal-pad"
+                />
+              </Col>
+              <Col style={styles.col}>
+                <Label text="Diámetro (cm)" required={true} />
+                <Input
+                  value={form.diametro}
+                  onChangeText={(t: string) => setF('diametro', t)}
+                  placeholder="Ej: 25"
+                  keyboardType="decimal-pad"
+                />
+              </Col>
+            </Row>
+            <Row style={styles.row}>
+              <Col style={styles.col}>
+                <Label text="Alt. comercial (m)" required={true} />
+                <Input
+                  value={form.alturaComercial}
+                  onChangeText={(t: string) => setF('alturaComercial', t)}
+                  placeholder="Ej: 8.5"
+                  keyboardType="decimal-pad"
+                />
+              </Col>
+              <Col style={styles.col}>
+                <Label text="Copa N-S (m)" required={true} />
+                <Input
+                  value={form.copaNS}
+                  onChangeText={(t: string) => setF('copaNS', t)}
+                  placeholder="Ej: 4.2"
+                  keyboardType="decimal-pad"
+                />
+              </Col>
+            </Row>
+
+            <Row style={styles.row}>
+              <Col style={styles.col}>
+                <Label text="Copa E-O (m)" required={true} />
+                <Input
+                  value={form.copaEO}
+                  onChangeText={(t: string) => setF('copaEO', t)}
+                  placeholder="Ej: 3.8"
+                  keyboardType="decimal-pad"
+                />
+              </Col>
+              <Col style={styles.col}>
+                <Label text="% Follaje" required={true} />
+                <Input
+                  value={form.follaje}
+                  onChangeText={(t: string) => setF('follaje', t)}
+                  placeholder="Ej: 75"
+                  keyboardType="number-pad"
+                />
+              </Col>
+            </Row>
+
+            <Row style={styles.row}>
+              <Col style={styles.col}>
+                <Label text="Madurez" required={true} />
+                <Select
+                  value={form.madurez}
+                  placeholder="Seleccione"
+                  onPress={() => setPicker({
+                    open: true,
+                    field: 'madurez',
+                    displayName: 'Madurez',
+                    options: madurezOptions
+                  })}
+                />
+              </Col>
+              <Col style={styles.col}>
+                <Label text="Floración" required={true} />
+                <Select
+                  value={form.floracion}
+                  placeholder="Seleccione"
+                  onPress={() => setPicker({
+                    open: true,
+                    field: 'floracion',
+                    displayName: 'Floración',
+                    options: floracionOptions
+                  })}
+                />
+              </Col>
+            </Row>
+
+            <Row style={styles.row}>
+              <Col style={styles.col}>
+                <Label text="Fructificación" required={true} />
+                <Select
+                  value={form.fructificacion}
+                  placeholder="Seleccione"
+                  onPress={() => setPicker({
+                    open: true,
+                    field: 'fructificacion',
+                    displayName: 'Fructificación',
+                    options: fructificacionOptions
+                  })}
+                />
+              </Col>
+              {/* Added placeholder col to maintain grid if needed or leave as is */}
+            </Row>
+          </>
+        )}
 
         <Row style={styles.row}>
-          <Col style={styles.col}>
-            <Label text="Circ. fuste (cm)" required={true} />
-            <Input
-              value={form.circunferencia}
-              onChangeText={(t: string) => setF('circunferencia', t)}
-              placeholder="Ej: 80"
-              keyboardType="decimal-pad"
-            />
-          </Col>
-          <Col style={styles.col}>
-            <Label text="Diámetro (cm)" required={true} />
-            <Input
-              value={form.diametro}
-              onChangeText={(t: string) => setF('diametro', t)}
-              placeholder="Ej: 25"
-              keyboardType="decimal-pad"
-            />
-          </Col>
-        </Row>
-
-        <Row style={styles.row}>
-          <Col style={styles.col}>
-            <Label text="Alt. comercial (m)" required={true} />
-            <Input
-              value={form.alturaComercial}
-              onChangeText={(t: string) => setF('alturaComercial', t)}
-              placeholder="Ej: 8.5"
-              keyboardType="decimal-pad"
-            />
-          </Col>
-          <Col style={styles.col}>
-            <Label text="Copa N-S (m)" required={true} />
-            <Input
-              value={form.copaNS}
-              onChangeText={(t: string) => setF('copaNS', t)}
-              placeholder="Ej: 4.2"
-              keyboardType="decimal-pad"
-            />
-          </Col>
-        </Row>
-
-        <Row style={styles.row}>
-          <Col style={styles.col}>
-            <Label text="Copa E-O (m)" required={true} />
-            <Input
-              value={form.copaEO}
-              onChangeText={(t: string) => setF('copaEO', t)}
-              placeholder="Ej: 3.8"
-              keyboardType="decimal-pad"
-            />
-          </Col>
-          <Col style={styles.col}>
-            <Label text="% Follaje" required={true} />
-            <Input
-              value={form.follaje}
-              onChangeText={(t: string) => setF('follaje', t)}
-              placeholder="Ej: 75"
-              keyboardType="number-pad"
-            />
-          </Col>
-        </Row>
-
-        <Row style={styles.row}>
-          <Col style={styles.col}>
-            <Label text="Madurez" required={true} />
-            <Select
-              value={form.madurez}
-              placeholder="Seleccione"
-              onPress={() => setPicker({
-                open: true,
-                field: 'madurez',
-                displayName: 'Madurez',
-                options: madurezOptions
-              })}
-            />
-          </Col>
-          <Col style={styles.col}>
-            <Label text="Floración" required={true} />
-            <Select
-              value={form.floracion}
-              placeholder="Seleccione"
-              onPress={() => setPicker({
-                open: true,
-                field: 'floracion',
-                displayName: 'Floración',
-                options: floracionOptions
-              })}
-            />
-          </Col>
-        </Row>
-
-        <Row style={styles.row}>
-          <Col style={styles.col}>
-            <Label text="Fructificación" required={true} />
-            <Select
-              value={form.fructificacion}
-              placeholder="Seleccione"
-              onPress={() => setPicker({
-                open: true,
-                field: 'fructificacion',
-                displayName: 'Fructificación',
-                options: fructificacionOptions
-              })}
-            />
-          </Col>
           <Col style={styles.col}>
             <Label text="Rectitud fuste" required={true} />
             <Select
@@ -176,21 +311,20 @@ export default function StepAdvanceMeasurement({
               })}
             />
           </Col>
+          <Col style={styles.col}>
+            <Label text="Espacio de crecimiento" required={true} />
+            <Select
+              value={form.espacioCrec}
+              placeholder="Seleccione"
+              onPress={() => setPicker({
+                open: true,
+                field: 'espacioCrec',
+                displayName: 'Espacio de Crecimiento',
+                options: espacioCrecOptions
+              })}
+            />
+          </Col>
         </Row>
-
-        <View style={styles.fullWidth}>
-          <Label text="Espacio de crecimiento" required={true} />
-          <Select
-            value={form.espacioCrec}
-            placeholder="Seleccione"
-            onPress={() => setPicker({
-              open: true,
-              field: 'espacioCrec',
-              displayName: 'Espacio de Crecimiento',
-              options: espacioCrecOptions
-            })}
-          />
-        </View>
       </View>
     </SectionCard>
   );

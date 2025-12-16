@@ -42,7 +42,9 @@ interface MapComponentProps {
   containerStyle?: any;
   showTreeDetails?: boolean;
   loadTrees?: boolean;
+  data?: TreeLocation[];
   flyToLocation?: boolean;
+  loadingEnabled?: boolean;
 }
 
 // ---- estilos memoizados para layers (evita objetos nuevos cada render)
@@ -85,6 +87,8 @@ export default function MapComponent({
   showTreeDetails = true,
   loadTrees = true,
   flyToLocation = false,
+  data,
+  loadingEnabled = true,
 }: MapComponentProps) {
   const [trees, setTrees] = useState<TreeLocation[]>([]);
   const [loading, setLoading] = useState(true);
@@ -162,52 +166,35 @@ export default function MapComponent({
       return;
     }
 
+    if (data) {
+      // Si se pasan datos por props, usarlos directamente
+      const validTrees = validateTrees(data);
+      setTrees(validTrees);
+      onTreeCountChange?.(validTrees.length);
+      setLoading(false);
+      return;
+    }
+
     const loadData = async () => {
       try {
-        // 1. Intentar cargar desde DB local
-        console.log('✉︎ Intentando cargar ubicaciones desde DB local...');
-        const localTrees = await fetchLocalTreeLocations();
+        setLoading(true);
+        // fetchTrees ahora maneja la lógica de Online/Offline/Cache internamente
+        const fetchedTrees = await fetchTrees();
+        const validTrees = validateTrees(fetchedTrees);
 
-        if (localTrees && localTrees.length > 0) {
-          console.log(`✔ Ubicaciones locales cargadas: ${localTrees.length}`);
-          const validTrees = validateTrees(localTrees);
-          setTrees(validTrees);
-          onTreeCountChange?.(validTrees.length);
-          setLoading(false);
-          return; // Éxito local, terminamos
-        }
-
-        console.log('⚠️ No se encontraron ubicaciones locales, usando fallback a servidor.');
-
-        // 2. Fallback a API
-        const state = await NetInfo.fetch();
-        if (state.isConnected) {
-          const apiTrees = await fetchTrees();
-          const validTrees = validateTrees(apiTrees);
-
-          if (validTrees.length === 0) {
-            // Si API falla o devuelve 0, intentar cache AsyncStorage como último recurso
-            loadFromAsyncStorage();
-          } else {
-            setError(null);
-            setTrees(validTrees);
-            onTreeCountChange?.(validTrees.length);
-            await AsyncStorage.setItem('DatosArbolesMap', JSON.stringify(validTrees));
-          }
-        } else {
-          loadFromAsyncStorage();
-        }
+        setTrees(validTrees);
+        onTreeCountChange?.(validTrees.length);
+        setError(null);
       } catch (err: any) {
         console.error('Error en carga de árboles:', err);
         setError(err.message || 'Error desconocido');
-        loadFromAsyncStorage();
       } finally {
         setLoading(false);
       }
     };
 
     loadData();
-  }, [onTreeCountChange, loadTrees]);
+  }, [onTreeCountChange, loadTrees, data]);
 
   const loadFromAsyncStorage = async () => {
     try {
@@ -305,7 +292,7 @@ export default function MapComponent({
 
   return (
     <View style={[styles.container, containerStyle]} onLayout={() => setLayoutReady(true)}>
-      {(error || loading) && (
+      {loadingEnabled && (error || loading) && (
         <View
           style={error ? styles.errorContainer : styles.loaderOverlay}
           pointerEvents="none"
