@@ -1,6 +1,6 @@
 import React from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import InicioScreen from '@modules/drawer/presentation/screens/InicioScreen';
+import InicioScreen from '@modules/drawer/presentation/screens/InicioScreen/InicioScreen';
 import RegisterTreeScreen from "@modules/drawer/presentation/screens/RegisterTree/RegisterTreeScreen"
 import EditTreeScreen from '@modules/drawer/presentation/screens/EditTreeScreen';
 import TreeListScreen from '@modules/tree-list/presentation/screens/TreeListScreen';

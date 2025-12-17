@@ -41,6 +41,12 @@
         "projectId": "2cc3b0d1-58ee-4fd5-bf91-06e24b82b35d"
       }
     },
-    "slug": "app"
+    "slug": "app",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/2cc3b0d1-58ee-4fd5-bf91-06e24b82b35d"
+    }
   }
 }
