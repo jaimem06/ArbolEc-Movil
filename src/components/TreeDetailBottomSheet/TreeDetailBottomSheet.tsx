@@ -122,6 +122,10 @@ const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({
   // Responsive sizes
   const getIconSize = () => scale(38);
   const getSecondaryIconSize = () => scale(22);
+  const getSuperscriptSize = () => {
+    const { width } = Dimensions.get('window');
+    return width >= 768 ? scale(8) : scale(10);
+  };
 
   if (!visible) return null;
 
@@ -292,9 +296,21 @@ const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({
                             color="white"
                           />
                           <Text style={styles.healthTagText}>Enfermedad</Text>
-                          <Text style={styles.healthTagSuperscript}>
-                            {data.properties.health.disease}
-                          </Text>
+                          <View style={[
+                            styles.healthTagBadge,
+                            { 
+                              width: scale(14), 
+                              height: scale(14),
+                              borderRadius: scale(7)
+                            }
+                          ]}>
+                            <Text style={[
+                              styles.healthTagSuperscript,
+                              { fontSize: getSuperscriptSize() }
+                            ]}>
+                              {data.properties.health.disease}
+                            </Text>
+                          </View>
                         </View>
                       )}
                       {data.properties.health?.pest > 0 && (
@@ -305,9 +321,21 @@ const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({
                             color="white"
                           />
                           <Text style={styles.healthTagText}>Plaga</Text>
-                          <Text style={styles.healthTagSuperscript}>
-                            {data.properties.health.pest}
-                          </Text>
+                          <View style={[
+                            styles.healthTagBadge,
+                            { 
+                              width: scale(14), 
+                              height: scale(14),
+                              borderRadius: scale(7)
+                            }
+                          ]}>
+                            <Text style={[
+                              styles.healthTagSuperscript,
+                              { fontSize: getSuperscriptSize() }
+                            ]}>
+                              {data.properties.health.pest}
+                            </Text>
+                          </View>
                         </View>
                       )}
                       {data.properties.health?.physicalProblem > 0 && (
@@ -318,9 +346,21 @@ const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({
                             color="white"
                           />
                           <Text style={styles.healthTagText}>Problema Físico</Text>
-                          <Text style={styles.healthTagSuperscript}>
-                            {data.properties.health.physicalProblem}
-                          </Text>
+                          <View style={[
+                            styles.healthTagBadge,
+                            { 
+                              width: scale(14), 
+                              height: scale(14),
+                              borderRadius: scale(7)
+                            }
+                          ]}>
+                            <Text style={[
+                              styles.healthTagSuperscript,
+                              { fontSize: getSuperscriptSize() }
+                            ]}>
+                              {data.properties.health.physicalProblem}
+                            </Text>
+                          </View>
                         </View>
                       )}
                       {data.properties.health?.risks && data.properties.health.risks !== '' && (

@@ -95,10 +95,6 @@ const QRInfoScreen: React.FC = () => {
     setReportSuccessAlert(true);
   };
 
-  const handleViewMore = () => {
-    setViewMoreAlert(true);
-  };
-
   const handleGoToLocation = () => {
     const latRaw = (treeData as any).lat ?? (treeData.properties as any).lat;
     const lngRaw = (treeData as any).lng ?? (treeData.properties as any).lng;
@@ -175,18 +171,49 @@ const QRInfoScreen: React.FC = () => {
           </View>
           
           {/* Estado de salud y código */}
-          <View style={styles.statusRow}>
+          <View style={[
+            styles.statusRow,
+            isTablet && { justifyContent: 'space-between', paddingHorizontal: scale(8) }
+          ]}>
             <View style={[
               styles.healthStatusBadge,
-              { backgroundColor: getHealthColor() }
+              { backgroundColor: getHealthColor() },
+              isTablet && { 
+                paddingHorizontal: scale(16), 
+                paddingVertical: scale(8),
+                minWidth: scale(120)
+              }
             ]}>
-              <MaterialIcons name="health-and-safety" size={scale(16)} color="white" />
-              <Text style={styles.healthStatusText}>{getHealthStatus()}</Text>
+              <MaterialIcons 
+                name="health-and-safety" 
+                size={isTablet ? scale(14) : scale(16)} 
+                color="white" 
+              />
+              <Text style={[
+                styles.healthStatusText,
+                isTablet && { fontSize: scale(10), marginLeft: scale(6) }
+              ]}>
+                {getHealthStatus()}
+              </Text>
             </View>
             
-            <View style={styles.codeTag}>
-              <MaterialIcons name="qr-code" size={scale(14)} color={colors.primary.green} />
-              <Text style={styles.codeTagText}>
+            <View style={[
+              styles.codeTag,
+              isTablet && { 
+                paddingHorizontal: scale(16), 
+                paddingVertical: scale(8),
+                minWidth: scale(120)
+              }
+            ]}>
+              <MaterialIcons 
+                name="qr-code" 
+                size={isTablet ? scale(12) : scale(14)} 
+                color={colors.primary.green} 
+              />
+              <Text style={[
+                styles.codeTagText,
+                isTablet && { fontSize: scale(10), marginLeft: scale(6) }
+              ]}>
                 {treeData.properties.code || 'Sin código'}
               </Text>
             </View>
@@ -300,16 +327,7 @@ const QRInfoScreen: React.FC = () => {
 
         {/* Footer */}
         <View style={styles.footer}>
-          <View style={styles.buttonRow}>
-            <TouchableOpacity 
-              style={styles.viewMoreButton}
-              onPress={handleViewMore}
-              activeOpacity={0.8}
-            >
-              <MaterialIcons name="visibility" size={scale(16)} color={colors.text.white} />
-              <Text style={styles.viewMoreButtonText}>Ver más</Text>
-            </TouchableOpacity>
-            
+          <View style={styles.buttonRow}>            
             <TouchableOpacity 
               style={styles.reportButton}
               onPress={handleReportProblem}
@@ -320,12 +338,12 @@ const QRInfoScreen: React.FC = () => {
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={styles.reportButton} // reutiliza el estilo existente
+              style={styles.reportButton}
               onPress={handleGoToLocation}
               activeOpacity={0.8}
             >
               <MaterialIcons name="location-searching" size={scale(16)} color={colors.text.white} />
-              <Text style={styles.reportButtonText}>Ir a ubicación</Text>
+              <Text style={styles.reportButtonText}>Ir a la Ubicación</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -348,14 +366,6 @@ const QRInfoScreen: React.FC = () => {
         title="Reporte Enviado"
         message="Tu reporte ha sido enviado exitosamente."
         onClose={() => setReportSuccessAlert(false)}
-      />
-
-      <WarningAlert
-        visible={viewMoreAlert}
-        title="Ver más información"
-        message="Aquí se mostraría información adicional del árbol."
-        onClose={() => setViewMoreAlert(false)}
-        buttonText="Cerrar"
       />
     </View>
   );

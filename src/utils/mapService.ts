@@ -398,6 +398,6 @@ export async function fetchTreeDetailById(id: string): Promise<TransformedTreeDe
   }
 
   // Fallback to local
-  console.log('constants Offline: Fetching tree detail locally for:', id);
+  console.log('📱 Offline: Fetching tree detail locally for:', id);
   return await fetchLocalTreeDetailById(id);
 }

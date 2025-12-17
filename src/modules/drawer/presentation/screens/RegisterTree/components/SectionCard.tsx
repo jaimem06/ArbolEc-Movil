@@ -33,7 +33,7 @@ export default function SectionCard({ title, subtitle, children, right, icon }: 
               <Text style={[
                 globalTextStyles.bodySmall,
                 styles.headerSubtitle,
-                isTablet && { fontSize: 16 } // Reduce gap on tablet
+                isTablet && { fontSize: 20 }
               ]}>
                 {subtitle}
               </Text>

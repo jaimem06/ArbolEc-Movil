@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, RefreshControl, Platform, UIManager } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, RefreshControl, Platform, UIManager, Animated, Easing } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons, FontAwesome5 } from '@expo/vector-icons';
 import { colors, spacing, globalTextStyles, globalComponentStyles, borderRadius, shadows } from '@styles/theme';
@@ -23,8 +23,8 @@ interface InicioScreenProps {
 }
 
 const MAP_STYLES = [
-  { id: '3d', name: '3D', url: 'mapbox://styles/j4ime06/cmhyammdp00gi01schuoo5t3f' },
-  { id: 'satellite', name: 'Sat', url: MapboxGL.StyleURL.SatelliteStreet },
+  { id: '3d', name: 'Mapa 3D', url: 'mapbox://styles/j4ime06/cmhyammdp00gi01schuoo5t3f' },
+  { id: 'satellite', name: 'Satelite', url: MapboxGL.StyleURL.SatelliteStreet },
   { id: 'street', name: 'Calle', url: MapboxGL.StyleURL.Street },
 ];
 
@@ -61,50 +61,83 @@ export default function InicioScreen({ navigation, onToggleDrawer }: InicioScree
     loadData();
   }, []);
 
-  // Extremely Small Atomic White Card
-  const StatCard = ({ title, value, icon, color }: { title: string, value: string | number, icon: string, color: string }) => (
-    <View style={[
-      globalComponentStyles.cardlight,
-      {
-        // Responsive width: on tablet 6 cols (approx 15%), on phone 3 cols (approx 30%)
-        width: isTablet ? '15%' : '30%',
-        // Remove flex: 1 to respect width, or keep it but ensure constraints
-        minWidth: isTablet ? 120 : 60,
-        margin: isTablet ? spacing.md : 6,
-        paddingVertical: isTablet ? spacing.lg : 8,
-        paddingHorizontal: 4,
-        alignItems: 'center',
-        elevation: 1,
-        justifyContent: 'center',
-        borderRadius: borderRadius.md,
-      }
-    ]}>
-      <View style={{
-        backgroundColor: `${color}15`,
-        padding: isTablet ? 8 : 4,
-        borderRadius: borderRadius.full,
-        marginBottom: isTablet ? 8 : 2
-      }}>
-        <MaterialIcons name={icon as any} size={isTablet ? 24 : 16} color={color} />
-      </View>
-      <Text style={[globalTextStyles.heading3, {
-        color: colors.text.dark,
-        marginBottom: 0,
-        fontSize: isTablet ? 20 : 14,
-        lineHeight: isTablet ? 28 : 20
-      }]}>
-        {value}
-      </Text>
-      <Text style={[globalTextStyles.caption, {
-        textAlign: 'center',
-        fontSize: isTablet ? 14 : 9,
-        color: colors.text.medium,
-        lineHeight: isTablet ? 18 : 12
-      }]}>
-        {title}
-      </Text>
-    </View>
-  );
+  // Animation Values
+  const fadeAnim = React.useRef(new Animated.Value(0)).current;
+  const slideAnim = React.useRef(new Animated.Value(20)).current;
+
+  useEffect(() => {
+    if (!loading && data) {
+      Animated.parallel([
+        Animated.timing(fadeAnim, {
+          toValue: 1,
+          duration: 600,
+          useNativeDriver: true,
+          easing: Easing.out(Easing.cubic),
+        }),
+        Animated.timing(slideAnim, {
+          toValue: 0,
+          duration: 600,
+          useNativeDriver: true,
+          easing: Easing.out(Easing.cubic),
+        })
+      ]).start();
+    }
+  }, [loading, data]);
+
+  const StatCard = ({ title, value, icon, color, index }: { title: string, value: string | number, icon: string, color: string, index: number }) => {
+    return (
+      <Animated.View style={[
+        globalComponentStyles.cardlight,
+        {
+          opacity: fadeAnim,
+          transform: [{ translateY: slideAnim }],
+          width: '31%',
+          minWidth: isTablet ? 120 : 60,
+          marginBottom: isTablet ? spacing.md : 12,
+          paddingVertical: isTablet ? spacing.md : 6, // Ultra Compact
+          paddingHorizontal: 2,
+          alignItems: 'center',
+          elevation: 2, // Minimal elevation
+          shadowColor: '#000',
+          shadowOffset: { width: 0, height: 1 },
+          shadowOpacity: 0.1,
+          shadowRadius: 2,
+          justifyContent: 'center',
+          borderRadius: borderRadius.md,
+          borderBottomWidth: 3,
+          borderBottomColor: color,
+        }
+      ]}>
+        <View style={{
+          backgroundColor: `${color}15`,
+          padding: isTablet ? 8 : 5, // Tiny icon container
+          borderRadius: borderRadius.full,
+          marginBottom: isTablet ? 6 : 2 // Tight spacing
+        }}>
+          <MaterialIcons name={icon as any} size={isTablet ? 24 : 18} color={color} />
+        </View>
+        <Text style={[globalTextStyles.heading3, {
+          color: colors.text.dark,
+          marginBottom: 0,
+          fontSize: isTablet ? 18 : 14, // Small Value
+          lineHeight: isTablet ? 26 : 20,
+          fontWeight: '700'
+        }]}>
+          {value}
+        </Text>
+        <Text style={[globalTextStyles.caption, {
+          textAlign: 'center',
+          fontSize: isTablet ? 10 : 8, // Tiny Title
+          color: colors.text.medium,
+          fontWeight: '600',
+          letterSpacing: 0.2,
+          textTransform: 'uppercase'
+        }]}>
+          {title}
+        </Text>
+      </Animated.View>
+    );
+  };
 
   return (
     <View style={globalComponentStyles.container}>
@@ -143,7 +176,7 @@ export default function InicioScreen({ navigation, onToggleDrawer }: InicioScree
         contentContainerStyle={{ padding: spacing.md, paddingBottom: 40 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary.green} />}
         showsVerticalScrollIndicator={false}
-        scrollEnabled={!mapInteractive} // Disable scroll when map is active
+        scrollEnabled={!mapInteractive}
       >
         {loading && !refreshing && !data ? (
           <View style={{ height: 400, justifyContent: 'center', alignItems: 'center' }}>
@@ -158,39 +191,45 @@ export default function InicioScreen({ navigation, onToggleDrawer }: InicioScree
                 flexDirection: 'row',
                 flexWrap: 'wrap',
                 justifyContent: 'space-between',
-                gap: isTablet ? spacing.md : 2 // add gap support or fallback with margin
+                gap: isTablet ? spacing.md : 2
               }}>
                 <StatCard
+                  index={0}
                   title="Total"
                   value={data?.meta?.totalTrees || 0}
                   icon="forest"
                   color={colors.primary.green}
                 />
                 <StatCard
+                  index={1}
                   title="Especies"
                   value={data?.meta?.totalSpecies || 0}
                   icon="category"
                   color={colors.status.info}
                 />
                 <StatCard
+                  index={2}
                   title="Verificados"
                   value={data?.meta?.verifiedTrees || 0}
                   icon="verified"
                   color={colors.pointsMap.verified}
                 />
                 <StatCard
+                  index={3}
                   title="Vivos"
                   value={data?.meta?.aliveTrees || 0}
                   icon="favorite"
                   color={colors.status.success}
                 />
                 <StatCard
+                  index={4}
                   title="Muertos"
                   value={data?.meta?.deadTrees || 0}
                   icon="cancel"
                   color={colors.status.error}
                 />
                 <StatCard
+                  index={5}
                   title="S/Verificar"
                   value={data?.meta?.unverifiedTrees || 0}
                   icon="warning"
@@ -233,12 +272,16 @@ export default function InicioScreen({ navigation, onToggleDrawer }: InicioScree
               </View>
 
               <View style={{
-                height: isTablet ? 550 : 350,
-                borderRadius: borderRadius.lg,
+                height: isTablet ? 550 : 380,
+                borderRadius: 24,
                 overflow: 'hidden',
-                ...shadows.md,
-                borderWidth: 1,
-                borderColor: colors.border.light,
+                elevation: 6,
+                shadowColor: '#000',
+                shadowOffset: { width: 0, height: 4 },
+                shadowOpacity: 0.2,
+                shadowRadius: 8,
+                borderWidth: 4,
+                borderColor: colors.text.white,
                 backgroundColor: colors.background.dark,
                 position: 'relative'
               }}>
@@ -310,43 +353,68 @@ export default function InicioScreen({ navigation, onToggleDrawer }: InicioScree
               <View style={{ marginBottom: spacing.lg }}>
                 <Text style={[globalTextStyles.heading3, { marginBottom: spacing.md }]}>Top 3 Especies</Text>
 
-                <View style={[globalComponentStyles.cardlight, { padding: 0, overflow: 'hidden' }]}>
+                <View style={[globalComponentStyles.cardlight, { padding: 0, overflow: 'hidden', borderRadius: 20 }]}>
                   {Object.entries(data.meta.speciesCounts)
                     .sort(([, a], [, b]) => b - a)
-                    .slice(0, 3) // Strict Top 3
-                    .map(([name, count], index) => (
-                      <View key={name} style={{
-                        flexDirection: 'row',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        padding: spacing.md,
-                        borderBottomWidth: index < 2 ? 1 : 0,
-                        borderBottomColor: '#f0f0f0'
-                      }}>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
-                          <View style={{
-                            width: 24,
-                            height: 24,
-                            borderRadius: 12,
-                            backgroundColor: index === 0 ? colors.primary.green : (index === 1 ? colors.status.info : colors.primary.medium),
-                            justifyContent: 'center',
-                            alignItems: 'center',
-                            marginRight: spacing.sm
-                          }}>
-                            <Text style={[globalTextStyles.caption, { color: index === 0 ? colors.primary.dark : colors.text.white, fontWeight: 'bold' }]}>{index + 1}</Text>
+                    .slice(0, 3)
+                    .map(([name, count], index, array) => {
+                      const maxCount = array[0][1];
+                      const percentage = (count / maxCount) * 100;
+
+                      return (
+                        <View key={name} style={{
+                          padding: spacing.md,
+                          borderBottomWidth: index < 2 ? 1 : 0,
+                          borderBottomColor: '#f0f0f0'
+                        }}>
+                          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                              <View style={{
+                                width: 28,
+                                height: 28,
+                                borderRadius: 14,
+                                backgroundColor: index === 0 ? colors.primary.green : (index === 1 ? colors.status.info : '#E0E0E0'),
+                                justifyContent: 'center',
+                                alignItems: 'center',
+                                marginRight: spacing.sm,
+                                elevation: 2
+                              }}>
+                                <Text style={[globalTextStyles.bodySmall, {
+                                  color: index === 0 || index === 1 ? colors.text.white : colors.text.dark,
+                                  fontWeight: 'bold',
+                                  fontSize: isTablet ? 14 : 12,
+                                  textAlign: 'center',
+                                  textAlignVertical: 'center',
+                                  includeFontPadding: false,
+                                  lineHeight: isTablet ? 18 : 16
+                                }]}>{index + 1}</Text>
+                              </View>
+                              <Text style={[globalTextStyles.bodyMedium, {
+                                flex: 1,
+                                color: colors.text.dark,
+                                fontWeight: '700',
+                                fontSize: isTablet ? 16 : 14
+                              }]}>
+                                {name}
+                              </Text>
+                            </View>
+                            <Text style={[globalTextStyles.bodySmall, {
+                              fontWeight: 'bold',
+                              color: colors.primary.dark,
+                              fontSize: isTablet ? 14 : 12
+                            }]}>{count} registros</Text>
                           </View>
-                          <Text style={[globalTextStyles.bodySmall, {
-                            flex: 1,
-                            color: colors.text.dark,
-                            fontWeight: '600',
-                            fontSize: 12
-                          }]}>
-                            {name}
-                          </Text>
+                          <View style={{ height: 6, backgroundColor: '#f0f0f0', borderRadius: 3, width: '100%', overflow: 'hidden' }}>
+                            <View style={{
+                              height: '100%',
+                              width: `${percentage}%`,
+                              backgroundColor: index === 0 ? colors.primary.green : (index === 1 ? colors.status.info : colors.primary.medium),
+                              borderRadius: 3
+                            }} />
+                          </View>
                         </View>
-                        <Text style={[globalTextStyles.caption, { fontWeight: 'bold', color: colors.text.medium }]}>{count} registros</Text>
-                      </View>
-                    ))}
+                      );
+                    })}
                 </View>
               </View>
             )}

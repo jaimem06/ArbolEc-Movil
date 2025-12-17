@@ -159,7 +159,6 @@ export default function MapComponent({
     [onTreePress, showTreeDetails]
   );
 
-  // ---- Carga de árboles (solo si loadTrees)
   useEffect(() => {
     if (!loadTrees) {
       setLoading(false);
@@ -167,7 +166,6 @@ export default function MapComponent({
     }
 
     if (data) {
-      // Si se pasan datos por props, usarlos directamente
       const validTrees = validateTrees(data);
       setTrees(validTrees);
       onTreeCountChange?.(validTrees.length);
@@ -178,7 +176,6 @@ export default function MapComponent({
     const loadData = async () => {
       try {
         setLoading(true);
-        // fetchTrees ahora maneja la lógica de Online/Offline/Cache internamente
         const fetchedTrees = await fetchTrees();
         const validTrees = validateTrees(fetchedTrees);
 
@@ -234,7 +231,6 @@ export default function MapComponent({
     [trees, loadTrees]
   );
 
-  // ---- Feature de userLocation (opcional: memo para estabilidad)
   const userLocationFeature = useMemo(
     () =>
       userLocation
@@ -249,21 +245,16 @@ export default function MapComponent({
         : null,
     [userLocation]
   );
-
-  // ---- Estilos memo
   const treePointStyle = useTreePointStyle();
   const userPointStyle = useUserLocationStyle();
 
   const is3DStyle = useMemo(() => {
     if (!mapStyle) return false;
-    // Check for specific 3D style URL or prefix
     return (
       mapStyle === 'mapbox://styles/j4ime06/cmhyammdp00gi01schuoo5t3f' ||
       mapStyle.includes('mapbox://styles/j4ime06/')
     );
   }, [mapStyle]);
-
-  // ---- Efecto para volar a la ubicación del usuario
   useEffect(() => {
     if (flyToLocation && userLocation && isMapReady && cameraRef.current) {
       cameraRef.current.setCamera({
@@ -279,7 +270,6 @@ export default function MapComponent({
     setIsMapReady(true);
   }, []);
 
-  // ---- Debug logs
   useEffect(() => {
     console.log('MapComponent State Update:', {
       treesCount: trees.length,
@@ -355,7 +345,7 @@ export default function MapComponent({
               animationDuration={2000}
             />
 
-            {loadTrees && is3DStyle ? (
+            {loadTrees && is3DStyle && (
               <MapboxGL.ShapeSource
                 id="trees-3d"
                 key="trees-3d"
@@ -372,7 +362,9 @@ export default function MapComponent({
                   }}
                 />
               </MapboxGL.ShapeSource>
-            ) : loadTrees ? (
+            )}
+
+            {loadTrees && (
               <MapboxGL.ShapeSource
                 id="trees-2d"
                 key="trees-2d"
@@ -385,7 +377,7 @@ export default function MapComponent({
                   style={treePointStyle}
                 />
               </MapboxGL.ShapeSource>
-            ) : null}
+            )}
 
             {userLocationFeature && (
               <MapboxGL.ShapeSource

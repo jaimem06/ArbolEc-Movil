@@ -214,6 +214,7 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
     gap: spacing.xs,
+    position: 'relative',
   },
 
   healthTagWarning: {
@@ -233,21 +234,18 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
     fontFamily: typography.fontFamily.primary,
   },
 
+  healthTagBadge: {
+    backgroundColor: colors.status.warning,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginLeft: spacing.xs,
+  },
+
   healthTagSuperscript: {
     color: 'white',
-    fontSize: typography.fontSize.sm,
     fontWeight: typography.fontWeight.bold,
     fontFamily: typography.fontFamily.primary,
-    position: 'absolute',
-    margin: spacing.xs,
-    top: -2,
-    right: -8,
-    backgroundColor: colors.status.warning,
-    borderRadius: 8,
-    minWidth: 16,
-    height: 16,
     textAlign: 'center',
-    lineHeight: 16,
   },
 
   // Footer

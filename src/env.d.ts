@@ -6,6 +6,7 @@ declare module '@env' {
   export const INITIAL_LAT: string;
   export const DATABASE_URL: string;
   export const DATABASE_NAME: string;
+  export const QR_URL_PREFIXES: string;
 }
 declare module '@navigation/*';
 declare module '@components/*';

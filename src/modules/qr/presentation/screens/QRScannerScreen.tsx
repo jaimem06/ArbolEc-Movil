@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, Button, Image, Animated, Easing, Dimensions } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useNavigation, useIsFocused } from '@react-navigation/native';
@@ -11,17 +11,14 @@ import { scale } from '@styles/utils';
 import { ErrorAlert } from '@components/Alerts';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
+type ErrorType = 'detail' | 'notFound' | 'process' | null;
 
 export default function QRScannerScreen() {
   const [permission, requestPermission] = useCameraPermissions();
-  const [scanned, setScanned] = React.useState(false);
+  const [scanned, setScanned] = useState(false);
+  const [errorType, setErrorType] = useState<ErrorType>(null);
   const navigation = useNavigation<NavigationProp>();
   const isFocused = useIsFocused();
-  
-  // Estados para alertas de error
-  const [errorDetailAlert, setErrorDetailAlert] = React.useState(false);
-  const [errorNotFoundAlert, setErrorNotFoundAlert] = React.useState(false);
-  const [errorProcessAlert, setErrorProcessAlert] = React.useState(false);
 
   const scanAnimation = useRef(new Animated.Value(0)).current;
   const animationRef = useRef<Animated.CompositeAnimation | null>(null);
@@ -37,35 +34,31 @@ export default function QRScannerScreen() {
   const marginTop = isTablet ? scale(70) : scale(0);
 
   useEffect(() => {
-    if (isFocused) {
-      setScanned(false);
-      animationRef.current = Animated.loop(
-        Animated.sequence([
-          Animated.timing(scanAnimation, {
-            toValue: 1,
-            duration: 2500,
-            easing: Easing.inOut(Easing.ease),
-            useNativeDriver: true,
-          }),
-          Animated.timing(scanAnimation, {
-            toValue: 0,
-            duration: 2500,
-            easing: Easing.inOut(Easing.ease),
-            useNativeDriver: true,
-          }),
-        ])
-      );
-      animationRef.current.start();
-    } else {
-      if (animationRef.current) {
-        animationRef.current.stop();
-      }
+    if (!isFocused) {
+      animationRef.current?.stop();
+      return;
     }
-    return () => {
-      if (animationRef.current) {
-        animationRef.current.stop();
-      }
-    };
+
+    setScanned(false);
+    animationRef.current = Animated.loop(
+      Animated.sequence([
+        Animated.timing(scanAnimation, {
+          toValue: 1,
+          duration: 2500,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+        Animated.timing(scanAnimation, {
+          toValue: 0,
+          duration: 2500,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+      ])
+    );
+    animationRef.current.start();
+
+    return () => animationRef.current?.stop();
   }, [isFocused, scanAnimation]);
 
   useEffect(() => {
@@ -75,27 +68,30 @@ export default function QRScannerScreen() {
   const handleBarCode = async ({ data }: { data: string }) => {
     if (scanned) return;
     setScanned(true);
-    
+
     try {
       // Procesar el código QR y buscar datos del árbol
       const treeData = await processQRCode(data);
-      
-      if (treeData && treeData.id) {
-        // Obtener información detallada del árbol
+
+      if (treeData?.id) {
         const detailedTreeInfo = await fetchTreeDetailById(treeData.id);
-        
+
         if (detailedTreeInfo) {
-          // Navegar a la pantalla de información del árbol
           navigation.navigate('QRInfo', { treeData: detailedTreeInfo });
         } else {
-          setErrorDetailAlert(true);
+          setErrorType('detail');
         }
       } else {
-        setErrorNotFoundAlert(true);
+        setErrorType('notFound');
       }
     } catch (error) {
-      setErrorProcessAlert(true);
+      setErrorType('process');
     }
+  };
+
+  const handleCloseError = () => {
+    setErrorType(null);
+    setScanned(false);
   };
 
   const scanLineTranslateY = scanAnimation.interpolate({
@@ -104,7 +100,11 @@ export default function QRScannerScreen() {
   });
 
   if (!permission) {
-    return <View style={styles.container}><Text style={styles.message}>Solicitando permiso de cámara...</Text></View>;
+    return (
+      <View style={styles.container}>
+        <Text style={styles.message}>Solicitando permiso de cámara...</Text>
+      </View>
+    );
   }
 
   if (!permission.granted) {
@@ -138,45 +138,34 @@ export default function QRScannerScreen() {
           <Animated.View style={[styles.scanLine, { transform: [{ translateY: scanLineTranslateY }] }]} />
         </View>
         <View style={[styles.instructionsContainer, { marginTop: instructionsMarginTop }]}>
-          <Text
-            style={[
-              styles.suggestion,
-              { fontSize: suggestionFontSize }
-            ]}
-          >
+          <Text style={[styles.suggestion, { fontSize: suggestionFontSize }]}>
             Coloca el QR dentro del recuadro
           </Text>
-          <Text
-            style={[
-              styles.suggestionSmall,
-              { fontSize: suggestionSmallFontSize, marginTop}
-            ]}
-          >
+          <Text style={[styles.suggestionSmall, { fontSize: suggestionSmallFontSize, marginTop }]}>
             El escaneo es automático
           </Text>
         </View>
       </View>
 
-      {/* Alertas de Error */}
       <ErrorAlert
-        visible={errorDetailAlert}
+        visible={errorType === 'detail'}
         title="Error"
         message="No se pudo obtener la información detallada del árbol"
-        onClose={() => { setErrorDetailAlert(false); setScanned(false); }}
+        onClose={handleCloseError}
       />
 
       <ErrorAlert
-        visible={errorNotFoundAlert}
+        visible={errorType === 'notFound'}
         title="Árbol no encontrado"
         message="Este código QR no corresponde a ningún árbol en los datos locales"
-        onClose={() => { setErrorNotFoundAlert(false); setScanned(false); }}
+        onClose={handleCloseError}
       />
 
       <ErrorAlert
-        visible={errorProcessAlert}
+        visible={errorType === 'process'}
         title="Error"
         message="Error al procesar el código QR"
-        onClose={() => { setErrorProcessAlert(false); setScanned(false); }}
+        onClose={handleCloseError}
       />
     </View>
   );

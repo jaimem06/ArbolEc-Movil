@@ -31,7 +31,7 @@ const mapStyles = [
     icon: 'map' as const
   },
   {
-    label: 'Tridimensional',
+    label: 'Mapa 3D',
     value: ('mapbox://styles/j4ime06/cmhyammdp00gi01schuoo5t3f' as StyleURL),
     icon: 'public' as const
   },

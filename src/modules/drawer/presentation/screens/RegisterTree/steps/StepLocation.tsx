@@ -77,7 +77,7 @@ export default function StepLocation({
             onPress={() => setMapVisible(true)}
             activeOpacity={0.9}
             style={{
-              height: 200,
+              height: isTablet ? 550 : 200,
               borderRadius: borderRadius.md,
               overflow: 'hidden',
               ...shadows.md,
