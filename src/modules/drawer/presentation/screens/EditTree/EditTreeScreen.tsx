@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { View, Text, ScrollView, ImageBackground, useWindowDimensions, ActivityIndicator, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, ScrollView, ImageBackground, useWindowDimensions, ActivityIndicator, TouchableOpacity } from 'react-native';
 import { RouteProp, useRoute } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import HeaderBar from '../RegisterTree/components/HeaderBar';
@@ -22,6 +22,7 @@ import { useScreenDimensions } from '../../hooks/useScreenDimensions';
 import { TreeDataItem } from '../TreeList/data/treeListService';
 import { getTreeById, transformServerToForm, TreeServerData, validateTreeCode } from '../TreeList/data/TreeApiService';
 import { hasInternetConnection } from '../../../../../utils/networkService';
+import { styles, emptyStateStyles, offlineStyles } from './EditTreeScreen.styles';
 
 const backgroundImage = require('@assets/backgrounds/screen_edit.png');
 
@@ -40,7 +41,7 @@ interface EditTreeScreenProps {
 export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeScreenProps) {
   const route = useRoute<RouteProp<EditTreeRouteParams, 'EditTree'>>();
   const { treeData, treeId } = route.params || {};
-  
+
   const { isTablet } = useScreenDimensions();
   const { height } = useWindowDimensions();
   const footerHeight = height < 700 ? 70 : 80;
@@ -54,7 +55,7 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
   // Convert TreeDataItem to initial form data
   const initialFormData = useMemo((): Partial<RegisterTreeForm> => {
     if (!treeData) return {};
-    
+
     return {
       familia: treeData.familyName || '',
       especie: treeData.specieName || '',
@@ -123,7 +124,7 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
         // Use code for validation, UUID for feature endpoint
         const treeCode = treeId || treeData?.code;
         const treeUuid = treeData?.id; // UUID from local database
-        
+
         if (!treeCode) {
           setLoadError('No se proporcionó ID del árbol');
           setIsLoading(false);
@@ -131,7 +132,7 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
         }
 
         const isOnline = await hasInternetConnection();
-        
+
         if (!isOnline) {
           // Show offline error - editing requires internet connection
           setLoadError('Sin conexión a internet. Se requiere conexión para editar árboles.');
@@ -141,7 +142,7 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
 
         // Validate tree
         const validation = await validateTreeCode(treeCode);
-        
+
         if (validation.valid === true && validation.enabled === false) {
           setLoadError('Este árbol está deshabilitado y no puede ser editado.');
           setIsLoading(false);
@@ -151,21 +152,21 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
         // Fetch tree data using UUID, fallback to code
         const idForFeature = treeUuid || treeCode;
         const result = await getTreeById(idForFeature);
-        
+
         if (result.success && result.data) {
           const serverData = result.data as TreeServerData;
           const formData = transformServerToForm(serverData);
-          
+
           // Merge data - only override if server has non-empty value
           const mergeWithPriority = (prev: any, serverForm: any): any => {
             const merged = { ...prev };
             for (const key of Object.keys(serverForm)) {
               const serverVal = serverForm[key];
               const prevVal = prev[key];
-              
+
               if (serverVal && typeof serverVal === 'object' && !Array.isArray(serverVal)) {
                 merged[key] = mergeWithPriority(prevVal || {}, serverVal);
-              } 
+              }
               else if (serverVal !== '' && serverVal !== null && serverVal !== undefined && serverVal !== 0) {
                 merged[key] = serverVal;
               }
@@ -175,11 +176,11 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
             }
             return merged;
           };
-          
+
           setForm(prev => mergeWithPriority(prev, formData));
           setOriginalVersion(serverData.version);
           setServerPhotos(serverData.fotos || []);
-          
+
           if (serverData.ubicacion?.latitud && serverData.ubicacion?.longitud) {
             setSelectedLocation([
               serverData.ubicacion.longitud,
@@ -229,9 +230,9 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
     return (
       <ImageBackground source={backgroundImage} style={globalComponentStyles.container} resizeMode="cover">
         <HeaderBar onMenu={onToggleDrawer} onBack={() => navigation.goBack()} title="Editar Árbol" />
-        <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
+        <View style={[styles.loadingContainer, isTablet && styles.loadingContainerTablet]}>
           <ActivityIndicator size="large" color={colors.primary.green} />
-          <Text style={{ color: colors.text.primary, marginTop: spacing.md }}>
+          <Text style={[styles.loadingText, isTablet && styles.loadingTextTablet]}>
             Cargando datos del árbol...
           </Text>
         </View>
@@ -241,36 +242,107 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
 
   if (loadError) {
     const isOfflineError = loadError.includes('Sin conexión');
-    const iconName = isOfflineError ? 'wifi-off' : 'alert-circle-outline';
-    const title = isOfflineError ? 'Sin conexión' : 'Error al cargar';
-    
+
+    if (isOfflineError) {
+      return (
+        <ImageBackground source={backgroundImage} style={globalComponentStyles.container} resizeMode="cover">
+          <HeaderBar onMenu={onToggleDrawer} onBack={() => navigation.goBack()} title="Editar Árbol" />
+          <View style={[offlineStyles.container, isTablet && offlineStyles.containerTablet]}>
+            <View style={[offlineStyles.card, isTablet && offlineStyles.cardTablet]}>
+              <View style={[offlineStyles.iconContainer, isTablet && offlineStyles.iconContainerTablet]}>
+                <MaterialCommunityIcons name="wifi-off" size={isTablet ? 64 : 48} color={colors.status.warning} />
+              </View>
+              <Text style={[offlineStyles.title, isTablet && offlineStyles.titleTablet]}>Sin conexión</Text>
+              <Text style={[offlineStyles.message, isTablet && offlineStyles.messageTablet]}>{loadError}</Text>
+              <Text style={[offlineStyles.hint, isTablet && offlineStyles.hintTablet]}>
+                Conéctate a internet e intenta de nuevo.
+              </Text>
+              <TouchableOpacity
+                style={[offlineStyles.button, isTablet && offlineStyles.buttonTablet]}
+                onPress={() => navigation.navigate('TreeList')}
+                activeOpacity={0.8}
+              >
+                <MaterialCommunityIcons name="format-list-bulleted" size={isTablet ? 24 : 20} color={colors.primary.dark} />
+                <Text style={[offlineStyles.buttonText, isTablet && offlineStyles.buttonTextTablet]}>Ir a Lista de Árboles</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </ImageBackground>
+      );
+    }
+
+    // Friendly empty state for no tree selected
     return (
       <ImageBackground source={backgroundImage} style={globalComponentStyles.container} resizeMode="cover">
         <HeaderBar onMenu={onToggleDrawer} onBack={() => navigation.goBack()} title="Editar Árbol" />
-        <View style={emptyStateStyles.container}>
-          <View style={emptyStateStyles.card}>
-            <View style={emptyStateStyles.iconContainer}>
-              <MaterialCommunityIcons name={iconName} size={64} color={isOfflineError ? colors.status.warning : colors.status.error} />
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={[
+            emptyStateStyles.container,
+            isTablet && emptyStateStyles.containerTablet
+          ]}
+        >
+          <View style={[emptyStateStyles.card, isTablet && emptyStateStyles.cardTablet]}>
+            <View style={[emptyStateStyles.iconContainer, isTablet && emptyStateStyles.iconContainerTablet]}>
+              <View style={[emptyStateStyles.iconInnerCircle, isTablet && emptyStateStyles.iconInnerCircleTablet]}>
+                <MaterialCommunityIcons name="tree-outline" size={isTablet ? 64 : 48} color={colors.primary.medium} />
+              </View>
             </View>
-            <Text style={emptyStateStyles.title}>{title}</Text>
-            <Text style={emptyStateStyles.message}>
-              {loadError}
+
+            <Text style={[emptyStateStyles.title, isTablet && emptyStateStyles.titleTablet]}>Selecciona un Árbol</Text>
+            <Text style={[emptyStateStyles.subtitle, isTablet && emptyStateStyles.subtitleTablet]}>Para comenzar a editar</Text>
+
+            <Text style={[emptyStateStyles.message, isTablet && emptyStateStyles.messageTablet]}>
+              Para editar la información de un árbol, primero debes seleccionarlo desde la lista de árboles registrados.
             </Text>
-            <Text style={emptyStateStyles.hint}>
-              {isOfflineError 
-                ? 'Conéctate a internet e intenta de nuevo.'
-                : 'Para editar un árbol, selecciónalo desde la lista de árboles registrados.'}
-            </Text>
+
+            <View style={[emptyStateStyles.stepsContainer, isTablet && emptyStateStyles.stepsContainerTablet]}>
+              <Text style={[emptyStateStyles.stepsTitle, isTablet && emptyStateStyles.stepsTitleTablet]}>¿Cómo editar un árbol?</Text>
+
+              <View style={[emptyStateStyles.stepItem, isTablet && emptyStateStyles.stepItemTablet]}>
+                <View style={[emptyStateStyles.stepNumber, isTablet && emptyStateStyles.stepNumberTablet]}>
+                  <Text style={[emptyStateStyles.stepNumberText, isTablet && emptyStateStyles.stepNumberTextTablet]}>1</Text>
+                </View>
+                <Text style={[emptyStateStyles.stepText, isTablet && emptyStateStyles.stepTextTablet]}>Ve a la lista de árboles</Text>
+              </View>
+
+              <View style={[emptyStateStyles.stepItem, isTablet && emptyStateStyles.stepItemTablet]}>
+                <View style={[emptyStateStyles.stepNumber, isTablet && emptyStateStyles.stepNumberTablet]}>
+                  <Text style={[emptyStateStyles.stepNumberText, isTablet && emptyStateStyles.stepNumberTextTablet]}>2</Text>
+                </View>
+                <Text style={[emptyStateStyles.stepText, isTablet && emptyStateStyles.stepTextTablet]}>Busca el árbol que deseas modificar</Text>
+              </View>
+
+              <View style={[emptyStateStyles.stepItem, isTablet && emptyStateStyles.stepItemTablet]}>
+                <View style={[emptyStateStyles.stepNumber, isTablet && emptyStateStyles.stepNumberTablet]}>
+                  <Text style={[emptyStateStyles.stepNumberText, isTablet && emptyStateStyles.stepNumberTextTablet]}>3</Text>
+                </View>
+                <Text style={[emptyStateStyles.stepText, isTablet && emptyStateStyles.stepTextTablet]}>Toca sobre él para seleccionarlo</Text>
+              </View>
+
+              <View style={[emptyStateStyles.stepItem, isTablet && emptyStateStyles.stepItemTablet]}>
+                <View style={[emptyStateStyles.stepNumber, isTablet && emptyStateStyles.stepNumberTablet]}>
+                  <Text style={[emptyStateStyles.stepNumberText, isTablet && emptyStateStyles.stepNumberTextTablet]}>4</Text>
+                </View>
+                <Text style={[emptyStateStyles.stepText, isTablet && emptyStateStyles.stepTextTablet]}>Presiona el botón "Editar"</Text>
+              </View>
+            </View>
+
             <TouchableOpacity
-              style={emptyStateStyles.button}
+              style={[emptyStateStyles.button, isTablet && emptyStateStyles.buttonTablet]}
               onPress={() => navigation.navigate('TreeList')}
               activeOpacity={0.8}
             >
-              <MaterialCommunityIcons name="format-list-bulleted" size={20} color={colors.primary.dark} />
-              <Text style={emptyStateStyles.buttonText}>Ir a Lista de Árboles</Text>
+              <MaterialCommunityIcons name="format-list-bulleted" size={isTablet ? 26 : 22} color={colors.primary.dark} />
+              <Text style={[emptyStateStyles.buttonText, isTablet && emptyStateStyles.buttonTextTablet]}>Ir a Lista de Árboles</Text>
             </TouchableOpacity>
+
+            <View style={[emptyStateStyles.tipContainer, isTablet && emptyStateStyles.tipContainerTablet]}>
+              <MaterialCommunityIcons name="lightbulb-outline" size={isTablet ? 30 : 16} color={colors.primary.green} />
+              <Text style={[emptyStateStyles.tipText, isTablet && emptyStateStyles.tipTextTablet]}>Tip: Usa el buscador para encontrar árboles rápidamente</Text>
+            </View>
           </View>
-        </View>
+        </ScrollView>
       </ImageBackground>
     );
   }
@@ -278,21 +350,23 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
   return (
     <ImageBackground source={backgroundImage} style={globalComponentStyles.container} resizeMode="cover">
       <HeaderBar onMenu={onToggleDrawer} onBack={() => navigation.goBack()} title="Editar Árbol" />
-      <Stepper step={step} total={totalSteps} />
+      <View style={isTablet ? { maxWidth: 900, alignSelf: 'center', width: '100%' } : undefined}>
+        <Stepper step={step} total={totalSteps} />
+      </View>
 
       <ScrollView
         style={{
           flex: 1,
           width: '100%',
-          maxWidth: isTablet ? '90%' : 800,
+          maxWidth: isTablet ? 900 : 800,
           alignSelf: 'center',
           marginTop: isTablet ? spacing.lg : 0,
           marginBottom: isTablet ? footerHeight + spacing.lg : footerHeight,
         }}
-        contentContainerStyle={{ 
-          paddingHorizontal: spacing.lg, 
-          paddingVertical: spacing.lg, 
-          paddingBottom: spacing.lg 
+        contentContainerStyle={{
+          paddingHorizontal: isTablet ? spacing.xl : spacing.lg,
+          paddingVertical: isTablet ? spacing.xl : spacing.lg,
+          paddingBottom: isTablet ? spacing.xl : spacing.lg
         }}
       >
         {step === 0 && (
@@ -313,10 +387,10 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
           />
         )}
         {step === 1 && (
-          <StepGeneral 
-            form={{ ...form, photoUris: allPhotos }} 
-            setPicker={setPicker} 
-            setF={setF} 
+          <StepGeneral
+            form={{ ...form, photoUris: allPhotos }}
+            setPicker={setPicker}
+            setF={setF}
             onTakePhoto={handleTakePhoto}
             onPickImage={handlePickImage}
             onDeletePhoto={handleDeletePhotoWithServer}
@@ -337,15 +411,17 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
       </ScrollView>
 
       {/* Footer with actions */}
-      <FooterActionsEdit
-        step={step}
-        totalSteps={totalSteps}
-        onPrevious={prev}
-        onNext={next}
-        onSaveDraft={handleSaveDraft}
-        onSubmit={handleSubmit}
-        isSubmitting={isSubmitting}
-      />
+      <View style={isTablet ? { maxWidth: 900, alignSelf: 'center', width: '100%' } : undefined}>
+        <FooterActionsEdit
+          step={step}
+          totalSteps={totalSteps}
+          onPrevious={prev}
+          onNext={next}
+          onSaveDraft={handleSaveDraft}
+          onSubmit={handleSubmit}
+          isSubmitting={isSubmitting}
+        />
+      </View>
 
       {/* Modals */}
       <SelectModal picker={picker} setPicker={setPicker} setForm={setForm} form={form} />
@@ -376,77 +452,3 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
     </ImageBackground>
   );
 }
-
-const emptyStateStyles = StyleSheet.create({
-  container: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: spacing.xl,
-  },
-  card: {
-    backgroundColor: 'rgba(38, 61, 81, 0.95)',
-    borderRadius: 20,
-    padding: spacing.xl,
-    alignItems: 'center',
-    maxWidth: 340,
-    width: '100%',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 8,
-    borderWidth: 1,
-    borderColor: 'rgba(160, 230, 126, 0.2)',
-  },
-  iconContainer: {
-    width: 100,
-    height: 100,
-    borderRadius: 50,
-    backgroundColor: 'rgba(160, 230, 126, 0.15)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: spacing.lg,
-  },
-  title: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: colors.text.primary,
-    marginBottom: spacing.sm,
-    textAlign: 'center',
-  },
-  message: {
-    fontSize: 14,
-    color: colors.status.warning,
-    textAlign: 'center',
-    marginBottom: spacing.md,
-    fontWeight: '500',
-  },
-  hint: {
-    fontSize: 13,
-    color: colors.text.secondary,
-    textAlign: 'center',
-    marginBottom: spacing.xl,
-    lineHeight: 20,
-  },
-  button: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.primary.green,
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.xl,
-    borderRadius: 12,
-    gap: spacing.sm,
-    shadowColor: colors.primary.green,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.3,
-    shadowRadius: 4,
-    elevation: 4,
-  },
-  buttonText: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: colors.primary.dark,
-  },
-});
