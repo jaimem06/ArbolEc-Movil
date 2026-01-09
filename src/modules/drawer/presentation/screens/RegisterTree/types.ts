@@ -40,4 +40,5 @@ export type PickerState = {
   displayName?: string;
   options?: { label: string; value: any }[]; 
   relatedFields?: string[]; // Campos que deben resetearse cuando este campo cambia
+  multiSelect?: boolean; // Permite selección múltiple (valores separados por coma)
 };

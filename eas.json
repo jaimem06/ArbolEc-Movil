@@ -9,21 +9,42 @@
       "distribution": "internal",
       "channel": "development",
       "env": {
-        "DATABASE_NAME": "arbolec.db"
+        "BASE_URL": "https://arbolec.unl.edu.ec/app2",
+        "BASE_URL_WEB": "https://arbolec.unl.edu.ec",
+        "RNMAPBOX_MAPS_DOWNLOAD_TOKEN": "sk.eyJ1IjoiajRpbWUwNiIsImEiOiJjbWh5Ym43OXkwYW5wMmtwdm93M2xkZGxkIn0.HWaNaIA2aiqCvhFrTc3CGQ",
+        "INITIAL_LNG": "-79.19965025504222",
+        "INITIAL_LAT": "-3.9937270031046435",
+        "DATABASE_URL": "./src/db/arbolec.db",
+        "DATABASE_NAME": "arbolec.db",
+        "QR_URL_PREFIXES": "tree,loja,cuenca"
       }
     },
     "preview": {
       "distribution": "internal",
       "channel": "preview",
       "env": {
-        "DATABASE_NAME": "arbolec.db"
+        "BASE_URL": "https://arbolec.unl.edu.ec/app2",
+        "BASE_URL_WEB": "https://arbolec.unl.edu.ec",
+        "RNMAPBOX_MAPS_DOWNLOAD_TOKEN": "sk.eyJ1IjoiajRpbWUwNiIsImEiOiJjbWh5Ym43OXkwYW5wMmtwdm93M2xkZGxkIn0.HWaNaIA2aiqCvhFrTc3CGQ",
+        "INITIAL_LNG": "-79.19965025504222",
+        "INITIAL_LAT": "-3.9937270031046435",
+        "DATABASE_URL": "./src/db/arbolec.db",
+        "DATABASE_NAME": "arbolec.db",
+        "QR_URL_PREFIXES": "tree,loja,cuenca"
       }
     },
     "production": {
       "autoIncrement": true,
       "channel": "production",
       "env": {
-        "DATABASE_NAME": "arbolec.db"
+        "BASE_URL": "https://arbolec.unl.edu.ec/app2",
+        "BASE_URL_WEB": "https://arbolec.unl.edu.ec",
+        "RNMAPBOX_MAPS_DOWNLOAD_TOKEN": "sk.eyJ1IjoiajRpbWUwNiIsImEiOiJjbWh5Ym43OXkwYW5wMmtwdm93M2xkZGxkIn0.HWaNaIA2aiqCvhFrTc3CGQ",
+        "INITIAL_LNG": "-79.19965025504222",
+        "INITIAL_LAT": "-3.9937270031046435",
+        "DATABASE_URL": "./src/db/arbolec.db",
+        "DATABASE_NAME": "arbolec.db",
+        "QR_URL_PREFIXES": "tree,loja,cuenca"
       }
     }
   },

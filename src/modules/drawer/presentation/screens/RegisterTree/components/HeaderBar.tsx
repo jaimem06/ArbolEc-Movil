@@ -1,24 +1,27 @@
 import React from 'react';
-import { View, Text, TouchableOpacity } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { TouchableOpacity } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
-import { colors, spacing, globalTextStyles, borderRadius } from '@styles/theme';
+import { colors } from '@styles/theme';
+import ScreenHeader from '@components/ScreenHeader';
 
-export default function HeaderBar({ onMenu, onBack, title }: any) {
+interface HeaderBarProps {
+  onMenu: () => void;
+  onBack: () => void;
+  title: string;
+  icon?: string;
+}
+
+export default function HeaderBar({ onMenu, onBack, title, icon = 'nature' }: HeaderBarProps) {
   return (
-    <SafeAreaView edges={['top']} style={{ backgroundColor: colors.primary.dark }}>
-      <View style={{ flexDirection:'row', alignItems:'center', justifyContent:'space-between', paddingHorizontal:spacing.lg, paddingVertical:spacing.md }}>
-        <TouchableOpacity onPress={onMenu} style={{ padding:spacing.sm, borderRadius:borderRadius.sm, backgroundColor:colors.primary.medium }}>
-          <MaterialIcons name="menu" size={22} color={colors.text.primary} />
-        </TouchableOpacity>
-        <View style={{ flexDirection:'row', alignItems:'center' }}>
-          <MaterialIcons name="nature" size={18} color={colors.primary.green} />
-          <Text style={[globalTextStyles.heading3, { marginLeft: spacing.sm }]}>{title}</Text>
-        </View>
+    <ScreenHeader
+      title={title}
+      onToggleDrawer={onMenu}
+      icon={icon}
+      rightAction={
         <TouchableOpacity onPress={onBack}>
           <MaterialIcons name="arrow-back" size={22} color={colors.text.primary} />
         </TouchableOpacity>
-      </View>
-    </SafeAreaView>
+      }
+    />
   );
 }

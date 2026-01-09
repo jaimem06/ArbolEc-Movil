@@ -296,13 +296,14 @@ export default function StepPhytosanitary({ form, setF, setPicker }: any) {
           <Col>
             <Label text="Presencia de enfermedades" />
             <Select
-              value={form.tipoEnfermedad}
+              value={form.enfermedades}
               placeholder="Seleccionar tipo"
               onPress={() => setPicker({
                 open: true,
-                field: 'tipoEnfermedad',
-                displayName: 'Tipo de Enfermedad',
-                options: createOptionsWithAdd(getSimpleOptions(2))
+                field: 'enfermedades',
+                displayName: 'Presencia de Enfermedades',
+                options: createOptionsWithAdd(getSimpleOptions(2)),
+                multiSelect: true
               })}
             />
           </Col>
@@ -315,7 +316,8 @@ export default function StepPhytosanitary({ form, setF, setPicker }: any) {
                 open: true,
                 field: 'ubicEnfermedades',
                 displayName: 'Ubicación de Enfermedades',
-                options: createOptionsWithAdd(getSimpleOptions(3))
+                options: createOptionsWithAdd(getSimpleOptions(3)),
+                multiSelect: true
               })}
             />
           </Col>
@@ -333,8 +335,9 @@ export default function StepPhytosanitary({ form, setF, setPicker }: any) {
               onPress={() => setPicker({
                 open: true,
                 field: 'plagas',
-                displayName: 'Tipo de Plaga',
-                options: createOptionsWithAdd(getSimpleOptions(4))
+                displayName: 'Presencia de Plagas',
+                options: createOptionsWithAdd(getSimpleOptions(4)),
+                multiSelect: true
               })}
             />
           </Col>
@@ -347,7 +350,8 @@ export default function StepPhytosanitary({ form, setF, setPicker }: any) {
                 open: true,
                 field: 'ubicPlagas',
                 displayName: 'Ubicación de Plagas',
-                options: createOptionsWithAdd(getSimpleOptions(5))
+                options: createOptionsWithAdd(getSimpleOptions(5)),
+                multiSelect: true
               })}
             />
           </Col>

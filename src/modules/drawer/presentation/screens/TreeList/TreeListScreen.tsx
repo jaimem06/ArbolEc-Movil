@@ -7,13 +7,16 @@ import {
   ActivityIndicator,
   StyleSheet,
   RefreshControl,
+  ImageBackground,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors, spacing, globalTextStyles, globalComponentStyles } from '@styles/theme';
-import { fetchTreeData, TreeDataItem, TreeFilters } from '../../data/treeListService';
-import TreeCard from '../components/TreeCard';
-import FilterModal from '../components/FilterModal';
+import { fetchTreeData, TreeDataItem, TreeFilters } from './data/treeListService';
+import TreeCard from './components/TreeCard';
+import FilterModal from './components/FilterModal';
+import ScreenHeader from '@components/ScreenHeader';
+
+const backgroundImage = require('@assets/backgrounds/screen_list.png');
 
 interface TreeListScreenProps {
   navigation: any;
@@ -30,8 +33,6 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
   const [hasMore, setHasMore] = useState(true);
   const [filters, setFilters] = useState<TreeFilters>({});
   const [filterModalVisible, setFilterModalVisible] = useState(false);
-  const [totalTrees, setTotalTrees] = useState<number | null>(null);
-
   const ITEMS_PER_PAGE = 20;
 
   // Load initial data
@@ -55,10 +56,6 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
       // Check if there are more items to load
       setHasMore(response.resultALL.length === ITEMS_PER_PAGE);
       
-      // Set total if available
-      if (response.total !== undefined) {
-        setTotalTrees(response.total);
-      }
     } catch (err: any) {
       setError(err.message || 'Error al cargar los árboles');
       if (pageNum === 1) {
@@ -113,55 +110,50 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
 
   const hasActiveFilters = Object.keys(filters).length > 0;
 
+  // Handle edit tree navigation
+  const handleEditTree = useCallback((item: TreeDataItem) => {
+    navigation.navigate('EditTree', { treeData: item, treeId: item.code });
+  }, [navigation]);
+
   // Render header
   const renderHeader = () => (
-    <View style={styles.headerContainer}>
-      <SafeAreaView edges={['top']} style={styles.safeArea}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={onToggleDrawer} style={styles.menuButton}>
-            <MaterialIcons name="menu" size={24} color={colors.text.primary} />
-          </TouchableOpacity>
-
-          <View style={styles.headerCenter}>
-            <Text style={styles.headerTitle}>Árboles</Text>
-            {totalTrees !== null && (
-              <Text style={styles.headerSubtitle}>{totalTrees} registros</Text>
-            )}
+    <ScreenHeader
+      title="Árboles"
+      onToggleDrawer={onToggleDrawer}
+      icon="park"
+      rightAction={
+        <TouchableOpacity
+          onPress={() => setFilterModalVisible(true)}
+          style={styles.filterButton}
+        >
+          <MaterialIcons
+            name="filter-list"
+            size={24}
+            color={hasActiveFilters ? colors.primary.green : colors.text.primary}
+          />
+          {hasActiveFilters && <View style={styles.filterBadge} />}
+        </TouchableOpacity>
+      }
+    >
+      {hasActiveFilters && (
+        <View style={styles.activeFiltersContainer}>
+          <View style={styles.activeFiltersContent}>
+            <MaterialIcons name="info" size={16} color={colors.primary.green} />
+            <Text style={styles.activeFiltersText}>
+              Filtros activos ({Object.keys(filters).length})
+            </Text>
           </View>
-
-          <TouchableOpacity
-            onPress={() => setFilterModalVisible(true)}
-            style={styles.filterButton}
-          >
-            <MaterialIcons
-              name="filter-list"
-              size={24}
-              color={hasActiveFilters ? colors.primary.green : colors.text.primary}
-            />
-            {hasActiveFilters && <View style={styles.filterBadge} />}
+          <TouchableOpacity onPress={handleClearFilters}>
+            <Text style={styles.clearFiltersText}>Limpiar</Text>
           </TouchableOpacity>
         </View>
-
-        {hasActiveFilters && (
-          <View style={styles.activeFiltersContainer}>
-            <View style={styles.activeFiltersContent}>
-              <MaterialIcons name="info" size={16} color={colors.primary.green} />
-              <Text style={styles.activeFiltersText}>
-                Filtros activos ({Object.keys(filters).length})
-              </Text>
-            </View>
-            <TouchableOpacity onPress={handleClearFilters}>
-              <Text style={styles.clearFiltersText}>Limpiar</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-      </SafeAreaView>
-    </View>
+      )}
+    </ScreenHeader>
   );
 
   // Render item
   const renderItem = ({ item }: { item: TreeDataItem }) => (
-    <TreeCard item={item} />
+    <TreeCard item={item} onEdit={handleEditTree} />
   );
 
   // Render footer (loading more indicator)
@@ -207,59 +199,64 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
   };
 
   return (
-    <View style={globalComponentStyles.container}>
-      {renderHeader()}
+    <ImageBackground source={backgroundImage} style={styles.backgroundImage} resizeMode="cover">
+      <View style={[globalComponentStyles.container, { backgroundColor: 'transparent' }]}>
+        {renderHeader()}
 
-      {error && (
-        <View style={styles.errorContainer}>
-          <MaterialIcons name="error-outline" size={24} color="#E74C3C" />
-          <Text style={styles.errorText}>{error}</Text>
-          <TouchableOpacity
-            style={styles.retryButton}
-            onPress={() => loadTrees(1, filters)}
-          >
-            <Text style={styles.retryButtonText}>Reintentar</Text>
-          </TouchableOpacity>
-        </View>
-      )}
+        {error && (
+          <View style={styles.errorContainer}>
+            <MaterialIcons name="error-outline" size={24} color="#E74C3C" />
+            <Text style={styles.errorText}>{error}</Text>
+            <TouchableOpacity
+              style={styles.retryButton}
+              onPress={() => loadTrees(1, filters)}
+            >
+              <Text style={styles.retryButtonText}>Reintentar</Text>
+            </TouchableOpacity>
+          </View>
+        )}
 
-      {loading && page === 1 ? (
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color={colors.primary.green} />
-          <Text style={styles.loadingText}>Cargando árboles...</Text>
-        </View>
-      ) : (
-        <FlatList
-          data={trees}
-          renderItem={renderItem}
-          keyExtractor={(item, index) => `${item.code}-${index}`}
-          contentContainerStyle={styles.listContent}
-          onEndReached={handleLoadMore}
-          onEndReachedThreshold={0.5}
-          ListFooterComponent={renderFooter}
-          ListEmptyComponent={renderEmpty}
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={onRefresh}
-              colors={[colors.primary.green]}
-              tintColor={colors.primary.green}
-            />
-          }
+        {loading && page === 1 ? (
+          <View style={styles.loadingContainer}>
+            <ActivityIndicator size="large" color={colors.primary.green} />
+            <Text style={styles.loadingText}>Cargando árboles...</Text>
+          </View>
+        ) : (
+          <FlatList
+            data={trees}
+            renderItem={renderItem}
+            keyExtractor={(item, index) => `${item.code}-${index}`}
+            contentContainerStyle={styles.listContent}
+            onEndReached={handleLoadMore}
+            onEndReachedThreshold={0.5}
+            ListFooterComponent={renderFooter}
+            ListEmptyComponent={renderEmpty}
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={onRefresh}
+                colors={[colors.primary.green]}
+                tintColor={colors.primary.green}
+              />
+            }
+          />
+        )}
+
+        <FilterModal
+          visible={filterModalVisible}
+          onClose={() => setFilterModalVisible(false)}
+          onApply={handleApplyFilters}
+          initialFilters={filters}
         />
-      )}
-
-      <FilterModal
-        visible={filterModalVisible}
-        onClose={() => setFilterModalVisible(false)}
-        onApply={handleApplyFilters}
-        initialFilters={filters}
-      />
-    </View>
+      </View>
+    </ImageBackground>
   );
 }
 
 const styles = StyleSheet.create({
+  backgroundImage: {
+    flex: 1,
+  },
   headerContainer: {
     backgroundColor: colors.primary.dark,
   },
@@ -271,7 +268,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
+    paddingVertical: spacing.sm,
   },
   menuButton: {
     padding: spacing.xs,
@@ -279,11 +276,6 @@ const styles = StyleSheet.create({
   headerCenter: {
     flex: 1,
     alignItems: 'center',
-  },
-  headerTitle: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: colors.text.primary,
   },
   headerSubtitle: {
     fontSize: 12,

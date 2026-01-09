@@ -1,0 +1,353 @@
+import { useState, useCallback } from 'react';
+import { Alert } from 'react-native';
+import * as Location from 'expo-location';
+import * as ImagePicker from 'expo-image-picker';
+import { RegisterTreeForm, PickerState } from '../screens/RegisterTree/types';
+import { useNestedSetter } from '../screens/RegisterTree/useNestedSetter';
+import { saveLocalTree } from '../screens/RegisterTree/data/localTreeService';
+import { registerTree, updateTree, checkForConflicts, TreeServerData, ConflictData } from '../screens/TreeList/data/TreeApiService';
+import { hasInternetConnection } from '../../../../utils/networkService';
+
+export interface UseTreeFormOptions {
+  initialData?: Partial<RegisterTreeForm>;
+  isEditMode?: boolean;
+  treeId?: string;
+  originalVersion?: number;
+  onSuccess?: () => void;
+}
+
+export interface UseTreeFormReturn {
+  form: RegisterTreeForm;
+  setForm: React.Dispatch<React.SetStateAction<RegisterTreeForm>>;
+  setF: (field: string, value: any) => void;
+  step: number;
+  setStep: React.Dispatch<React.SetStateAction<number>>;
+  totalSteps: number;
+  picker: PickerState;
+  setPicker: React.Dispatch<React.SetStateAction<PickerState>>;
+  mapVisible: boolean;
+  setMapVisible: React.Dispatch<React.SetStateAction<boolean>>;
+  selectedLocation: [number, number] | null;
+  setSelectedLocation: React.Dispatch<React.SetStateAction<[number, number] | null>>;
+  cameraErrorAlert: boolean;
+  setCameraErrorAlert: React.Dispatch<React.SetStateAction<boolean>>;
+  isSubmitting: boolean;
+  conflictData: ConflictData | null;
+  setConflictData: React.Dispatch<React.SetStateAction<ConflictData | null>>;
+  showConflictModal: boolean;
+  setShowConflictModal: React.Dispatch<React.SetStateAction<boolean>>;
+  next: () => void;
+  prev: () => void;
+  confirmMapLocation: (center?: [number, number]) => void;
+  getCurrentLocation: () => Promise<void>;
+  handleTakePhoto: () => Promise<void>;
+  handlePickImage: () => Promise<void>;
+  handleDeletePhoto: (uri: string) => void;
+  handleSaveDraft: () => Promise<void>;
+  handleSubmit: () => Promise<void>;
+  handleResolveConflict: (useLocal: boolean) => void;
+}
+
+const defaultForm: RegisterTreeForm = {
+  familia: '', especie: '', nombreComun: '', parroquia: '', tipoSitio: '', sitio: '', seccion: '', acronimo: '',
+  estadoActual: 'Vivo', estadoRegistro: 'No verificado', colector: '', comentario: '',
+  photoUris: [],
+  familiaId: undefined, especieId: undefined, nombreComunId: undefined, parroquiaId: undefined,
+  altitud: '', lat: '', lng: '', circunferencia: '', diametro: '', alturaTotal: '',
+  alturaComercial: '', copaNS: '', copaEO: '', follaje: '', madurez: '', floracion: '', fructificacion: '',
+  rectitud: '', espacioCrec: '',
+  fitosanitario: { raiz: '', fuste: '', corteza: '', ramas: '', hojas: '', cima: '', copa: '' },
+  tipoEnfermedad: '', enfermedades: '', ubicEnfermedades: '', plagas: '', ubicPlagas: '', problemasFisicos: '',
+  riesgos: { caida: '', construcciones: '', circulacion: '', redesAereas: '', danoRaices: '', otros: '' },
+  acciones: '',
+};
+
+export function useTreeForm(options: UseTreeFormOptions = {}): UseTreeFormReturn {
+  const { initialData, isEditMode = false, treeId, originalVersion, onSuccess } = options;
+  const totalSteps = 6;
+
+  // Merge initial data with defaults
+  const mergedInitialData: RegisterTreeForm = {
+    ...defaultForm,
+    ...initialData,
+    fitosanitario: { ...defaultForm.fitosanitario, ...initialData?.fitosanitario },
+    riesgos: { ...defaultForm.riesgos, ...initialData?.riesgos },
+  };
+
+  const [form, setForm] = useState<RegisterTreeForm>(mergedInitialData);
+  const [step, setStep] = useState(0);
+  const setF = useNestedSetter(setForm);
+
+  // Modal states
+  const [picker, setPicker] = useState<PickerState>({ open: false });
+  const [mapVisible, setMapVisible] = useState(false);
+  const [cameraErrorAlert, setCameraErrorAlert] = useState(false);
+
+  // Location state
+  const [selectedLocation, setSelectedLocation] = useState<[number, number] | null>(() => {
+    if (initialData?.lat && initialData?.lng) {
+      const lat = parseFloat(initialData.lat);
+      const lng = parseFloat(initialData.lng);
+      if (!isNaN(lat) && !isNaN(lng)) {
+        return [lng, lat];
+      }
+    }
+    return null;
+  });
+
+  // Submission states
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [conflictData, setConflictData] = useState<ConflictData | null>(null);
+  const [showConflictModal, setShowConflictModal] = useState(false);
+
+  // Navigation
+  const next = useCallback(() => setStep(s => Math.min(s + 1, totalSteps - 1)), []);
+  const prev = useCallback(() => setStep(s => Math.max(s - 1, 0)), []);
+
+  // Map location
+  const confirmMapLocation = useCallback((center?: [number, number]): void => {
+    if (center) {
+      setF('lat', String(center[1]).substring(0, 12));
+      setF('lng', String(center[0]).substring(0, 12));
+      setSelectedLocation(center);
+    }
+    setMapVisible(false);
+  }, [setF]);
+
+  const getCurrentLocation = useCallback(async () => {
+    const { status } = await Location.requestForegroundPermissionsAsync();
+    if (status !== 'granted') {
+      Alert.alert('Permiso Denegado', 'Se necesita permiso de ubicación');
+      return;
+    }
+    const { coords } = await Location.getCurrentPositionAsync({});
+    const limitedLat = String(coords.latitude).substring(0, 15);
+    const limitedLng = String(coords.longitude).substring(0, 15);
+    setF('lat', limitedLat);
+    setF('lng', limitedLng);
+    setSelectedLocation([parseFloat(limitedLng), parseFloat(limitedLat)]);
+  }, [setF]);
+
+  // Photo handling
+  const handleTakePhoto = useCallback(async () => {
+    if (!ImagePicker.launchCameraAsync) {
+      setCameraErrorAlert(true);
+      return;
+    }
+    const { status } = await ImagePicker.requestCameraPermissionsAsync();
+    if (status !== 'granted') {
+      Alert.alert('Permiso Denegado', 'Se necesita permiso para acceder a la cámara.');
+      return;
+    }
+    const result = await ImagePicker.launchCameraAsync({
+      allowsEditing: true,
+      aspect: [3, 4],
+      quality: 0.5,
+    });
+    if (!result.canceled && result.assets && result.assets.length > 0) {
+      setForm(prev => ({ ...prev, photoUris: [...(prev.photoUris || []), result.assets[0].uri] }));
+    }
+  }, []);
+
+  const handlePickImage = useCallback(async () => {
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== 'granted') {
+      Alert.alert('Permiso Denegado', 'Se necesita permiso para acceder a la galería.');
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      allowsEditing: true,
+      aspect: [3, 4],
+      quality: 0.5,
+      allowsMultipleSelection: true,
+      selectionLimit: 5,
+    });
+    if (!result.canceled && result.assets && result.assets.length > 0) {
+      const newUris = result.assets.map(asset => asset.uri);
+      setForm(prev => ({ ...prev, photoUris: [...(prev.photoUris || []), ...newUris] }));
+    }
+  }, []);
+
+  const handleDeletePhoto = useCallback((uri: string) => {
+    setForm(prev => ({ ...prev, photoUris: (prev.photoUris || []).filter(item => item !== uri) }));
+  }, []);
+
+  // Save draft locally
+  const handleSaveDraft = useCallback(async () => {
+    try {
+      await saveLocalTree(form);
+      Alert.alert('Borrador Guardado', 'Los datos se han guardado localmente.');
+    } catch (error) {
+      console.error('Error saving draft:', error);
+      Alert.alert('Error', 'No se pudo guardar el borrador.');
+    }
+  }, [form]);
+
+  // Submit form (register or update)
+  const handleSubmit = useCallback(async () => {
+    setIsSubmitting(true);
+
+    try {
+      const isOnline = await hasInternetConnection();
+
+      if (isEditMode && treeId) {
+        // Edit mode - check for conflicts first
+        if (isOnline && originalVersion !== undefined) {
+          const conflicts = await checkForConflicts(treeId, form, originalVersion);
+          if (conflicts?.hasConflict) {
+            setConflictData(conflicts);
+            setShowConflictModal(true);
+            setIsSubmitting(false);
+            return;
+          }
+        }
+
+        // Try to update on server
+        if (isOnline) {
+          const result = await updateTree(treeId, form, originalVersion);
+          
+          if (result.success) {
+            Alert.alert('Éxito', 'Árbol actualizado correctamente.', [
+              { text: 'OK', onPress: onSuccess }
+            ]);
+          } else if (result.error === 'CONFLICT') {
+            // Handle conflict from server
+            setConflictData({
+              hasConflict: true,
+              localData: form,
+              serverData: result.data as TreeServerData,
+              differences: [],
+            });
+            setShowConflictModal(true);
+          } else {
+            // Save locally for later sync
+            await saveLocalTree(form);
+            Alert.alert(
+              'Guardado Localmente',
+              `${result.message} Los cambios se sincronizarán cuando haya conexión.`,
+              [{ text: 'OK', onPress: onSuccess }]
+            );
+          }
+        } else {
+          // No connection - save locally
+          await saveLocalTree(form);
+          Alert.alert(
+            'Guardado Localmente',
+            'Sin conexión. Los cambios se sincronizarán cuando haya conexión.',
+            [{ text: 'OK', onPress: onSuccess }]
+          );
+        }
+      } else {
+        // Register mode
+        if (isOnline) {
+          const result = await registerTree(form);
+          
+          if (result.success) {
+            Alert.alert('Éxito', 'Árbol registrado correctamente.', [
+              { text: 'OK', onPress: onSuccess }
+            ]);
+          } else {
+            // Save locally
+            await saveLocalTree(form);
+            Alert.alert(
+              'Guardado Localmente',
+              `${result.message} El árbol se sincronizará cuando haya conexión.`,
+              [{ text: 'OK', onPress: onSuccess }]
+            );
+          }
+        } else {
+          // No connection - save locally
+          await saveLocalTree(form);
+          Alert.alert(
+            'Guardado Localmente',
+            'Sin conexión. El árbol se sincronizará cuando haya conexión.',
+            [{ text: 'OK', onPress: onSuccess }]
+          );
+        }
+      }
+    } catch (error) {
+      console.error('Submit error:', error);
+      Alert.alert('Error', 'No se pudo procesar la solicitud. Por favor intenta de nuevo.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  }, [form, isEditMode, treeId, originalVersion, onSuccess]);
+
+  // Handle conflict resolution
+  const handleResolveConflict = useCallback((useLocal: boolean) => {
+    setShowConflictModal(false);
+    
+    if (useLocal) {
+      // Force update with local data, ignoring server version
+      Alert.alert(
+        'Confirmar',
+        '¿Estás seguro de que deseas sobrescribir los datos del servidor con tus cambios locales?',
+        [
+          { text: 'Cancelar', style: 'cancel' },
+          {
+            text: 'Sí, sobrescribir',
+            onPress: async () => {
+              setIsSubmitting(true);
+              try {
+                if (treeId) {
+                  const result = await updateTree(treeId, form);
+                  if (result.success) {
+                    Alert.alert('Éxito', 'Árbol actualizado correctamente.', [
+                      { text: 'OK', onPress: onSuccess }
+                    ]);
+                  } else {
+                    Alert.alert('Error', result.message || 'No se pudo actualizar.');
+                  }
+                }
+              } finally {
+                setIsSubmitting(false);
+                setConflictData(null);
+              }
+            }
+          }
+        ]
+      );
+    } else {
+      // Use server data
+      if (conflictData?.serverData) {
+        const { transformServerToForm } = require('../screens/TreeList/data/TreeApiService');
+        const serverForm = transformServerToForm(conflictData.serverData);
+        setForm(serverForm);
+        Alert.alert('Datos Actualizados', 'Se han cargado los datos más recientes del servidor.');
+      }
+      setConflictData(null);
+    }
+  }, [form, treeId, conflictData, onSuccess]);
+
+  return {
+    form,
+    setForm,
+    setF,
+    step,
+    setStep,
+    totalSteps,
+    picker,
+    setPicker,
+    mapVisible,
+    setMapVisible,
+    selectedLocation,
+    setSelectedLocation,
+    cameraErrorAlert,
+    setCameraErrorAlert,
+    isSubmitting,
+    conflictData,
+    setConflictData,
+    showConflictModal,
+    setShowConflictModal,
+    next,
+    prev,
+    confirmMapLocation,
+    getCurrentLocation,
+    handleTakePhoto,
+    handlePickImage,
+    handleDeletePhoto,
+    handleSaveDraft,
+    handleSubmit,
+    handleResolveConflict,
+  };
+}

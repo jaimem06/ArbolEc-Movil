@@ -1,11 +1,11 @@
 import React, { useCallback, useState } from 'react';
 import { View, Text, FlatList, TouchableOpacity, RefreshControl, StyleSheet, Alert, LayoutAnimation, Platform, UIManager } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors, spacing, globalTextStyles, globalComponentStyles, borderRadius, shadows, theme } from '@styles/theme';
 import { getLocalTrees, deleteLocalTree } from './RegisterTree/data/localTreeService';
 import { useScreenDimensions } from '../hooks/useScreenDimensions';
+import HeaderBar from './RegisterTree/components/HeaderBar';
 
 // Habilitar LayoutAnimation para Android
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
@@ -198,15 +198,11 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
 
   return (
     <View style={styles.container}>
-      <SafeAreaView edges={['top']} style={{ backgroundColor: colors.background.primary }}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={onToggleDrawer} style={styles.menuButton}>
-            <MaterialIcons name="menu" size={24} color={colors.primary.white} />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Mis Registros</Text>
-          <View style={{ width: 40 }} />
-        </View>
-      </SafeAreaView>
+      <HeaderBar 
+        onMenu={onToggleDrawer} 
+        onBack={() => navigation.goBack()} 
+        title="Mis Registros" 
+      />
 
       <View style={styles.contentContainer}>
         <FlatList

@@ -2,16 +2,17 @@ import React from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import InicioScreen from '@modules/drawer/presentation/screens/InicioScreen/InicioScreen';
 import RegisterTreeScreen from "@modules/drawer/presentation/screens/RegisterTree/RegisterTreeScreen"
-import EditTreeScreen from '@modules/drawer/presentation/screens/EditTreeScreen';
-import TreeListScreen from '@modules/tree-list/presentation/screens/TreeListScreen';
+import EditTreeScreen from '@modules/drawer/presentation/screens/EditTree/EditTreeScreen';
+import TreeListScreen from '@modules/drawer/presentation/screens/TreeList/TreeListScreen';
 import MyRecordsScreen from '@modules/drawer/presentation/screens/MyRecordsScreen';
 import CustomDrawer from '@modules/drawer/presentation/components/Drawer';
+import { TreeDataItem } from '@modules/drawer/presentation/screens/TreeList/data/treeListService';
 
 export type DrawerParamList = {
   Inicio: undefined;
   MyRecords: undefined;
   RegisterTree: undefined;
-  EditTree: undefined;
+  EditTree: { treeData: TreeDataItem; treeId?: string };
   TreeList: undefined;
   Map3D: undefined;
 };

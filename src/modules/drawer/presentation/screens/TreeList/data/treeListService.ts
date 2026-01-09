@@ -1,9 +1,10 @@
 import { BASE_URL } from '@env';
-import { db } from '../../database/config';
-import { tb_arbol, tb_especie, tb_familia, tb_sitio, tb_caracteristica, tb_parroquia } from '../../../db/schema';
+import { db } from '../../../../../database/config';
+import { tb_arbol, tb_especie, tb_familia, tb_sitio, tb_caracteristica, tb_parroquia } from '../../../../../../db/schema';
 import { eq, like, and, sql, inArray, desc } from 'drizzle-orm';
 
 export interface TreeDataItem {
+  id: string; // UUID (id_a)
   code: string;
   specieName: string;
   familyName: string;
@@ -90,7 +91,7 @@ const fetchLocalTreeData = async (
 
     if (total === 0) return { resultALL: [], total, page, limit };
 
-    // Fetch trees
+    // Fetch trees - using sql raw for fechaRegistro to get the actual integer value
     const trees = await db
       .select({
         id_a: tb_arbol.id_a,
@@ -103,7 +104,8 @@ const fetchLocalTreeData = async (
         siteSection: tb_sitio.seccion,
         siteParish: tb_parroquia.nombre,
         commit: tb_arbol.comentario,
-        dateLog: tb_arbol.fechaRegistro,
+        // Get raw integer value instead of Drizzle's auto-conversion
+        dateLog: sql<number>`${tb_arbol.fechaRegistro}`.as('dateLog'),
       })
       .from(tb_arbol)
       .leftJoin(tb_especie, eq(tb_arbol.idEspecie, tb_especie.id_e))
@@ -137,6 +139,7 @@ const fetchLocalTreeData = async (
       };
 
       return {
+        id: tree.id_a,
         code: tree.code,
         specieName: tree.specieName || '',
         familyName: tree.familyName || '',
@@ -159,7 +162,7 @@ const fetchLocalTreeData = async (
         riskIssues: '', // Placeholder
         weighing: '', // Placeholder
         commit: tree.commit || '',
-        dateLog: tree.dateLog ? new Date(tree.dateLog).toISOString() : new Date().toISOString(),
+        dateLog: formatDateLog(tree.dateLog),
       };
     });
 
@@ -173,6 +176,60 @@ const fetchLocalTreeData = async (
   } catch (error) {
     console.error('Error fetching local tree data:', error);
     return null;
+  }
+};
+
+/**
+ * Safely formats a date value to ISO string
+ * Handles various input types: Date objects, timestamps (seconds or ms), strings
+ */
+const formatDateLog = (dateValue: any): string => {
+  try {
+    if (!dateValue) return '';
+    
+    // Already a Date object from Drizzle
+    if (dateValue instanceof Date) {
+      if (isNaN(dateValue.getTime())) return '';
+      return dateValue.toISOString();
+    }
+    
+    // Object with getTime (Drizzle sometimes wraps dates)
+    if (typeof dateValue === 'object' && dateValue !== null) {
+      // Try to extract timestamp
+      const timestamp = dateValue.getTime?.() || dateValue.valueOf?.();
+      if (typeof timestamp === 'number' && !isNaN(timestamp)) {
+        const date = new Date(timestamp);
+        if (!isNaN(date.getTime())) return date.toISOString();
+      }
+    }
+    
+    // String - try to parse
+    if (typeof dateValue === 'string') {
+      const parsed = new Date(dateValue);
+      if (!isNaN(parsed.getTime())) return parsed.toISOString();
+      return '';
+    }
+    
+    // Number - could be seconds or milliseconds
+    if (typeof dateValue === 'number') {
+      // Timestamps in seconds are typically 10 digits (before year 2286)
+      // Timestamps in milliseconds are typically 13 digits
+      let timestamp = dateValue;
+      
+      // If it's 10 digits or less, assume seconds and convert to ms
+      if (dateValue > 0 && dateValue < 10000000000) {
+        timestamp = dateValue * 1000;
+      }
+      
+      const date = new Date(timestamp);
+      if (!isNaN(date.getTime()) && date.getFullYear() > 1970 && date.getFullYear() < 2100) {
+        return date.toISOString();
+      }
+    }
+    
+    return '';
+  } catch {
+    return '';
   }
 };
 

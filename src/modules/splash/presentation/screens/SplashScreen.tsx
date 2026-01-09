@@ -1,11 +1,13 @@
 import React, { useEffect } from 'react';
-import { View, Image, StyleSheet, ActivityIndicator } from 'react-native';
+import { ImageBackground, StyleSheet, ActivityIndicator } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '@navigation/AppNavigator';
 import { StorageService } from '@utils/storage';
 import { verifyToken } from '@modules/auth/data/authService';
 import { colors } from '@styles/theme';
+
+const backgroundImage = require('@assets/backgrounds/screen_splash.png');
 
 export default function SplashScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -47,22 +49,13 @@ export default function SplashScreen() {
   }, [navigation]);
 
   return (
-    <View style={styles.container}>
-      {/* <Video
-        source={require('@assets/splash.mp4')}
-        style={styles.video}
-        isMuted
-        shouldPlay
-        isLooping
-        resizeMode={ResizeMode.COVER}
-      /> */}
-      <Image source={require('@assets/logo.png')} style={styles.logo} />
+    <ImageBackground source={backgroundImage} style={styles.container} resizeMode="cover">
       <ActivityIndicator
         size="large"
         color={colors.primary.green}
         style={styles.loader}
       />
-    </View>
+    </ImageBackground>
   );
 }
 
@@ -70,18 +63,9 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.primary.white,
-  },
-  logo: {
-    width: 300,
-    height: 300,
-    resizeMode: 'contain',
+    justifyContent: 'flex-end',
   },
   loader: {
-    marginTop: 20,
+    marginBottom: 80,
   },
-  /* video: {
-    ...StyleSheet.absoluteFillObject,
-  }, */
 });

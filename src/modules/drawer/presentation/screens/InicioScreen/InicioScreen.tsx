@@ -1,22 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, RefreshControl, Platform, UIManager, Animated, Easing } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { View, Text, TouchableOpacity, ScrollView, RefreshControl, Animated, Easing, ImageBackground } from 'react-native';
 import { MaterialIcons, FontAwesome5 } from '@expo/vector-icons';
-import { colors, spacing, globalTextStyles, globalComponentStyles, borderRadius, shadows } from '@styles/theme';
+import { colors, spacing, globalComponentStyles, borderRadius, shadows } from '@styles/theme';
 import { useScreenDimensions } from '../../hooks/useScreenDimensions';
+import ScreenHeader from '@components/ScreenHeader';
 import { fetchDashboardData, DashboardData } from '@utils/mapService';
 import MapComponent from '@components/MapComponent/MapComponent';
 import Loader from '@components/Loader/Loader';
 import MapboxGL from '@rnmapbox/maps';
-import { createStyles } from './InicioScreen.styles';
+import { createStyles, lightStyles, createLightStyles } from './InicioScreen.styles';
 
-// Enable LayoutAnimation for Android
-if (
-  Platform.OS === 'android' &&
-  UIManager.setLayoutAnimationEnabledExperimental
-) {
-  UIManager.setLayoutAnimationEnabledExperimental(true);
-}
+const backgroundImage = require('@assets/backgrounds/screen_home.png');
 
 interface InicioScreenProps {
   navigation: any;
@@ -35,11 +29,11 @@ export default function InicioScreen({ navigation, onToggleDrawer }: InicioScree
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  // Interactive States
   const [currentMapStyle, setCurrentMapStyle] = useState(MAP_STYLES[0].url);
   const [mapInteractive, setMapInteractive] = useState(false);
 
   const styles = createStyles(isTablet);
+  const responsiveLightStyles = createLightStyles(isTablet);
 
   const loadData = async () => {
     try {
@@ -63,7 +57,6 @@ export default function InicioScreen({ navigation, onToggleDrawer }: InicioScree
     loadData();
   }, []);
 
-  // Animation Values
   const fadeAnim = React.useRef(new Animated.Value(0)).current;
   const slideAnim = React.useRef(new Animated.Value(20)).current;
 
@@ -89,22 +82,22 @@ export default function InicioScreen({ navigation, onToggleDrawer }: InicioScree
   const StatCard = ({ title, value, icon, color, index }: { title: string, value: string | number, icon: string, color: string, index: number }) => {
     return (
       <Animated.View style={[
-        globalComponentStyles.cardlight,
+        responsiveLightStyles.statCard,
         styles.statCard,
         {
           opacity: fadeAnim,
           transform: [{ translateY: slideAnim }],
-          borderBottomWidth: 3,
-          borderBottomColor: color,
+          borderLeftWidth: 4,
+          borderLeftColor: color,
         }
       ]}>
-        <View style={[styles.statIconContainer, { backgroundColor: `${color}15` }]}>
+        <View style={[styles.statIconContainer, { backgroundColor: `${color}20` }]}>
           <MaterialIcons name={icon as any} size={isTablet ? 28 : 20} color={color} />
         </View>
-        <Text style={[globalTextStyles.heading3, styles.statValue]}>
+        <Text style={responsiveLightStyles.statValue}>
           {value}
         </Text>
-        <Text style={[globalTextStyles.caption, styles.statTitle]}>
+        <Text style={responsiveLightStyles.statTitle}>
           {title}
         </Text>
       </Animated.View>
@@ -112,204 +105,189 @@ export default function InicioScreen({ navigation, onToggleDrawer }: InicioScree
   };
 
   return (
-    <View style={globalComponentStyles.container}>
-      {/* Header */}
-      <SafeAreaView edges={['top']} style={styles.headerContainer}>
-        <View style={styles.headerContent}>
-          <TouchableOpacity onPress={onToggleDrawer} style={styles.menuButton}>
-            <MaterialIcons name="menu" size={24} color={colors.primary.green} />
-          </TouchableOpacity>
+    <ImageBackground source={backgroundImage} style={{ flex: 1 }} resizeMode="cover">
+      <View style={[globalComponentStyles.container, { backgroundColor: 'transparent' }]}>
+        <ScreenHeader
+          title="Bienvenido a Arbol EC"
+          onToggleDrawer={onToggleDrawer}
+          icon="park"
+        />
 
-          <View style={styles.headerTitleContainer}>
-            <FontAwesome5 name="tree" size={18} color={colors.primary.green} />
-            <Text style={[globalTextStyles.heading3, styles.headerTitle]}>
-              Bienvenido a Arbol EC
-            </Text>
-          </View>
-
-          <View style={styles.headerSpacer} />
-        </View>
-      </SafeAreaView>
-
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary.green} />}
-        showsVerticalScrollIndicator={false}
-        scrollEnabled={!mapInteractive}
-      >
-        {loading && !refreshing && !data ? (
-          <View style={styles.loadingContainer}>
-            <Loader />
-            <Text style={[globalTextStyles.bodyMedium, styles.loadingText]}>Cargando datos...</Text>
-          </View>
-        ) : (
-          <>
-            {/* Stats Compact Grid */}
-            <View style={styles.statsContainer}>
-              <View style={styles.statsGrid}>
-                <StatCard
-                  index={0}
-                  title="Total"
-                  value={data?.meta?.totalTrees || 0}
-                  icon="park"
-                  color={colors.primary.green}
-                />
-                <StatCard
-                  index={1}
-                  title="Especies"
-                  value={data?.meta?.totalSpecies || 0}
-                  icon="eco"
-                  color={colors.status.info}
-                />
-                <StatCard
-                  index={2}
-                  title="Verificados"
-                  value={data?.meta?.verifiedTrees || 0}
-                  icon="check-circle"
-                  color={colors.pointsMap.verified}
-                />
-                <StatCard
-                  index={3}
-                  title="Vivos"
-                  value={data?.meta?.aliveTrees || 0}
-                  icon="local-florist"
-                  color={colors.status.success}
-                />
-                <StatCard
-                  index={4}
-                  title="Muertos"
-                  value={data?.meta?.deadTrees || 0}
-                  icon="remove-circle"
-                  color={colors.status.error}
-                />
-                <StatCard
-                  index={5}
-                  title="S/Verificar"
-                  value={data?.meta?.unverifiedTrees || 0}
-                  icon="help-outline"
-                  color={colors.pointsMap.unverified}
-                />
-              </View>
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary.dark} />}
+          showsVerticalScrollIndicator={false}
+          scrollEnabled={!mapInteractive}
+        >
+          {loading && !refreshing && !data ? (
+            <View style={lightStyles.loadingContainer}>
+              <Loader />
+              <Text style={[lightStyles.loadingText]}>Cargando datos...</Text>
             </View>
-
-            {/* Map Section - Interactive with Overlay */}
-            <View style={styles.mapSection}>
-              <View style={styles.mapHeader}>
-                <Text style={[globalTextStyles.heading3, styles.mapTitle]}>Mapa</Text>
-
-                {/* Map Style Selector */}
-                <View style={styles.styleSelector}>
-                  {MAP_STYLES.map((style) => (
-                    <TouchableOpacity
-                      key={style.id}
-                      onPress={() => setCurrentMapStyle(style.url)}
-                      style={[
-                        styles.styleButton,
-                        currentMapStyle === style.url && styles.styleButtonActive
-                      ]}
-                    >
-                      <Text style={[
-                        globalTextStyles.caption,
-                        styles.styleButtonText,
-                        currentMapStyle === style.url ? styles.styleButtonTextActive : styles.styleButtonTextInactive
-                      ]}>
-                        {style.name}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
+          ) : (
+            <>
+              <View style={styles.statsContainer}>
+                <View style={styles.statsGrid}>
+                  <StatCard
+                    index={0}
+                    title="Total"
+                    value={data?.meta?.totalTrees || 0}
+                    icon="park"
+                    color={colors.primary.green}
+                  />
+                  <StatCard
+                    index={1}
+                    title="Especies"
+                    value={data?.meta?.totalSpecies || 0}
+                    icon="eco"
+                    color={colors.status.info}
+                  />
+                  <StatCard
+                    index={2}
+                    title="Verificados"
+                    value={data?.meta?.verifiedTrees || 0}
+                    icon="check-circle"
+                    color={colors.pointsMap.verified}
+                  />
+                  <StatCard
+                    index={3}
+                    title="Vivos"
+                    value={data?.meta?.aliveTrees || 0}
+                    icon="local-florist"
+                    color={colors.status.success}
+                  />
+                  <StatCard
+                    index={4}
+                    title="Muertos"
+                    value={data?.meta?.deadTrees || 0}
+                    icon="remove-circle"
+                    color={colors.status.error}
+                  />
+                  <StatCard
+                    index={5}
+                    title="S/Verificar"
+                    value={data?.meta?.unverifiedTrees || 0}
+                    icon="help-outline"
+                    color={colors.pointsMap.unverified}
+                  />
                 </View>
               </View>
 
-              <View style={styles.mapContainer}>
-                <MapComponent
-                  loadTrees={true}
-                  showTreeDetails={true}
-                  data={data?.locations}
-                  mapStyle={currentMapStyle}
-                  initialZoom={15}
-                  loadingEnabled={false}
-                />
+              <View style={styles.mapSection}>
+                <View style={lightStyles.mapHeader}>
+                  <Text style={[lightStyles.sectionTitle]}>Mapa:</Text>
 
-                {/* Interaction Overlay */}
-                {!mapInteractive && (
-                  <TouchableOpacity
-                    activeOpacity={0.9}
-                    onPress={() => setMapInteractive(true)}
-                    style={styles.mapOverlay}
-                  >
-                    <View style={styles.mapActivateButton}>
-                      <MaterialIcons name="touch-app" size={18} color={colors.primary.green} />
-                      <Text style={[globalTextStyles.caption, styles.mapActivateText]}>
-                        Activar Mapa
-                      </Text>
-                    </View>
-                  </TouchableOpacity>
-                )}
-
-                {/* Close Interaction Button */}
-                {mapInteractive && (
-                  <TouchableOpacity
-                    onPress={() => setMapInteractive(false)}
-                    style={styles.mapCloseButton}
-                  >
-                    <MaterialIcons name="close" size={22} color={colors.text.white} />
-                  </TouchableOpacity>
-                )}
-              </View>
-            </View>
-
-            {/* Top 3 Species List */}
-            {data?.meta?.speciesCounts && (
-              <View style={styles.speciesSection}>
-                <View style={styles.speciesHeader}>
-                  <Text style={[globalTextStyles.heading3, styles.speciesTitle]}>Top 3 Especies</Text>
-                </View>
-
-                <View style={styles.speciesCard}>
-                  {Object.entries(data.meta.speciesCounts)
-                    .sort(([, a], [, b]) => b - a)
-                    .slice(0, 3)
-                    .map(([name, count], index, array) => {
-                      const maxCount = array[0][1];
-                      const percentage = (count / maxCount) * 100;
-                      const rankColors = [colors.primary.green, colors.status.info, colors.primary.medium];
-
-                      return (
-                        <View key={name} style={[
-                          styles.speciesItem,
-                          index < 2 && styles.speciesItemBorder
+                  <View style={lightStyles.styleSelector}>
+                    {MAP_STYLES.map((style) => (
+                      <TouchableOpacity
+                        key={style.id}
+                        onPress={() => setCurrentMapStyle(style.url)}
+                        style={[
+                          lightStyles.styleButton,
+                          currentMapStyle === style.url && lightStyles.styleButtonActive
+                        ]}
+                      >
+                        <Text style={[
+                          lightStyles.styleButtonText,
+                          currentMapStyle === style.url && lightStyles.styleButtonTextActive
                         ]}>
-                          <View style={styles.speciesItemHeader}>
-                            <View style={styles.speciesItemLeft}>
-                              <View style={[styles.speciesRank, { backgroundColor: rankColors[index] }]}>
-                                <Text style={styles.speciesRankText}>{index + 1}</Text>
+                          {style.name}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                </View>
+
+                <View style={[styles.mapContainer, lightStyles.mapContainerShadow]}>
+                  <MapComponent
+                    loadTrees={true}
+                    showTreeDetails={true}
+                    data={data?.locations}
+                    mapStyle={currentMapStyle}
+                    initialZoom={15}
+                    loadingEnabled={false}
+                  />
+
+                  {!mapInteractive && (
+                    <TouchableOpacity
+                      activeOpacity={0.9}
+                      onPress={() => setMapInteractive(true)}
+                      style={lightStyles.mapOverlay}
+                    >
+                      <View style={lightStyles.mapActivateButton}>
+                        <MaterialIcons name="touch-app" size={20} color={colors.primary.white} />
+                        <Text style={lightStyles.mapActivateText}>
+                          Activar Mapa
+                        </Text>
+                      </View>
+                    </TouchableOpacity>
+                  )}
+
+                  {mapInteractive && (
+                    <TouchableOpacity
+                      onPress={() => setMapInteractive(false)}
+                      style={lightStyles.mapCloseButton}
+                    >
+                      <MaterialIcons name="close" size={22} color={colors.primary.white} />
+                    </TouchableOpacity>
+                  )}
+                </View>
+              </View>
+
+              {data?.meta?.speciesCounts && (
+                <View style={styles.speciesSection}>
+                  <View style={lightStyles.speciesHeader}>
+                    <View style={lightStyles.sectionTitleContainer}>
+                      <Text style={lightStyles.sectionTitle}>Top 3 Especies</Text>
+                    </View>
+                  </View>
+
+                  <View style={lightStyles.speciesCard}>
+                    {Object.entries(data.meta.speciesCounts)
+                      .sort(([, a], [, b]) => b - a)
+                      .slice(0, 3)
+                      .map(([name, count], index, array) => {
+                        const maxCount = array[0][1];
+                        const percentage = (count / maxCount) * 100;
+                        const rankColors = [colors.primary.green, colors.status.info, colors.primary.medium];
+
+                        return (
+                          <View key={name} style={[
+                            lightStyles.speciesItem,
+                            index < 2 && lightStyles.speciesItemBorder
+                          ]}>
+                            <View style={lightStyles.speciesItemHeader}>
+                              <View style={lightStyles.speciesItemLeft}>
+                                <View style={[lightStyles.speciesRank, { backgroundColor: rankColors[index] }]}>
+                                  <Text style={lightStyles.speciesRankText}>{index + 1}</Text>
+                                </View>
+                                <Text style={[lightStyles.speciesName]}>
+                                  {name}
+                                </Text>
                               </View>
-                              <Text style={[globalTextStyles.bodyMedium, styles.speciesName]}>
-                                {name}
+                              <Text style={[lightStyles.speciesCount]}>
+                                {count}
                               </Text>
                             </View>
-                            <Text style={[globalTextStyles.bodySmall, styles.speciesCount]}>
-                              {count}
-                            </Text>
+                            <View style={lightStyles.progressBarContainer}>
+                              <View style={[
+                                lightStyles.progressBar,
+                                {
+                                  width: `${percentage}%`,
+                                  backgroundColor: rankColors[index]
+                                }
+                              ]} />
+                            </View>
                           </View>
-                          <View style={styles.progressBarContainer}>
-                            <View style={[
-                              styles.progressBar,
-                              {
-                                width: `${percentage}%`,
-                                backgroundColor: rankColors[index]
-                              }
-                            ]} />
-                          </View>
-                        </View>
-                      );
-                    })}
+                        );
+                      })}
+                  </View>
                 </View>
-              </View>
-            )}
-          </>
-        )}
-      </ScrollView>
-    </View>
+              )}
+            </>
+          )}
+        </ScrollView>
+      </View>
+    </ImageBackground>
   );
 }

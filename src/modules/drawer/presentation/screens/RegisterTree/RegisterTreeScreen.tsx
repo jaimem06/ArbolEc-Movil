@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, ImageBackground, useWindowDimensions, Alert } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, ImageBackground, useWindowDimensions, Alert, ActivityIndicator } from 'react-native';
 import HeaderBar from './components/HeaderBar';
 import Stepper from './components/Stepper';
 import SelectModal from './components/SelectModal';
@@ -11,16 +11,18 @@ import StepAdvanceMeasurement from './steps/StepAdvanceMeasurement';
 import StepPhytosanitary from './steps/StepPhytosanitary';
 import StepRisks from './steps/StepRisks';
 import StepReview from './steps/StepReview';
-import { spacing, globalComponentStyles } from '@styles/theme';
+import { spacing, globalComponentStyles, colors } from '@styles/theme';
 import { RegisterTreeForm, PickerState } from './types';
 import { useNestedSetter } from './useNestedSetter';
 import { ErrorAlert } from '@components/Alerts';
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
 import { saveLocalTree } from './data/localTreeService';
+import { registerTree } from '../TreeList/data/TreeApiService';
+import { hasInternetConnection } from '../../../../../utils/networkService';
 import { useScreenDimensions } from '../../hooks/useScreenDimensions';
 
-const backgroundImage = require('../../../../../assets/fondoRegisterTree.png');
+const backgroundImage = require('@assets/backgrounds/screen_register.png');
 
 export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) {
   const { isTablet } = useScreenDimensions();
@@ -49,6 +51,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
 
   // Alerta de error de cámara
   const [cameraErrorAlert, setCameraErrorAlert] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Picker modal
   const [picker, setPicker] = useState<PickerState>({ open: false });
@@ -108,9 +111,33 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
     setForm(prev => ({ ...prev, photoUris: (prev.photoUris || []).filter(item => item !== uri) }));
   };
 
-  const handleSaveDraft = () => {
-    // TODO: Implementar guardado de borrador
-    console.log('Guardar borrador', form);
+  const handlePickImage = async () => {
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== 'granted') {
+      Alert.alert('Permiso Denegado', 'Se necesita permiso para acceder a la galería.');
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      allowsEditing: true,
+      aspect: [3, 4],
+      quality: 0.5,
+      allowsMultipleSelection: true,
+      selectionLimit: 5,
+    });
+    if (!result.canceled && result.assets && result.assets.length > 0) {
+      const newUris = result.assets.map(asset => asset.uri);
+      setForm(prev => ({ ...prev, photoUris: [...(prev.photoUris || []), ...newUris] }));
+    }
+  };
+
+  const handleSaveDraft = async () => {
+    try {
+      await saveLocalTree(form);
+      Alert.alert('Borrador Guardado', 'Los datos se han guardado localmente.');
+    } catch (error) {
+      console.error('Error saving draft:', error);
+      Alert.alert('Error', 'No se pudo guardar el borrador.');
+    }
   };
 
   const handleSubmit = () => {
@@ -122,14 +149,41 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
         {
           text: "Sí, Registrar",
           onPress: async () => {
+            setIsSubmitting(true);
             try {
-              await saveLocalTree(form);
-              Alert.alert("Éxito", "Árbol guardado localmente.", [
-                { text: "OK", onPress: () => navigation.navigate('MyRecords') }
-              ]);
+              const isOnline = await hasInternetConnection();
+              
+              if (isOnline) {
+                // Try to register on server first
+                const result = await registerTree(form);
+                
+                if (result.success) {
+                  Alert.alert("Éxito", "Árbol registrado correctamente en el servidor.", [
+                    { text: "OK", onPress: () => navigation.navigate('MyRecords') }
+                  ]);
+                } else {
+                  // Server failed, save locally
+                  await saveLocalTree(form);
+                  Alert.alert(
+                    "Guardado Localmente",
+                    `${result.message} El árbol se sincronizará cuando haya conexión.`,
+                    [{ text: "OK", onPress: () => navigation.navigate('MyRecords') }]
+                  );
+                }
+              } else {
+                // No connection, save locally
+                await saveLocalTree(form);
+                Alert.alert(
+                  "Guardado Localmente",
+                  "Sin conexión a internet. El árbol se sincronizará cuando haya conexión.",
+                  [{ text: "OK", onPress: () => navigation.navigate('MyRecords') }]
+                );
+              }
             } catch (error) {
               console.error(error);
               Alert.alert("Error", "No se pudo guardar el árbol. Verifica los datos obligatorios.");
+            } finally {
+              setIsSubmitting(false);
             }
           }
         }
@@ -169,7 +223,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
             getCurrentLocation={getCurrentLocation}
           />
         )}
-        {step === 1 && <StepGeneral form={form} setPicker={setPicker} setF={setF} onTakePhoto={handleTakePhoto} onDeletePhoto={handleDeletePhoto} />}
+        {step === 1 && <StepGeneral form={form} setPicker={setPicker} setF={setF} onTakePhoto={handleTakePhoto} onPickImage={handlePickImage} onDeletePhoto={handleDeletePhoto} />}
         {step === 2 && (
           <StepAdvanceMeasurement form={form} setF={setF} setPicker={setPicker} />
         )}
@@ -195,7 +249,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
       />
 
       {/* Modales reutilizables */}
-      <SelectModal picker={picker} setPicker={setPicker} setForm={setForm} />
+      <SelectModal picker={picker} setPicker={setPicker} setForm={setForm} form={form} />
       <MapModal
         visible={mapVisible}
         onClose={() => setMapVisible(false)}

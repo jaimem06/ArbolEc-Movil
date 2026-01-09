@@ -65,7 +65,6 @@ export default function StepRisks({ form, setF, setPicker }: any) {
   const getMultiFieldData = (categoryId: number) =>
     categoryData[categoryId]?.isMultiField ? categoryData[categoryId].data : {};
 
-  // ... (keep loading check)
   if (loading) {
     return (
       <SectionCard title="Problemas y Riesgos" icon="warning" subtitle="Cargando información...">
@@ -91,7 +90,8 @@ export default function StepRisks({ form, setF, setPicker }: any) {
             open: true,
             field: 'problemasFisicos',
             displayName: 'Problemas Físicos',
-            options: createOptionsWithAdd(getSimpleOptions(6))
+            options: createOptionsWithAdd(getSimpleOptions(6)),
+            multiSelect: true
           })}
         />
       </SectionCard>
@@ -275,7 +275,8 @@ export default function StepRisks({ form, setF, setPicker }: any) {
             open: true,
             field: 'acciones',
             displayName: 'Acciones Recomendadas',
-            options: createOptionsWithAdd(getSimpleOptions(8))
+            options: createOptionsWithAdd(getSimpleOptions(8)),
+            multiSelect: true
           })}
         />
       </SectionCard>

@@ -11,7 +11,7 @@ import { colors } from '@styles/theme';
 import { SuccessAlert, ErrorAlert } from '@components/Alerts';
 
 const logoApp = require('../../../../assets/logo-arbol-ec.png');
-const fondoLogin = require('../../../../assets/fondo_login.png');
+const fondoLogin = require('@assets/backgrounds/screen_login.png');
 
 export default function LoginScreen() {
   const nav = useNavigation<NativeStackNavigationProp<RootStackParamList>>();

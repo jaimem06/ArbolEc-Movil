@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors, spacing, borderRadius, shadows, globalTextStyles } from '@styles/theme';
-import { TreeFilters } from '../../data/treeListService';
+import { TreeFilters } from '../data/treeListService';
 
 interface FilterModalProps {
   visible: boolean;

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { Modal, ScrollView, TouchableOpacity, View, Text, TextInput } from 'react-native';
 import { globalComponentStyles, globalTextStyles, spacing, colors, borderRadius, shadows } from '@styles/theme';
 import { PickerState } from '../types';
@@ -10,14 +10,37 @@ export default function SelectModal({
   picker,
   setPicker,
   setForm,
+  form,
 }: {
   picker: PickerState;
   setPicker: (p: PickerState) => void;
   setForm: React.Dispatch<any>;
+  form?: any;
 }) {
   const setField = useNestedSetter(setForm);
   const [query, setQuery] = useState('');
   const [showAddNew, setShowAddNew] = useState(false);
+  
+  // Para multi-select: mantiene las selecciones actuales
+  const [selectedItems, setSelectedItems] = useState<string[]>([]);
+  
+  // Inicializar selectedItems cuando se abre el modal en modo multiSelect
+  useEffect(() => {
+    if (picker.open && picker.multiSelect && picker.field && form) {
+      // Obtener el valor actual del campo
+      const currentValue = picker.field?.includes('.') 
+        ? picker.field.split('.').reduce((obj: any, key: string) => obj?.[key], form)
+        : form[picker.field || ''];
+      
+      if (currentValue && typeof currentValue === 'string') {
+        setSelectedItems(currentValue.split(', ').filter(Boolean));
+      } else {
+        setSelectedItems([]);
+      }
+    } else if (!picker.open) {
+      setSelectedItems([]);
+    }
+  }, [picker.open, picker.multiSelect, picker.field, form]);
 
   // Verificar si hay opción de agregar nuevo en las opciones
   const hasAddNewOption = useMemo(() => {
@@ -49,6 +72,20 @@ export default function SelectModal({
       return;
     }
 
+    // Modo multi-select: toggle selección
+    if (picker.multiSelect) {
+      setSelectedItems(prev => {
+        const isSelected = prev.includes(option.label);
+        if (isSelected) {
+          return prev.filter(item => item !== option.label);
+        } else {
+          return [...prev, option.label];
+        }
+      });
+      return; // No cerrar el modal en multi-select
+    }
+
+    // Modo single-select (comportamiento original)
     setField(picker.field, option.label);
 
     switch (picker.field) {
@@ -91,6 +128,13 @@ export default function SelectModal({
   const handleAddNew = (value: string) => {
     if (!picker.field) return;
 
+    // En modo multi-select, agregar a la lista
+    if (picker.multiSelect) {
+      setSelectedItems(prev => [...prev, value]);
+      setShowAddNew(false);
+      return;
+    }
+
     setField(picker.field, value);
 
     if (picker.field === 'nombreComun') {
@@ -100,10 +144,19 @@ export default function SelectModal({
     handleClose();
   };
 
+  // Confirmar selección múltiple
+  const handleConfirmMultiSelect = () => {
+    if (!picker.field) return;
+    const value = selectedItems.join(', ');
+    setField(picker.field, value);
+    handleClose();
+  };
+
   const handleClose = () => {
     setPicker({ open: false });
     setQuery('');
     setShowAddNew(false);
+    setSelectedItems([]);
   };
 
   return (
@@ -246,49 +299,115 @@ export default function SelectModal({
                   </Text>
                 </View>
               ) : (
-                <ScrollView
-                  style={{ maxHeight: 400 }}
-                  showsVerticalScrollIndicator={false}
-                  keyboardShouldPersistTaps="handled"
-                >
-                  {filteredOptions.map((option, index) => {
-                    const uniqueKey = `${option.label}-${option.value}-${index}`;
-                    const isAddNew = option.value === '__ADD_NEW__';
-
-                    // No mostrar la opción __ADD_NEW__ en la lista ya que tenemos el botón arriba
-                    if (hasAddNewOption && isAddNew) {
-                      return null;
-                    }
-
-                    return (
-                      <TouchableOpacity
-                        key={uniqueKey}
-                        onPress={() => handleSelect(option)}
-                        style={{
-                          paddingVertical: spacing.md,
-                          paddingHorizontal: spacing.sm,
-                          borderBottomWidth:
-                            index === filteredOptions.length - 1 ? 0 : 0.5,
-                          borderBottomColor: colors.primary.green,
-                          backgroundColor: 'transparent',
-                        }}
-                        activeOpacity={0.7}
-                      >
-                        <Text
-                          style={[
-                            globalTextStyles.bodyLarge,
-                            {
-                              color: colors.text.white,
-                              fontWeight: 'normal'
-                            },
-                          ]}
+                <>
+                  {/* Mostrar items seleccionados en multi-select */}
+                  {picker.multiSelect && selectedItems.length > 0 && (
+                    <View style={{
+                      flexDirection: 'row',
+                      flexWrap: 'wrap',
+                      gap: spacing.xs,
+                      marginBottom: spacing.md,
+                      padding: spacing.sm,
+                      backgroundColor: colors.primary.green + '20',
+                      borderRadius: borderRadius.base,
+                    }}>
+                      {selectedItems.map((item, idx) => (
+                        <TouchableOpacity
+                          key={`selected-${idx}`}
+                          onPress={() => setSelectedItems(prev => prev.filter(i => i !== item))}
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            backgroundColor: colors.primary.green,
+                            paddingHorizontal: spacing.sm,
+                            paddingVertical: spacing.xs,
+                            borderRadius: borderRadius.full,
+                          }}
                         >
-                          {option.label}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </ScrollView>
+                          <Text style={[globalTextStyles.bodySmall, { color: colors.text.white, marginRight: spacing.xs }]}>
+                            {item}
+                          </Text>
+                          <MaterialIcons name="close" size={14} color={colors.text.white} />
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  )}
+
+                  <ScrollView
+                    style={{ maxHeight: picker.multiSelect ? 300 : 400 }}
+                    showsVerticalScrollIndicator={false}
+                    keyboardShouldPersistTaps="handled"
+                  >
+                    {filteredOptions.map((option, index) => {
+                      const uniqueKey = `${option.label}-${option.value}-${index}`;
+                      const isAddNew = option.value === '__ADD_NEW__';
+                      const isSelected = picker.multiSelect && selectedItems.includes(option.label);
+
+                      // No mostrar la opción __ADD_NEW__ en la lista ya que tenemos el botón arriba
+                      if (hasAddNewOption && isAddNew) {
+                        return null;
+                      }
+
+                      return (
+                        <TouchableOpacity
+                          key={uniqueKey}
+                          onPress={() => handleSelect(option)}
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            paddingVertical: spacing.md,
+                            paddingHorizontal: spacing.sm,
+                            borderBottomWidth:
+                              index === filteredOptions.length - 1 ? 0 : 0.5,
+                            borderBottomColor: colors.primary.green,
+                            backgroundColor: isSelected ? colors.primary.green + '30' : 'transparent',
+                          }}
+                          activeOpacity={0.7}
+                        >
+                          {picker.multiSelect && (
+                            <MaterialIcons
+                              name={isSelected ? 'check-box' : 'check-box-outline-blank'}
+                              size={22}
+                              color={isSelected ? colors.primary.green : colors.text.medium}
+                              style={{ marginRight: spacing.sm }}
+                            />
+                          )}
+                          <Text
+                            style={[
+                              globalTextStyles.bodyLarge,
+                              {
+                                color: colors.text.white,
+                                fontWeight: isSelected ? 'bold' : 'normal',
+                                flex: 1,
+                              },
+                            ]}
+                          >
+                            {option.label}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </ScrollView>
+
+                  {/* Botón confirmar para multi-select */}
+                  {picker.multiSelect && (
+                    <TouchableOpacity
+                      onPress={handleConfirmMultiSelect}
+                      style={{
+                        marginTop: spacing.md,
+                        paddingVertical: spacing.md,
+                        backgroundColor: colors.primary.green,
+                        borderRadius: borderRadius.base,
+                        alignItems: 'center',
+                      }}
+                      activeOpacity={0.7}
+                    >
+                      <Text style={[globalTextStyles.bodyMedium, { color: colors.text.white, fontWeight: 'bold' }]}>
+                        Confirmar ({selectedItems.length} seleccionados)
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </>
               )}
             </>
           )}

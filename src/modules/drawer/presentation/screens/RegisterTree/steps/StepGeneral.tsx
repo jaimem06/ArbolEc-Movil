@@ -10,7 +10,7 @@ import { StorageService } from '@utils/storage';
 // ... imports
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
 
-export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onDeletePhoto }: any) {
+export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPickImage, onDeletePhoto }: any) {
   const { loading, error, familyOptions, specieOptions, commonNameOptions } = useStep1Selects({ familyId: form.familiaId, specieId: form.especieId });
   const { isTablet } = useScreenDimensions();
 
@@ -96,9 +96,38 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onDele
               fontWeight: '600'
             }
           ]}>
-            Añadir
+            Cámara
           </Text>
         </TouchableOpacity>
+        {onPickImage && (
+          <TouchableOpacity
+            onPress={onPickImage}
+            activeOpacity={0.7}
+            style={{
+              width: 100,
+              height: 100,
+              borderWidth: 2,
+              borderStyle: 'dashed',
+              borderColor: colors.accent?.blue || colors.primary.green,
+              borderRadius: spacing.md,
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: 'rgba(33, 150, 243, 0.1)',
+            }}>
+            <Ionicons name="images" size={32} color={colors.accent?.blue || colors.primary.green} />
+            <Text style={[
+              globalTextStyles.bodySmall,
+              {
+                color: colors.accent?.blue || colors.primary.green,
+                marginTop: isTablet ? 2 : spacing.xs,
+                fontSize: 11,
+                fontWeight: '600'
+              }
+            ]}>
+              Galería
+            </Text>
+          </TouchableOpacity>
+        )}
       </ScrollView>
     </SectionCard>
   );

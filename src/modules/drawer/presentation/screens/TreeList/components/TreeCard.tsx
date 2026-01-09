@@ -1,15 +1,16 @@
 import React, { useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { MaterialIcons } from '@expo/vector-icons';
+import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { colors, spacing, borderRadius, shadows, globalTextStyles } from '@styles/theme';
-import { TreeDataItem } from '../../data/treeListService';
+import { TreeDataItem } from '../data/treeListService';
 
 interface TreeCardProps {
   item: TreeDataItem;
   onPress?: () => void;
+  onEdit?: (item: TreeDataItem) => void;
 }
 
-export default function TreeCard({ item, onPress }: TreeCardProps) {
+export default function TreeCard({ item, onPress, onEdit }: TreeCardProps) {
   const [expanded, setExpanded] = useState(false);
 
   const getRiskColor = (risk: string) => {
@@ -56,9 +57,22 @@ export default function TreeCard({ item, onPress }: TreeCardProps) {
           <Text style={styles.pseudonym}>{item.pseudonym}</Text>
         </View>
         <View style={styles.headerRight}>
-          <View style={[styles.riskBadge, { backgroundColor: getRiskColor(item.riskIssues) }]}>
-            <Text style={styles.riskText}>{item.riskIssues}</Text>
-          </View>
+          {onEdit && (
+            <TouchableOpacity
+              style={styles.editButton}
+              onPress={() => onEdit(item)}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <MaterialCommunityIcons name="pencil-outline" size={18} color={colors.primary.green} />
+            </TouchableOpacity>
+          )}
+          <TouchableOpacity 
+            style={[styles.riskBadge, { backgroundColor: getRiskColor(item.riskIssues || 'N/D') }]}
+            onPress={() => setExpanded(!expanded)}
+            activeOpacity={0.7}
+          >
+            <Text style={styles.riskText}>{item.riskIssues || 'N/D'}</Text>
+          </TouchableOpacity>
         </View>
       </View>
 
@@ -170,7 +184,11 @@ export default function TreeCard({ item, onPress }: TreeCardProps) {
           <View style={styles.detailRow}>
             <Text style={styles.detailLabel}>Fecha de registro:</Text>
             <Text style={styles.detailValue}>
-              {new Date(item.dateLog).toLocaleDateString('es-ES')}
+              {item.dateLog ? new Date(item.dateLog).toLocaleDateString('es-ES', {
+                year: 'numeric',
+                month: 'long',
+                day: 'numeric'
+              }) : 'No disponible'}
             </Text>
           </View>
         </View>
@@ -213,7 +231,15 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
     marginLeft: spacing.sm,
+  },
+  editButton: {
+    padding: spacing.xs,
+    borderRadius: borderRadius.sm,
+    backgroundColor: 'rgba(160, 230, 126, 0.15)',
   },
   code: {
     fontSize: 18,

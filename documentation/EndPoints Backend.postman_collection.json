@@ -1,0 +1,2491 @@
+{
+	"info": {
+		"_postman_id": "624b6d3a-bdf2-4495-8444-cc8fe57a0bf9",
+		"name": "🌳 ÁrbolEc API v2 - Sistema Forestal",
+		"description": "Colección completa para el sistema ArbolEc con 133+ endpoints organizados por módulos: autenticación híbrida JWT, gestión de usuarios, taxonomía forestal, árboles, geografía y reportes. URLs con variables funcionales y estructura compatible con Postman.",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+		"_exporter_id": "49559780",
+		"_collection_link": "https://arbolqr.postman.co/workspace/ArbolQR-Workspace~1118711b-bd33-44ad-84ec-8826424890b2/collection/9813197-624b6d3a-bdf2-4495-8444-cc8fe57a0bf9?action=share&source=collection_link&creator=49559780"
+	},
+	"item": [
+		{
+			"name": "🌐 Sistema",
+			"item": [
+				{
+					"name": "Health Check Básico",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/healthz",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"healthz"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Readiness Check",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/readyz",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"readyz"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Lista de Rutas Disponibles",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/__routes",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"__routes"
+							]
+						}
+					},
+					"response": []
+				}
+			],
+			"description": "Endpoints básicos del sistema"
+		},
+		{
+			"name": "🔓 AUTH - Públicos",
+			"item": [
+				{
+					"name": "Login Usuario",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"// ===== CAPTURA AUTOMÁTICA - ÁRBOLEC LOGIN =====",
+									"if (pm.response.code === 200) {",
+									"    const jsonData = pm.response.json();",
+									"    console.log('📋 Respuesta login:', JSON.stringify(jsonData, null, 2));",
+									"    ",
+									"    if (jsonData.success && jsonData.data) {",
+									"        const { user, session, tenant, tokens, csrfToken } = jsonData.data;",
+									"        ",
+									"        // ===== TOKENS =====",
+									"        if (tokens && tokens.accessToken) {",
+									"            pm.collectionVariables.set('accessToken', tokens.accessToken);",
+									"            pm.collectionVariables.set('tokenType', tokens.tokenType || 'Bearer');",
+									"            ",
+									"            // Calcular expiración del token",
+									"            const expiresAt = Date.now() + (tokens.expiresIn * 1000);",
+									"            pm.collectionVariables.set('tokenExpiresAt', expiresAt);",
+									"            ",
+									"            console.log('✅ Access token guardado (expira en ' + tokens.expiresIn + 's)');",
+									"        } else {",
+									"            console.log('⚠️ No se encontró access token');",
+									"        }",
+									"        ",
+									"        // ===== CSRF TOKEN =====",
+									"        if (csrfToken) {",
+									"            pm.collectionVariables.set('csrfToken', csrfToken);",
+									"            console.log('✅ CSRF token guardado');",
+									"        }",
+									"        ",
+									"        // ===== SESIÓN =====",
+									"        if (session) {",
+									"            pm.collectionVariables.set('sessionId', session.id);",
+									"            pm.collectionVariables.set('sessionExpiresAt', session.expiresAt);",
+									"            console.log('✅ Sesión guardada (ID: ' + session.id.substring(0, 8) + '...)');",
+									"        }",
+									"        ",
+									"        // ===== USUARIO =====",
+									"        if (user) {",
+									"            pm.collectionVariables.set('userId', user.id);",
+									"            pm.collectionVariables.set('userEmail', user.email);",
+									"            pm.collectionVariables.set('globalRole', user.globalRole);",
+									"            pm.collectionVariables.set('emailVerificado', user.emailVerificado);",
+									"            ",
+									"            console.log('✅ Usuario guardado:', user.email, '(' + user.globalRole + ')');",
+									"            ",
+									"            // ===== ENTIDAD =====",
+									"            if (user.entidad) {",
+									"                pm.collectionVariables.set('entidadId', user.entidad.id);",
+									"                pm.collectionVariables.set('entidadNombre', user.entidad.nombre);",
+									"                pm.collectionVariables.set('entidadTipo', user.entidad.tipo);",
+									"                pm.collectionVariables.set('entidadVerificada', user.entidad.verificada);",
+									"                ",
+									"                console.log('✅ Entidad guardada:', user.entidad.nombre, '(' + user.entidad.tipo + ')');",
+									"            }",
+									"        }",
+									"        ",
+									"        // ===== TENANT (Multi-tenant) =====",
+									"        if (tenant) {",
+									"            pm.collectionVariables.set('tenantId', tenant.id);",
+									"            pm.collectionVariables.set('tenantNombre', tenant.nombre);",
+									"            console.log('✅ Tenant guardado:', tenant.nombre);",
+									"        } else {",
+									"            // Limpiar si no hay tenant (admin global)",
+									"            pm.collectionVariables.unset('tenantId');",
+									"            pm.collectionVariables.unset('tenantNombre');",
+									"            console.log('🌐 Modo global (sin tenant)');",
+									"        }",
+									"        ",
+									"        // ===== RESUMEN =====",
+									"        console.log('\\n🎉 Login exitoso - Variables configuradas');",
+									"        console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');",
+									"        console.log('👤 Usuario:', user?.email);",
+									"        console.log('🔑 Role:', user?.globalRole);",
+									"        console.log('🏢 Entidad:', user?.entidad?.nombre);",
+									"        console.log('🏘️  Tenant:', tenant?.nombre || 'Global');",
+									"        console.log('⏱️  Token expira:', new Date(Date.now() + (tokens.expiresIn * 1000)).toLocaleTimeString());",
+									"        console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\\n');",
+									"        ",
+									"    } else {",
+									"        console.log('❌ Respuesta sin estructura esperada');",
+									"        console.log('Mensaje:', jsonData.message);",
+									"    }",
+									"} else {",
+									"    console.log('❌ Error en login (código ' + pm.response.code + ')');",
+									"    console.log('Respuesta:', pm.response.text());",
+									"}",
+									"",
+									"// ===== TESTS OPCIONALES =====",
+									"pm.test(\"✅ Login exitoso\", function () {",
+									"    pm.response.to.have.status(200);",
+									"    const jsonData = pm.response.json();",
+									"    pm.expect(jsonData.success).to.be.true;",
+									"});",
+									"",
+									"pm.test(\"✅ Token JWT válido\", function () {",
+									"    const token = pm.response.json().data.tokens.accessToken;",
+									"    pm.expect(token).to.match(/^eyJ/);",
+									"});",
+									"",
+									"pm.test(\"✅ Usuario tiene datos completos\", function () {",
+									"    const user = pm.response.json().data.user;",
+									"    pm.expect(user).to.have.property('id');",
+									"    pm.expect(user).to.have.property('email');",
+									"    pm.expect(user).to.have.property('globalRole');",
+									"});"
+								],
+								"type": "text/javascript",
+								"packages": {},
+								"requests": {}
+							}
+						},
+						{
+							"listen": "prerequest",
+							"script": {
+								"exec": [
+									""
+								],
+								"type": "text/javascript",
+								"packages": {},
+								"requests": {}
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"email\": \"admin@arbolec.unl.edu.ec\",\n  \"password\": \"AdminArbolEc2024!\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/identity/auth/public/login",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"identity",
+								"auth",
+								"public",
+								"login"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Refresh Token",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"if (pm.response.code === 200) {",
+									"    const jsonData = pm.response.json();",
+									"    if (jsonData.data && jsonData.data.accessToken) {",
+									"        pm.collectionVariables.set('accessToken', jsonData.data.accessToken);",
+									"        console.log('✅ Token renovado');",
+									"    }",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "x-csrf-token",
+								"value": "{{csrfToken}}"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/identity/auth/public/refresh",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"identity",
+								"auth",
+								"public",
+								"refresh"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Health Check Auth",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/identity/auth/system/health",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"identity",
+								"auth",
+								"system",
+								"health"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Config Sistema Auth",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/identity/auth/system/config",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"identity",
+								"auth",
+								"system",
+								"config"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Verificar Email Disponible",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/identity/auth/users/check-email?email=test@ejemplo.com",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"identity",
+								"auth",
+								"users",
+								"check-email"
+							],
+							"query": [
+								{
+									"key": "email",
+									"value": "test@ejemplo.com"
+								}
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Verificar Email",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"token\": \"verification-token-here\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/identity/auth/public/verify-email",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"identity",
+								"auth",
+								"public",
+								"verify-email"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Reenviar Verificación",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"email\": \"usuario@ejemplo.com\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/identity/auth/public/resend-verification",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"identity",
+								"auth",
+								"public",
+								"resend-verification"
+							]
+						}
+					},
+					"response": []
+				}
+			],
+			"description": "Endpoints públicos sin autenticación",
+			"event": [
+				{
+					"listen": "prerequest",
+					"script": {
+						"type": "text/javascript",
+						"packages": {},
+						"requests": {},
+						"exec": [
+							""
+						]
+					}
+				},
+				{
+					"listen": "test",
+					"script": {
+						"type": "text/javascript",
+						"packages": {},
+						"requests": {},
+						"exec": [
+							""
+						]
+					}
+				}
+			]
+		},
+		{
+			"name": "🔐 SESIONES - Autenticadas",
+			"item": [
+				{
+					"name": "Mi Información",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{accessToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/identity/auth/sessions/me",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"identity",
+								"auth",
+								"sessions",
+								"me"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Mis Sesiones",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{accessToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/identity/auth/sessions",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"identity",
+								"auth",
+								"sessions"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Logout",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"if (pm.response.code === 200) {",
+									"    pm.collectionVariables.set('accessToken', '');",
+									"    pm.collectionVariables.set('userId', '');",
+									"    console.log('✅ Sesión cerrada - tokens limpiados');",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{accessToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/identity/auth/sessions/logout",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"identity",
+								"auth",
+								"sessions",
+								"logout"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Logout All",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{accessToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/identity/auth/sessions/logout-all",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"identity",
+								"auth",
+								"sessions",
+								"logout-all"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Eliminar Sesión",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{accessToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "DELETE",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/identity/auth/sessions/session-uuid-here",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"identity",
+								"auth",
+								"sessions",
+								"session-uuid-here"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Cambiar Tenant",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{accessToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"tenantId\": \"uuid-del-tenant\",\n  \"role\": \"coordinador\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/identity/auth/sessions/switch-tenant",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"identity",
+								"auth",
+								"sessions",
+								"switch-tenant"
+							]
+						}
+					},
+					"response": []
+				}
+			],
+			"description": "Endpoints que requieren autenticación JWT"
+		},
+		{
+			"name": "👤 PERFIL - Usuario",
+			"item": [
+				{
+					"name": "Obtener Mi Perfil",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{accessToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/identity/auth/profile",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"identity",
+								"auth",
+								"profile"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Actualizar Mi Perfil",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{accessToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "PUT",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"nombres\": \"Juan Carlos\",\n  \"profesion\": \"Ingeniero Forestal Senior\",\n  \"telefono\": \"+593987654321\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/identity/auth/profile",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"identity",
+								"auth",
+								"profile"
+							]
+						}
+					},
+					"response": []
+				}
+			],
+			"description": "Gestión del perfil de usuario"
+		},
+		{
+			"name": "🔑 CONTRASEÑAS",
+			"item": [
+				{
+					"name": "Olvidé mi Contraseña",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"email\": \"admin@arbolec.unl.edu.ec\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/identity/auth/password/forgot",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"identity",
+								"auth",
+								"password",
+								"forgot"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Reset Contraseña",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"token\": \"reset-token-here\",\n  \"password\": \"NuevaPassword123!\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/identity/auth/password/reset",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"identity",
+								"auth",
+								"password",
+								"reset"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Validar Token Reset",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/identity/auth/password/validate-token?token=reset-token",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"identity",
+								"auth",
+								"password",
+								"validate-token"
+							],
+							"query": [
+								{
+									"key": "token",
+									"value": "reset-token"
+								}
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Cambiar Contraseña",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{accessToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"currentPassword\": \"AdminArbolEc2024!\",\n  \"newPassword\": \"NuevaPassword123!\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/identity/auth/password/change",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"identity",
+								"auth",
+								"password",
+								"change"
+							]
+						}
+					},
+					"response": []
+				}
+			],
+			"description": "Gestión de contraseñas"
+		},
+		{
+			"name": "👨‍💼 ADMIN - Usuarios",
+			"item": [
+				{
+					"name": "Listar Usuarios",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{accessToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/identity/auth/admin/users?page=1&limit=10",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"identity",
+								"auth",
+								"admin",
+								"users"
+							],
+							"query": [
+								{
+									"key": "page",
+									"value": "1"
+								},
+								{
+									"key": "limit",
+									"value": "10"
+								}
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Usuarios Pendientes",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{accessToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/identity/auth/admin/users/pending",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"identity",
+								"auth",
+								"admin",
+								"users",
+								"pending"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Estadísticas Usuarios",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{accessToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/identity/auth/admin/users/stats",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"identity",
+								"auth",
+								"admin",
+								"users",
+								"stats"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Obtener Usuario",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{accessToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/identity/auth/admin/users/{{userId}}",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"identity",
+								"auth",
+								"admin",
+								"users",
+								"{{userId}}"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Aprobar Usuario",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{accessToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"notes\": \"Usuario aprobado por administrador\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/identity/auth/admin/users/{{userId}}/approve",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"identity",
+								"auth",
+								"admin",
+								"users",
+								"{{userId}}",
+								"approve"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Rechazar Usuario",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{accessToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"reason\": \"Documentación insuficiente\",\n  \"notes\": \"Se requiere completar información\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/identity/auth/admin/users/user-uuid/reject",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"identity",
+								"auth",
+								"admin",
+								"users",
+								"user-uuid",
+								"reject"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Suspender Usuario",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{accessToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"reason\": \"Violación de términos\",\n  \"duration\": \"7d\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/identity/auth/admin/users/user-uuid/suspend",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"identity",
+								"auth",
+								"admin",
+								"users",
+								"user-uuid",
+								"suspend"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Reactivar Usuario",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{accessToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"notes\": \"Usuario reactivado tras revisión\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/identity/auth/admin/users/user-uuid/reactivate",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"identity",
+								"auth",
+								"admin",
+								"users",
+								"user-uuid",
+								"reactivate"
+							]
+						}
+					},
+					"response": []
+				}
+			],
+			"description": "Endpoints administrativos"
+		},
+		{
+			"name": "🏢 IDENTITY - Core",
+			"item": [
+				{
+					"name": "Registrar Persona",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"entidad\": {\n    \"nombre\": \"Juan Pérez García\",\n    \"email\": \"juan.perez@ejemplo.com\",\n    \"telefono\": \"+593987654321\",\n    \"identificacion\": \"1234567890\"\n  },\n  \"persona\": {\n    \"nombres\": \"Juan\",\n    \"apellidos\": \"Pérez García\",\n    \"fecha_nacimiento\": \"1990-05-15\",\n    \"profesion\": \"Ingeniero Forestal\"\n  },\n  \"usuario\": {\n    \"password\": \"MiPassword123!\",\n    \"rol\": \"usuario\"\n  }\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/identity/registration/person",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"identity",
+								"registration",
+								"person"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Registrar Institución",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"entidad\": {\n    \"nombre\": \"Universidad Nacional de Loja\",\n    \"email\": \"contacto@unl.edu.ec\",\n    \"telefono\": \"+593987654321\",\n    \"identificacion\": \"1160001550001\"\n  },\n  \"institucion\": {\n    \"razon_social\": \"Universidad Nacional de Loja\",\n    \"tipo_institucion\": \"publica\",\n    \"ruc\": \"1160001550001\"\n  },\n  \"usuario\": {\n    \"password\": \"Password123!\",\n    \"rol\": \"admin_institucion\"\n  }\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/identity/registration/institution",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"identity",
+								"registration",
+								"institution"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Listar Entidades",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{accessToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/identity/entity",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"identity",
+								"entity"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Listar Personas",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{accessToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/identity/person",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"identity",
+								"person"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Listar Instituciones",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{accessToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/identity/institution",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"identity",
+								"institution"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Instituciones Gubernamentales",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{accessToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/identity/institution/government",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"identity",
+								"institution",
+								"government"
+							]
+						}
+					},
+					"response": []
+				}
+			],
+			"description": "Gestión de entidades, personas e instituciones"
+		},
+		{
+			"name": "📍 GEO - Geografía",
+			"item": [
+				{
+					"name": "Listar Provincias",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/geo/province",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"geo",
+								"province"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Listar Cantones",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/geo/canton",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"geo",
+								"canton"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Cantones por Provincia",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/geo/canton/by-province/provincia-uuid",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"geo",
+								"canton",
+								"by-province",
+								"provincia-uuid"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Listar Sitios",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/geo/site",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"geo",
+								"site"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Sitio por Nombre",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/geo/site/for-name/nombre-sitio",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"geo",
+								"site",
+								"for-name",
+								"nombre-sitio"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Registrar Sitio",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{accessToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"nombre\": \"Nuevo Sitio Forestal\",\n  \"ubicacion\": {\n    \"latitud\": -4.0000,\n    \"longitud\": -79.0000\n  },\n  \"descripcion\": \"Sitio para estudio forestal\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/geo/site/register-site",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"geo",
+								"site",
+								"register-site"
+							]
+						}
+					},
+					"response": []
+				}
+			],
+			"description": "Información geográfica de Ecuador"
+		},
+		{
+			"name": "🌳 TREES - Árboles",
+			"item": [
+				{
+					"name": "Listar Árboles",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/trees/tree",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"trees",
+								"tree"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Códigos Habilitados",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/trees/tree/all-enabled-tree-codes",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"trees",
+								"tree",
+								"all-enabled-tree-codes"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Validar Árbol",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/trees/tree/is-valid/tree-uuid",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"trees",
+								"tree",
+								"is-valid",
+								"tree-uuid"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Obtener Árbol",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/trees/tree/tree-uuid",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"trees",
+								"tree",
+								"tree-uuid"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Registrar Árbol",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{accessToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"codigo\": \"ARB-001\",\n  \"especieId\": \"specie-uuid\",\n  \"ubicacion\": {\n    \"latitud\": -4.0000,\n    \"longitud\": -79.0000\n  },\n  \"altura\": 15.5,\n  \"diametro\": 0.45,\n  \"estado\": \"saludable\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/trees/tree/register-tree",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"trees",
+								"tree",
+								"register-tree"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Filtros GeoJSON",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"bounds\": {\n    \"north\": -3.5,\n    \"south\": -4.5,\n    \"east\": -78.5,\n    \"west\": -79.5\n  },\n  \"filters\": {\n    \"especie\": \"Persea americana\",\n    \"estado\": \"saludable\"\n  }\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/trees/tree/geojson-filters",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"trees",
+								"tree",
+								"geojson-filters"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Listar Características",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{accessToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/trees/feature",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"trees",
+								"feature"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Ubicaciones Características",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/trees/feature/locations",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"trees",
+								"feature",
+								"locations"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Registrar Característica",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{accessToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"treeId\": \"tree-uuid\",\n  \"tipo\": \"medicion\",\n  \"valor\": \"altura\",\n  \"medida\": 15.5,\n  \"unidad\": \"metros\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/trees/feature/register-feature",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"trees",
+								"feature",
+								"register-feature"
+							]
+						}
+					},
+					"response": []
+				}
+			],
+			"description": "Gestión de árboles y características forestales"
+		},
+		{
+			"name": "🌱 TAXONOMY - Taxonomía",
+			"item": [
+				{
+					"name": "Listar Familias",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/taxonomy/family",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"taxonomy",
+								"family"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Conteo Familias",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/taxonomy/family/count-only",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"taxonomy",
+								"family",
+								"count-only"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Familia por ID",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/taxonomy/family/family-uuid",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"taxonomy",
+								"family",
+								"family-uuid"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Registrar Familia",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{accessToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"nombre\": \"Lauraceae\",\n  \"descripcion\": \"Familia de plantas con flores\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/taxonomy/family/register-family",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"taxonomy",
+								"family",
+								"register-family"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Listar Especies",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/taxonomy/specie",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"taxonomy",
+								"specie"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Especies por Familia",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/taxonomy/specie/filter-family/family-uuid",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"taxonomy",
+								"specie",
+								"filter-family",
+								"family-uuid"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Registrar Especie",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{accessToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"nombre_cientifico\": \"Persea americana\",\n  \"nombre_comun\": \"Aguacate\",\n  \"familiaId\": \"family-uuid\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/taxonomy/specie/register-specie",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"taxonomy",
+								"specie",
+								"register-specie"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Listar Seudónimos",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/taxonomy/pseudonym",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"taxonomy",
+								"pseudonym"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Seudónimos por Especie",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/taxonomy/pseudonym/for-specie/specie-uuid",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"taxonomy",
+								"pseudonym",
+								"for-specie",
+								"specie-uuid"
+							]
+						}
+					},
+					"response": []
+				}
+			],
+			"description": "Sistema taxonómico forestal"
+		},
+		{
+			"name": "📊 REPORTS - Reportes",
+			"item": [
+				{
+					"name": "Dataset Público - Datos",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/reports/public-dataset-request/data",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"reports",
+								"public-dataset-request",
+								"data"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Dataset Público - Headers",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/reports/public-dataset-request/headers",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"reports",
+								"public-dataset-request",
+								"headers"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Conteo Árboles Público",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/reports/public-dataset-request/countTree",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"reports",
+								"public-dataset-request",
+								"countTree"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Dataset Privado - Datos",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{accessToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/reports/private-dataset-request/data",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"reports",
+								"private-dataset-request",
+								"data"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Dataset Privado - Headers",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{accessToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/reports/private-dataset-request/headers",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"reports",
+								"private-dataset-request",
+								"headers"
+							]
+						}
+					},
+					"response": []
+				}
+			],
+			"description": "Sistema de reportes y datasets"
+		},
+		{
+			"name": "🏠 TENANCY - Roles",
+			"item": [
+				{
+					"name": "Listar Roles",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{accessToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/tenancy/roles",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"tenancy",
+								"roles"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Crear Rol",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{accessToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"tipo\": \"tecnico-supervisor\",\n  \"etiqueta\": \"Técnico Supervisor\",\n  \"descripcion\": \"Rol para tecnicos supervisores forestales\",\n  \"descripcionCorta\": \"Descripción de prueba \",\n  \"prioridad\": 250,\n  \"color\": \"\",\n  \"icono\": \"\",\n  \"permisos\": [\"trees.read\",\"trees.create\",\"trees.update\",\"data.entry\",\"measurements.record\",\"photos.upload\",\"species.suggest\",\"maps.view\"]\n\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/tenancy/roles",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"tenancy",
+								"roles"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Sugerencias de Roles",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{accessToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/tenancy/roles/suggestions/:basedOn",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"tenancy",
+								"roles",
+								"suggestions",
+								":basedOn"
+							],
+							"variable": [
+								{
+									"key": "basedOn",
+									"value": "investigador"
+								}
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Listar permisos",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{accessToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/tenancy/roles/permissions",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"tenancy",
+								"roles",
+								"permissions"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Listar Permisos por Rol",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{accessToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/tenancy/roles/permissions/:tipo",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"tenancy",
+								"roles",
+								"permissions",
+								":tipo"
+							],
+							"variable": [
+								{
+									"key": "tipo",
+									"value": "visitante"
+								}
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "New Request",
+					"request": {
+						"method": "GET",
+						"header": []
+					},
+					"response": []
+				}
+			],
+			"description": "Sistema de tenencias y roles"
+		},
+		{
+			"name": "📩 CONTENT - Contenido",
+			"item": [
+				{
+					"name": "Formulario de Contacto",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"nombre\": \"Juan Pérez\",\n  \"email\": \"juan@ejemplo.com\",\n  \"asunto\": \"Consulta sobre sistema forestal\",\n  \"mensaje\": \"Tengo una consulta sobre el registro de árboles...\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}{{apiPrefix}}/content/contact",
+							"host": [
+								"{{baseUrl}}{{apiPrefix}}"
+							],
+							"path": [
+								"content",
+								"contact"
+							]
+						}
+					},
+					"response": []
+				}
+			],
+			"description": "Gestión de contenido y contacto"
+		}
+	],
+	"event": [
+		{
+			"listen": "prerequest",
+			"script": {
+				"type": "text/javascript",
+				"requests": {},
+				"exec": [
+					"// Validación de configuración",
+					"console.log('🚀 Request:', pm.info.requestName);",
+					"",
+					"const baseUrl = pm.collectionVariables.get('baseUrl');",
+					"const apiPrefix = pm.collectionVariables.get('apiPrefix');",
+					"",
+					"if (!baseUrl) console.log('❌ baseUrl no configurada');",
+					"if (!apiPrefix) console.log('❌ apiPrefix no configurada');",
+					"",
+					"// Verificar autenticación",
+					"const auth = pm.request.auth;",
+					"if (auth && auth.type === 'bearer') {",
+					"    const token = pm.collectionVariables.get('accessToken');",
+					"    if (!token) {",
+					"        console.log('🔐 No hay token - ejecuta Login primero');",
+					"    } else {",
+					"        console.log('✅ Token disponible');",
+					"    }",
+					"}",
+					"",
+					"console.log('📍 URL:', pm.request.url.toString());"
+				]
+			}
+		},
+		{
+			"listen": "test",
+			"script": {
+				"type": "text/javascript",
+				"requests": {},
+				"exec": [
+					"// Tests automáticos",
+					"const code = pm.response.code;",
+					"console.log('📥 Response:', pm.response.status, code);",
+					"",
+					"if (code >= 200 && code < 300) {",
+					"    pm.test('✅ Success (' + code + ')', () => pm.response.to.be.ok);",
+					"} else if (code === 401) {",
+					"    pm.test('🔐 Auth error', () => {",
+					"        console.log('Token inválido o expirado');",
+					"        pm.expect.fail('Authentication required');",
+					"    });",
+					"} else if (code === 403) {",
+					"    pm.test('🚫 Permission error', () => {",
+					"        console.log('Sin permisos suficientes');",
+					"        pm.expect.fail('Insufficient permissions');",
+					"    });",
+					"} else if (code === 404) {",
+					"    pm.test('❌ Not found', () => {",
+					"        console.log('URL no encontrada:', pm.request.url.toString());",
+					"        pm.expect.fail('Endpoint not found');",
+					"    });",
+					"} else {",
+					"    pm.test('❓ Unexpected (' + code + ')', () => {",
+					"        pm.expect.fail('Unexpected code: ' + code);",
+					"    });",
+					"}",
+					"",
+					"// Log response tiempo",
+					"const time = pm.response.responseTime;",
+					"if (time > 2000) console.log('🐌 Slow:', time + 'ms');",
+					"else if (time > 500) console.log('⏰ Normal:', time + 'ms');",
+					"else console.log('⚡ Fast:', time + 'ms');"
+				]
+			}
+		}
+	],
+	"variable": [
+		{
+			"key": "baseUrl",
+			"value": "http://localhost:4000",
+			"description": "URL base del servidor sin barra final"
+		},
+		{
+			"key": "apiPrefix",
+			"value": "/api/v2",
+			"description": "Prefijo de versión API con barra inicial"
+		},
+		{
+			"key": "accessToken",
+			"value": "",
+			"description": "JWT token para autenticación Bearer"
+		},
+		{
+			"key": "userId",
+			"value": "",
+			"description": "ID del usuario autenticado"
+		},
+		{
+			"key": "csrfToken",
+			"value": "",
+			"description": "Token CSRF para endpoint refresh"
+		},
+		{
+			"key": "tokenType",
+			"value": ""
+		},
+		{
+			"key": "tokenExpiresAt",
+			"value": ""
+		},
+		{
+			"key": "sessionId",
+			"value": ""
+		},
+		{
+			"key": "sessionExpiresAt",
+			"value": ""
+		},
+		{
+			"key": "userEmail",
+			"value": ""
+		},
+		{
+			"key": "globalRole",
+			"value": ""
+		},
+		{
+			"key": "emailVerificado",
+			"value": ""
+		},
+		{
+			"key": "entidadId",
+			"value": ""
+		},
+		{
+			"key": "entidadNombre",
+			"value": ""
+		},
+		{
+			"key": "entidadTipo",
+			"value": ""
+		},
+		{
+			"key": "entidadVerificada",
+			"value": ""
+		},
+		{
+			"key": "backDesplegado",
+			"value": ""
+		}
+	]
+}
