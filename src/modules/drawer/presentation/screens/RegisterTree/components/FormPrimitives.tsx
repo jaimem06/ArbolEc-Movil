@@ -7,8 +7,8 @@ import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
 export const Label = ({ text, help, required }: { text: string; help?: string; required?: boolean }) => {
   const { isTablet } = useScreenDimensions();
   return (
-    <View style={{ marginBottom: isTablet ? 10 : spacing.xs }}>
-      <Text style={[globalTextStyles.bodySmall, { color: colors.text.primary, fontWeight: '600', fontSize: isTablet ? 18 : 13 }]}>
+    <View style={{ margin : isTablet ? 10 : spacing.xs }}>
+      <Text style={[globalTextStyles.bodySmall, { color: colors.text.primary, fontWeight: '600', fontSize: isTablet ? 18 : 13, lineHeight: isTablet ? 18 : undefined }]}>
         {text}{required && <Text style={{ color: colors.primary.green }}> *</Text>}
       </Text>
       {!!help && <Text style={[globalTextStyles.caption, { color: colors.text.tertiary, marginTop: 2, fontSize: isTablet ? 14 : undefined }]}>{help}</Text>}

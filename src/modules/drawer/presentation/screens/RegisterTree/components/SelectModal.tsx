@@ -1,10 +1,42 @@
 import React, { useMemo, useState, useEffect } from 'react';
-import { Modal, ScrollView, TouchableOpacity, View, Text, TextInput } from 'react-native';
+import { Modal, ScrollView, TouchableOpacity, View, Text, TextInput, Alert, ActivityIndicator } from 'react-native';
 import { globalComponentStyles, globalTextStyles, spacing, colors, borderRadius, shadows } from '@styles/theme';
 import { PickerState } from '../types';
 import { useNestedSetter } from '../useNestedSetter';
 import { MaterialIcons } from '@expo/vector-icons';
 import AddNewItemModal from './AddNewItemModal';
+import { createFamily, createSpecie, createCommonName, createParish, createSite } from '../data/selectService';
+import { StorageService } from '@utils/storage';
+
+/**
+ * Patrones de opciones que permiten agregar un valor personalizado.
+ * Cuando el usuario selecciona una opción que coincide con estos patrones,
+ * se muestra el modal para ingresar un valor personalizado.
+ */
+const CUSTOM_INPUT_PATTERNS = [
+  'otras enfermedades',
+  'otra ubicación',
+  'otra ubicacion', 
+  'otras plagas',
+  'otros sitios',
+  'otros problemas físicos',
+  'otros problemas fisicos',
+  'otras recomendaciones',
+  'otro',
+  'otra',
+  'otros',
+  'otras',
+];
+
+/**
+ * Verifica si una opción debe activar el input personalizado
+ */
+const isCustomInputOption = (label: string): boolean => {
+  const normalizedLabel = label.toLowerCase().trim();
+  return CUSTOM_INPUT_PATTERNS.some(pattern => 
+    normalizedLabel.includes(pattern) || normalizedLabel.startsWith(pattern)
+  );
+};
 
 export default function SelectModal({
   picker,
@@ -20,9 +52,13 @@ export default function SelectModal({
   const setField = useNestedSetter(setForm);
   const [query, setQuery] = useState('');
   const [showAddNew, setShowAddNew] = useState(false);
+  const [isCreating, setIsCreating] = useState(false);
   
   // Para multi-select: mantiene las selecciones actuales
   const [selectedItems, setSelectedItems] = useState<string[]>([]);
+  
+  // Para opciones "Otros/Otras": guardar la opción base seleccionada
+  const [customInputBaseOption, setCustomInputBaseOption] = useState<string | null>(null);
   
   // Inicializar selectedItems cuando se abre el modal en modo multiSelect
   useEffect(() => {
@@ -68,6 +104,13 @@ export default function SelectModal({
     if (!picker.field) return;
 
     if (option.value === '__ADD_NEW__') {
+      setShowAddNew(true);
+      return;
+    }
+
+    // Detectar opciones tipo "Otros/Otras" que requieren input personalizado
+    if (isCustomInputOption(option.label)) {
+      setCustomInputBaseOption(option.label);
       setShowAddNew(true);
       return;
     }
@@ -125,16 +168,170 @@ export default function SelectModal({
     handleClose();
   };
 
-  const handleAddNew = (value: string) => {
+  const handleAddNew = async (value: string) => {
     if (!picker.field) return;
+
+    // Si viene de una opción "Otros/Otras", formatear el valor con el prefijo
+    const finalValue = customInputBaseOption 
+      ? `${customInputBaseOption}: ${value}` 
+      : value;
 
     // En modo multi-select, agregar a la lista
     if (picker.multiSelect) {
-      setSelectedItems(prev => [...prev, value]);
+      setSelectedItems(prev => [...prev, finalValue]);
       setShowAddNew(false);
+      setCustomInputBaseOption(null);
       return;
     }
 
+    // Si permite agregar sin validar admin (allowAddNew) o es admin (isAdminField)
+    if (picker.allowAddNew || picker.isAdminField) {
+      setIsCreating(true);
+      try {
+        const token = await StorageService.getToken();
+        if (!token) {
+          Alert.alert('Error', 'No se encontró el token de autenticación');
+          setIsCreating(false);
+          return;
+        }
+
+        let result;
+        switch (picker.field) {
+          // Campos de admin (familia, especie, nombre común)
+          case 'familia':
+            result = await createFamily(value, token);
+            if (result.success && result.id) {
+              setField('familia', value);
+              setField('familiaId', result.id);
+              // Limpiar campos dependientes
+              if (picker.relatedFields) {
+                picker.relatedFields.forEach((field: string) => {
+                  setField(field, '');
+                  if (field === 'especie') setField('especieId', undefined);
+                  if (field === 'nombreComun') setField('nombreComunId', undefined);
+                });
+              }
+              Alert.alert('Éxito', 'Familia creada correctamente');
+            } else {
+              Alert.alert('Error', result.message || 'No se pudo crear la familia');
+              setIsCreating(false);
+              return;
+            }
+            break;
+
+          case 'especie':
+            if (!picker.parentId) {
+              Alert.alert('Error', 'Debe seleccionar una familia primero');
+              setIsCreating(false);
+              return;
+            }
+            result = await createSpecie(value, picker.parentId, token);
+            if (result.success && result.id) {
+              setField('especie', value);
+              setField('especieId', result.id);
+              // Limpiar campos dependientes
+              if (picker.relatedFields) {
+                picker.relatedFields.forEach((field: string) => {
+                  setField(field, '');
+                  if (field === 'nombreComun') setField('nombreComunId', undefined);
+                });
+              }
+              Alert.alert('Éxito', 'Especie creada correctamente');
+            } else {
+              Alert.alert('Error', result.message || 'No se pudo crear la especie');
+              setIsCreating(false);
+              return;
+            }
+            break;
+
+          case 'nombreComun':
+            if (!picker.parentId) {
+              Alert.alert('Error', 'Debe seleccionar una especie primero');
+              setIsCreating(false);
+              return;
+            }
+            result = await createCommonName(value, picker.parentId, token);
+            if (result.success && result.id) {
+              setField('nombreComun', value);
+              setField('nombreComunId', result.id);
+              Alert.alert('Éxito', 'Nombre común creado correctamente');
+            } else {
+              Alert.alert('Error', result.message || 'No se pudo crear el nombre común');
+              setIsCreating(false);
+              return;
+            }
+            break;
+
+          // Campos para todos los usuarios (parroquia, sitio, sección)
+          case 'parroquia':
+            result = await createParish(value, token);
+            if (result.success && result.id) {
+              setField('parroquia', value);
+              setField('parroquiaId', result.id);
+              // Limpiar campos dependientes
+              if (picker.relatedFields) {
+                picker.relatedFields.forEach((field: string) => {
+                  setField(field, '');
+                });
+              }
+              Alert.alert('Éxito', 'Parroquia creada correctamente');
+            } else {
+              Alert.alert('Error', result.message || 'No se pudo crear la parroquia');
+              setIsCreating(false);
+              return;
+            }
+            break;
+
+          case 'sitio':
+            if (!picker.parentId) {
+              Alert.alert('Error', 'Debe seleccionar una parroquia primero');
+              setIsCreating(false);
+              return;
+            }
+            if (!picker.extraData?.tipoSitio) {
+              Alert.alert('Error', 'Debe seleccionar un tipo de sitio primero');
+              setIsCreating(false);
+              return;
+            }
+            result = await createSite(value, picker.extraData.tipoSitio, picker.parentId, '', '', token);
+            if (result.success && result.id) {
+              setField('sitio', value);
+              // Limpiar campos dependientes
+              if (picker.relatedFields) {
+                picker.relatedFields.forEach((field: string) => {
+                  setField(field, '');
+                });
+              }
+              Alert.alert('Éxito', 'Sitio creado correctamente');
+            } else {
+              Alert.alert('Error', result.message || 'No se pudo crear el sitio');
+              setIsCreating(false);
+              return;
+            }
+            break;
+
+          case 'seccion':
+            // Para sección, solo se guarda localmente ya que es un campo de texto
+            setField('seccion', value);
+            Alert.alert('Éxito', 'Sección agregada correctamente');
+            break;
+
+          default:
+            setField(picker.field, value);
+            break;
+        }
+
+        setIsCreating(false);
+        handleClose();
+      } catch (error) {
+        console.error('Error creating new item:', error);
+        Alert.alert('Error', 'Ocurrió un error al crear el elemento');
+        setIsCreating(false);
+      }
+      return;
+    }
+
+    // Comportamiento normal (no admin y no allowAddNew)
     setField(picker.field, value);
 
     if (picker.field === 'nombreComun') {
@@ -157,6 +354,7 @@ export default function SelectModal({
     setQuery('');
     setShowAddNew(false);
     setSelectedItems([]);
+    setCustomInputBaseOption(null);
   };
 
   return (
@@ -198,7 +396,9 @@ export default function SelectModal({
               ellipsizeMode="tail"
             >
               {showAddNew
-                ? `Agregar nuevo ${picker.displayName || picker.field}`
+                ? customInputBaseOption 
+                  ? `Especificar: ${customInputBaseOption}`
+                  : `Agregar nuevo ${picker.displayName || picker.field}`
                 : `Seleccionar ${picker.displayName || picker.field}`}
             </Text>
             <TouchableOpacity
@@ -210,11 +410,23 @@ export default function SelectModal({
           </View>
 
           {showAddNew ? (
-            <AddNewItemModal
-              fieldName={picker.field || ''}
-              onAdd={handleAddNew}
-              onCancel={() => setShowAddNew(false)}
-            />
+            isCreating ? (
+              <View style={{ padding: spacing.xl, alignItems: 'center' }}>
+                <ActivityIndicator size="large" color={colors.primary.green} />
+                <Text style={[globalTextStyles.bodyMedium, { color: colors.text.white, marginTop: spacing.md }]}>
+                  Guardando en el servidor...
+                </Text>
+              </View>
+            ) : (
+              <AddNewItemModal
+                fieldName={customInputBaseOption || picker.field || ''}
+                onAdd={handleAddNew}
+                onCancel={() => {
+                  setShowAddNew(false);
+                  setCustomInputBaseOption(null);
+                }}
+              />
+            )
           ) : (
             <>
               {/* Barra de búsqueda */}

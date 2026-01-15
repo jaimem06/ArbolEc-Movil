@@ -220,8 +220,21 @@ export default function CustomDrawer({ navigation, isOpen, onClose, currentRoute
                     </Text>
 
                     {item.badge && (
-                      <View style={[drawerStyles.badge, isTablet && { minWidth: 26, height: 26 }]}>
-                        <Text style={[drawerStyles.badgeText, isTablet && { fontSize: 12 }]}>{item.badge}</Text>
+                      <View style={[
+                        drawerStyles.badge, 
+                        isTablet && { 
+                          minWidth: 28, 
+                          height: 28, 
+                          borderRadius: 14,
+                          paddingHorizontal: 8,
+                        }
+                      ]}>
+                        <Text style={[
+                          drawerStyles.badgeText, 
+                          isTablet && { fontSize: 14, fontWeight: '700' }
+                        ]}>
+                          {item.badge}
+                        </Text>
                       </View>
                     )}
 

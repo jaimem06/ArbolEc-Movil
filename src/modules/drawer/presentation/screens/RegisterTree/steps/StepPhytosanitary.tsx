@@ -56,11 +56,6 @@ export default function StepPhytosanitary({ form, setF, setPicker }: any) {
   const createOptions = (options: string[]) =>
     (options || []).map(opt => ({ label: opt, value: opt }));
 
-  const createOptionsWithAdd = (options: string[]) => [
-    ...createOptions(options),
-    { label: '+ Agregar nuevo', value: '__ADD_NEW__' }
-  ];
-
   const getSimpleOptions = (categoryId: number) =>
     !categoryData[categoryId]?.isMultiField ? categoryData[categoryId]?.data || [] : [];
 
@@ -97,7 +92,7 @@ export default function StepPhytosanitary({ form, setF, setPicker }: any) {
                     open: true,
                     field: 'fitosanitario.raiz',
                     displayName: 'Estado de Raíz',
-                    options: createOptionsWithAdd(fitosanitario.calidadRaiz?.options || [])
+                    options: createOptions(fitosanitario.calidadRaiz?.options || [])
                   })}
                 />
               </Col>
@@ -110,7 +105,7 @@ export default function StepPhytosanitary({ form, setF, setPicker }: any) {
                     open: true,
                     field: 'fitosanitario.fuste',
                     displayName: 'Estado de Fuste',
-                    options: createOptionsWithAdd(fitosanitario.calidadFuste?.options || [])
+                    options: createOptions(fitosanitario.calidadFuste?.options || [])
                   })}
                 />
               </Col>
@@ -123,7 +118,7 @@ export default function StepPhytosanitary({ form, setF, setPicker }: any) {
                     open: true,
                     field: 'fitosanitario.corteza',
                     displayName: 'Estado de Corteza',
-                    options: createOptionsWithAdd(fitosanitario.calidadCorteza?.options || [])
+                    options: createOptions(fitosanitario.calidadCorteza?.options || [])
                   })}
                 />
               </Col>
@@ -138,7 +133,7 @@ export default function StepPhytosanitary({ form, setF, setPicker }: any) {
                     open: true,
                     field: 'fitosanitario.ramas',
                     displayName: 'Estado de Ramas',
-                    options: createOptionsWithAdd(fitosanitario.calidadRamas?.options || [])
+                    options: createOptions(fitosanitario.calidadRamas?.options || [])
                   })}
                 />
               </Col>
@@ -151,7 +146,7 @@ export default function StepPhytosanitary({ form, setF, setPicker }: any) {
                     open: true,
                     field: 'fitosanitario.hojas',
                     displayName: 'Estado de Hojas',
-                    options: createOptionsWithAdd(fitosanitario.calidadHojas?.options || [])
+                    options: createOptions(fitosanitario.calidadHojas?.options || [])
                   })}
                 />
               </Col>
@@ -164,7 +159,7 @@ export default function StepPhytosanitary({ form, setF, setPicker }: any) {
                     open: true,
                     field: 'fitosanitario.cima',
                     displayName: 'Estado de Cima',
-                    options: createOptionsWithAdd(fitosanitario.calidadCima?.options || [])
+                    options: createOptions(fitosanitario.calidadCima?.options || [])
                   })}
                 />
               </Col>
@@ -179,7 +174,7 @@ export default function StepPhytosanitary({ form, setF, setPicker }: any) {
                     open: true,
                     field: 'fitosanitario.copa',
                     displayName: 'Estado de Copa',
-                    options: createOptionsWithAdd(fitosanitario.calidadCopa?.options || [])
+                    options: createOptions(fitosanitario.calidadCopa?.options || [])
                   })}
                 />
               </Col>
@@ -201,7 +196,7 @@ export default function StepPhytosanitary({ form, setF, setPicker }: any) {
                     open: true,
                     field: 'fitosanitario.raiz',
                     displayName: 'Estado de Raíz',
-                    options: createOptionsWithAdd(fitosanitario.calidadRaiz?.options || [])
+                    options: createOptions(fitosanitario.calidadRaiz?.options || [])
                   })}
                 />
               </Col>
@@ -214,7 +209,7 @@ export default function StepPhytosanitary({ form, setF, setPicker }: any) {
                     open: true,
                     field: 'fitosanitario.fuste',
                     displayName: 'Estado de Fuste',
-                    options: createOptionsWithAdd(fitosanitario.calidadFuste?.options || [])
+                    options: createOptions(fitosanitario.calidadFuste?.options || [])
                   })}
                 />
               </Col>
@@ -229,7 +224,7 @@ export default function StepPhytosanitary({ form, setF, setPicker }: any) {
                     open: true,
                     field: 'fitosanitario.corteza',
                     displayName: 'Estado de Corteza',
-                    options: createOptionsWithAdd(fitosanitario.calidadCorteza?.options || [])
+                    options: createOptions(fitosanitario.calidadCorteza?.options || [])
                   })}
                 />
               </Col>
@@ -242,7 +237,7 @@ export default function StepPhytosanitary({ form, setF, setPicker }: any) {
                     open: true,
                     field: 'fitosanitario.ramas',
                     displayName: 'Estado de Ramas',
-                    options: createOptionsWithAdd(fitosanitario.calidadRamas?.options || [])
+                    options: createOptions(fitosanitario.calidadRamas?.options || [])
                   })}
                 />
               </Col>
@@ -257,7 +252,7 @@ export default function StepPhytosanitary({ form, setF, setPicker }: any) {
                     open: true,
                     field: 'fitosanitario.hojas',
                     displayName: 'Estado de Hojas',
-                    options: createOptionsWithAdd(fitosanitario.calidadHojas?.options || [])
+                    options: createOptions(fitosanitario.calidadHojas?.options || [])
                   })}
                 />
               </Col>
@@ -270,7 +265,7 @@ export default function StepPhytosanitary({ form, setF, setPicker }: any) {
                     open: true,
                     field: 'fitosanitario.cima',
                     displayName: 'Estado de Cima',
-                    options: createOptionsWithAdd(fitosanitario.calidadCima?.options || [])
+                    options: createOptions(fitosanitario.calidadCima?.options || [])
                   })}
                 />
               </Col>
@@ -283,7 +278,7 @@ export default function StepPhytosanitary({ form, setF, setPicker }: any) {
                 open: true,
                 field: 'fitosanitario.copa',
                 displayName: 'Estado de Copa',
-                options: createOptionsWithAdd(fitosanitario.calidadCopa?.options || [])
+                options: createOptions(fitosanitario.calidadCopa?.options || [])
               })}
             />
           </>
@@ -302,7 +297,7 @@ export default function StepPhytosanitary({ form, setF, setPicker }: any) {
                 open: true,
                 field: 'enfermedades',
                 displayName: 'Presencia de Enfermedades',
-                options: createOptionsWithAdd(getSimpleOptions(2)),
+                options: createOptions(getSimpleOptions(2)),
                 multiSelect: true
               })}
             />
@@ -316,7 +311,7 @@ export default function StepPhytosanitary({ form, setF, setPicker }: any) {
                 open: true,
                 field: 'ubicEnfermedades',
                 displayName: 'Ubicación de Enfermedades',
-                options: createOptionsWithAdd(getSimpleOptions(3)),
+                options: createOptions(getSimpleOptions(3)),
                 multiSelect: true
               })}
             />
@@ -336,7 +331,7 @@ export default function StepPhytosanitary({ form, setF, setPicker }: any) {
                 open: true,
                 field: 'plagas',
                 displayName: 'Presencia de Plagas',
-                options: createOptionsWithAdd(getSimpleOptions(4)),
+                options: createOptions(getSimpleOptions(4)),
                 multiSelect: true
               })}
             />
@@ -350,7 +345,7 @@ export default function StepPhytosanitary({ form, setF, setPicker }: any) {
                 open: true,
                 field: 'ubicPlagas',
                 displayName: 'Ubicación de Plagas',
-                options: createOptionsWithAdd(getSimpleOptions(5)),
+                options: createOptions(getSimpleOptions(5)),
                 multiSelect: true
               })}
             />

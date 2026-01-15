@@ -41,4 +41,8 @@ export type PickerState = {
   options?: { label: string; value: any }[]; 
   relatedFields?: string[]; // Campos que deben resetearse cuando este campo cambia
   multiSelect?: boolean; // Permite selección múltiple (valores separados por coma)
+  isAdminField?: boolean; // Indica si el usuario es admin y puede agregar nuevos elementos
+  parentId?: number; // ID del elemento padre para crear relaciones (ej: familiaId para especie)
+  allowAddNew?: boolean; // Permite agregar nuevos elementos sin validar admin
+  extraData?: Record<string, any>; // Datos extra necesarios para crear el elemento (ej: tipo de sitio)
 };

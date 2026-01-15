@@ -1,36 +1,164 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, FlatList, TouchableOpacity, RefreshControl, StyleSheet, Alert, LayoutAnimation, Platform, UIManager } from 'react-native';
+import { View, Text, FlatList, TouchableOpacity, RefreshControl, Alert, LayoutAnimation, Platform, UIManager, ImageBackground } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { MaterialIcons } from '@expo/vector-icons';
-import { colors, spacing, globalTextStyles, globalComponentStyles, borderRadius, shadows, theme } from '@styles/theme';
+import { colors, spacing } from '@styles/theme';
 import { getLocalTrees, deleteLocalTree } from './RegisterTree/data/localTreeService';
 import { useScreenDimensions } from '../hooks/useScreenDimensions';
 import HeaderBar from './RegisterTree/components/HeaderBar';
+import { styles, cardStyles, expandedStyles, emptyStateStyles, headerStyles } from './MyRecordsScreen.styles';
 
 // Habilitar LayoutAnimation para Android
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
 
-const DetailRow = ({ label, value }: { label: string, value: string | null | undefined }) => {
+interface DetailRowProps {
+  label: string;
+  value: string | null | undefined;
+  isTablet: boolean;
+}
+
+const DetailRow = ({ label, value, isTablet }: DetailRowProps) => {
   if (!value) return null;
   return (
-    <View style={styles.detailRow}>
-      <Text style={styles.detailLabel}>{label}:</Text>
-      <Text style={styles.detailValue}>{value}</Text>
+    <View style={[expandedStyles.detailRow, isTablet && expandedStyles.detailRowTablet]}>
+      <Text style={[expandedStyles.detailLabel, isTablet && expandedStyles.detailLabelTablet]}>{label}:</Text>
+      <Text style={[expandedStyles.detailValue, isTablet && expandedStyles.detailValueTablet]}>{value}</Text>
     </View>
   );
 };
 
-const SectionHeader = ({ title, icon }: { title: string, icon: any }) => (
-  <View style={styles.sectionHeader}>
-    <MaterialIcons name={icon} size={14} color={colors.primary.dark} />
-    <Text style={styles.sectionTitle}>{title}</Text>
+interface SectionHeaderProps {
+  title: string;
+  icon: any;
+  isTablet: boolean;
+}
+
+const SectionHeader = ({ title, icon, isTablet }: SectionHeaderProps) => (
+  <View style={[expandedStyles.sectionHeader, isTablet && expandedStyles.sectionHeaderTablet]}>
+    <MaterialIcons name={icon} size={isTablet ? 18 : 14} color={colors.primary.dark} />
+    <Text style={[expandedStyles.sectionTitle, isTablet && expandedStyles.sectionTitleTablet]}>{title}</Text>
   </View>
 );
 
-// Componente individual para cada registro para manejar su propio estado de expansión
-const RecordItem = ({ item, onDelete }: { item: any, onDelete: (id: number) => void }) => {
+// Componente de estadísticas
+const StatsHeader = ({ count, isTablet }: { count: number; isTablet: boolean }) => (
+  <View style={[headerStyles.statsContainer, isTablet && headerStyles.statsContainerTablet]}>
+    <View style={headerStyles.statItem}>
+      <Text style={[headerStyles.statValue, isTablet && headerStyles.statValueTablet]}>{count}</Text>
+      <Text style={[headerStyles.statLabel, isTablet && headerStyles.statLabelTablet]}>Registros Locales</Text>
+    </View>
+    <View style={headerStyles.statDivider} />
+    <View style={headerStyles.statItem}>
+      <Text style={[headerStyles.statValue, isTablet && headerStyles.statValueTablet, { color: colors.status.warning }]}>
+        {count}
+      </Text>
+      <Text style={[headerStyles.statLabel, isTablet && headerStyles.statLabelTablet]}>Pendientes</Text>
+    </View>
+    <View style={headerStyles.statDivider} />
+    <View style={headerStyles.statItem}>
+      <Text style={[headerStyles.statValue, isTablet && headerStyles.statValueTablet, { color: colors.status.success }]}>
+        0
+      </Text>
+      <Text style={[headerStyles.statLabel, isTablet && headerStyles.statLabelTablet]}>Sincronizados</Text>
+    </View>
+  </View>
+);
+
+// Componente de estado vacío mejorado
+const EmptyState = ({ onCreateNew, isTablet }: { onCreateNew: () => void; isTablet: boolean }) => (
+  <View style={[emptyStateStyles.container, isTablet && emptyStateStyles.containerTablet]}>
+    <View style={[emptyStateStyles.mainCard, isTablet && emptyStateStyles.mainCardTablet]}>
+      {/* Ilustración */}
+      <View style={[emptyStateStyles.illustrationContainer, isTablet && emptyStateStyles.illustrationContainerTablet]}>
+        <View style={[emptyStateStyles.illustrationInner, isTablet && emptyStateStyles.illustrationInnerTablet]}>
+          <MaterialIcons name="forest" size={isTablet ? 64 : 48} color={colors.primary.dark} />
+        </View>
+      </View>
+
+      {/* Título y subtítulo */}
+      <Text style={[emptyStateStyles.title, isTablet && emptyStateStyles.titleTablet]}>
+        Sin Registros Locales
+      </Text>
+      <Text style={[emptyStateStyles.subtitle, isTablet && emptyStateStyles.subtitleTablet]}>
+        Aún no has guardado ningún árbol en tu dispositivo. Los Registros Locales te permiten trabajar sin conexión.
+      </Text>
+
+      {/* Card de características */}
+      <View style={[emptyStateStyles.featuresCard, isTablet && emptyStateStyles.featuresCardTablet]}>
+        <Text style={[emptyStateStyles.featuresTitle, isTablet && emptyStateStyles.featuresTitleTablet]}>
+          Beneficios de los Registros Locales:
+        </Text>
+
+        <View style={[emptyStateStyles.featureItem, isTablet && emptyStateStyles.featureItemTablet]}>
+          <View style={[emptyStateStyles.featureIconContainer, isTablet && emptyStateStyles.featureIconContainerTablet]}>
+            <MaterialIcons name="wifi-off" size={isTablet ? 24 : 18} color={colors.primary.green} />
+          </View>
+          <View style={emptyStateStyles.featureTextContainer}>
+            <Text style={[emptyStateStyles.featureTitle, isTablet && emptyStateStyles.featureTitleTablet]}>
+              Trabaja sin conexión
+            </Text>
+            <Text style={[emptyStateStyles.featureDescription, isTablet && emptyStateStyles.featureDescriptionTablet]}>
+              Registra árboles incluso sin internet
+            </Text>
+          </View>
+        </View>
+
+        <View style={[emptyStateStyles.featureItem, isTablet && emptyStateStyles.featureItemTablet]}>
+          <View style={[emptyStateStyles.featureIconContainer, isTablet && emptyStateStyles.featureIconContainerTablet]}>
+            <MaterialIcons name="save" size={isTablet ? 24 : 18} color={colors.primary.green} />
+          </View>
+          <View style={emptyStateStyles.featureTextContainer}>
+            <Text style={[emptyStateStyles.featureTitle, isTablet && emptyStateStyles.featureTitleTablet]}>
+              Guarda borradores
+            </Text>
+            <Text style={[emptyStateStyles.featureDescription, isTablet && emptyStateStyles.featureDescriptionTablet]}>
+              Completa tus registros cuando tengas tiempo
+            </Text>
+          </View>
+        </View>
+
+        <View style={[emptyStateStyles.featureItem, isTablet && emptyStateStyles.featureItemTablet, { marginBottom: 0 }]}>
+          <View style={[emptyStateStyles.featureIconContainer, isTablet && emptyStateStyles.featureIconContainerTablet]}>
+            <MaterialIcons name="sync" size={isTablet ? 24 : 18} color={colors.primary.green} />
+          </View>
+          <View style={emptyStateStyles.featureTextContainer}>
+            <Text style={[emptyStateStyles.featureTitle, isTablet && emptyStateStyles.featureTitleTablet]}>
+              Sincroniza después
+            </Text>
+            <Text style={[emptyStateStyles.featureDescription, isTablet && emptyStateStyles.featureDescriptionTablet]}>
+              Envía tus datos cuando tengas conexión
+            </Text>
+          </View>
+        </View>
+      </View>
+
+      {/* Botón de acción */}
+      <TouchableOpacity
+        style={[emptyStateStyles.createButton, isTablet && emptyStateStyles.createButtonTablet]}
+        onPress={onCreateNew}
+        activeOpacity={0.8}
+      >
+        <MaterialIcons name="add-circle-outline" size={isTablet ? 28 : 20} color={colors.primary.green} />
+        <Text style={[emptyStateStyles.createButtonText, isTablet && emptyStateStyles.createButtonTextTablet]}>
+          Registrar Nuevo Árbol
+        </Text>
+      </TouchableOpacity>
+
+      {/* Tip */}
+      <View style={[emptyStateStyles.tipContainer, isTablet && emptyStateStyles.tipContainerTablet]}>
+        <MaterialIcons name="lightbulb-outline" size={isTablet ? 18 : 14} color={colors.primary.green} />
+        <Text style={[emptyStateStyles.tipText, isTablet && emptyStateStyles.tipTextTablet]}>
+          Tip: Guarda como borrador para completar después
+        </Text>
+      </View>
+    </View>
+  </View>
+);
+
+// Componente individual para cada registro
+const RecordItem = ({ item, onDelete }: { item: any; onDelete: (id: number) => void }) => {
   const [expanded, setExpanded] = useState(false);
   const { isTablet } = useScreenDimensions();
 
@@ -40,27 +168,20 @@ const RecordItem = ({ item, onDelete }: { item: any, onDelete: (id: number) => v
   };
 
   return (
-    <View style={[
-      styles.card,
-      isTablet && {
-        width: '100%',
-        maxWidth: 600,
-        alignSelf: 'center'
-      }
-    ]}>
+    <View style={[cardStyles.card, isTablet && cardStyles.cardTablet]}>
       <TouchableOpacity activeOpacity={0.8} onPress={toggleExpand}>
-        <View style={styles.cardHeader}>
+        <View style={[cardStyles.cardHeader, isTablet && cardStyles.cardHeaderTablet]}>
           <View style={{ flex: 1, marginRight: spacing.md }}>
-            <Text style={styles.speciesText}>
+            <Text style={[cardStyles.speciesText, isTablet && cardStyles.speciesTextTablet]}>
               {item.especie || 'Especie desconocida'}
             </Text>
-            <Text style={styles.commonNameText}>
+            <Text style={[cardStyles.commonNameText, isTablet && cardStyles.commonNameTextTablet]}>
               {item.nombreComun || 'Nombre común no registrado'}
             </Text>
 
-            <View style={styles.locationContainer}>
-              <MaterialIcons name="place" size={14} color={colors.text.medium} />
-              <Text style={styles.locationText} numberOfLines={1}>
+            <View style={cardStyles.locationContainer}>
+              <MaterialIcons name="place" size={isTablet ? 18 : 14} color={colors.text.medium} />
+              <Text style={[cardStyles.locationText, isTablet && cardStyles.locationTextTablet]} numberOfLines={1}>
                 {item.sitio} • {item.parroquia}
               </Text>
             </View>
@@ -69,97 +190,95 @@ const RecordItem = ({ item, onDelete }: { item: any, onDelete: (id: number) => v
           <View style={{ alignItems: 'flex-end', justifyContent: 'space-between' }}>
             <TouchableOpacity
               onPress={() => onDelete(item.id)}
-              style={styles.deleteButton}
+              style={[cardStyles.deleteButton, isTablet && cardStyles.deleteButtonTablet]}
             >
-              <MaterialIcons name="delete-outline" size={20} color={colors.status.error} />
+              <MaterialIcons name="delete-outline" size={isTablet ? 24 : 20} color={colors.status.error} />
             </TouchableOpacity>
             <MaterialIcons
-              name={expanded ? "expand-less" : "expand-more"}
-              size={24}
+              name={expanded ? 'expand-less' : 'expand-more'}
+              size={isTablet ? 28 : 24}
               color={colors.text.medium}
               style={{ marginTop: 8 }}
             />
           </View>
         </View>
 
-        {/* Resumen inferior siempre visible (Fecha y Estado) */}
         {!expanded && (
-          <View style={styles.footerSummary}>
-            <Text style={styles.dateText}>
+          <View style={[cardStyles.footerSummary, isTablet && cardStyles.footerSummaryTablet]}>
+            <Text style={[cardStyles.dateText, isTablet && cardStyles.dateTextTablet]}>
               {new Date(item.fechaRegistro).toLocaleDateString()}
             </Text>
-            <View style={styles.statusBadge}>
-              <Text style={styles.statusText}>PENDIENTE</Text>
+            <View style={[cardStyles.statusBadge, isTablet && cardStyles.statusBadgeTablet]}>
+              <Text style={[cardStyles.statusText, isTablet && cardStyles.statusTextTablet]}>PENDIENTE</Text>
             </View>
           </View>
         )}
       </TouchableOpacity>
 
-      {/* Contenido Expandible */}
       {expanded && (
-        <View style={styles.expandedContent}>
-          {/* Ubicación */}
-          <SectionHeader title="Ubicación" icon="location-on" />
-          <DetailRow label="Tipo de Sitio" value={item.tipoSitio} />
-          <DetailRow label="Sección" value={item.seccion} />
-          <DetailRow label="Latitud" value={item.lat} />
-          <DetailRow label="Longitud" value={item.lng} />
-          <DetailRow label="Altitud" value={item.altitud ? `${item.altitud} m` : null} />
+        <View style={[expandedStyles.expandedContent, isTablet && expandedStyles.expandedContentTablet]}>
+          <SectionHeader title="Ubicación" icon="location-on" isTablet={isTablet} />
+          <DetailRow label="Tipo de Sitio" value={item.tipoSitio} isTablet={isTablet} />
+          <DetailRow label="Sección" value={item.seccion} isTablet={isTablet} />
+          <DetailRow label="Latitud" value={item.lat} isTablet={isTablet} />
+          <DetailRow label="Longitud" value={item.lng} isTablet={isTablet} />
+          <DetailRow label="Altitud" value={item.altitud ? `${item.altitud} m` : null} isTablet={isTablet} />
 
-          {/* Taxonomía */}
-          <View style={styles.divider} />
-          <SectionHeader title="Taxonomía" icon="park" />
-          <DetailRow label="Familia" value={item.familia} />
-          <DetailRow label="Colector" value={item.colector} />
-          <DetailRow label="Comentario" value={item.comentario} />
+          <View style={[expandedStyles.divider, isTablet && expandedStyles.dividerTablet]} />
+          <SectionHeader title="Taxonomía" icon="park" isTablet={isTablet} />
+          <DetailRow label="Familia" value={item.familia} isTablet={isTablet} />
+          <DetailRow label="Colector" value={item.colector} isTablet={isTablet} />
+          <DetailRow label="Comentario" value={item.comentario} isTablet={isTablet} />
 
-          {/* Mediciones */}
-          <View style={styles.divider} />
-          <SectionHeader title="Mediciones" icon="straighten" />
-          <View style={styles.gridContainer}>
+          <View style={[expandedStyles.divider, isTablet && expandedStyles.dividerTablet]} />
+          <SectionHeader title="Mediciones" icon="straighten" isTablet={isTablet} />
+          <View style={[expandedStyles.gridContainer, isTablet && expandedStyles.gridContainerTablet]}>
             <View style={{ flex: 1 }}>
-              <DetailRow label="Altura Total" value={`${item.alturaTotal} m`} />
-              <DetailRow label="DAP" value={`${item.diametro} cm`} />
-              <DetailRow label="Copa N-S" value={`${item.copaNS} m`} />
+              <DetailRow label="Altura Total" value={`${item.alturaTotal} m`} isTablet={isTablet} />
+              <DetailRow label="DAP" value={`${item.diametro} cm`} isTablet={isTablet} />
+              <DetailRow label="Copa N-S" value={`${item.copaNS} m`} isTablet={isTablet} />
             </View>
             <View style={{ flex: 1 }}>
-              <DetailRow label="Alt. Com." value={`${item.alturaComercial} m`} />
-              <DetailRow label="Follaje" value={`${item.follaje}%`} />
-              <DetailRow label="Copa E-O" value={`${item.copaEO} m`} />
+              <DetailRow label="Alt. Com." value={`${item.alturaComercial} m`} isTablet={isTablet} />
+              <DetailRow label="Follaje" value={`${item.follaje}%`} isTablet={isTablet} />
+              <DetailRow label="Copa E-O" value={`${item.copaEO} m`} isTablet={isTablet} />
             </View>
           </View>
-          <DetailRow label="Madurez" value={item.madurez} />
-          <DetailRow label="Estado" value={item.estadoActual} />
+          <DetailRow label="Madurez" value={item.madurez} isTablet={isTablet} />
+          <DetailRow label="Estado" value={item.estadoActual} isTablet={isTablet} />
 
-          {/* Fitosanitario (Solo si hay datos relevantes) */}
           {(item.tipoEnfermedad || item.plagas || item.problemasFisicos) && (
             <>
-              <View style={styles.divider} />
-              <SectionHeader title="Salud" icon="medical-services" />
-              <DetailRow label="Enfermedad" value={item.tipoEnfermedad} />
-              <DetailRow label="Plagas" value={item.plagas} />
-              <DetailRow label="Problemas Físicos" value={item.problemasFisicos} />
+              <View style={[expandedStyles.divider, isTablet && expandedStyles.dividerTablet]} />
+              <SectionHeader title="Salud" icon="medical-services" isTablet={isTablet} />
+              <DetailRow label="Enfermedad" value={item.tipoEnfermedad} isTablet={isTablet} />
+              <DetailRow label="Plagas" value={item.plagas} isTablet={isTablet} />
+              <DetailRow label="Problemas Físicos" value={item.problemasFisicos} isTablet={isTablet} />
             </>
           )}
 
-          <View style={styles.footerExpanded}>
-            <Text style={styles.dateText}>
+          <View style={[expandedStyles.footerExpanded, isTablet && expandedStyles.footerExpandedTablet]}>
+            <Text style={[cardStyles.dateText, isTablet && cardStyles.dateTextTablet]}>
               Registrado: {new Date(item.fechaRegistro).toLocaleString()}
             </Text>
-            <View style={styles.statusBadge}>
-              <Text style={styles.statusText}>PENDIENTE DE SINCRONIZACIÓN</Text>
+            <View style={[cardStyles.statusBadge, isTablet && cardStyles.statusBadgeTablet]}>
+              <Text style={[cardStyles.statusText, isTablet && cardStyles.statusTextTablet]}>
+                PENDIENTE DE SINCRONIZACIÓN
+              </Text>
             </View>
           </View>
-
         </View>
       )}
     </View>
   );
 };
 
+const backgroundImage = require('@assets/backgrounds/screen_registers.png');
+
 export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
   const [records, setRecords] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const { isTablet } = useScreenDimensions();
 
   const loadRecords = async () => {
     setLoading(true);
@@ -176,227 +295,57 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
 
   const handleDelete = (id: number) => {
     Alert.alert(
-      "Eliminar registro",
-      "¿Estás seguro de que deseas eliminar este árbol de tu base de datos local?",
+      'Eliminar registro',
+      '¿Estás seguro de que deseas eliminar este árbol de tu base de datos local?',
       [
-        { text: "Cancelar", style: "cancel" },
+        { text: 'Cancelar', style: 'cancel' },
         {
-          text: "Eliminar",
-          style: "destructive",
+          text: 'Eliminar',
+          style: 'destructive',
           onPress: async () => {
             try {
               await deleteLocalTree(id);
-              loadRecords(); // Reload list
+              loadRecords();
             } catch (error) {
-              Alert.alert("Error", "No se pudo eliminar el registro.");
+              Alert.alert('Error', 'No se pudo eliminar el registro.');
             }
-          }
-        }
+          },
+        },
       ]
     );
   };
 
+  const renderHeader = () => {
+    if (records.length === 0) return null;
+    return <StatsHeader count={records.length} isTablet={isTablet} />;
+  };
+
   return (
-    <View style={styles.container}>
-      <HeaderBar 
-        onMenu={onToggleDrawer} 
-        onBack={() => navigation.goBack()} 
-        title="Mis Registros" 
-      />
+    <ImageBackground source={backgroundImage} style={styles.container} resizeMode="cover">
+      <HeaderBar onMenu={onToggleDrawer} onBack={() => navigation.goBack()} title="Mis Registros" />
 
       <View style={styles.contentContainer}>
         <FlatList
           data={records}
           keyExtractor={(item) => String(item.id)}
           renderItem={({ item }) => <RecordItem item={item} onDelete={handleDelete} />}
-          contentContainerStyle={{ padding: spacing.lg, paddingBottom: 100 }}
-          ListEmptyComponent={
-            <View style={styles.emptyContainer}>
-              <MaterialIcons name="inventory-2" size={64} color={colors.text.medium} />
-              <Text style={styles.emptyText}>
-                No tienes registros guardados localmente.
-              </Text>
-              <TouchableOpacity
-                style={styles.createButton}
-                onPress={() => navigation.navigate('RegisterTree')}
-              >
-                <Text style={styles.createButtonText}>Registrar Árbol</Text>
-              </TouchableOpacity>
-            </View>
-          }
+          ListHeaderComponent={renderHeader}
+          contentContainerStyle={[
+            styles.listContent,
+            isTablet && styles.listContentTablet,
+            records.length === 0 && { flex: 1 },
+          ]}
+          ListEmptyComponent={<EmptyState onCreateNew={() => navigation.navigate('RegisterTree')} isTablet={isTablet} />}
           refreshControl={
-            <RefreshControl refreshing={loading} onRefresh={loadRecords} tintColor={colors.primary.dark} colors={[colors.primary.dark]} />
+            <RefreshControl
+              refreshing={loading}
+              onRefresh={loadRecords}
+              tintColor={colors.primary.dark}
+              colors={[colors.primary.dark]}
+            />
           }
         />
       </View>
-    </View>
+    </ImageBackground>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.background.dark
-  },
-  contentContainer: {
-    flex: 1,
-    backgroundColor: colors.background.input
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-    backgroundColor: colors.primary.dark,
-  },
-  headerTitle: {
-    ...globalTextStyles.heading3,
-    color: colors.primary.white,
-  },
-  menuButton: {
-    padding: spacing.sm,
-    borderRadius: borderRadius.sm,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-  },
-  // Card Styles
-  card: {
-    backgroundColor: colors.primary.white,
-    borderRadius: borderRadius.md,
-    marginBottom: spacing.md,
-    ...shadows.sm,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: 'rgba(0,0,0,0.05)',
-  },
-  cardHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    padding: spacing.md,
-  },
-  speciesText: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: colors.primary.dark,
-    marginBottom: 2,
-  },
-  commonNameText: {
-    fontSize: 14,
-    color: colors.text.dark,
-    fontWeight: '500',
-    marginBottom: 4,
-  },
-  locationContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginTop: 4,
-  },
-  locationText: {
-    fontSize: 12,
-    color: colors.text.medium,
-  },
-  deleteButton: {
-    padding: 4,
-    marginBottom: 4,
-  },
-  footerSummary: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: spacing.md,
-    paddingBottom: spacing.md,
-    paddingTop: 0,
-  },
-  dateText: {
-    fontSize: 11,
-    color: colors.text.medium,
-  },
-  statusBadge: {
-    backgroundColor: 'rgba(255, 152, 0, 0.1)',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 4,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 152, 0, 0.3)',
-  },
-  statusText: {
-    fontSize: 10,
-    color: '#E65100', // Darker orange for better readability on light bg
-    fontWeight: '700',
-  },
-  // Expanded Styles
-  expandedContent: {
-    paddingHorizontal: spacing.md,
-    paddingBottom: spacing.md,
-    backgroundColor: '#FAFAFA', // Slightly different bg for expanded area
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(0,0,0,0.05)',
-    paddingTop: spacing.md,
-  },
-  sectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: spacing.sm,
-    gap: spacing.xs,
-  },
-  sectionTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: colors.primary.dark,
-  },
-  detailRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 4,
-  },
-  detailLabel: {
-    fontSize: 12,
-    color: colors.text.medium,
-    flex: 1,
-  },
-  detailValue: {
-    fontSize: 12,
-    color: colors.text.dark,
-    fontWeight: '500',
-    flex: 1,
-    textAlign: 'right',
-  },
-  divider: {
-    height: 1,
-    backgroundColor: 'rgba(0,0,0,0.05)',
-    marginVertical: spacing.md,
-  },
-  gridContainer: {
-    flexDirection: 'row',
-    gap: spacing.lg,
-  },
-  footerExpanded: {
-    marginTop: spacing.lg,
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  // Empty State
-  emptyContainer: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: spacing.xl * 2,
-  },
-  emptyText: {
-    color: colors.text.medium, // Darker text for light theme
-    marginTop: spacing.md,
-    textAlign: 'center',
-  },
-  createButton: {
-    marginTop: spacing.lg,
-    backgroundColor: colors.primary.dark,
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.xl,
-    borderRadius: borderRadius.base,
-    ...shadows.sm,
-  },
-  createButtonText: {
-    color: colors.primary.green,
-    fontWeight: 'bold',
-  },
-});

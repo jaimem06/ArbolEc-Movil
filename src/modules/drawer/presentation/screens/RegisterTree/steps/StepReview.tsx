@@ -36,9 +36,9 @@ export default function StepReview({ form }: StepReviewProps) {
   return (
     <View style={{ flex: 1, gap: spacing.lg }}>
       <View style={styles.headerContainer}>
-        <View style={styles.warningContainer}>
+        <View style={[styles.warningContainer, isTablet && styles.warningContainerTablet]}>
           <SectionHeader title='' icon="info-outline" isTablet={isTablet} />
-          <Text style={[globalTextStyles.bodySmall, isTablet ? { fontSize: 26 } : { textAlign: 'justify', color: colors.text.white, flex: 1, padding: spacing.sm }]}>
+          <Text style={[globalTextStyles.bodySmall, isTablet ? { fontSize: 26, textAlign: 'justify', color: colors.text.white, flex: 1, padding: spacing.sm } : { textAlign: 'justify', color: colors.text.white, flex: 1, padding: spacing.sm }]}>
             Por favor antes de enviar revisar que todos los datos sean correctos para hacer el registro del arbol.
           </Text>
         </View>
@@ -211,6 +211,19 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     borderRadius: borderRadius.md,
     marginTop: spacing.sm,
+  },
+  warningContainerTablet: {
+    borderRadius: borderRadius.lg,
+    overflow: 'hidden',
+    position: 'relative',
+    marginVertical: spacing.sm,
+    borderWidth: 1.5,
+    borderColor: 'rgba(160, 230, 126, 0.4)',
+    shadowColor: colors.primary.dark,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.15,
+    shadowRadius: 10,
+    elevation: 6,
   },
   thumbnail: {
     width: 80,

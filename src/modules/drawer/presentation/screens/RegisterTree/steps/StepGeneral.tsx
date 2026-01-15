@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, Image, TouchableOpacity, ScrollView } from 'react-native';
 import SectionCard from '../components/SectionCard';
 import { Row, Col, Label, Input, Select } from '../components/FormPrimitives';
@@ -6,6 +6,7 @@ import { useStep1Selects } from '../hooks/useStep1Selects';
 import { globalTextStyles, colors, spacing } from '@styles/theme';
 import { Ionicons } from '@expo/vector-icons';
 import { StorageService } from '@utils/storage';
+import { isAdmin } from '@modules/auth/data/authService';
 
 // ... imports
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
@@ -13,6 +14,24 @@ import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
 export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPickImage, onDeletePhoto }: any) {
   const { loading, error, familyOptions, specieOptions, commonNameOptions } = useStep1Selects({ familyId: form.familiaId, specieId: form.especieId });
   const { isTablet } = useScreenDimensions();
+  const [isUserAdmin, setIsUserAdmin] = useState(false);
+
+  // Verificar si el usuario es administrador al montar el componente
+  useEffect(() => {
+    const checkAdminStatus = async () => {
+      try {
+        const token = await StorageService.getToken();
+        if (token) {
+          setIsUserAdmin(isAdmin(token));
+        }
+      } catch (error) {
+        console.error('Error checking admin status:', error);
+        setIsUserAdmin(false);
+      }
+    };
+
+    checkAdminStatus();
+  }, []);
 
   // Cargar datos del usuario al montar el componente
   useEffect(() => {
@@ -163,8 +182,11 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
               onPress={() => setPicker({
                 open: true,
                 field: 'familia',
-                options: familyOptions,
-                relatedFields: ['especie', 'nombreComun']
+                options: isUserAdmin 
+                  ? [...familyOptions, { label: '+ Agregar nueva familia', value: '__ADD_NEW__' }]
+                  : familyOptions,
+                relatedFields: ['especie', 'nombreComun'],
+                isAdminField: isUserAdmin,
               })}
             />
           </Col>
@@ -176,8 +198,12 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
               onPress={() => setPicker({
                 open: true,
                 field: 'especie',
-                options: specieOptions,
-                relatedFields: ['nombreComun']
+                options: isUserAdmin && form.familiaId
+                  ? [...specieOptions, { label: '+ Agregar nueva especie', value: '__ADD_NEW__' }]
+                  : specieOptions,
+                relatedFields: ['nombreComun'],
+                isAdminField: isUserAdmin,
+                parentId: form.familiaId,
               })}
             />
           </Col>
@@ -191,10 +217,11 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
           onPress={() => setPicker({
             open: true,
             field: 'nombreComun',
-            options: [
-              ...commonNameOptions,
-              { label: '+ Agregar nuevo nombre común', value: '__ADD_NEW__' }
-            ]
+            options: isUserAdmin && form.especieId
+              ? [...commonNameOptions, { label: '+ Agregar nuevo nombre común', value: '__ADD_NEW__' }]
+              : commonNameOptions,
+            isAdminField: isUserAdmin,
+            parentId: form.especieId,
           })}
         />
 

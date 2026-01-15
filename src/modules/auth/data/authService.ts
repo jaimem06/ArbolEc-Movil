@@ -195,3 +195,43 @@ export const getUserData = async (token: string): Promise<UserResponse> => {
 
 // Exportar también la función de validación offline para uso directo
 export { validateTokenOffline };
+
+// Exportar la función de decodificación para uso en otros módulos
+export { decodeJWT };
+
+/**
+ * Verifica si el usuario actual tiene rol de administrador
+ * @param token - Token JWT del usuario
+ * @returns true si el usuario es administrador, false en caso contrario
+ */
+export const isAdmin = (token: string): boolean => {
+  try {
+    const decoded = decodeJWT(token);
+    if (!decoded || !decoded.user || !decoded.user.rol) {
+      return false;
+    }
+    // El rol es un array, verificamos si contiene 'administrador'
+    return Array.isArray(decoded.user.rol) && decoded.user.rol.includes('administrador');
+  } catch (error) {
+    console.error('Error checking admin role:', error);
+    return false;
+  }
+};
+
+/**
+ * Obtiene los roles del usuario del token
+ * @param token - Token JWT del usuario
+ * @returns Array de roles o array vacío si no hay roles
+ */
+export const getUserRoles = (token: string): string[] => {
+  try {
+    const decoded = decodeJWT(token);
+    if (!decoded || !decoded.user || !decoded.user.rol) {
+      return [];
+    }
+    return Array.isArray(decoded.user.rol) ? decoded.user.rol : [];
+  } catch (error) {
+    console.error('Error getting user roles:', error);
+    return [];
+  }
+};

@@ -54,11 +54,6 @@ export default function StepRisks({ form, setF, setPicker }: any) {
   const createOptions = (options: string[]) =>
     (options || []).map(opt => ({ label: opt, value: opt }));
 
-  const createOptionsWithAdd = (options: string[]) => [
-    ...createOptions(options),
-    { label: '+ Agregar nuevo', value: '__ADD_NEW__' }
-  ];
-
   const getSimpleOptions = (categoryId: number) =>
     !categoryData[categoryId]?.isMultiField ? categoryData[categoryId]?.data || [] : [];
 
@@ -90,7 +85,7 @@ export default function StepRisks({ form, setF, setPicker }: any) {
             open: true,
             field: 'problemasFisicos',
             displayName: 'Problemas Físicos',
-            options: createOptionsWithAdd(getSimpleOptions(6)),
+            options: createOptions(getSimpleOptions(6)),
             multiSelect: true
           })}
         />
@@ -111,7 +106,7 @@ export default function StepRisks({ form, setF, setPicker }: any) {
                     open: true,
                     field: 'riesgos.caida',
                     displayName: 'Riesgo de Caída',
-                    options: createOptionsWithAdd(riesgos.rsgoCaida?.options || [])
+                    options: createOptions(riesgos.rsgoCaida?.options || [])
                   })}
                 />
               </Col>
@@ -124,7 +119,7 @@ export default function StepRisks({ form, setF, setPicker }: any) {
                     open: true,
                     field: 'riesgos.construcciones',
                     displayName: 'Afectación a Construcciones',
-                    options: createOptionsWithAdd(riesgos.rsgoAfeccionConstr?.options || [])
+                    options: createOptions(riesgos.rsgoAfeccionConstr?.options || [])
                   })}
                 />
               </Col>
@@ -137,7 +132,7 @@ export default function StepRisks({ form, setF, setPicker }: any) {
                     open: true,
                     field: 'riesgos.circulacion',
                     displayName: 'Interferencia en Circulación',
-                    options: createOptionsWithAdd(riesgos.rsgoInterfCirculacion?.options || [])
+                    options: createOptions(riesgos.rsgoInterfCirculacion?.options || [])
                   })}
                 />
               </Col>
@@ -152,7 +147,7 @@ export default function StepRisks({ form, setF, setPicker }: any) {
                     open: true,
                     field: 'riesgos.redesAereas',
                     displayName: 'Interferencia en Redes Aéreas',
-                    options: createOptionsWithAdd(riesgos.rsgoRedesElectricas?.options || [])
+                    options: createOptions(riesgos.rsgoRedesElectricas?.options || [])
                   })}
                 />
               </Col>
@@ -165,7 +160,7 @@ export default function StepRisks({ form, setF, setPicker }: any) {
                     open: true,
                     field: 'riesgos.danoRaices',
                     displayName: 'Daño por Raíces',
-                    options: createOptionsWithAdd(riesgos.rsgoInfraestructura?.options || [])
+                    options: createOptions(riesgos.rsgoInfraestructura?.options || [])
                   })}
                 />
               </Col>
@@ -192,7 +187,7 @@ export default function StepRisks({ form, setF, setPicker }: any) {
                     open: true,
                     field: 'riesgos.caida',
                     displayName: 'Riesgo de Caída',
-                    options: createOptionsWithAdd(riesgos.rsgoCaida?.options || [])
+                    options: createOptions(riesgos.rsgoCaida?.options || [])
                   })}
                 />
               </Col>
@@ -205,7 +200,7 @@ export default function StepRisks({ form, setF, setPicker }: any) {
                     open: true,
                     field: 'riesgos.construcciones',
                     displayName: 'Afectación a Construcciones',
-                    options: createOptionsWithAdd(riesgos.rsgoAfeccionConstr?.options || [])
+                    options: createOptions(riesgos.rsgoAfeccionConstr?.options || [])
                   })}
                 />
               </Col>
@@ -220,7 +215,7 @@ export default function StepRisks({ form, setF, setPicker }: any) {
                     open: true,
                     field: 'riesgos.circulacion',
                     displayName: 'Interferencia en Circulación',
-                    options: createOptionsWithAdd(riesgos.rsgoInterfCirculacion?.options || [])
+                    options: createOptions(riesgos.rsgoInterfCirculacion?.options || [])
                   })}
                 />
               </Col>
@@ -233,7 +228,7 @@ export default function StepRisks({ form, setF, setPicker }: any) {
                     open: true,
                     field: 'riesgos.redesAereas',
                     displayName: 'Interferencia en Redes Aéreas',
-                    options: createOptionsWithAdd(riesgos.rsgoRedesElectricas?.options || [])
+                    options: createOptions(riesgos.rsgoRedesElectricas?.options || [])
                   })}
                 />
               </Col>
@@ -248,7 +243,7 @@ export default function StepRisks({ form, setF, setPicker }: any) {
                     open: true,
                     field: 'riesgos.danoRaices',
                     displayName: 'Daño por Raíces',
-                    options: createOptionsWithAdd(riesgos.rsgoInfraestructura?.options || [])
+                    options: createOptions(riesgos.rsgoInfraestructura?.options || [])
                   })}
                 />
               </Col>
@@ -275,7 +270,7 @@ export default function StepRisks({ form, setF, setPicker }: any) {
             open: true,
             field: 'acciones',
             displayName: 'Acciones Recomendadas',
-            options: createOptionsWithAdd(getSimpleOptions(8)),
+            options: createOptions(getSimpleOptions(8)),
             multiSelect: true
           })}
         />

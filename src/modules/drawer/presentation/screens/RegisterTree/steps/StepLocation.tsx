@@ -212,8 +212,12 @@ export default function StepLocation({
               onPress={() => setPicker({
                 open: true,
                 field: 'parroquia',
-                options: parishOptions,
-                relatedFields: ['tipoSitio', 'sitio', 'seccion', 'acronimo']
+                options: [
+                  ...parishOptions,
+                  { label: '+ Agregar nueva parroquia', value: '__ADD_NEW__' }
+                ],
+                relatedFields: ['tipoSitio', 'sitio', 'seccion', 'acronimo'],
+                allowAddNew: true,
               })}
             />
           </Col>
@@ -241,8 +245,14 @@ export default function StepLocation({
               onPress={() => setPicker({
                 open: true,
                 field: 'sitio',
-                options: siteOptions,
-                relatedFields: ['seccion', 'acronimo']
+                options: [
+                  ...siteOptions,
+                  { label: '+ Agregar nuevo sitio', value: '__ADD_NEW__' }
+                ],
+                relatedFields: ['seccion', 'acronimo'],
+                allowAddNew: true,
+                parentId: form.parroquiaId,
+                extraData: { tipoSitio: form.tipoSitio },
               })}
             />
           </Col>
@@ -254,7 +264,11 @@ export default function StepLocation({
               onPress={() => setPicker({
                 open: true,
                 field: 'seccion',
-                options: sectionOptions
+                options: [
+                  ...sectionOptions,
+                  { label: '+ Agregar nueva sección', value: '__ADD_NEW__' }
+                ],
+                allowAddNew: true,
               })}
             />
           </Col>

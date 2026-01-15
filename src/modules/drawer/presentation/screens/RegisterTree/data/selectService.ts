@@ -303,3 +303,278 @@ export const fetchAllSelectData = async () => {
     throw new Error('Error al cargar los datos del formulario');
   }
 };
+
+// ───────── Create functions (Admin only) ─────────
+
+interface CreateResponse {
+  success: boolean;
+  id?: number;
+  message?: string;
+}
+
+/**
+ * Crea una nueva familia en el servidor
+ * @param name - Nombre de la familia
+ * @param token - Token de autenticación del administrador
+ * @returns Objeto con el resultado de la operación
+ */
+export const createFamily = async (name: string, token: string): Promise<CreateResponse> => {
+  try {
+    const response = await fetch(`${BASE_URL}/family`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`,
+      },
+      body: JSON.stringify({ nombre: name }),
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      return {
+        success: false,
+        message: data.message || 'Error al crear la familia',
+      };
+    }
+
+    return {
+      success: true,
+      id: data.res?.id_f || data.id_f || data.id,
+      message: 'Familia creada exitosamente',
+    };
+  } catch (error) {
+    console.error('Error creating family:', error);
+    return {
+      success: false,
+      message: 'Error de conexión al crear la familia',
+    };
+  }
+};
+
+/**
+ * Crea una nueva especie en el servidor
+ * @param scientificName - Nombre científico de la especie
+ * @param familyId - ID de la familia a la que pertenece
+ * @param token - Token de autenticación del administrador
+ * @returns Objeto con el resultado de la operación
+ */
+export const createSpecie = async (scientificName: string, familyId: number, token: string): Promise<CreateResponse> => {
+  try {
+    const response = await fetch(`${BASE_URL}/specie`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        nombre_cientifico: scientificName,
+        idFamilia: familyId,
+      }),
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      return {
+        success: false,
+        message: data.message || 'Error al crear la especie',
+      };
+    }
+
+    return {
+      success: true,
+      id: data.res?.id_e || data.id_e || data.id,
+      message: 'Especie creada exitosamente',
+    };
+  } catch (error) {
+    console.error('Error creating specie:', error);
+    return {
+      success: false,
+      message: 'Error de conexión al crear la especie',
+    };
+  }
+};
+
+/**
+ * Crea un nuevo nombre común (pseudónimo) en el servidor
+ * @param commonName - Nombre común
+ * @param specieId - ID de la especie a la que pertenece
+ * @param token - Token de autenticación del administrador
+ * @returns Objeto con el resultado de la operación
+ */
+export const createCommonName = async (commonName: string, specieId: number, token: string): Promise<CreateResponse> => {
+  try {
+    const response = await fetch(`${BASE_URL}/pseudonym`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        nombre_comun: commonName,
+        idEspecie: specieId,
+      }),
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      return {
+        success: false,
+        message: data.message || 'Error al crear el nombre común',
+      };
+    }
+
+    return {
+      success: true,
+      id: data.res?.id_ps || data.id_ps || data.id,
+      message: 'Nombre común creado exitosamente',
+    };
+  } catch (error) {
+    console.error('Error creating common name:', error);
+    return {
+      success: false,
+      message: 'Error de conexión al crear el nombre común',
+    };
+  }
+};
+
+// ───────── Create functions (All users) ─────────
+
+/**
+ * Crea una nueva parroquia en el servidor
+ * @param name - Nombre de la parroquia
+ * @param token - Token de autenticación del usuario
+ * @returns Objeto con el resultado de la operación
+ */
+export const createParish = async (name: string, token: string): Promise<CreateResponse> => {
+  try {
+    const response = await fetch(`${BASE_URL}/parish`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`,
+      },
+      body: JSON.stringify({ nombre: name }),
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      return {
+        success: false,
+        message: data.message || 'Error al crear la parroquia',
+      };
+    }
+
+    return {
+      success: true,
+      id: data.res?.id_pa || data.id_pa || data.id,
+      message: 'Parroquia creada exitosamente',
+    };
+  } catch (error) {
+    console.error('Error creating parish:', error);
+    return {
+      success: false,
+      message: 'Error de conexión al crear la parroquia',
+    };
+  }
+};
+
+/**
+ * Crea un nuevo sitio en el servidor
+ * @param name - Nombre del sitio
+ * @param type - Tipo del sitio
+ * @param parishId - ID de la parroquia a la que pertenece
+ * @param section - Sección del sitio (opcional)
+ * @param acronym - Acrónimo del sitio (opcional)
+ * @param token - Token de autenticación del usuario
+ * @returns Objeto con el resultado de la operación
+ */
+export const createSite = async (
+  name: string,
+  type: string,
+  parishId: number,
+  section: string = '',
+  acronym: string = '',
+  token: string
+): Promise<CreateResponse> => {
+  try {
+    const response = await fetch(`${BASE_URL}/site`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        nombre: name,
+        tipo: type,
+        idParroquia: parishId,
+        seccion: section,
+        acronimoSitio: acronym,
+      }),
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      return {
+        success: false,
+        message: data.message || 'Error al crear el sitio',
+      };
+    }
+
+    return {
+      success: true,
+      id: data.res?.id_s || data.id_s || data.id,
+      message: 'Sitio creado exitosamente',
+    };
+  } catch (error) {
+    console.error('Error creating site:', error);
+    return {
+      success: false,
+      message: 'Error de conexión al crear el sitio',
+    };
+  }
+};
+
+/**
+ * Actualiza un sitio existente para agregar/modificar la sección
+ * @param siteId - ID del sitio a actualizar
+ * @param section - Nueva sección
+ * @param token - Token de autenticación del usuario
+ * @returns Objeto con el resultado de la operación
+ */
+export const updateSiteSection = async (siteId: number, section: string, token: string): Promise<CreateResponse> => {
+  try {
+    const response = await fetch(`${BASE_URL}/site/${siteId}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`,
+      },
+      body: JSON.stringify({ seccion: section }),
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      return {
+        success: false,
+        message: data.message || 'Error al actualizar la sección',
+      };
+    }
+
+    return {
+      success: true,
+      message: 'Sección actualizada exitosamente',
+    };
+  } catch (error) {
+    console.error('Error updating site section:', error);
+    return {
+      success: false,
+      message: 'Error de conexión al actualizar la sección',
+    };
+  }
+};
