@@ -147,11 +147,6 @@ const styles = StyleSheet.create({
     marginVertical: spacing.sm,
     borderWidth: 1.5,
     borderColor: 'rgba(160, 230, 126, 0.4)',
-    shadowColor: colors.primary.dark,
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.15,
-    shadowRadius: 10,
-    elevation: 6,
   },
   glassBackground: {
     ...StyleSheet.absoluteFillObject,

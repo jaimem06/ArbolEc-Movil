@@ -266,6 +266,25 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
             />
           </>
         )}
+
+        {/* Estado de Registro - Solo visible para administradores */}
+        {isUserAdmin && (
+          <>
+            <Label text="Estado de registro" />
+            <Select
+              value={form.estadoRegistro || 'No verificado'}
+              placeholder="Seleccionar estado"
+              onPress={() => setPicker({
+                open: true,
+                field: 'estadoRegistro',
+                options: [
+                  { label: 'Verificado', value: 'Verificado' },
+                  { label: 'No verificado', value: 'No verificado' },
+                ],
+              })}
+            />
+          </>
+        )}
       </SectionCard>
     </View>
   );

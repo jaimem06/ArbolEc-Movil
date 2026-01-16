@@ -62,8 +62,8 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
 
   const confirmMapLocation = (center?: [number, number]): void => {
     if (center) {
-      setF('lat', String(center[1]).substring(0, 12));
-      setF('lng', String(center[0]).substring(0, 12));
+      setF('lat', String(center[1]).substring(0, 24));
+      setF('lng', String(center[0]).substring(0, 24));
       setSelectedLocation(center);
     }
     setMapVisible(false);
@@ -72,14 +72,18 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
   const getCurrentLocation = async () => {
     const { status } = await Location.requestForegroundPermissionsAsync();
     if (status !== 'granted') { alert('Permiso de ubicación denegado'); return; }
-    const { coords } = await Location.getCurrentPositionAsync({});
+    const { coords } = await Location.getCurrentPositionAsync({
+      accuracy: Location.Accuracy.BestForNavigation, // Mejor precisión para obtener altitud
+    });
 
     // Limitar coordenadas a 15 caracteres
-    const limitedLat = String(coords.latitude).substring(0, 15);
-    const limitedLng = String(coords.longitude).substring(0, 15);
+    const limitedLat = String(coords.latitude).substring(0, 24);
+    const limitedLng = String(coords.longitude).substring(0, 24);
+    const altitude = coords.altitude !== null ? String(Math.round(coords.altitude)) : '';
 
     setF('lat', limitedLat);
     setF('lng', limitedLng);
+    setF('altitud', altitude);
     setSelectedLocation([parseFloat(limitedLng), parseFloat(limitedLat)]);
   };
 

@@ -2,7 +2,6 @@ import { StyleSheet } from 'react-native';
 import { colors, spacing, globalTextStyles, borderRadius, shadows, typography } from '@styles/theme';
 
 // GPS WayPoints y Gps Status
-// Estado Fitosanitario no debe dejar agregar nuevas opciones en ubicacion de enfermedades en ubcicacion de plagas riesgos potenciales 
 export const styles = StyleSheet.create({
   container: {
     flex: 1,
