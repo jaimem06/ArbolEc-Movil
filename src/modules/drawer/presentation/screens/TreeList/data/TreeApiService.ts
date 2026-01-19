@@ -132,7 +132,7 @@ const transformFormToApi = (form: RegisterTreeForm): Record<string, any> => {
   return {
     codigo: `${form.acronimo || 'ARB'}-${Date.now()}`,
     especieId: form.especieId,
-    sitioId: form.parroquiaId, // Assuming sitio is linked to parroquia
+    sitioId: form.parroquiaId,
     ubicacion: {
       latitud: parseFloat(form.lat) || 0,
       longitud: parseFloat(form.lng) || 0,

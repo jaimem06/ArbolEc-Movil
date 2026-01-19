@@ -16,11 +16,9 @@ export const initializeDatabase = async () => {
   const dbPath = dbDir + '/' + DATABASE_NAME;
   const fileInfo = await FileSystem.getInfoAsync(dbPath);
 
-  // If DB doesn't exist or is smaller than 100KB (likely empty), overwrite it
+  // Initialize pre-populated database if needed
   if (!fileInfo.exists || fileInfo.size < 100 * 1024) {
-    console.log("✉︎ Inicializando base de datos pre-poblada...");
     try {
-      // Close existing connection to allow overwrite
       expoDb.closeSync();
 
       const asset = Asset.fromModule(require('../../../assets/arbolec.db'));
@@ -35,13 +33,10 @@ export const initializeDatabase = async () => {
         to: dbPath,
       });
 
-      // Re-open connection
       expoDb = openDatabaseSync(DATABASE_NAME);
       db = drizzle(expoDb);
-      console.log("✔ Base de datos copiada exitosamente.");
     } catch (error) {
-      console.error("❌ Error copiando base de datos:", error);
-      // Attempt to re-open if copy failed
+      console.error("Error copying database:", error);
       try { expoDb = openDatabaseSync(DATABASE_NAME); db = drizzle(expoDb); } catch (e) { }
     }
   }
@@ -101,7 +96,6 @@ export const initializeDatabase = async () => {
         fechaRegistro INTEGER DEFAULT (strftime('%s', 'now'))
       );
     `);
-    console.log("✔ Tablas locales verificadas/creadas.");
   } catch (e) {
     console.error("Error creating local tables:", e);
   }

@@ -1,10 +1,11 @@
 /* eslint-disable react-native/no-inline-styles */
-import React from 'react';
-import { View, Text, Image, ScrollView, StyleSheet, ViewStyle } from 'react-native';
+import React, { useState } from 'react';
+import { View, Text, Image, ScrollView, StyleSheet, ViewStyle, TouchableOpacity, ActivityIndicator, Alert } from 'react-native';
 import { globalTextStyles, colors, spacing, borderRadius, shadows } from '@styles/theme';
 import { RegisterTreeForm } from '../types';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
+import { generateTreeReportHtml, generateAndSharePdf } from '@utils/pdfExport';
 
 interface StepReviewProps {
   form: RegisterTreeForm;
@@ -28,9 +29,28 @@ const SectionHeader = ({ title, icon, isTablet }: { title: string; icon: keyof t
 
 export default function StepReview({ form }: StepReviewProps) {
   const { isTablet } = useScreenDimensions();
+  const [isExporting, setIsExporting] = useState(false);
+  
   const gridStyle: ViewStyle = {
     flexDirection: isTablet ? 'row' : 'column',
     flexWrap: isTablet ? 'wrap' : 'nowrap',
+  };
+
+  const handleExportPdf = async () => {
+    try {
+      setIsExporting(true);
+      const html = await generateTreeReportHtml(form);
+      const result = await generateAndSharePdf(html, 'Exportar Registro de Árbol');
+      
+      if (!result.success) {
+        Alert.alert('Error', result.error || 'No se pudo generar el PDF');
+      }
+    } catch (error) {
+      Alert.alert('Error', 'Ocurrió un error al exportar el PDF');
+      console.error('PDF Export Error:', error);
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   return (
@@ -42,6 +62,27 @@ export default function StepReview({ form }: StepReviewProps) {
             Por favor antes de enviar revisar que todos los datos sean correctos para hacer el registro del arbol.
           </Text>
         </View>
+
+        {/* Botón Exportar PDF */}
+        <TouchableOpacity
+          onPress={handleExportPdf}
+          disabled={isExporting}
+          activeOpacity={0.8}
+          style={[
+            styles.exportButton,
+            isExporting && styles.exportButtonDisabled,
+            isTablet && styles.exportButtonTablet
+          ]}
+        >
+          {isExporting ? (
+            <ActivityIndicator size="small" color={colors.primary.dark} />
+          ) : (
+            <MaterialIcons name="picture-as-pdf" size={isTablet ? 22 : 18} color={colors.primary.dark} />
+          )}
+          <Text style={[styles.exportButtonText, isTablet && styles.exportButtonTextTablet]}>
+            {isExporting ? 'Exportando...' : 'Exportar PDF'}
+          </Text>
+        </TouchableOpacity>
       </View>
 
       <View style={styles.cardContainer}>
@@ -66,8 +107,10 @@ export default function StepReview({ form }: StepReviewProps) {
             <SectionHeader title="Ubicación" icon="location-on" isTablet={isTablet} />
             <View style={gridStyle}>
               <InfoRow label="Parroquia" value={form.parroquia} isTablet={isTablet} />
-              <InfoRow label="Sector/Sitio" value={form.sitio} isTablet={isTablet} />
               <InfoRow label="Tipo de Sitio" value={form.tipoSitio} isTablet={isTablet} />
+              <InfoRow label="Sector/Sitio" value={form.sitio} isTablet={isTablet} />
+              <InfoRow label="Sección" value={form.seccion} isTablet={isTablet} />
+              <InfoRow label="Código de Árbol" value={form.acronimo} isTablet={isTablet} />
               <InfoRow label="Latitud" value={form.lat} isTablet={isTablet} />
               <InfoRow label="Longitud" value={form.lng} isTablet={isTablet} />
               <InfoRow label="Altitud" value={form.altitud ? `${form.altitud} msnm` : ''} isTablet={isTablet} />
@@ -96,8 +139,14 @@ export default function StepReview({ form }: StepReviewProps) {
             <View style={gridStyle}>
               <InfoRow label="Altura Total" value={form.alturaTotal ? `${form.alturaTotal} m` : ''} isTablet={isTablet} />
               <InfoRow label="Altura Comercial" value={form.alturaComercial ? `${form.alturaComercial} m` : ''} isTablet={isTablet} />
+              <InfoRow label="Circunferencia Fuste" value={form.circunferencia ? `${form.circunferencia} cm` : ''} isTablet={isTablet} />
               <InfoRow label="Diámetro" value={form.diametro ? `${form.diametro} cm` : ''} isTablet={isTablet} />
-              <InfoRow label="Follaje" value={form.follaje} isTablet={isTablet} />
+              <InfoRow label="Copa N-S" value={form.copaNS ? `${form.copaNS} m` : ''} isTablet={isTablet} />
+              <InfoRow label="Copa E-O" value={form.copaEO ? `${form.copaEO} m` : ''} isTablet={isTablet} />
+              <InfoRow label="Follaje" value={form.follaje ? `${form.follaje}%` : ''} isTablet={isTablet} />
+              <InfoRow label="Madurez" value={form.madurez} isTablet={isTablet} />
+              <InfoRow label="Floración" value={form.floracion} isTablet={isTablet} />
+              <InfoRow label="Fructificación" value={form.fructificacion} isTablet={isTablet} />
               <InfoRow label="Rectitud" value={form.rectitud} isTablet={isTablet} />
               <InfoRow label="Espacio Crecimiento" value={form.espacioCrec} isTablet={isTablet} />
             </View>
@@ -115,22 +164,51 @@ export default function StepReview({ form }: StepReviewProps) {
               <InfoRow label="Hojas" value={form.fitosanitario?.hojas} isTablet={isTablet} />
               <InfoRow label="Copa" value={form.fitosanitario?.copa} isTablet={isTablet} />
               <InfoRow label="Cima" value={form.fitosanitario?.cima} isTablet={isTablet} />
+            </View>
+            <View style={styles.divider} />
+          </View>
+
+          {/* Enfermedades y Plagas */}
+          <View style={styles.sectionContainer}>
+            <SectionHeader title="Enfermedades y Plagas" icon="bug-report" isTablet={isTablet} />
+            <View style={gridStyle}>
               <InfoRow label="Enfermedades" value={form.enfermedades} isTablet={isTablet} />
               <InfoRow label="Tipo Enfermedad" value={form.tipoEnfermedad} isTablet={isTablet} />
+              <InfoRow label="Ubicación Enfermedades" value={form.ubicEnfermedades} isTablet={isTablet} />
               <InfoRow label="Plagas" value={form.plagas} isTablet={isTablet} />
+              <InfoRow label="Ubicación Plagas" value={form.ubicPlagas} isTablet={isTablet} />
+            </View>
+            <View style={styles.divider} />
+          </View>
+
+          {/* Problemas Físicos */}
+          <View style={styles.sectionContainer}>
+            <SectionHeader title="Problemas Físicos" icon="report-problem" isTablet={isTablet} />
+            <View style={gridStyle}>
+              <InfoRow label="Problemas Físicos" value={form.problemasFisicos} isTablet={isTablet} />
             </View>
             <View style={styles.divider} />
           </View>
 
           {/* Riesgos */}
           <View style={styles.sectionContainer}>
-            <SectionHeader title="Riesgos" icon="warning" isTablet={isTablet} />
+            <SectionHeader title="Riesgos Potenciales" icon="warning" isTablet={isTablet} />
             <View style={gridStyle}>
               <InfoRow label="Caída de ramas" value={form.riesgos?.caida} isTablet={isTablet} />
-              <InfoRow label="Interf. Construcciones" value={form.riesgos?.construcciones} isTablet={isTablet} />
+              <InfoRow label="Afect. Construcciones" value={form.riesgos?.construcciones} isTablet={isTablet} />
               <InfoRow label="Interf. Circulación" value={form.riesgos?.circulacion} isTablet={isTablet} />
               <InfoRow label="Interf. Redes Aéreas" value={form.riesgos?.redesAereas} isTablet={isTablet} />
-              <InfoRow label="Daño Raíces" value={form.riesgos?.danoRaices} isTablet={isTablet} />
+              <InfoRow label="Daño por Raíces" value={form.riesgos?.danoRaices} isTablet={isTablet} />
+              <InfoRow label="Otros Riesgos" value={form.riesgos?.otros} isTablet={isTablet} />
+            </View>
+            <View style={styles.divider} />
+          </View>
+
+          {/* Acciones Recomendadas */}
+          <View style={styles.sectionContainer}>
+            <SectionHeader title="Acciones Recomendadas" icon="build" isTablet={isTablet} />
+            <View style={gridStyle}>
+              <InfoRow label="Acciones" value={form.acciones} isTablet={isTablet} />
             </View>
           </View>
         </View>
@@ -231,5 +309,34 @@ const styles = StyleSheet.create({
     height: 1,
     backgroundColor: 'rgba(255, 255, 255, 0.15)',
     marginTop: spacing.sm,
+  },
+  exportButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.primary.green,
+    paddingVertical: spacing.sm + 2,
+    paddingHorizontal: spacing.md,
+    borderRadius: borderRadius.md,
+    marginTop: spacing.md,
+    gap: spacing.xs,
+    alignSelf: 'flex-end',
+    ...shadows.sm,
+  },
+  exportButtonDisabled: {
+    opacity: 0.7,
+  },
+  exportButtonTablet: {
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.lg,
+  },
+  exportButtonText: {
+    ...globalTextStyles.button,
+    color: colors.primary.dark,
+    fontWeight: '600',
+    fontSize: 14,
+  },
+  exportButtonTextTablet: {
+    fontSize: 18,
   },
 });

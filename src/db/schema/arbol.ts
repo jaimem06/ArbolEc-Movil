@@ -20,7 +20,7 @@ export const tb_arbol = sqliteTable("tb_arbol", {
   arbolVerificado: integer("arbolVerificado", { mode: "boolean" }).default(false),
   fecha_actualizo: integer("fecha_actualizo", { mode: "timestamp" }),
   reason_deleted: text("reason_deleted", { length: 300 }),
-  deleted_at: text("deleted_at"), // MySQL DATE -> SQLite TEXT
+  deleted_at: text("deleted_at"),
   idAdminDeshabilito: text("idAdminDeshabilito", { length: 36 }).references(() => tb_usuario.id_u),
 }, (table) => ([
   uniqueIndex("id_a_UNIQUE").on(table.id_a),

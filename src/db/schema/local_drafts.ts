@@ -4,33 +4,27 @@ import { sql } from "drizzle-orm";
 export const tb_arbol_local = sqliteTable("tb_arbol_local", {
   id: integer("id").primaryKey({ autoIncrement: true }),
 
-  // Step 1: Ubicación (Obligatorios excepto altitud)
+  // Ubicacion
   parroquia: text("parroquia").notNull(),
   tipoSitio: text("tipoSitio").notNull(),
   sitio: text("sitio").notNull(),
-  seccion: text("seccion"), // Assuming not mandatory based on strict reading, but let's make it null just in case
+  seccion: text("seccion"),
   acronimo: text("acronimo"),
   lat: text("lat").notNull(),
   lng: text("lng").notNull(),
-  // altitud is excluded (not mandatory, so nullable)
   altitud: text("altitud"),
 
-  // Step 2: Información General & Fotos
-  // Fotos: No obligatorias (storage: JSON string of URIs)
+  // Informacion General
   photoUris: text("photoUris"),
-
-  // Info General: Obligatorio excepto comentario
   familia: text("familia").notNull(),
   especie: text("especie").notNull(),
   nombreComun: text("nombreComun").notNull(),
   colector: text("colector").notNull(),
-  comentario: text("comentario"), // Optional
-
-  // Defaults required
+  comentario: text("comentario"),
   estadoActual: text("estadoActual").default('Vivo').notNull(),
   estadoRegistro: text("estadoRegistro").default('No verificado').notNull(),
 
-  // Step 3: Mediciones Avanzadas (Todas obligatorias)
+  // Mediciones
   alturaTotal: text("alturaTotal").notNull(),
   alturaComercial: text("alturaComercial").notNull(),
   diametro: text("diametro").notNull(),
@@ -43,7 +37,7 @@ export const tb_arbol_local = sqliteTable("tb_arbol_local", {
   rectitud: text("rectitud").notNull(),
   espacioCrec: text("espacioCrec").notNull(),
 
-  // Step 4: Fitosanitario (Nada obligatorio)
+  // Fitosanitario
   fitosanitario_raiz: text("fitosanitario_raiz"),
   fitosanitario_fuste: text("fitosanitario_fuste"),
   fitosanitario_corteza: text("fitosanitario_corteza"),
@@ -59,7 +53,7 @@ export const tb_arbol_local = sqliteTable("tb_arbol_local", {
   ubicPlagas: text("ubicPlagas"),
   problemasFisicos: text("problemasFisicos"),
 
-  // Step 5: Riesgos (Nada obligatorio)
+  // Riesgos
   riesgos_caida: text("riesgos_caida"),
   riesgos_construcciones: text("riesgos_construcciones"),
   riesgos_circulacion: text("riesgos_circulacion"),

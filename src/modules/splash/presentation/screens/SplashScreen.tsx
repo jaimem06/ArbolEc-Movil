@@ -25,8 +25,6 @@ export default function SplashScreen() {
           // Verificar el token con el servidor
           const verifyResponse = await verifyToken(token);
           if (verifyResponse.auth) {
-            // Token válido, ir al drawer
-            console.log(verifyResponse.isOffline ? 'Token validado offline' : 'Token validado online');
             navigation.replace('AppDrawer', { screen: 'Inicio' });
           } else {
             // Token inválido o expirado, limpiar storage y mandar a login

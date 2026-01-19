@@ -270,16 +270,6 @@ export default function MapComponent({
     setIsMapReady(true);
   }, []);
 
-  useEffect(() => {
-    console.log('MapComponent State Update:', {
-      treesCount: trees.length,
-      is3DStyle,
-      loadTrees,
-      mapStyle,
-      hasModel: !!TREE_MODEL
-    });
-  }, [trees.length, is3DStyle, loadTrees, mapStyle]);
-
   return (
     <View style={[styles.container, containerStyle]} onLayout={() => setLayoutReady(true)}>
       {loadingEnabled && (error || loading) && (

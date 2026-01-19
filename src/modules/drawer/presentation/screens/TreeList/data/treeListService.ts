@@ -239,15 +239,10 @@ export const fetchTreeData = async (
   filters?: TreeFilters
 ): Promise<PaginatedTreeResponse> => {
   try {
-    // 1. Try Local DB
-    console.log('✉︎ Intentando cargar datos locales...');
     const localData = await fetchLocalTreeData(page, limit, filters);
 
     if (localData && localData.resultALL.length > 0) {
-      console.log(`✔ Datos locales cargados: ${localData.resultALL.length} árboles`);
       return localData;
-    } else {
-      console.log('⚠️ No se encontraron datos locales o hubo error, usando fallback a servidor.');
     }
 
     // 2. Fallback to Server

@@ -32,7 +32,7 @@ export const tb_descripcion_especie = sqliteTable("tb_descripcion_especie", {
   distr_geo: text("distr_geo"),
   usos: text("usos"),
   idConservacionUICN: integer("idConservacionUICN").references(() => tb_conservacion_uicn.id_uicn),
-  crecimiento_d: real("crecimiento_d"), // DECIMAL(4,4)
+  crecimiento_d: real("crecimiento_d"),
   anatomia_m: text("anatomia_m"),
   habilitado: integer("habilitado", { mode: "boolean" }).default(true),
 }, (table) => ([

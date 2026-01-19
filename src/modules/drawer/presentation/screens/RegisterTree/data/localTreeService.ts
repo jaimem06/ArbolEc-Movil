@@ -62,7 +62,6 @@ export const saveLocalTree = async (form: RegisterTreeForm): Promise<void> => {
 
       acciones: form.acciones,
     });
-    console.log("Local tree saved successfully.");
   } catch (error) {
     console.error("Error saving local tree:", error);
     throw error;
@@ -92,7 +91,6 @@ export const getLocalTreeCount = async (): Promise<number> => {
 export const deleteLocalTree = async (id: number): Promise<void> => {
   try {
     await db.delete(tb_arbol_local).where(eq(tb_arbol_local.id, id));
-    console.log(`Local tree with id ${id} deleted.`);
   } catch (error) {
     console.error("Error deleting local tree:", error);
     throw error;

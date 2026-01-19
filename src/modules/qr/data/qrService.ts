@@ -43,12 +43,10 @@ export const findTreeByCode = async (code: string): Promise<TreeData | null> => 
       .limit(1);
 
     if (!result || result.length === 0) {
-      console.log('Árbol no encontrado en la base de datos local con código:', code);
       return null;
     }
 
     const tree = result[0];
-    console.log('Árbol encontrado en BD local:', { id: tree.id, code: tree.code });
     
     return {
       id: tree.id,
@@ -68,10 +66,8 @@ export const findTreeByCode = async (code: string): Promise<TreeData | null> => 
 export const processQRCode = async (qrUrl: string): Promise<TreeData | null> => {
   const code = extractTreeCodeFromUrl(qrUrl);
   if (!code) {
-    console.log('No se pudo extraer el código del QR');
     return null;
   }
   
-  console.log('Código extraído del QR:', code);
   return await findTreeByCode(code);
 };

@@ -23,9 +23,9 @@ export const tb_formula = sqliteTable("tb_formula", {
   expresion: text("expresion", { length: 255 }).notNull(),
   variables: text("variables", { length: 50 }).notNull(),
   unidad: text("unidad", { length: 30 }),
-  densidad: real("densidad"), // FLOAT
-  rango_inicio: real("rango_inicio").notNull().default(0), // FLOAT
-  rango_fin: real("rango_fin"), // FLOAT
+  densidad: real("densidad"),
+  rango_inicio: real("rango_inicio").notNull().default(0),
+  rango_fin: real("rango_fin"),
 }, (table) => ([
   index("fk_formula_especie").on(table.idEspecie),
 ]));
@@ -60,8 +60,8 @@ export const tb_pseudonimo = sqliteTable("tb_pseudonimo", {
 export const tb_servicio_ecosistemico = sqliteTable("tb_servicio_ecosistemico", {
   id_se: integer("id_se").primaryKey({ autoIncrement: true }),
   idArbol: text("idArbol", { length: 36 }).notNull().references(() => tb_arbol.id_a),
-  almac_carbono: real("almac_carbono").notNull(), // DECIMAL(4,4)
-  sum_carbono: real("sum_carbono").notNull(), // DECIMAL(4,4)
+  almac_carbono: real("almac_carbono").notNull(),
+  sum_carbono: real("sum_carbono").notNull(),
   bell_escenica: text("bell_escenica").notNull(),
   habilitado: integer("habilitado", { mode: "boolean" }).default(true),
 }, (table) => ([

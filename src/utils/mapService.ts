@@ -134,7 +134,6 @@ export async function fetchTrees(): Promise<TreeLocation[]> {
 
   if (netState.isConnected) {
     try {
-      console.log('🌐 Online: Fetching trees from API');
       const response = await fetch(`${BASE_URL}/feature/locations`);
 
       if (!response.ok) {
@@ -151,10 +150,8 @@ export async function fetchTrees(): Promise<TreeLocation[]> {
         return mappedData;
       }
     } catch (error) {
-      console.error('⚠️ API Error, falling back to local:', error);
+      console.error('Error fetching trees from API:', error);
     }
-  } else {
-    console.log('constants Offline: Using local data');
   }
 
   // Fallback: Local DB
@@ -178,7 +175,6 @@ export async function fetchDashboardData(): Promise<DashboardData> {
 
   if (netState.isConnected) {
     try {
-      console.log('🌐 Online: Fetching dashboard data from API');
       const response = await fetch(`${BASE_URL}/feature/locations`);
 
       if (response.ok) {
@@ -198,12 +194,11 @@ export async function fetchDashboardData(): Promise<DashboardData> {
         return dashboardData;
       }
     } catch (error) {
-      console.error('⚠️ Dashboard API Error:', error);
+      console.error('Dashboard API Error:', error);
     }
   }
 
-  // Offline or Error: Load from Cache
-  console.log('constants Offline: Loading dashboard from cache');
+  // Fallback: Load from Cache
   const cached = await AsyncStorage.getItem(STORAGE_KEYS.DASHBOARD_DATA);
   if (cached) {
     return JSON.parse(cached);
@@ -323,8 +318,8 @@ export async function fetchLocalTreeDetailById(id: string): Promise<TransformedT
           name: tree.siteName || 'N/A',
           section: tree.siteSection || 'N/A',
         },
-        diameter: dap ? `${dap} cm` : 'Sin estimar', // Assuming cm
-        totalHeight: ht ? `${ht} m` : 'Sin estimar', // Assuming m
+        diameter: dap ? `${dap} cm` : 'Sin estimar',
+        totalHeight: ht ? `${ht} m` : 'Sin estimar',
         carbonStored: 'Sin estimar',
         health: {
           disease: diseaseCount,
@@ -349,7 +344,6 @@ export async function fetchTreeDetailById(id: string): Promise<TransformedTreeDe
 
   if (netState.isConnected) {
     try {
-      console.log('🌐 Online: Fetching tree detail from API:', id);
       const response = await fetch(`${BASE_URL}/feature/${id}`);
       if (response.ok) {
         const rawData: RawTreeDetailResponse = await response.json();
@@ -393,11 +387,9 @@ export async function fetchTreeDetailById(id: string): Promise<TransformedTreeDe
         };
       }
     } catch (error) {
-      console.error('⚠️ API Error for Detail, falling back to local', error);
+      console.error('Error fetching tree detail from API:', error);
     }
   }
 
-  // Fallback to local
-  console.log('📱 Offline: Fetching tree detail locally for:', id);
   return await fetchLocalTreeDetailById(id);
 }
