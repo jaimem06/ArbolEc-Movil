@@ -67,10 +67,10 @@ export const generateBaseTemplate = (config: PdfExportConfig): string => {
   const headerImages = renderHeaderImages(config.images);
   
   return `
-    <!DOCTYPE html>
+    <!doctype html>
     <html lang="es">
     <head>
-      <meta charset="UTF-8">
+      <meta charset="utf-8">
       <meta name="viewport" content="width=device-width, initial-scale=1.0">
       <title>${config.title}</title>
       <style>${PDF_BASE_STYLES}</style>
@@ -78,15 +78,20 @@ export const generateBaseTemplate = (config: PdfExportConfig): string => {
     <body>
       <div class="pdf-container">
         <div class="disclaimer-banner">
-          DOCUMENTO NO OFICIAL - Solo para fines informativos
+          Documento no oficial, por el momento es evidencia de registro - solo para fines informativos.
         </div>
         
         <div class="pdf-header">
           <div class="header-info">
-            <h1>${config.title}</h1>
-            ${config.subtitle ? `<div class="subtitle">${config.subtitle}</div>` : ''}
-            ${config.registeredBy ? `<div class="registered-by">Registrado por: ${config.registeredBy}</div>` : ''}
-            <div class="date">Generado: ${formatDate(date)}</div>
+            ${config.headerLogoBase64 
+              ? `<img src="${config.headerLogoBase64}" alt="ArbolEC" class="header-logo" />` 
+              : ''}
+            <div class="header-text">
+              <h1>${config.title}</h1>
+              ${config.subtitle ? `<div class="subtitle">${config.subtitle}</div>` : ''}
+              ${config.registeredBy ? `<div class="registered-by">registrado por: ${config.registeredBy}</div>` : ''}
+              <div class="date">generado: ${formatDate(date)}</div>
+            </div>
           </div>
           ${headerImages}
         </div>
@@ -96,9 +101,11 @@ export const generateBaseTemplate = (config: PdfExportConfig): string => {
         </div>
         
         <div class="pdf-footer">
-          <div class="logo-text">ArbolEC</div>
+          ${config.logoBase64 
+            ? `<img src="${config.logoBase64}" alt="arbolec" class="footer-logo" />` 
+            : '<div class="logo-text">arbolec</div>'}
           <span class="separator">|</span>
-          ${config.footer || 'Sistema de Registro de Árboles Urbanos - Ecuador'}
+          ${config.footer || 'plataforma para el registro, monitoreo, salud, riesgos y servicios ambientales de los árboles urbanos - ecuador'}
         </div>
       </div>
     </body>

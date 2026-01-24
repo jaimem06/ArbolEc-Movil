@@ -1,5 +1,6 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, FlatList, TouchableOpacity, RefreshControl, Alert, LayoutAnimation, Platform, UIManager, ImageBackground } from 'react-native';
+import { View, Text, FlatList, TouchableOpacity, RefreshControl, LayoutAnimation, Platform, UIManager, ImageBackground } from 'react-native';
+import { ErrorAlert, ConfirmationAlert } from '@components/Alerts';
 import { useFocusEffect } from '@react-navigation/native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors, spacing } from '@styles/theme';
@@ -293,26 +294,23 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
     }, [])
   );
 
+  const [confirmDelete, setConfirmDelete] = useState<{ id: number } | null>(null);
+  const [errorAlert, setErrorAlert] = useState<string | null>(null);
+
   const handleDelete = (id: number) => {
-    Alert.alert(
-      'Eliminar registro',
-      '¿Estás seguro de que deseas eliminar este árbol de tu base de datos local?',
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: 'Eliminar',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await deleteLocalTree(id);
-              loadRecords();
-            } catch (error) {
-              Alert.alert('Error', 'No se pudo eliminar el registro.');
-            }
-          },
-        },
-      ]
-    );
+    setConfirmDelete({ id });
+  };
+
+  const confirmDeleteAction = async () => {
+    if (!confirmDelete) return;
+    try {
+      await deleteLocalTree(confirmDelete.id);
+      loadRecords();
+    } catch (error) {
+      setErrorAlert('No se pudo eliminar el registro.');
+    } finally {
+      setConfirmDelete(null);
+    }
   };
 
   const renderHeader = () => {
@@ -321,31 +319,55 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
   };
 
   return (
-    <ImageBackground source={backgroundImage} style={styles.container} resizeMode="cover">
-      <HeaderBar onMenu={onToggleDrawer} onBack={() => navigation.goBack()} title="Mis Registros" />
+    <>
+      <ImageBackground source={backgroundImage} style={styles.container} resizeMode="cover">
+        <HeaderBar onMenu={onToggleDrawer} onBack={() => navigation.goBack()} title="Mis Registros" />
 
-      <View style={styles.contentContainer}>
-        <FlatList
-          data={records}
-          keyExtractor={(item) => String(item.id)}
-          renderItem={({ item }) => <RecordItem item={item} onDelete={handleDelete} />}
-          ListHeaderComponent={renderHeader}
-          contentContainerStyle={[
-            styles.listContent,
-            isTablet && styles.listContentTablet,
-            records.length === 0 && { flex: 1 },
-          ]}
-          ListEmptyComponent={<EmptyState onCreateNew={() => navigation.navigate('RegisterTree')} isTablet={isTablet} />}
-          refreshControl={
-            <RefreshControl
-              refreshing={loading}
-              onRefresh={loadRecords}
-              tintColor={colors.primary.dark}
-              colors={[colors.primary.dark]}
-            />
-          }
+        <View style={styles.contentContainer}>
+          <FlatList
+            data={records}
+            keyExtractor={(item) => String(item.id)}
+            renderItem={({ item }) => <RecordItem item={item} onDelete={handleDelete} />}
+            ListHeaderComponent={renderHeader}
+            contentContainerStyle={[
+              styles.listContent,
+              isTablet && styles.listContentTablet,
+              records.length === 0 && { flex: 1 },
+            ]}
+            ListEmptyComponent={<EmptyState onCreateNew={() => navigation.navigate('RegisterTree')} isTablet={isTablet} />}
+            refreshControl={
+              <RefreshControl
+                refreshing={loading}
+                onRefresh={loadRecords}
+                tintColor={colors.primary.dark}
+                colors={[colors.primary.dark]}
+              />
+            }
+          />
+        </View>
+      </ImageBackground>
+      {/* Confirmación de borrado */}
+      {confirmDelete && (
+        <ConfirmationAlert
+          visible={!!confirmDelete}
+          title="Eliminar registro"
+          message="¿Estás seguro de que deseas eliminar este árbol de tu base de datos local?"
+          onCancel={() => setConfirmDelete(null)}
+          onConfirm={confirmDeleteAction}
+          cancelText="Cancelar"
+          confirmText="Eliminar"
+          variant="error"
         />
-      </View>
-    </ImageBackground>
+      )}
+      {/* Alerta de error */}
+      {errorAlert && (
+        <ErrorAlert
+          visible={!!errorAlert}
+          title="Error"
+          message={errorAlert}
+          onClose={() => setErrorAlert(null)}
+        />
+      )}
+    </>
   );
 }

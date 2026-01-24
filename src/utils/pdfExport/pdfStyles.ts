@@ -85,6 +85,19 @@ export const PDF_BASE_STYLES = `
   .header-info {
     flex: 1;
     text-align: left;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  
+  .header-logo {
+    height: 50px;
+    width: auto;
+    object-fit: contain;
+  }
+  
+  .header-text {
+    flex: 1;
   }
   
   .pdf-header h1 {
@@ -244,6 +257,12 @@ export const PDF_BASE_STYLES = `
     font-size: 9px;
     text-transform: uppercase;
     letter-spacing: 1px;
+  }
+  
+  .pdf-footer .footer-logo {
+    height: 16px;
+    width: auto;
+    object-fit: contain;
   }
   
   .pdf-footer .separator {

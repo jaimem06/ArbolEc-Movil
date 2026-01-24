@@ -1,5 +1,6 @@
 import React, { useMemo, useState, useEffect } from 'react';
-import { Modal, ScrollView, TouchableOpacity, View, Text, TextInput, Alert, ActivityIndicator } from 'react-native';
+import { Modal, ScrollView, TouchableOpacity, View, Text, TextInput, ActivityIndicator } from 'react-native';
+import { showAlert } from '@components/Alerts';
 import { globalComponentStyles, globalTextStyles, spacing, colors, borderRadius, shadows } from '@styles/theme';
 import { PickerState } from '../types';
 import { useNestedSetter } from '../useNestedSetter';
@@ -190,7 +191,7 @@ export default function SelectModal({
       try {
         const token = await StorageService.getToken();
         if (!token) {
-          Alert.alert('Error', 'No se encontró el token de autenticación');
+          showAlert({ title: 'Error', message: 'No se encontró el token de autenticación', variant: 'error' });
           setIsCreating(false);
           return;
         }
@@ -211,9 +212,9 @@ export default function SelectModal({
                   if (field === 'nombreComun') setField('nombreComunId', undefined);
                 });
               }
-              Alert.alert('Éxito', 'Familia creada correctamente');
+              showAlert({ title: 'Éxito', message: 'Familia creada correctamente', variant: 'success' });
             } else {
-              Alert.alert('Error', result.message || 'No se pudo crear la familia');
+              showAlert({ title: 'Error', message: result.message || 'No se pudo crear la familia', variant: 'error' });
               setIsCreating(false);
               return;
             }
@@ -221,7 +222,7 @@ export default function SelectModal({
 
           case 'especie':
             if (!picker.parentId) {
-              Alert.alert('Error', 'Debe seleccionar una familia primero');
+              showAlert({ title: 'Error', message: 'Debe seleccionar una familia primero', variant: 'error' });
               setIsCreating(false);
               return;
             }
@@ -236,9 +237,9 @@ export default function SelectModal({
                   if (field === 'nombreComun') setField('nombreComunId', undefined);
                 });
               }
-              Alert.alert('Éxito', 'Especie creada correctamente');
+              showAlert({ title: 'Éxito', message: 'Especie creada correctamente', variant: 'success' });
             } else {
-              Alert.alert('Error', result.message || 'No se pudo crear la especie');
+              showAlert({ title: 'Error', message: result.message || 'No se pudo crear la especie', variant: 'error' });
               setIsCreating(false);
               return;
             }
@@ -246,7 +247,7 @@ export default function SelectModal({
 
           case 'nombreComun':
             if (!picker.parentId) {
-              Alert.alert('Error', 'Debe seleccionar una especie primero');
+              showAlert({ title: 'Error', message: 'Debe seleccionar una especie primero', variant: 'error' });
               setIsCreating(false);
               return;
             }
@@ -254,9 +255,9 @@ export default function SelectModal({
             if (result.success && result.id) {
               setField('nombreComun', value);
               setField('nombreComunId', result.id);
-              Alert.alert('Éxito', 'Nombre común creado correctamente');
+              showAlert({ title: 'Éxito', message: 'Nombre común creado correctamente', variant: 'success' });
             } else {
-              Alert.alert('Error', result.message || 'No se pudo crear el nombre común');
+              showAlert({ title: 'Error', message: result.message || 'No se pudo crear el nombre común', variant: 'error' });
               setIsCreating(false);
               return;
             }
@@ -274,9 +275,9 @@ export default function SelectModal({
                   setField(field, '');
                 });
               }
-              Alert.alert('Éxito', 'Parroquia creada correctamente');
+              showAlert({ title: 'Éxito', message: 'Parroquia creada correctamente', variant: 'success' });
             } else {
-              Alert.alert('Error', result.message || 'No se pudo crear la parroquia');
+              showAlert({ title: 'Error', message: result.message || 'No se pudo crear la parroquia', variant: 'error' });
               setIsCreating(false);
               return;
             }
@@ -284,12 +285,12 @@ export default function SelectModal({
 
           case 'sitio':
             if (!picker.parentId) {
-              Alert.alert('Error', 'Debe seleccionar una parroquia primero');
+              showAlert({ title: 'Error', message: 'Debe seleccionar una parroquia primero', variant: 'error' });
               setIsCreating(false);
               return;
             }
             if (!picker.extraData?.tipoSitio) {
-              Alert.alert('Error', 'Debe seleccionar un tipo de sitio primero');
+              showAlert({ title: 'Error', message: 'Debe seleccionar un tipo de sitio primero', variant: 'error' });
               setIsCreating(false);
               return;
             }
@@ -302,9 +303,9 @@ export default function SelectModal({
                   setField(field, '');
                 });
               }
-              Alert.alert('Éxito', 'Sitio creado correctamente');
+              showAlert({ title: 'Éxito', message: 'Sitio creado correctamente', variant: 'success' });
             } else {
-              Alert.alert('Error', result.message || 'No se pudo crear el sitio');
+              showAlert({ title: 'Error', message: result.message || 'No se pudo crear el sitio', variant: 'error' });
               setIsCreating(false);
               return;
             }
@@ -313,7 +314,7 @@ export default function SelectModal({
           case 'seccion':
             // Para sección, solo se guarda localmente ya que es un campo de texto
             setField('seccion', value);
-            Alert.alert('Éxito', 'Sección agregada correctamente');
+            showAlert({ title: 'Éxito', message: 'Sección agregada correctamente', variant: 'success' });
             break;
 
           default:
@@ -325,7 +326,7 @@ export default function SelectModal({
         handleClose();
       } catch (error) {
         console.error('Error creating new item:', error);
-        Alert.alert('Error', 'Ocurrió un error al crear el elemento');
+        showAlert({ title: 'Error', message: 'Ocurrió un error al crear el elemento', variant: 'error' });
         setIsCreating(false);
       }
       return;

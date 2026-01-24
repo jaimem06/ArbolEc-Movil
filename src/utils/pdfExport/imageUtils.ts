@@ -3,6 +3,7 @@
  * Convierte URIs de imágenes locales a Base64 para uso en HTML
  */
 import * as FileSystem from 'expo-file-system';
+import { Asset } from 'expo-asset';
 
 /**
  * Convierte una URI de imagen local a formato Base64 data URI
@@ -44,6 +45,44 @@ export const imageToBase64 = async (uri: string): Promise<string | null> => {
 export const imagesToBase64 = async (uris: string[]): Promise<string[]> => {
   const results = await Promise.all(uris.map(imageToBase64));
   return results.filter((result): result is string => result !== null);
+};
+
+/**
+ * Carga el logo horizontal de ArbolEC y lo convierte a Base64
+ * @returns Data URI del logo en base64 o null si falla
+ */
+export const getLogoBase64 = async (): Promise<string | null> => {
+  try {
+    const asset = Asset.fromModule(require('@assets/logo-horiz.png'));
+    await asset.downloadAsync();
+    
+    if (asset.localUri) {
+      return await imageToBase64(asset.localUri);
+    }
+    return null;
+  } catch (error) {
+    console.warn('Error loading logo:', error);
+    return null;
+  }
+};
+
+/**
+ * Carga el logo de ArbolEC para el header y lo convierte a Base64
+ * @returns Data URI del logo en base64 o null si falla
+ */
+export const getHeaderLogoBase64 = async (): Promise<string | null> => {
+  try {
+    const asset = Asset.fromModule(require('@assets/logo-arbol-ec.png'));
+    await asset.downloadAsync();
+    
+    if (asset.localUri) {
+      return await imageToBase64(asset.localUri);
+    }
+    return null;
+  } catch (error) {
+    console.warn('Error loading header logo:', error);
+    return null;
+  }
 };
 
 /**

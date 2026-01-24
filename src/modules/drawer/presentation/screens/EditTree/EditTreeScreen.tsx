@@ -17,7 +17,7 @@ import ConflictResolutionModal from '../../components/ConflictResolutionModal';
 import { spacing, globalComponentStyles, colors } from '@styles/theme';
 import { RegisterTreeForm, PickerState } from '../RegisterTree/types';
 import { useTreeForm } from '../../hooks/useTreeForm';
-import { ErrorAlert } from '@components/Alerts';
+import { ErrorAlert, showAlert } from '@components/Alerts';
 import { useScreenDimensions } from '../../hooks/useScreenDimensions';
 import { TreeDataItem } from '../TreeList/data/treeListService';
 import { getTreeById, transformServerToForm, TreeServerData, validateTreeCode } from '../TreeList/data/TreeApiService';
@@ -106,6 +106,7 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
     handleSaveDraft,
     handleSubmit,
     handleResolveConflict,
+    validateRequiredFields,
   } = useTreeForm({
     initialData: initialFormData,
     isEditMode: true,
@@ -418,7 +419,14 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
           onPrevious={prev}
           onNext={next}
           onSaveDraft={handleSaveDraft}
-          onSubmit={handleSubmit}
+          onSubmit={() => {
+            const v = validateRequiredFields();
+            if (!v.ok) {
+              showAlert({ title: 'Datos incompletos', message: 'Faltan campos importantes marcados con *. Revisa los campos requeridos e intenta nuevamente.', variant: 'warning' });
+              return;
+            }
+            handleSubmit();
+          }}
           isSubmitting={isSubmitting}
         />
       </View>

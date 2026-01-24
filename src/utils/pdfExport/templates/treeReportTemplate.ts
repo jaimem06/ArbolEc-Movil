@@ -5,7 +5,7 @@
 import { RegisterTreeForm } from '@modules/drawer/presentation/screens/RegisterTree/types';
 import { PdfExportConfig, PdfSection } from '../types';
 import { generateBaseTemplate } from './baseTemplate';
-import { imagesToBase64 } from '../imageUtils';
+import { imagesToBase64, getLogoBase64, getHeaderLogoBase64 } from '../imageUtils';
 
 /**
  * Convierte el formulario de registro de árbol a configuración de PDF
@@ -118,7 +118,7 @@ export const buildTreeReportConfig = (form: RegisterTreeForm): PdfExportConfig =
     title: 'Registro de Árbol',
     subtitle: form.nombreComun || form.especie || 'Sin identificar',
     sections: filteredSections,
-    footer: 'Sistema de Registro de Árboles Urbanos - Ecuador',
+    footer: 'Plataforma para el registro, monitoreo, salud, riesgos y servicios ambientales de los árboles urbanos - Ecuador',
     generatedDate: new Date(),
     registeredBy: form.colector,
     images: form.photoUris || [],
@@ -135,6 +135,20 @@ export const generateTreeReportHtml = async (form: RegisterTreeForm): Promise<st
   // Convertir imágenes locales a Base64 para que funcionen en el PDF
   if (config.images && config.images.length > 0) {
     config.images = await imagesToBase64(config.images);
+  }
+  
+  // Cargar los logos de ArbolEC en Base64
+  const [logoBase64, headerLogoBase64] = await Promise.all([
+    getLogoBase64(),
+    getHeaderLogoBase64()
+  ]);
+  
+  if (logoBase64) {
+    config.logoBase64 = logoBase64;
+  }
+  
+  if (headerLogoBase64) {
+    config.headerLogoBase64 = headerLogoBase64;
   }
   
   return generateBaseTemplate(config);

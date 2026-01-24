@@ -1,5 +1,5 @@
 import { useState, useCallback } from 'react';
-import { Alert } from 'react-native';
+import { showAlert, showConfirm } from '@components/Alerts';
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
 import { RegisterTreeForm, PickerState } from '../screens/RegisterTree/types';
@@ -46,6 +46,7 @@ export interface UseTreeFormReturn {
   handleSaveDraft: () => Promise<void>;
   handleSubmit: () => Promise<void>;
   handleResolveConflict: (useLocal: boolean) => void;
+  validateRequiredFields: () => { ok: boolean; missing: string[] };
 }
 
 const defaultForm: RegisterTreeForm = {
@@ -117,7 +118,7 @@ export function useTreeForm(options: UseTreeFormOptions = {}): UseTreeFormReturn
   const getCurrentLocation = useCallback(async () => {
     const { status } = await Location.requestForegroundPermissionsAsync();
     if (status !== 'granted') {
-      Alert.alert('Permiso Denegado', 'Se necesita permiso de ubicación');
+      showAlert({ title: 'Permiso Denegado', message: 'Se necesita permiso de ubicación', variant: 'error' });
       return;
     }
     const { coords } = await Location.getCurrentPositionAsync({});
@@ -136,7 +137,7 @@ export function useTreeForm(options: UseTreeFormOptions = {}): UseTreeFormReturn
     }
     const { status } = await ImagePicker.requestCameraPermissionsAsync();
     if (status !== 'granted') {
-      Alert.alert('Permiso Denegado', 'Se necesita permiso para acceder a la cámara.');
+      showAlert({ title: 'Permiso Denegado', message: 'Se necesita permiso para acceder a la cámara.', variant: 'error' });
       return;
     }
     const result = await ImagePicker.launchCameraAsync({
@@ -152,7 +153,7 @@ export function useTreeForm(options: UseTreeFormOptions = {}): UseTreeFormReturn
   const handlePickImage = useCallback(async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== 'granted') {
-      Alert.alert('Permiso Denegado', 'Se necesita permiso para acceder a la galería.');
+      showAlert({ title: 'Permiso Denegado', message: 'Se necesita permiso para acceder a la galería.', variant: 'error' });
       return;
     }
     const result = await ImagePicker.launchImageLibraryAsync({
@@ -176,15 +177,46 @@ export function useTreeForm(options: UseTreeFormOptions = {}): UseTreeFormReturn
   const handleSaveDraft = useCallback(async () => {
     try {
       await saveLocalTree(form);
-      Alert.alert('Borrador Guardado', 'Los datos se han guardado localmente.');
+      showAlert({ title: 'Borrador Guardado', message: 'Los datos se han guardado localmente.', variant: 'success' });
     } catch (error) {
       console.error('Error saving draft:', error);
-      Alert.alert('Error', 'No se pudo guardar el borrador.');
+      showAlert({ title: 'Error', message: 'No se pudo guardar el borrador.', variant: 'error' });
     }
+  }, [form]);
+
+  // Validation function for required fields (used by screens and final guard)
+  const validateRequiredFields = useCallback(() => {
+    const requiredFields = [
+      'familia', 'especie', 'nombreComun', 'colector',
+      'lat', 'lng', 'parroquia', 'tipoSitio', 'sitio',
+      'alturaTotal', 'circunferencia', 'diametro', 'alturaComercial', 'copaNS', 'copaEO', 'follaje', 'madurez', 'floracion', 'fructificacion',
+      'rectitud', 'espacioCrec'
+    ];
+
+    const missing = requiredFields.filter((k) => {
+      const v = (form as any)[k];
+      if (v === null || v === undefined) return true;
+      if (typeof v === 'string') return v.toString().trim() === '';
+      if (Array.isArray(v)) return v.length === 0;
+      return false;
+    });
+
+    return { ok: missing.length === 0, missing };
   }, [form]);
 
   // Submit form (register or update)
   const handleSubmit = useCallback(async () => {
+    // Final guard: validate required fields
+    const validation = validateRequiredFields();
+    if (!validation.ok) {
+      showAlert({
+        title: 'Datos incompletos',
+        message: 'Faltan campos obligatorios marcados con *. Por favor complételos antes de continuar.',
+        variant: 'warning',
+      });
+      return;
+    }
+
     setIsSubmitting(true);
 
     try {
@@ -207,9 +239,7 @@ export function useTreeForm(options: UseTreeFormOptions = {}): UseTreeFormReturn
           const result = await updateTree(treeId, form, originalVersion);
           
           if (result.success) {
-            Alert.alert('Éxito', 'Árbol actualizado correctamente.', [
-              { text: 'OK', onPress: onSuccess }
-            ]);
+            showAlert({ title: 'Éxito', message: 'Árbol actualizado correctamente.', variant: 'success', onClose: onSuccess });
           } else if (result.error === 'CONFLICT') {
             // Handle conflict from server
             setConflictData({
@@ -349,5 +379,6 @@ export function useTreeForm(options: UseTreeFormOptions = {}): UseTreeFormReturn
     handleSaveDraft,
     handleSubmit,
     handleResolveConflict,
+    validateRequiredFields,
   };
 }

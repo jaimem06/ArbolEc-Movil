@@ -4,6 +4,7 @@ import { initializeDatabase } from './src/modules/database/config';
 import { View, ActivityIndicator } from 'react-native';
 import { useDrizzleStudio } from 'expo-drizzle-studio-plugin';
 import { expoDb } from './src/db';
+import { AlertProvider } from './src/components/Alerts/AlertProvider';
 
 export default function App() {
   useDrizzleStudio(expoDb);
@@ -25,5 +26,9 @@ export default function App() {
     );
   }
 
-  return <AppNavigator />;
+  return (
+    <AlertProvider>
+      <AppNavigator />
+    </AlertProvider>
+  );
 }

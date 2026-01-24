@@ -1,6 +1,7 @@
 /* eslint-disable react-native/no-inline-styles */
 import React, { useState } from 'react';
-import { View, Text, Image, ScrollView, StyleSheet, ViewStyle, TouchableOpacity, ActivityIndicator, Alert } from 'react-native';
+import { View, Text, Image, ScrollView, StyleSheet, ViewStyle, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { showAlert } from '@components/Alerts';
 import { globalTextStyles, colors, spacing, borderRadius, shadows } from '@styles/theme';
 import { RegisterTreeForm } from '../types';
 import { MaterialIcons } from '@expo/vector-icons';
@@ -30,7 +31,7 @@ const SectionHeader = ({ title, icon, isTablet }: { title: string; icon: keyof t
 export default function StepReview({ form }: StepReviewProps) {
   const { isTablet } = useScreenDimensions();
   const [isExporting, setIsExporting] = useState(false);
-  
+
   const gridStyle: ViewStyle = {
     flexDirection: isTablet ? 'row' : 'column',
     flexWrap: isTablet ? 'wrap' : 'nowrap',
@@ -41,12 +42,12 @@ export default function StepReview({ form }: StepReviewProps) {
       setIsExporting(true);
       const html = await generateTreeReportHtml(form);
       const result = await generateAndSharePdf(html, 'Exportar Registro de Árbol');
-      
+
       if (!result.success) {
-        Alert.alert('Error', result.error || 'No se pudo generar el PDF');
+        showAlert({ title: 'Error', message: result.error || 'No se pudo generar el PDF', variant: 'error' });
       }
     } catch (error) {
-      Alert.alert('Error', 'Ocurrió un error al exportar el PDF');
+      showAlert({ title: 'Error', message: 'Ocurrió un error al exportar el PDF', variant: 'error' });
       console.error('PDF Export Error:', error);
     } finally {
       setIsExporting(false);
@@ -57,32 +58,51 @@ export default function StepReview({ form }: StepReviewProps) {
     <View style={{ flex: 1, gap: spacing.lg }}>
       <View style={styles.headerContainer}>
         <View style={[styles.warningContainer, isTablet && styles.warningContainerTablet]}>
-          <SectionHeader title='' icon="info-outline" isTablet={isTablet} />
-          <Text style={[globalTextStyles.bodySmall, isTablet ? { fontSize: 26, textAlign: 'justify', color: colors.text.white, flex: 1, padding: spacing.sm } : { textAlign: 'justify', color: colors.text.white, flex: 1, padding: spacing.sm }]}>
-            Por favor antes de enviar revisar que todos los datos sean correctos para hacer el registro del arbol.
-          </Text>
-        </View>
 
-        {/* Botón Exportar PDF */}
-        <TouchableOpacity
-          onPress={handleExportPdf}
-          disabled={isExporting}
-          activeOpacity={0.8}
-          style={[
-            styles.exportButton,
-            isExporting && styles.exportButtonDisabled,
-            isTablet && styles.exportButtonTablet
-          ]}
-        >
-          {isExporting ? (
-            <ActivityIndicator size="small" color={colors.primary.dark} />
-          ) : (
-            <MaterialIcons name="picture-as-pdf" size={isTablet ? 22 : 18} color={colors.primary.dark} />
-          )}
-          <Text style={[styles.exportButtonText, isTablet && styles.exportButtonTextTablet]}>
-            {isExporting ? 'Exportando...' : 'Exportar PDF'}
+          <Text
+            style={[
+              globalTextStyles.heading2,
+              {
+                color: colors.primary.green,
+                textAlign: 'center',
+                fontWeight: 'bold',
+                marginTop: 0,
+                marginBottom: spacing.xs,
+                fontSize: isTablet ? 28 : 20,
+              },
+            ]}
+          >
+            PANTALLA DE REVISIÓN DE DATOS
           </Text>
-        </TouchableOpacity>
+
+          <View style={styles.warningDivider} />
+
+          {/* Exportar PDF */}
+          <View style={[styles.exportSection, isTablet && styles.exportSectionTablet]}>
+            <Text style={[styles.exportHint, isTablet && styles.exportHintTablet]}>
+              Puedes guardar una copia del registro:
+            </Text>
+            <TouchableOpacity
+              onPress={handleExportPdf}
+              disabled={isExporting}
+              activeOpacity={0.7}
+              style={[
+                styles.exportButton,
+                isExporting && styles.exportButtonDisabled,
+                isTablet && styles.exportButtonTablet
+              ]}
+            >
+              {isExporting ? (
+                <ActivityIndicator size={isTablet ? 'large' : 'small'} color={colors.primary.green} />
+              ) : (
+                <MaterialIcons name="picture-as-pdf" size={isTablet ? 24 : 16} color={colors.primary.green} />
+              )}
+              <Text style={[styles.exportButtonText, isTablet && styles.exportButtonTextTablet]}>
+                {isExporting ? 'Exportando...' : 'Exportar PDF'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
       </View>
 
       <View style={styles.cardContainer}>
@@ -278,18 +298,43 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   warningContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: 'column',
     backgroundColor: colors.primary.medium,
     padding: spacing.md,
     borderRadius: borderRadius.md,
     marginTop: spacing.sm,
   },
+  warningContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  warningDivider: {
+    height: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    marginVertical: spacing.xs,
+  },
+  exportSection: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  exportSectionTablet: {
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.sm,
+  },
+  exportHint: {
+    ...globalTextStyles.bodySmall,
+    color: 'rgba(255, 255, 255, 0.7)',
+    flex: 1,
+  },
+  exportHintTablet: {
+    fontSize: 20,
+  },
   warningContainerTablet: {
-    borderRadius: borderRadius.lg,
+    width: '100%',
+    borderRadius: borderRadius.sm,
     overflow: 'hidden',
     position: 'relative',
-    marginVertical: spacing.sm,
     borderWidth: 1.5,
     borderColor: 'rgba(160, 230, 126, 0.4)',
     shadowColor: colors.primary.dark,
@@ -314,29 +359,30 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.primary.green,
-    paddingVertical: spacing.sm + 2,
-    paddingHorizontal: spacing.md,
-    borderRadius: borderRadius.md,
-    marginTop: spacing.md,
+    backgroundColor: 'transparent',
+    borderWidth: 1,
+    borderColor: colors.primary.green,
+    paddingVertical: spacing.xs + 2,
+    paddingHorizontal: spacing.sm,
+    borderRadius: borderRadius.sm,
     gap: spacing.xs,
-    alignSelf: 'flex-end',
-    ...shadows.sm,
   },
   exportButtonDisabled: {
     opacity: 0.7,
   },
   exportButtonTablet: {
-    paddingVertical: spacing.md,
+    paddingVertical: spacing.sm + 2,
     paddingHorizontal: spacing.lg,
+    borderRadius: borderRadius.md,
+    gap: spacing.sm,
   },
   exportButtonText: {
     ...globalTextStyles.button,
-    color: colors.primary.dark,
+    color: colors.primary.green,
     fontWeight: '600',
-    fontSize: 14,
+    fontSize: 12,
   },
   exportButtonTextTablet: {
-    fontSize: 18,
+    fontSize: 20,
   },
 });

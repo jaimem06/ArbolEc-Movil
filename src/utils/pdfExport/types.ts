@@ -22,6 +22,8 @@ export interface PdfExportConfig {
   generatedDate: Date;
   registeredBy?: string;
   images?: string[]; // Base64 or URL images
+  logoBase64?: string; // Logo en Base64 para el footer
+  headerLogoBase64?: string; // Logo en Base64 para el header
 }
 
 export interface PdfGenerationResult {
