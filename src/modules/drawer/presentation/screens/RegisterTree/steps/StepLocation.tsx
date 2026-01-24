@@ -1,5 +1,5 @@
-import React, { useMemo, useEffect } from 'react';
-import { View, Text, TouchableOpacity, Animated } from 'react-native';
+import React, { useMemo, useEffect, useState, useCallback } from 'react';
+import { View, Text, TouchableOpacity, Animated, ActivityIndicator } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import MapboxGL from '@rnmapbox/maps';
 import SectionCard from '../components/SectionCard';
@@ -7,6 +7,7 @@ import { Row, Col, Label, Input, Select } from '../components/FormPrimitives';
 import MapComponent from '@components/MapComponent';
 import { colors, spacing, borderRadius, shadows, globalTextStyles } from '@styles/theme';
 import { useStep1Selects } from '../hooks/useStep1Selects';
+import { generateTreeCode, getLastSectionForSite } from '../data/treeCodeService';
 
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
 
@@ -20,6 +21,9 @@ export default function StepLocation({
   });
   const { isTablet } = useScreenDimensions();
 
+  // Estado para loading del código
+  const [isGeneratingCode, setIsGeneratingCode] = useState(false);
+
   // Obtener ubicación automáticamente al montar el componente
   useEffect(() => {
     // Obtener ubicación si no hay coordenadas establecidas
@@ -27,6 +31,41 @@ export default function StepLocation({
       getCurrentLocation();
     }
   }, []);
+
+  // Función para generar el código automáticamente
+  const handleGenerateCode = useCallback(async () => {
+    if (!form.sitio) return;
+
+    setIsGeneratingCode(true);
+    try {
+      const code = await generateTreeCode(form.sitio, form.seccion || '');
+      setF('acronimo', code);
+    } catch (error) {
+      console.error('Error generating tree code:', error);
+    } finally {
+      setIsGeneratingCode(false);
+    }
+  }, [form.sitio, form.seccion, setF]);
+
+  // Auto-generar código cuando cambia el sitio o la sección
+  useEffect(() => {
+    if (form.sitio && form.sitio.trim() !== '') {
+      handleGenerateCode();
+    }
+  }, [form.sitio, form.seccion]);
+
+  // Cargar última sección usada cuando se selecciona un sitio
+  useEffect(() => {
+    const loadLastSection = async () => {
+      if (form.sitio && !form.seccion) {
+        const lastSection = await getLastSectionForSite(form.sitio);
+        if (lastSection) {
+          setF('seccion', lastSection);
+        }
+      }
+    };
+    loadLastSection();
+  }, [form.sitio]);
 
   const previewCenter = useMemo((): [number, number] | undefined => {
     const lat = parseFloat(form.lat);
@@ -274,19 +313,37 @@ export default function StepLocation({
           </Col>
         </Row>
 
-        <Label text="Código de Árbol" />
-        <Select
-          value={form.codigoArbol}
-          placeholder="Seleccionar código de árbol"
-          onPress={() => setPicker({
-            open: true,
-            field: 'codigoArbol',
-            options: [
-              ...acronymOptions,
-              { label: '+ Agregar nuevo acrónimo', value: '__ADD_NEW__' }
-            ]
-          })}
-        />
+        <Label text="Código de Árbol" help="Se genera automáticamente basado en sitio y sección" />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
+          <View style={{ flex: 1 }}>
+            <Input
+              value={form.acronimo || ''}
+              onChangeText={(t: string) => setF('acronimo', t)}
+              placeholder={isGeneratingCode ? 'Generando...' : 'Código del árbol'}
+              editable={!isGeneratingCode}
+            />
+          </View>
+          <TouchableOpacity
+            onPress={handleGenerateCode}
+            disabled={isGeneratingCode || !form.sitio}
+            activeOpacity={0.7}
+            style={{
+              backgroundColor: form.sitio ? colors.primary.green : colors.text.medium,
+              borderRadius: borderRadius.md,
+              padding: spacing.md,
+              justifyContent: 'center',
+              alignItems: 'center',
+              opacity: isGeneratingCode ? 0.7 : 1,
+              ...shadows.sm,
+            }}
+          >
+            {isGeneratingCode ? (
+              <ActivityIndicator size="small" color={colors.primary.dark} />
+            ) : (
+              <MaterialIcons name="refresh" size={20} color={colors.primary.dark} />
+            )}
+          </TouchableOpacity>
+        </View>
       </SectionCard>
     </View>
   );
