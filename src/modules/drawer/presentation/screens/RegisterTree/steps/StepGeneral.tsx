@@ -12,7 +12,12 @@ import { isAdmin } from '@modules/auth/data/authService';
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
 
 export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPickImage, onDeletePhoto }: any) {
-  const { loading, error, familyOptions, specieOptions, commonNameOptions } = useStep1Selects({ familyId: form.familiaId, specieId: form.especieId });
+  const {
+    loading, error,
+    familyOptions, specieOptions, allSpecieOptions, commonNameOptions, allCommonNameOptions,
+    lookupFamilyBySpecie, lookupSpecieByCommonName,
+    families, species
+  } = useStep1Selects({ familyId: form.familiaId, specieId: form.especieId });
   const { isTablet } = useScreenDimensions();
   const [isUserAdmin, setIsUserAdmin] = useState(false);
 
@@ -49,6 +54,56 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
 
     loadUserData();
   }, []); // Solo ejecutar al montar el componente
+
+  // Lookup inverso: cuando se selecciona una especie, auto-seleccionar la familia
+  useEffect(() => {
+    if (form.especieId && !form.familiaId) {
+      const family = lookupFamilyBySpecie(form.especieId);
+      if (family) {
+        setF('familia', family.name);
+        setF('familiaId', family.id);
+      }
+    }
+  }, [form.especieId]);
+
+  // Lookup inverso: cuando se selecciona un nombre común, auto-seleccionar especie y familia
+  useEffect(() => {
+    if (form.nombreComunId && !form.especieId) {
+      const specie = lookupSpecieByCommonName(form.nombreComunId);
+      if (specie) {
+        setF('especie', specie.scientificName);
+        setF('especieId', specie.id);
+
+        // También auto-seleccionar la familia
+        const family = lookupFamilyBySpecie(specie.id);
+        if (family) {
+          setF('familia', family.name);
+          setF('familiaId', family.id);
+        }
+      }
+    }
+  }, [form.nombreComunId]);
+
+  // Auto-selección: si solo hay una especie para la familia seleccionada, seleccionarla automáticamente
+  useEffect(() => {
+    if (form.familiaId && !form.especieId && specieOptions.length === 1) {
+      const singleSpecie = specieOptions[0];
+      setF('especie', singleSpecie.label);
+      setF('especieId', singleSpecie.value);
+    }
+  }, [form.familiaId, specieOptions]);
+
+  // Auto-selección: si solo hay un nombre común para la especie seleccionada, seleccionarlo automáticamente
+  useEffect(() => {
+    if (form.especieId && !form.nombreComunId && commonNameOptions.length === 1) {
+      const singleCommonName = commonNameOptions[0];
+      setF('nombreComun', singleCommonName.label);
+      setF('nombreComunId', singleCommonName.value);
+    }
+  }, [form.especieId, commonNameOptions]);
+
+  // Auto-selección inversa: si solo hay una familia para la especie (ya está cubierto por lookupFamilyBySpecie)
+  // Auto-selección inversa: si solo hay una especie para un nombre común (ya está cubierto por lookupSpecieByCommonName)
 
   const renderPhotoSection = () => (
     <SectionCard title="Fotografías del Árbol" icon="photo-camera" subtitle={`${(form.photoUris || []).length} foto(s) agregada(s)`}>
@@ -182,7 +237,7 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
               onPress={() => setPicker({
                 open: true,
                 field: 'familia',
-                options: isUserAdmin 
+                options: isUserAdmin
                   ? [...familyOptions, { label: '+ Agregar nueva familia', value: '__ADD_NEW__' }]
                   : familyOptions,
                 relatedFields: ['especie', 'nombreComun'],
@@ -198,10 +253,14 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
               onPress={() => setPicker({
                 open: true,
                 field: 'especie',
-                options: isUserAdmin && form.familiaId
-                  ? [...specieOptions, { label: '+ Agregar nueva especie', value: '__ADD_NEW__' }]
-                  : specieOptions,
-                relatedFields: ['nombreComun'],
+                // Si hay familia seleccionada, mostrar solo especies de esa familia
+                // Si no, mostrar todas las especies para permitir búsqueda inversa
+                options: form.familiaId
+                  ? (isUserAdmin
+                    ? [...specieOptions, { label: '+ Agregar nueva especie', value: '__ADD_NEW__' }]
+                    : specieOptions)
+                  : allSpecieOptions,
+                relatedFields: form.familiaId ? ['nombreComun'] : [], // No resetear familia si viene de búsqueda inversa
                 isAdminField: isUserAdmin,
                 parentId: form.familiaId,
               })}
@@ -217,9 +276,14 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
           onPress={() => setPicker({
             open: true,
             field: 'nombreComun',
-            options: isUserAdmin && form.especieId
-              ? [...commonNameOptions, { label: '+ Agregar nuevo nombre común', value: '__ADD_NEW__' }]
-              : commonNameOptions,
+            // Si hay especie seleccionada, mostrar solo nombres de esa especie
+            // Si no, mostrar todos los nombres comunes para permitir búsqueda inversa
+            options: form.especieId
+              ? (isUserAdmin
+                ? [...commonNameOptions, { label: '+ Agregar nuevo nombre común', value: '__ADD_NEW__' }]
+                : commonNameOptions)
+              : allCommonNameOptions,
+            relatedFields: form.especieId ? [] : [], // No resetear especie/familia si viene de búsqueda inversa
             isAdminField: isUserAdmin,
             parentId: form.especieId,
           })}

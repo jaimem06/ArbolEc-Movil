@@ -271,6 +271,61 @@ export const getSpeciesByFamily = (species: Specie[], familyId?: number) =>
 export const getCommonNamesBySpecie = (commons: CommonName[], specieId?: number) =>
   !specieId ? [] : commons.filter(cn => cn.specieId === specieId);
 
+// ───────── Helpers (lookup inverso) ─────────
+
+/**
+ * Obtiene la familia a la que pertenece una especie
+ * @param families - Lista de todas las familias
+ * @param species - Lista de todas las especies
+ * @param specieId - ID de la especie
+ * @returns La familia correspondiente o undefined
+ */
+export const getFamilyBySpecie = (
+  families: Family[],
+  species: Specie[],
+  specieId?: number
+): Family | undefined => {
+  if (!specieId) return undefined;
+  const specie = species.find(s => s.id === specieId);
+  if (!specie) return undefined;
+  return families.find(f => f.id === specie.familyId);
+};
+
+/**
+ * Obtiene la especie a la que pertenece un nombre común
+ * @param species - Lista de todas las especies
+ * @param commons - Lista de todos los nombres comunes
+ * @param commonNameId - ID del nombre común
+ * @returns La especie correspondiente o undefined
+ */
+export const getSpecieByCommonName = (
+  species: Specie[],
+  commons: CommonName[],
+  commonNameId?: number
+): Specie | undefined => {
+  if (!commonNameId) return undefined;
+  const commonName = commons.find(c => c.id === commonNameId);
+  if (!commonName) return undefined;
+  return species.find(s => s.id === commonName.specieId);
+};
+
+/**
+ * Obtiene todas las especies con su información de familia incluida
+ * Útil para permitir selección de especie y autocompletar familia
+ * @param species - Lista de todas las especies
+ * @param families - Lista de todas las familias
+ * @returns Lista de especies con familyName incluido
+ */
+export const getAllSpeciesWithFamilies = (
+  species: Specie[],
+  families: Family[]
+): (Specie & { familyName: string })[] => {
+  return species.map(s => ({
+    ...s,
+    familyName: families.find(f => f.id === s.familyId)?.name || ''
+  }));
+};
+
 export const getSitesByParish = (sites: Site[], parishId?: number) =>
   !parishId ? [] : sites.filter(s => s.parishId === parishId);
 
