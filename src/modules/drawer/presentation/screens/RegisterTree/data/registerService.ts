@@ -85,34 +85,20 @@ const apiFetch = async <T>(
   headers: ApiHeaders
 ): Promise<T> => {
   const fullUrl = `${BASE_URL}${endpoint}`;
-  console.log(`[API] ${options.method || 'GET'} ${fullUrl}`);
-  if (options.body) {
-    console.log('[API] Request Body:', options.body);
-  }
 
   const response = await fetch(fullUrl, {
     ...options,
     headers,
   });
 
-  console.log(`[API] Response Status: ${response.status} ${response.statusText}`);
-
   if (!response.ok) {
     const errorBody = await response.text();
-    console.error(
-      `[API] ERROR en ${options.method || 'GET'} ${endpoint}:`,
-      response.status,
-      errorBody
-    );
     throw new Error(
-      `Error de API (${response.status}): ${errorBody || response.statusText
-      }`
+      `Error de API (${response.status}): ${errorBody || response.statusText}`
     );
   }
 
-  const jsonResponse = await response.json();
-  console.log('[API] Response JSON:', JSON.stringify(jsonResponse).substring(0, 500));
-  return jsonResponse as T;
+  return (await response.json()) as T;
 };
 
 // --- Funciones de Metadatos (Requeridas antes de Pasos 4 y 5) ---
@@ -359,63 +345,33 @@ export const registerInconveniences = (
 };
 
 /**
- * Ejecuta el flujo de registro completo en el orden requerido por el .
+ * Ejecuta el flujo de registro completo en el orden requerido.
  */
 export const submitFullRegistration = async (
   formData: RegisterTreeForm
 ): Promise<string> => {
-  console.log('=== submitFullRegistration INICIO ===');
-
   try {
-    console.log('Obteniendo headers de autenticación...');
     const headers = await getAuthHeaders();
-    console.log('Headers obtenidos:', { ...headers, Authorization: 'Bearer [HIDDEN]' });
 
     // 1. Obtener metadatos necesarios
-    console.log('Paso 0: Obteniendo metadatos (meta-features y category-types)...');
     const [metaFeaturesRes, categoryTypesRes] = await Promise.all([
       fetchMetaFeatures(headers),
       fetchCategoryTypes(headers),
     ]);
     const metaFeatures = metaFeaturesRes.res;
     const categoryTypes = categoryTypesRes.res;
-    console.log('MetaFeatures count:', metaFeatures.length);
-    console.log('CategoryTypes count:', categoryTypes.length);
 
-    // 2. (Paso 1 ) Registrar Sitio
-    console.log('Paso 1: Registrando sitio...');
-    console.log('Sitio data:', {
-      sitio: formData.sitio,
-      seccion: formData.seccion,
-      tipoSitio: formData.tipoSitio,
-      idParroquia: formData.parroquiaId,
-      acronimoSitio: formData.acronimo,
-    });
+    // 2. Registrar Sitio
     const siteResponse = await registerSite(formData, headers);
-    console.log('Respuesta sitio:', siteResponse);
     const siteId = siteResponse.action?.id;
-    console.log('Site ID obtenido:', siteId);
 
-    // 3. (Paso 2 ) Registrar Árbol
-    console.log('Paso 2: Registrando árbol...');
-    console.log('Árbol data:', {
-      acronym: formData.acronimo,
-      recorded: formData.colector,
-      specieId: formData.especieId,
-      siteId: siteId,
-      commit: formData.comentario,
-      treeVerified: formData.estadoRegistro === 'Verificado',
-      alive: formData.estadoActual === 'Vivo',
-    });
+    // 3. Registrar Árbol
     const treeResponse = await registerTree(formData, siteId, headers);
-    console.log('Respuesta árbol:', treeResponse);
     const treeId = treeResponse.tree;
-    console.log('Tree ID obtenido:', treeId);
 
-    // 4. (Paso 3 ) Registrar Pseudónimo si es nuevo
+    // 4. Registrar Pseudónimo si es nuevo
     if (!formData.nombreComunId && formData.nombreComun && formData.especie) {
-      console.log('Paso 3: Registrando pseudónimo nuevo...');
-      const pseudonymResult = await registerPseudonyms(
+      await registerPseudonyms(
         [
           {
             nombreComun: formData.nombreComun,
@@ -424,28 +380,17 @@ export const submitFullRegistration = async (
         ],
         headers
       );
-      console.log('Respuesta pseudónimo:', pseudonymResult);
-    } else {
-      console.log('Paso 3: Skip - Nombre común ya existe (nombreComunId:', formData.nombreComunId, ')');
     }
 
-    // 5. (Pasos 4 y 5 ) Registrar Features e Inconveniences en paralelo
-    console.log('Paso 4 y 5: Registrando features e inconveniences...');
-    const [featuresResult, inconveniencesResult] = await Promise.all([
+    // 5. Registrar Features e Inconveniences en paralelo
+    await Promise.all([
       registerFeatures(treeId, formData, metaFeatures, headers),
       registerInconveniences(treeId, formData, categoryTypes, headers),
     ]);
-    console.log('Respuesta features:', featuresResult);
-    console.log('Respuesta inconveniences:', inconveniencesResult);
 
-    const successMessage = `Árbol ${treeId} registrado exitosamente.`;
-    console.log('=== submitFullRegistration FIN - ÉXITO ===');
-    return successMessage;
+    return `Árbol ${treeId} registrado exitosamente.`;
   } catch (error: any) {
-    console.error('=== submitFullRegistration FIN - ERROR ===');
-    console.error('Error en el registro completo:', error);
-    console.error('Error message:', error.message);
-    console.error('Error stack:', error.stack);
+    console.error('Error en registro de árbol:', error.message);
     throw new Error(error.message || 'Ocurrió un error durante el registro.');
   }
 };

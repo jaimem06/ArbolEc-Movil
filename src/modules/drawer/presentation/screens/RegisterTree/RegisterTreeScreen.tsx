@@ -68,27 +68,13 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
 
   const handleRegister = async () => {
     setIsSubmitting(true);
-    console.log('=== INICIO DE REGISTRO DE ÁRBOL ===');
-    console.log('Form Data:', JSON.stringify(form, null, 2));
-
     try {
       const isOnline = await hasInternetConnection();
-      console.log('Conexión a internet:', isOnline);
-
       if (isOnline) {
-        console.log('Iniciando registro en servidor...');
-        console.log('especieId:', form.especieId);
-        console.log('parroquiaId:', form.parroquiaId);
-        console.log('familiaId:', form.familiaId);
-        console.log('nombreComunId:', form.nombreComunId);
-
         try {
           const result = await submitFullRegistration(form);
-          console.log('Resultado del registro:', result);
           setSuccessAlert({ title: 'Éxito', message: result });
         } catch (apiError: any) {
-          console.error('Error de API:', apiError);
-          console.error('Mensaje de error:', apiError.message);
           // Server failed, save locally
           await saveLocalTree(form);
           setSuccessAlert({
@@ -97,19 +83,16 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
           });
         }
       } else {
-        console.log('Sin conexión, guardando localmente...');
         // No connection, save locally
         await saveLocalTree(form);
         setSuccessAlert({ title: 'Guardado Localmente', message: 'Sin conexión a internet. El árbol se sincronizará cuando haya conexión.' });
       }
     } catch (error: any) {
-      console.error('Error general:', error);
-      console.error('Stack:', error.stack);
+      console.error('Error en registro de árbol:', error);
       setErrorAlert(`No se pudo guardar el árbol: ${error.message}`);
     } finally {
       setIsSubmitting(false);
       setConfirmRegister(false);
-      console.log('=== FIN DE REGISTRO DE ÁRBOL ===');
     }
   };
 

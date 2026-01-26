@@ -12,11 +12,9 @@ const SecureStorage = {
    */
   getToken: async (): Promise<string | null> => {
     try {
-      const token = await AsyncStorage.getItem(TOKEN_KEY);
-      console.log('[SecureStorage] getToken:', token ? 'Token found' : 'No token');
-      return token;
+      return await AsyncStorage.getItem(TOKEN_KEY);
     } catch (error) {
-      console.error('[SecureStorage] Error getting token:', error);
+      console.error('Error getting token:', error);
       return null;
     }
   },
@@ -27,9 +25,8 @@ const SecureStorage = {
   setToken: async (token: string): Promise<void> => {
     try {
       await AsyncStorage.setItem(TOKEN_KEY, token);
-      console.log('[SecureStorage] Token saved');
     } catch (error) {
-      console.error('[SecureStorage] Error saving token:', error);
+      console.error('Error saving token:', error);
       throw error;
     }
   },
@@ -40,9 +37,8 @@ const SecureStorage = {
   removeToken: async (): Promise<void> => {
     try {
       await AsyncStorage.removeItem(TOKEN_KEY);
-      console.log('[SecureStorage] Token removed');
     } catch (error) {
-      console.error('[SecureStorage] Error removing token:', error);
+      console.error('Error removing token:', error);
       throw error;
     }
   },
