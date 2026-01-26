@@ -54,6 +54,54 @@ export const createStyles = (isTablet: boolean) => StyleSheet.create({
   statsContainer: {
     marginBottom: spacing.xl,
   },
+  donutChartsRow: {
+    flexDirection: isTablet ? 'row' : 'column',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: spacing.lg,
+    marginBottom: spacing.lg,
+  },
+  donutChartWrapper: {
+    flex: isTablet ? 1 : undefined,
+    width: isTablet ? undefined : '100%',
+    alignItems: 'center',
+  },
+  summaryStatsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+  },
+  summaryStatCard: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.primary.white,
+    borderRadius: borderRadius.lg,
+    padding: isTablet ? spacing.lg : spacing.md,
+    ...shadows.md,
+  },
+  summaryIconContainer: {
+    padding: isTablet ? spacing.md : spacing.sm,
+    borderRadius: borderRadius.full,
+    marginRight: spacing.md,
+  },
+  summaryTextContainer: {
+    flex: 1,
+  },
+  summaryValue: {
+    fontSize: isTablet ? 26 : 22,
+    fontWeight: '800',
+    color: colors.primary.dark,
+    letterSpacing: -0.5,
+  },
+  summaryLabel: {
+    fontSize: isTablet ? 12 : 10,
+    fontWeight: '600',
+    color: colors.text.medium,
+    textTransform: 'uppercase',
+    letterSpacing: 0.3,
+    marginTop: 2,
+  },
   statsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -318,15 +366,27 @@ export const lightStyles = StyleSheet.create({
   sectionTitle: {
     fontSize: 18,
     fontWeight: '700',
-    color: colors.primary.dark,
+    color: colors.primary.white,
+  },
+  sectionSubtitle: {
+    fontSize: 12,
+    color: colors.text.secondary,
+    marginTop: 2,
+    fontWeight: '400',
   },
   sectionTitleContainer: {
-    backgroundColor: colors.primary.white,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.lg,
-    borderRadius: borderRadius.lg,
-    ...shadows.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    backgroundColor: `${colors.primary.dark}CC`, // 80% opacity
+    borderRadius: borderRadius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm, // Increased padding
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 }
   },
+  // ... (rest of styles)
+
   styleSelector: {
     flexDirection: 'row',
     backgroundColor: colors.primary.white,

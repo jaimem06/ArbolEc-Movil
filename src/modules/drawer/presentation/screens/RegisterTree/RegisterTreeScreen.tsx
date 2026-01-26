@@ -19,7 +19,7 @@ import { useNestedSetter } from './useNestedSetter';
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
 import { saveLocalTree } from './data/localTreeService';
-import { registerTree } from '../TreeList/data/TreeApiService';
+import { submitFullRegistration } from './data/registerService';
 import { hasInternetConnection } from '../../../../../utils/networkService';
 import { useScreenDimensions } from '../../hooks/useScreenDimensions';
 
@@ -56,7 +56,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
 
   // Picker modal
   const [picker, setPicker] = useState<PickerState>({ open: false });
- 
+
   const [selectedLocation, setSelectedLocation] = useState<[number, number] | null>(null);
   // Estados para alertas personalizadas
   // (ya declarados, eliminar duplicados)
@@ -68,29 +68,48 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
 
   const handleRegister = async () => {
     setIsSubmitting(true);
+    console.log('=== INICIO DE REGISTRO DE ÁRBOL ===');
+    console.log('Form Data:', JSON.stringify(form, null, 2));
+
     try {
       const isOnline = await hasInternetConnection();
+      console.log('Conexión a internet:', isOnline);
+
       if (isOnline) {
-        // Try to register on server first
-        const result = await registerTree(form);
-        if (result.success) {
-          setSuccessAlert({ title: 'Éxito', message: 'Árbol registrado correctamente en el servidor.' });
-        } else {
+        console.log('Iniciando registro en servidor...');
+        console.log('especieId:', form.especieId);
+        console.log('parroquiaId:', form.parroquiaId);
+        console.log('familiaId:', form.familiaId);
+        console.log('nombreComunId:', form.nombreComunId);
+
+        try {
+          const result = await submitFullRegistration(form);
+          console.log('Resultado del registro:', result);
+          setSuccessAlert({ title: 'Éxito', message: result });
+        } catch (apiError: any) {
+          console.error('Error de API:', apiError);
+          console.error('Mensaje de error:', apiError.message);
           // Server failed, save locally
           await saveLocalTree(form);
-          setSuccessAlert({ title: 'Guardado Localmente', message: `${result.message} El árbol se sincronizará cuando haya conexión.` });
+          setSuccessAlert({
+            title: 'Guardado Localmente',
+            message: `Error del servidor: ${apiError.message}. El árbol se sincronizará cuando haya conexión.`
+          });
         }
       } else {
+        console.log('Sin conexión, guardando localmente...');
         // No connection, save locally
         await saveLocalTree(form);
         setSuccessAlert({ title: 'Guardado Localmente', message: 'Sin conexión a internet. El árbol se sincronizará cuando haya conexión.' });
       }
-    } catch (error) {
-      console.error(error);
-      setErrorAlert('No se pudo guardar el árbol. Verifica los datos obligatorios.');
+    } catch (error: any) {
+      console.error('Error general:', error);
+      console.error('Stack:', error.stack);
+      setErrorAlert(`No se pudo guardar el árbol: ${error.message}`);
     } finally {
       setIsSubmitting(false);
       setConfirmRegister(false);
+      console.log('=== FIN DE REGISTRO DE ÁRBOL ===');
     }
   };
 
@@ -224,116 +243,116 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
   };
 
 
-// Tabs del paso 3
-const [tab, setTab] = useState(0);
+  // Tabs del paso 3
+  const [tab, setTab] = useState(0);
 
-// Altura dinámica del footer:
-const { height } = useWindowDimensions();
-const footerHeight = height < 700 ? 60 : 70;
+  // Altura dinámica del footer:
+  const { height } = useWindowDimensions();
+  const footerHeight = height < 700 ? 60 : 70;
 
-return (
-  <ImageBackground source={backgroundImage} style={globalComponentStyles.container} resizeMode="cover">
-    <HeaderBar onMenu={onToggleDrawer} onBack={() => navigation.goBack()} title="Registro de Árbol" />
-    <Stepper step={step} total={total} />
+  return (
+    <ImageBackground source={backgroundImage} style={globalComponentStyles.container} resizeMode="cover">
+      <HeaderBar onMenu={onToggleDrawer} onBack={() => navigation.goBack()} title="Registro de Árbol" />
+      <Stepper step={step} total={total} />
 
-    <ScrollView
-      style={{
-        flex: 1,
-        width: '100%',
-        maxWidth: isTablet ? '90%' : 800,
-        alignSelf: 'center',
-        marginTop: isTablet ? spacing.lg : 0,
-        marginBottom: isTablet ? footerHeight + spacing.lg : footerHeight,
-      }}
-      contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingVertical: spacing.lg, paddingBottom: spacing.lg }}>
-      {step === 0 && (
-        <StepLocation
-          form={form}
-          setF={(k: string, v: any) => { setF(k, v); if (k === 'lat' || k === 'lng') { const lat = parseFloat(k === 'lat' ? v : form.lat); const lng = parseFloat(k === 'lng' ? v : form.lng); if (!isNaN(lat) && !isNaN(lng)) setSelectedLocation([lng, lat]); } }}
-          setPicker={setPicker}
-          selectedLocation={selectedLocation}
-          setMapVisible={setMapVisible}
-          getCurrentLocation={getCurrentLocation}
+      <ScrollView
+        style={{
+          flex: 1,
+          width: '100%',
+          maxWidth: isTablet ? '90%' : 800,
+          alignSelf: 'center',
+          marginTop: isTablet ? spacing.lg : 0,
+          marginBottom: isTablet ? footerHeight + spacing.lg : footerHeight,
+        }}
+        contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingVertical: spacing.lg, paddingBottom: spacing.lg }}>
+        {step === 0 && (
+          <StepLocation
+            form={form}
+            setF={(k: string, v: any) => { setF(k, v); if (k === 'lat' || k === 'lng') { const lat = parseFloat(k === 'lat' ? v : form.lat); const lng = parseFloat(k === 'lng' ? v : form.lng); if (!isNaN(lat) && !isNaN(lng)) setSelectedLocation([lng, lat]); } }}
+            setPicker={setPicker}
+            selectedLocation={selectedLocation}
+            setMapVisible={setMapVisible}
+            getCurrentLocation={getCurrentLocation}
+          />
+        )}
+        {step === 1 && <StepGeneral form={form} setPicker={setPicker} setF={setF} onTakePhoto={handleTakePhoto} onPickImage={handlePickImage} onDeletePhoto={handleDeletePhoto} />}
+        {step === 2 && (
+          <StepAdvanceMeasurement form={form} setF={setF} setPicker={setPicker} />
+        )}
+        {step === 3 && (
+          <StepPhytosanitary form={form} setF={setF} setPicker={setPicker} />
+        )}
+        {step === 4 && (
+          <StepRisks form={form} setF={setF} setPicker={setPicker} />
+        )}
+        {step === 5 && (
+          <StepReview form={form} />
+        )}
+      </ScrollView>
+
+      {/* Footer con acciones */}
+      <FooterActions
+        step={step}
+        totalSteps={total}
+        onPrevious={prev}
+        onNext={next}
+        onSaveDraft={handleSaveDraft}
+        onSubmit={handleSubmit}
+      />
+
+      {/* Modales reutilizables */}
+      <SelectModal picker={picker} setPicker={setPicker} setForm={setForm} form={form} />
+      <MapModal
+        visible={mapVisible}
+        onClose={() => setMapVisible(false)}
+        selectedLocation={selectedLocation}
+        onConfirm={confirmMapLocation}
+        form={form}
+      />
+
+      {/* Alerta de Error de cámara */}
+      <ErrorAlert
+        visible={cameraErrorAlert}
+        title="Error"
+        message="El módulo de cámara no está disponible. Asegúrate de haber reconstruido tu app de desarrollo después de instalar expo-image-picker."
+        onClose={() => setCameraErrorAlert(false)}
+      />
+      {/* Alerta de error general */}
+      {errorAlert && (
+        <ErrorAlert
+          visible={!!errorAlert}
+          title="Error"
+          message={errorAlert}
+          onClose={() => setErrorAlert(null)}
         />
       )}
-      {step === 1 && <StepGeneral form={form} setPicker={setPicker} setF={setF} onTakePhoto={handleTakePhoto} onPickImage={handlePickImage} onDeletePhoto={handleDeletePhoto} />}
-      {step === 2 && (
-        <StepAdvanceMeasurement form={form} setF={setF} setPicker={setPicker} />
+      {/* Alerta de éxito */}
+      {successAlert && (
+        <SuccessAlert
+          visible={!!successAlert}
+          title={successAlert.title}
+          message={successAlert.message}
+          onClose={() => {
+            setSuccessAlert(null);
+            if (successAlert.title === 'Éxito' || successAlert.title === 'Guardado Localmente') {
+              navigation.navigate('MyRecords');
+            }
+          }}
+        />
       )}
-      {step === 3 && (
-        <StepPhytosanitary form={form} setF={setF} setPicker={setPicker} />
+      {/* Confirmación de registro */}
+      {confirmRegister && (
+        <ConfirmationAlert
+          visible={confirmRegister}
+          title="Confirmar Registro"
+          message="¿Estás seguro de que deseas registrar este árbol con los datos proporcionados?"
+          onCancel={() => setConfirmRegister(false)}
+          onConfirm={handleRegister}
+          cancelText="Cancelar"
+          confirmText="Sí, Registrar"
+          variant="warning"
+        />
       )}
-      {step === 4 && (
-        <StepRisks form={form} setF={setF} setPicker={setPicker} />
-      )}
-      {step === 5 && (
-        <StepReview form={form} />
-      )}
-    </ScrollView>
-
-    {/* Footer con acciones */}
-    <FooterActions
-      step={step}
-      totalSteps={total}
-      onPrevious={prev}
-      onNext={next}
-      onSaveDraft={handleSaveDraft}
-      onSubmit={handleSubmit}
-    />
-
-    {/* Modales reutilizables */}
-    <SelectModal picker={picker} setPicker={setPicker} setForm={setForm} form={form} />
-    <MapModal
-      visible={mapVisible}
-      onClose={() => setMapVisible(false)}
-      selectedLocation={selectedLocation}
-      onConfirm={confirmMapLocation}
-      form={form}
-    />
-
-    {/* Alerta de Error de cámara */}
-    <ErrorAlert
-      visible={cameraErrorAlert}
-      title="Error"
-      message="El módulo de cámara no está disponible. Asegúrate de haber reconstruido tu app de desarrollo después de instalar expo-image-picker."
-      onClose={() => setCameraErrorAlert(false)}
-    />
-    {/* Alerta de error general */}
-    {errorAlert && (
-      <ErrorAlert
-        visible={!!errorAlert}
-        title="Error"
-        message={errorAlert}
-        onClose={() => setErrorAlert(null)}
-      />
-    )}
-    {/* Alerta de éxito */}
-    {successAlert && (
-      <SuccessAlert
-        visible={!!successAlert}
-        title={successAlert.title}
-        message={successAlert.message}
-        onClose={() => {
-          setSuccessAlert(null);
-          if (successAlert.title === 'Éxito' || successAlert.title === 'Guardado Localmente') {
-            navigation.navigate('MyRecords');
-          }
-        }}
-      />
-    )}
-    {/* Confirmación de registro */}
-    {confirmRegister && (
-      <ConfirmationAlert
-        visible={confirmRegister}
-        title="Confirmar Registro"
-        message="¿Estás seguro de que deseas registrar este árbol con los datos proporcionados?"
-        onCancel={() => setConfirmRegister(false)}
-        onConfirm={handleRegister}
-        cancelText="Cancelar"
-        confirmText="Sí, Registrar"
-        variant="warning"
-      />
-    )}
-  </ImageBackground>
-);
+    </ImageBackground>
+  );
 }

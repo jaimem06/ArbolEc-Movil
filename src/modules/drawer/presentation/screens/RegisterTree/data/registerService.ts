@@ -33,9 +33,12 @@ interface ApiHeaders {
 }
 
 interface SiteApiResponse {
-  id_s: number;
-  typeAction: 'creation' | 'warning';
-  [key: string]: any;
+  message: string;
+  action: {
+    typeAction: 'creation' | 'warning';
+    message: string;
+    id: number;
+  };
 }
 
 interface TreeApiResponse {
@@ -81,15 +84,23 @@ const apiFetch = async <T>(
   options: RequestInit = {},
   headers: ApiHeaders
 ): Promise<T> => {
-  const response = await fetch(`${BASE_URL}${endpoint}`, {
+  const fullUrl = `${BASE_URL}${endpoint}`;
+  console.log(`[API] ${options.method || 'GET'} ${fullUrl}`);
+  if (options.body) {
+    console.log('[API] Request Body:', options.body);
+  }
+
+  const response = await fetch(fullUrl, {
     ...options,
     headers,
   });
 
+  console.log(`[API] Response Status: ${response.status} ${response.statusText}`);
+
   if (!response.ok) {
     const errorBody = await response.text();
     console.error(
-      `Error en ${options.method || 'GET'} ${endpoint}:`,
+      `[API] ERROR en ${options.method || 'GET'} ${endpoint}:`,
       response.status,
       errorBody
     );
@@ -99,7 +110,9 @@ const apiFetch = async <T>(
     );
   }
 
-  return (await response.json()) as T;
+  const jsonResponse = await response.json();
+  console.log('[API] Response JSON:', JSON.stringify(jsonResponse).substring(0, 500));
+  return jsonResponse as T;
 };
 
 // --- Funciones de Metadatos (Requeridas antes de Pasos 4 y 5) ---
@@ -168,8 +181,8 @@ export const registerTree = (
   const body = {
     acronym: formData.acronimo,
     recorded: formData.colector,
-    specield: formData.especieId,
-    siteld: siteId,
+    specieId: formData.especieId,
+    siteId: siteId,
     commit: formData.comentario,
     photo: null, // TODO: Implementar subida de fotos si es necesario
     treeVerified: formData.estadoRegistro === 'Verificado', // Convertir a booleano
@@ -345,37 +358,64 @@ export const registerInconveniences = (
   );
 };
 
-// --- Orquestador Principal ---
-
 /**
  * Ejecuta el flujo de registro completo en el orden requerido por el .
  */
 export const submitFullRegistration = async (
   formData: RegisterTreeForm
 ): Promise<string> => {
+  console.log('=== submitFullRegistration INICIO ===');
+
   try {
+    console.log('Obteniendo headers de autenticación...');
     const headers = await getAuthHeaders();
+    console.log('Headers obtenidos:', { ...headers, Authorization: 'Bearer [HIDDEN]' });
 
     // 1. Obtener metadatos necesarios
+    console.log('Paso 0: Obteniendo metadatos (meta-features y category-types)...');
     const [metaFeaturesRes, categoryTypesRes] = await Promise.all([
       fetchMetaFeatures(headers),
       fetchCategoryTypes(headers),
     ]);
     const metaFeatures = metaFeaturesRes.res;
     const categoryTypes = categoryTypesRes.res;
+    console.log('MetaFeatures count:', metaFeatures.length);
+    console.log('CategoryTypes count:', categoryTypes.length);
 
     // 2. (Paso 1 ) Registrar Sitio
+    console.log('Paso 1: Registrando sitio...');
+    console.log('Sitio data:', {
+      sitio: formData.sitio,
+      seccion: formData.seccion,
+      tipoSitio: formData.tipoSitio,
+      idParroquia: formData.parroquiaId,
+      acronimoSitio: formData.acronimo,
+    });
     const siteResponse = await registerSite(formData, headers);
-    const siteId = siteResponse.id_s;
+    console.log('Respuesta sitio:', siteResponse);
+    const siteId = siteResponse.action?.id;
+    console.log('Site ID obtenido:', siteId);
 
     // 3. (Paso 2 ) Registrar Árbol
+    console.log('Paso 2: Registrando árbol...');
+    console.log('Árbol data:', {
+      acronym: formData.acronimo,
+      recorded: formData.colector,
+      specieId: formData.especieId,
+      siteId: siteId,
+      commit: formData.comentario,
+      treeVerified: formData.estadoRegistro === 'Verificado',
+      alive: formData.estadoActual === 'Vivo',
+    });
     const treeResponse = await registerTree(formData, siteId, headers);
+    console.log('Respuesta árbol:', treeResponse);
     const treeId = treeResponse.tree;
+    console.log('Tree ID obtenido:', treeId);
 
     // 4. (Paso 3 ) Registrar Pseudónimo si es nuevo
-    // (Asumiendo que nombreComunId no existe si el nombre común es nuevo)
     if (!formData.nombreComunId && formData.nombreComun && formData.especie) {
-      await registerPseudonyms(
+      console.log('Paso 3: Registrando pseudónimo nuevo...');
+      const pseudonymResult = await registerPseudonyms(
         [
           {
             nombreComun: formData.nombreComun,
@@ -384,19 +424,28 @@ export const submitFullRegistration = async (
         ],
         headers
       );
+      console.log('Respuesta pseudónimo:', pseudonymResult);
+    } else {
+      console.log('Paso 3: Skip - Nombre común ya existe (nombreComunId:', formData.nombreComunId, ')');
     }
-    // TODO: Manejar el caso de 'acronimo' nuevo si es necesario,
-    // el no especifica un endpoint para registrar acrónimos.
 
     // 5. (Pasos 4 y 5 ) Registrar Features e Inconveniences en paralelo
-    await Promise.all([
+    console.log('Paso 4 y 5: Registrando features e inconveniences...');
+    const [featuresResult, inconveniencesResult] = await Promise.all([
       registerFeatures(treeId, formData, metaFeatures, headers),
       registerInconveniences(treeId, formData, categoryTypes, headers),
     ]);
+    console.log('Respuesta features:', featuresResult);
+    console.log('Respuesta inconveniences:', inconveniencesResult);
 
-    return `Árbol ${treeId} registrado exitosamente.`;
+    const successMessage = `Árbol ${treeId} registrado exitosamente.`;
+    console.log('=== submitFullRegistration FIN - ÉXITO ===');
+    return successMessage;
   } catch (error: any) {
+    console.error('=== submitFullRegistration FIN - ERROR ===');
     console.error('Error en el registro completo:', error);
+    console.error('Error message:', error.message);
+    console.error('Error stack:', error.stack);
     throw new Error(error.message || 'Ocurrió un error durante el registro.');
   }
 };

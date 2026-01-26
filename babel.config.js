@@ -17,10 +17,12 @@ module.exports = function (api) {
           '@navigation': './src/navigation',
           '@store': './src/store',
           '@styles': './src/styles',
-          '@utils': './src/utils'
+          '@utils': './src/utils',
+          '@assets': './src/assets'
         }
       }],
-      ['inline-import', { extensions: ['.sql'] }]
+      ['inline-import', { extensions: ['.sql'] }],
+      'react-native-reanimated/plugin'
     ]
   };
 };
