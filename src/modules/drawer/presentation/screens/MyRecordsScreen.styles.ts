@@ -404,9 +404,8 @@ export const emptyStateStyles = StyleSheet.create({
 
 export const headerStyles = StyleSheet.create({
   statsContainer: {
-    flexDirection: 'row',
     backgroundColor: colors.primary.white,
-    marginHorizontal: spacing.lg,
+    marginHorizontal: spacing.sm,
     marginTop: spacing.md,
     marginBottom: spacing.sm,
     borderRadius: borderRadius.md,
@@ -421,6 +420,26 @@ export const headerStyles = StyleSheet.create({
     maxWidth: '95%',
     alignSelf: 'center',
     width: '100%',
+  },
+  syncRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: spacing.md,
+    paddingBottom: spacing.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(0,0,0,0.06)',
+  },
+  syncLabel: {
+    fontSize: typography.fontSize.sm,
+    fontWeight: '500' as const,
+    color: colors.primary.dark,
+  },
+  syncLabelTablet: {
+    fontSize: typography.fontSize.base,
+  },
+  statsRow: {
+    flexDirection: 'row',
   },
   statItem: {
     flex: 1,
@@ -449,3 +468,43 @@ export const headerStyles = StyleSheet.create({
     marginTop: 4,
   },
 });
+
+export const syncSettingsStyles = StyleSheet.create({
+  container: {
+    marginHorizontal: spacing.lg,
+    marginTop: spacing.md,
+    marginBottom: spacing.xs,
+  },
+  containerTablet: {
+    marginHorizontal: spacing.xl,
+    maxWidth: '95%',
+    alignSelf: 'center',
+    width: '100%',
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  textContainer: {
+    flex: 1,
+    marginRight: spacing.md,
+  },
+  label: {
+    fontSize: typography.fontSize.sm,
+    fontWeight: '500' as const,
+    color: colors.primary.dark,
+  },
+  labelTablet: {
+    fontSize: typography.fontSize.base,
+  },
+  description: {
+    fontSize: typography.fontSize.xs,
+    color: colors.text.medium,
+    marginTop: 2,
+  },
+  descriptionTablet: {
+    fontSize: typography.fontSize.sm,
+  },
+});
+

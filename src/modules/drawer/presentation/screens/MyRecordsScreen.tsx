@@ -1,5 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { View, Text, FlatList, TouchableOpacity, RefreshControl, LayoutAnimation, Platform, UIManager, ImageBackground } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import CustomToggle from '@components/CustomToggle';
 import { ErrorAlert, ConfirmationAlert } from '@components/Alerts';
 import { useFocusEffect } from '@react-navigation/native';
 import { MaterialIcons } from '@expo/vector-icons';
@@ -43,26 +45,44 @@ const SectionHeader = ({ title, icon, isTablet }: SectionHeaderProps) => (
   </View>
 );
 
-// Componente de estadísticas
-const StatsHeader = ({ count, isTablet }: { count: number; isTablet: boolean }) => (
+// Componente de estadísticas con toggle integrado
+interface StatsHeaderProps {
+  count: number;
+  isTablet: boolean;
+  autoSync: boolean;
+  onToggleSync: (value: boolean) => void;
+}
+
+const StatsHeader = ({ count, isTablet, autoSync, onToggleSync }: StatsHeaderProps) => (
   <View style={[headerStyles.statsContainer, isTablet && headerStyles.statsContainerTablet]}>
-    <View style={headerStyles.statItem}>
-      <Text style={[headerStyles.statValue, isTablet && headerStyles.statValueTablet]}>{count}</Text>
-      <Text style={[headerStyles.statLabel, isTablet && headerStyles.statLabelTablet]}>Registros Locales</Text>
-    </View>
-    <View style={headerStyles.statDivider} />
-    <View style={headerStyles.statItem}>
-      <Text style={[headerStyles.statValue, isTablet && headerStyles.statValueTablet, { color: colors.status.warning }]}>
-        {count}
+    {/* Toggle en la parte superior */}
+    <View style={headerStyles.syncRow}>
+      <Text style={[headerStyles.syncLabel, isTablet && headerStyles.syncLabelTablet]}>
+        Sincronización Automática:
       </Text>
-      <Text style={[headerStyles.statLabel, isTablet && headerStyles.statLabelTablet]}>Pendientes</Text>
+      <CustomToggle value={autoSync} onValueChange={onToggleSync} />
     </View>
-    <View style={headerStyles.statDivider} />
-    <View style={headerStyles.statItem}>
-      <Text style={[headerStyles.statValue, isTablet && headerStyles.statValueTablet, { color: colors.status.success }]}>
-        0
-      </Text>
-      <Text style={[headerStyles.statLabel, isTablet && headerStyles.statLabelTablet]}>Sincronizados</Text>
+
+    {/* Estadísticas */}
+    <View style={headerStyles.statsRow}>
+      <View style={headerStyles.statItem}>
+        <Text style={[headerStyles.statValue, isTablet && headerStyles.statValueTablet]}>{count}</Text>
+        <Text style={[headerStyles.statLabel, isTablet && headerStyles.statLabelTablet]}>Locales</Text>
+      </View>
+      <View style={headerStyles.statDivider} />
+      <View style={headerStyles.statItem}>
+        <Text style={[headerStyles.statValue, isTablet && headerStyles.statValueTablet, { color: colors.status.warning }]}>
+          {count}
+        </Text>
+        <Text style={[headerStyles.statLabel, isTablet && headerStyles.statLabelTablet]}>Pendientes</Text>
+      </View>
+      <View style={headerStyles.statDivider} />
+      <View style={headerStyles.statItem}>
+        <Text style={[headerStyles.statValue, isTablet && headerStyles.statValueTablet, { color: colors.status.success }]}>
+          0
+        </Text>
+        <Text style={[headerStyles.statLabel, isTablet && headerStyles.statLabelTablet]}>Sincronizados</Text>
+      </View>
     </View>
   </View>
 );
@@ -276,9 +296,12 @@ const RecordItem = ({ item, onDelete }: { item: any; onDelete: (id: number) => v
 
 const backgroundImage = require('@assets/backgrounds/screen_registers.png');
 
+const SYNC_SETTINGS_KEY = 'autoSyncEnabled';
+
 export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
   const [records, setRecords] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [autoSync, setAutoSync] = useState(false);
   const { isTablet } = useScreenDimensions();
 
   const loadRecords = async () => {
@@ -288,9 +311,47 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
     setLoading(false);
   };
 
+  const loadSyncSettings = async () => {
+    try {
+      const savedValue = await AsyncStorage.getItem(SYNC_SETTINGS_KEY);
+      if (savedValue !== null) {
+        setAutoSync(savedValue === 'true');
+      }
+    } catch (error) {
+      console.error('Error al cargar configuración de sincronización:', error);
+    }
+  };
+
+  const [confirmAutoSync, setConfirmAutoSync] = useState(false);
+
+  const toggleAutoSync = (value: boolean) => {
+    if (value) {
+      // Mostrar advertencia antes de activar
+      setConfirmAutoSync(true);
+    } else {
+      // Desactivar directamente
+      saveAutoSync(false);
+    }
+  };
+
+  const saveAutoSync = async (value: boolean) => {
+    try {
+      await AsyncStorage.setItem(SYNC_SETTINGS_KEY, value.toString());
+      setAutoSync(value);
+    } catch (error) {
+      console.error('Error al guardar configuración de sincronización:', error);
+    }
+  };
+
+  const confirmAutoSyncAction = () => {
+    saveAutoSync(true);
+    setConfirmAutoSync(false);
+  };
+
   useFocusEffect(
     useCallback(() => {
       loadRecords();
+      loadSyncSettings();
     }, [])
   );
 
@@ -315,7 +376,14 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
 
   const renderHeader = () => {
     if (records.length === 0) return null;
-    return <StatsHeader count={records.length} isTablet={isTablet} />;
+    return (
+      <StatsHeader
+        count={records.length}
+        isTablet={isTablet}
+        autoSync={autoSync}
+        onToggleSync={toggleAutoSync}
+      />
+    );
   };
 
   return (
@@ -366,6 +434,19 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
           title="Error"
           message={errorAlert}
           onClose={() => setErrorAlert(null)}
+        />
+      )}
+      {/* Confirmación de sincronización automática */}
+      {confirmAutoSync && (
+        <ConfirmationAlert
+          visible={confirmAutoSync}
+          title="Sincronización Automática"
+          message="Al activar esta función, los registros se enviarán automáticamente cuando haya conexión WiFi. ¿Deseas continuar?"
+          onCancel={() => setConfirmAutoSync(false)}
+          onConfirm={confirmAutoSyncAction}
+          cancelText="Cancelar"
+          confirmText="Activar"
+          variant="warning"
         />
       )}
     </>
