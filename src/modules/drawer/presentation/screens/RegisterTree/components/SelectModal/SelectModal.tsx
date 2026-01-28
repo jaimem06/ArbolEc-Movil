@@ -1,13 +1,15 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import { Modal, ScrollView, TouchableOpacity, View, Text, TextInput, ActivityIndicator } from 'react-native';
 import { showAlert } from '@components/Alerts';
-import { globalComponentStyles, globalTextStyles, spacing, colors, borderRadius, shadows } from '@styles/theme';
-import { PickerState } from '../types';
-import { useNestedSetter } from '../useNestedSetter';
+import { globalComponentStyles, globalTextStyles, colors, spacing } from '@styles/theme';
+import { PickerState } from '../../types';
+import { useNestedSetter } from '../../useNestedSetter';
 import { MaterialIcons } from '@expo/vector-icons';
-import AddNewItemModal from './AddNewItemModal';
-import { createFamily, createSpecie, createCommonName, createParish, createSite } from '../data/selectService';
+import AddNewItemModal from '../AddNewItemModal';
+import { createFamily, createSpecie, createCommonName, createParish, createSite } from '../../data/selectService';
 import { StorageService } from '@utils/storage';
+import { useScreenDimensions } from '../../../../hooks/useScreenDimensions';
+import { createSelectModalStyles, getIconSizes } from './SelectModal.styles';
 
 /**
  * Patrones de opciones que permiten agregar un valor personalizado.
@@ -17,7 +19,7 @@ import { StorageService } from '@utils/storage';
 const CUSTOM_INPUT_PATTERNS = [
   'otras enfermedades',
   'otra ubicación',
-  'otra ubicacion', 
+  'otra ubicacion',
   'otras plagas',
   'otros sitios',
   'otros problemas físicos',
@@ -34,7 +36,7 @@ const CUSTOM_INPUT_PATTERNS = [
  */
 const isCustomInputOption = (label: string): boolean => {
   const normalizedLabel = label.toLowerCase().trim();
-  return CUSTOM_INPUT_PATTERNS.some(pattern => 
+  return CUSTOM_INPUT_PATTERNS.some(pattern =>
     normalizedLabel.includes(pattern) || normalizedLabel.startsWith(pattern)
   );
 };
@@ -50,25 +52,29 @@ export default function SelectModal({
   setForm: React.Dispatch<any>;
   form?: any;
 }) {
+  const { isTablet } = useScreenDimensions();
+  const styles = createSelectModalStyles(isTablet);
+  const iconSizes = getIconSizes(isTablet);
+
   const setField = useNestedSetter(setForm);
   const [query, setQuery] = useState('');
   const [showAddNew, setShowAddNew] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
-  
+
   // Para multi-select: mantiene las selecciones actuales
   const [selectedItems, setSelectedItems] = useState<string[]>([]);
-  
+
   // Para opciones "Otros/Otras": guardar la opción base seleccionada
   const [customInputBaseOption, setCustomInputBaseOption] = useState<string | null>(null);
-  
+
   // Inicializar selectedItems cuando se abre el modal en modo multiSelect
   useEffect(() => {
     if (picker.open && picker.multiSelect && picker.field && form) {
       // Obtener el valor actual del campo
-      const currentValue = picker.field?.includes('.') 
+      const currentValue = picker.field?.includes('.')
         ? picker.field.split('.').reduce((obj: any, key: string) => obj?.[key], form)
         : form[picker.field || ''];
-      
+
       if (currentValue && typeof currentValue === 'string') {
         setSelectedItems(currentValue.split(', ').filter(Boolean));
       } else {
@@ -173,8 +179,8 @@ export default function SelectModal({
     if (!picker.field) return;
 
     // Si viene de una opción "Otros/Otras", formatear el valor con el prefijo
-    const finalValue = customInputBaseOption 
-      ? `${customInputBaseOption}: ${value}` 
+    const finalValue = customInputBaseOption
+      ? `${customInputBaseOption}: ${value}`
       : value;
 
     // En modo multi-select, agregar a la lista
@@ -366,266 +372,197 @@ export default function SelectModal({
       onRequestClose={handleClose}
     >
       <View style={globalComponentStyles.overlay}>
-        <View
-          style={[
-            globalComponentStyles.modal,
-            {
-              width: '90%',
-              maxHeight: '80%',
-              padding: spacing.lg,
-              backgroundColor: colors.primary.light,
-              borderColor: colors.primary.green,
-              borderWidth: 0.5,
-            },
-          ]}
-        >
+        <View style={[styles.modalContainer]}>
           {/* Header */}
-          <View
-            style={{
-              flexDirection: 'row',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              marginBottom: spacing.md,
-            }}
-          >
+          <View style={styles.headerContainer}>
             <Text
-              style={[
-                globalTextStyles.bodyMedium,
-                { flex: 1, marginRight: spacing.sm }
-              ]}
+              style={[styles.headerTitle]}
               numberOfLines={1}
               ellipsizeMode="tail"
             >
               {showAddNew
-                ? customInputBaseOption 
+                ? customInputBaseOption
                   ? `Especificar: ${customInputBaseOption}`
-                  : `Agregar nuevo ${picker.displayName || picker.field}`
-                : `Seleccionar ${picker.displayName || picker.field}`}
+                  : `Agregar nuevo`
+                : `${picker.displayName || picker.field}`}
             </Text>
             <TouchableOpacity
               onPress={handleClose}
-              style={{ padding: spacing.xs }}
+              style={styles.closeButton}
             >
-              <MaterialIcons name="close" size={22} color={colors.text.white} />
+              <MaterialIcons name="close" size={iconSizes.closeIcon} color={colors.text.white} />
             </TouchableOpacity>
           </View>
 
-          {showAddNew ? (
-            isCreating ? (
-              <View style={{ padding: spacing.xl, alignItems: 'center' }}>
-                <ActivityIndicator size="large" color={colors.primary.green} />
-                <Text style={[globalTextStyles.bodyMedium, { color: colors.text.white, marginTop: spacing.md }]}>
-                  Guardando en el servidor...
-                </Text>
-              </View>
-            ) : (
-              <AddNewItemModal
-                fieldName={customInputBaseOption || picker.field || ''}
-                onAdd={handleAddNew}
-                onCancel={() => {
-                  setShowAddNew(false);
-                  setCustomInputBaseOption(null);
-                }}
-              />
-            )
-          ) : (
-            <>
-              {/* Barra de búsqueda */}
-              <View
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  backgroundColor: colors.background.input,
-                  borderRadius: borderRadius.base,
-                  paddingHorizontal: spacing.sm,
-                  marginBottom: spacing.md,
-                  ...shadows.sm,
-                }}
-              >
-                <MaterialIcons
-                  name="search"
-                  size={20}
-                  color={colors.text.medium}
-                  style={{ marginRight: spacing.xs }}
-                />
-                <TextInput
-                  placeholder="Buscar..."
-                  placeholderTextColor={colors.text.medium}
-                  value={query}
-                  onChangeText={setQuery}
-                  style={{
-                    flex: 1,
-                    paddingVertical: spacing.sm,
-                    ...globalTextStyles.bodyMedium,
-                    color: colors.text.dark,
-                  }}
-                />
-              </View>
-
-              {/* Add new button - mostrar para cualquier campo que tenga __ADD_NEW__ */}
-              {hasAddNewOption && (
-                <TouchableOpacity
-                  onPress={() => setShowAddNew(true)}
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    paddingVertical: spacing.sm,
-                    backgroundColor: colors.primary.green + '30',
-                    borderRadius: borderRadius.base,
-                    marginBottom: spacing.md,
-                    borderWidth: 1,
-                    borderColor: colors.primary.green,
-                    borderStyle: 'dashed',
-                  }}
-                  activeOpacity={0.7}
-                >
-                  <MaterialIcons
-                    name="add"
-                    size={20}
-                    color={colors.primary.green}
-                    style={{ marginRight: spacing.xs }}
-                  />
-                  <Text
-                    style={[
-                      globalTextStyles.bodyMedium,
-                      { color: colors.primary.green, fontWeight: 'bold' }
-                    ]}
-                  >
-                    Agregar Nueva Opción
-                  </Text>
-                </TouchableOpacity>
-              )}
-
-              {/* Lista */}
-              {filteredOptions.filter(option =>
-                !hasAddNewOption || option.value !== '__ADD_NEW__'
-              ).length === 0 ? (
-                <View style={{ padding: spacing.lg, alignItems: 'center' }}>
-                  <Text
-                    style={[
-                      globalTextStyles.bodyMedium,
-                      { color: colors.text.secondary },
-                    ]}
-                  >
-                    No hay opciones disponibles
+          <View style={styles.contentWrapper}>
+            {showAddNew ? (
+              isCreating ? (
+                <View style={styles.loadingContainer}>
+                  <ActivityIndicator size="large" color={colors.primary.green} />
+                  <Text style={[globalTextStyles.bodyMedium, styles.loadingText]}>
+                    Guardando...
                   </Text>
                 </View>
               ) : (
-                <>
-                  {/* Mostrar items seleccionados en multi-select */}
-                  {picker.multiSelect && selectedItems.length > 0 && (
-                    <View style={{
-                      flexDirection: 'row',
-                      flexWrap: 'wrap',
-                      gap: spacing.xs,
-                      marginBottom: spacing.md,
-                      padding: spacing.sm,
-                      backgroundColor: colors.primary.green + '20',
-                      borderRadius: borderRadius.base,
-                    }}>
-                      {selectedItems.map((item, idx) => (
-                        <TouchableOpacity
-                          key={`selected-${idx}`}
-                          onPress={() => setSelectedItems(prev => prev.filter(i => i !== item))}
-                          style={{
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            backgroundColor: colors.primary.green,
-                            paddingHorizontal: spacing.sm,
-                            paddingVertical: spacing.xs,
-                            borderRadius: borderRadius.full,
-                          }}
-                        >
-                          <Text style={[globalTextStyles.bodySmall, { color: colors.text.white, marginRight: spacing.xs }]}>
-                            {item}
-                          </Text>
-                          <MaterialIcons name="close" size={14} color={colors.text.white} />
-                        </TouchableOpacity>
-                      ))}
-                    </View>
-                  )}
+                <AddNewItemModal
+                  fieldName={customInputBaseOption || picker.field || ''}
+                  onAdd={handleAddNew}
+                  onCancel={() => {
+                    setShowAddNew(false);
+                    setCustomInputBaseOption(null);
+                  }}
+                />
+              )
+            ) : (
+              <>
+                {/* Barra de búsqueda */}
+                <View style={styles.searchContainer}>
+                  <MaterialIcons
+                    name="search"
+                    size={iconSizes.searchIcon}
+                    color={colors.text.secondary}
+                    style={styles.searchIconContainer}
+                  />
+                  <TextInput
+                    placeholder="Buscar..."
+                    placeholderTextColor="rgba(255, 255, 255, 0.4)"
+                    value={query}
+                    onChangeText={setQuery}
+                    style={[styles.searchInput]}
+                  />
+                </View>
 
-                  <ScrollView
-                    style={{ maxHeight: picker.multiSelect ? 300 : 400 }}
-                    showsVerticalScrollIndicator={false}
-                    keyboardShouldPersistTaps="handled"
+                {/* Add new button */}
+                {hasAddNewOption && (
+                  <TouchableOpacity
+                    onPress={() => setShowAddNew(true)}
+                    style={styles.addNewButton}
+                    activeOpacity={0.7}
                   >
-                    {filteredOptions.map((option, index) => {
-                      const uniqueKey = `${option.label}-${option.value}-${index}`;
-                      const isAddNew = option.value === '__ADD_NEW__';
-                      const isSelected = picker.multiSelect && selectedItems.includes(option.label);
+                    <MaterialIcons
+                      name="add"
+                      size={iconSizes.addNewIcon}
+                      color={colors.primary.green}
+                      style={styles.addNewIconContainer}
+                    />
+                    <Text style={[styles.addNewText]}>
+                      AGREGAR NUEVA OPCIÓN
+                    </Text>
+                  </TouchableOpacity>
+                )}
 
-                      // No mostrar la opción __ADD_NEW__ en la lista ya que tenemos el botón arriba
-                      if (hasAddNewOption && isAddNew) {
-                        return null;
-                      }
+                {/* Lista y Opciones */}
+                {filteredOptions.filter(option =>
+                  !hasAddNewOption || option.value !== '__ADD_NEW__'
+                ).length === 0 ? (
+                  <View style={styles.emptyContainer}>
+                    <Text style={[styles.emptyText]}>
+                      No hay opciones disponibles
+                    </Text>
+                  </View>
+                ) : (
+                  <>
+                    {/* Items seleccionados en multi-select */}
+                    {picker.multiSelect && selectedItems.length > 0 && (
+                      <ScrollView
+                        style={{ maxHeight: 120, marginBottom: 16 }}
+                        nestedScrollEnabled={true}
+                        showsVerticalScrollIndicator={true}
+                        contentContainerStyle={{ paddingBottom: 8 }}
+                      >
+                        <View style={styles.selectedItemsContainer}>
+                          {selectedItems.map((item, idx) => (
+                            <TouchableOpacity
+                              key={`selected-${idx}`}
+                              onPress={() => setSelectedItems(prev => prev.filter(i => i !== item))}
+                              style={styles.selectedItemChip}
+                            >
+                              <Text style={[styles.selectedItemText]}>
+                                {item}
+                              </Text>
+                              <MaterialIcons name="close" size={iconSizes.selectedItemCloseIcon} color={colors.primary.dark} />
+                            </TouchableOpacity>
+                          ))}
+                        </View>
+                      </ScrollView>
+                    )}
 
-                      return (
-                        <TouchableOpacity
-                          key={uniqueKey}
-                          onPress={() => handleSelect(option)}
-                          style={{
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            paddingVertical: spacing.md,
-                            paddingHorizontal: spacing.sm,
-                            borderBottomWidth:
-                              index === filteredOptions.length - 1 ? 0 : 0.5,
-                            borderBottomColor: colors.primary.green,
-                            backgroundColor: isSelected ? colors.primary.green + '30' : 'transparent',
-                          }}
-                          activeOpacity={0.7}
-                        >
-                          {picker.multiSelect && (
-                            <MaterialIcons
-                              name={isSelected ? 'check-box' : 'check-box-outline-blank'}
-                              size={22}
-                              color={isSelected ? colors.primary.green : colors.text.medium}
-                              style={{ marginRight: spacing.sm }}
-                            />
-                          )}
-                          <Text
-                            style={[
-                              globalTextStyles.bodyLarge,
-                              {
-                                color: colors.text.white,
-                                fontWeight: isSelected ? 'bold' : 'normal',
-                                flex: 1,
-                              },
-                            ]}
-                          >
-                            {option.label}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </ScrollView>
-
-                  {/* Botón confirmar para multi-select */}
-                  {picker.multiSelect && (
-                    <TouchableOpacity
-                      onPress={handleConfirmMultiSelect}
-                      style={{
-                        marginTop: spacing.md,
-                        paddingVertical: spacing.md,
-                        backgroundColor: colors.primary.green,
-                        borderRadius: borderRadius.base,
-                        alignItems: 'center',
-                      }}
-                      activeOpacity={0.7}
+                    <ScrollView
+                      style={picker.multiSelect ? styles.optionsListMultiSelect : styles.optionsList}
+                      showsVerticalScrollIndicator={false}
+                      keyboardShouldPersistTaps="handled"
+                      contentContainerStyle={{ paddingBottom: spacing.md }}
                     >
-                      <Text style={[globalTextStyles.bodyMedium, { color: colors.text.white, fontWeight: 'bold' }]}>
-                        Confirmar ({selectedItems.length} seleccionados)
-                      </Text>
-                    </TouchableOpacity>
-                  )}
-                </>
-              )}
-            </>
-          )}
+                      {filteredOptions.map((option, index) => {
+                        const uniqueKey = `${option.label}-${option.value}-${index}`;
+                        const isAddNew = option.value === '__ADD_NEW__';
+                        const isSelected = picker.multiSelect && selectedItems.includes(option.label);
+
+                        if (hasAddNewOption && isAddNew) {
+                          return null;
+                        }
+
+                        return (
+                          <TouchableOpacity
+                            key={uniqueKey}
+                            onPress={() => handleSelect(option)}
+                            style={[
+                              styles.optionItem,
+                              index !== filteredOptions.length - 1 && styles.optionItemBorder,
+                            ]}
+                            activeOpacity={0.7}
+                          >
+                            {picker.multiSelect ? (
+                              <MaterialIcons
+                                name={isSelected ? 'check-box' : 'check-box-outline-blank'}
+                                size={iconSizes.optionCheckboxIcon}
+                                color={isSelected ? colors.primary.green : colors.text.medium}
+                                style={styles.optionCheckboxContainer}
+                              />
+                            ) : (
+                              // Indicador de selección simple sutil
+                              isSelected && (
+                                <View style={{
+                                  width: 3,
+                                  height: '70%',
+                                  backgroundColor: colors.primary.green,
+                                  marginRight: 10,
+                                  borderRadius: 2
+                                }} />
+                              )
+                            )}
+                            <Text
+                              style={[
+                                styles.optionText,
+                                isSelected && { color: colors.primary.green, fontWeight: '700' },
+                              ]}
+                            >
+                              {option.label}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </ScrollView>
+                  </>
+                )}
+
+                {/* Botón confirmar para multi-select */}
+                {picker.multiSelect && filteredOptions.length > 0 && (
+                  <TouchableOpacity
+                    onPress={handleConfirmMultiSelect}
+                    style={styles.confirmButton}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={[styles.confirmButtonText]}>
+                      CONFIRMAR SELECCIÓN
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </>
+            )}
+          </View>
         </View>
       </View>
-    </Modal>
+    </Modal >
   );
 }

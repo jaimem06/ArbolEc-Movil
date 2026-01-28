@@ -172,12 +172,12 @@ export default function InicioScreen({ navigation, onToggleDrawer }: InicioScree
                   <View style={lightStyles.sectionTitleContainer}>
                     <View>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                        <MaterialIcons name="map" size={18} color="#fff" />
+                        <MaterialIcons name="map" size={22} color="#fff" />
                         <Text style={[lightStyles.sectionTitle]}>Mapa del Inventario</Text>
                       </View>
                       <Text style={lightStyles.sectionSubtitle}>Toca aquí para ver el mapa</Text>
                     </View>
-                    <MaterialIcons name="keyboard-arrow-down" size={24} color={colors.primary.white} style={{ marginLeft: spacing.lg }} />
+                    <MaterialIcons name="keyboard-arrow-down" size={28} color={colors.primary.white} />
                   </View>
                 </TouchableOpacity>
 
@@ -222,7 +222,7 @@ export default function InicioScreen({ navigation, onToggleDrawer }: InicioScree
                           style={lightStyles.mapOverlay}
                         >
                           <View style={lightStyles.mapActivateButton}>
-                            <MaterialIcons name="touch-app" size={20} color={colors.primary.white} />
+                            <MaterialIcons name="touch-app" size={22} color={colors.primary.white} />
                             <Text style={lightStyles.mapActivateText}>
                               Activar Mapa
                             </Text>

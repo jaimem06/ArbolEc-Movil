@@ -32,7 +32,7 @@ export const cardStyles = StyleSheet.create({
   },
   cardTablet: {
     width: '100%',
-    maxWidth: 700,
+    maxWidth: '95%',
     alignSelf: 'center',
     marginBottom: spacing.lg,
     borderRadius: borderRadius.lg,
@@ -43,7 +43,7 @@ export const cardStyles = StyleSheet.create({
     padding: spacing.md,
   },
   cardHeaderTablet: {
-    padding: spacing.lg,
+    padding: spacing.md,
   },
   speciesText: {
     fontSize: typography.fontSize.lg,
@@ -52,7 +52,7 @@ export const cardStyles = StyleSheet.create({
     marginBottom: 2,
   },
   speciesTextTablet: {
-    fontSize: typography.fontSize.xl,
+    fontSize: typography.fontSize.sm,
     marginBottom: 4,
   },
   commonNameText: {
@@ -62,7 +62,7 @@ export const cardStyles = StyleSheet.create({
     marginBottom: 4,
   },
   commonNameTextTablet: {
-    fontSize: typography.fontSize.lg,
+    fontSize: typography.fontSize.sm,
     marginBottom: 6,
   },
   locationContainer: {
@@ -76,7 +76,7 @@ export const cardStyles = StyleSheet.create({
     color: colors.text.medium,
   },
   locationTextTablet: {
-    fontSize: typography.fontSize.base,
+    fontSize: typography.fontSize.sm,
   },
   deleteButton: {
     padding: 4,
@@ -102,7 +102,7 @@ export const cardStyles = StyleSheet.create({
     color: colors.text.medium,
   },
   dateTextTablet: {
-    fontSize: typography.fontSize.sm,
+    fontSize: typography.fontSize.xs,
   },
   statusBadge: {
     backgroundColor: 'rgba(255, 152, 0, 0.1)',
@@ -123,7 +123,7 @@ export const cardStyles = StyleSheet.create({
     fontWeight: '700' as const,
   },
   statusTextTablet: {
-    fontSize: typography.fontSize.sm,
+    fontSize: typography.fontSize.xs,
   },
 });
 
@@ -157,7 +157,7 @@ export const expandedStyles = StyleSheet.create({
     color: colors.primary.dark,
   },
   sectionTitleTablet: {
-    fontSize: typography.fontSize.base,
+    fontSize: typography.fontSize.xs,
   },
   detailRow: {
     flexDirection: 'row',
@@ -173,7 +173,7 @@ export const expandedStyles = StyleSheet.create({
     flex: 1,
   },
   detailLabelTablet: {
-    fontSize: typography.fontSize.base,
+    fontSize: typography.fontSize.xs,
   },
   detailValue: {
     fontSize: typography.fontSize.sm,
@@ -183,7 +183,7 @@ export const expandedStyles = StyleSheet.create({
     textAlign: 'right',
   },
   detailValueTablet: {
-    fontSize: typography.fontSize.base,
+    fontSize: typography.fontSize.xs,
   },
   divider: {
     height: 1,
@@ -191,7 +191,7 @@ export const expandedStyles = StyleSheet.create({
     marginVertical: spacing.md,
   },
   dividerTablet: {
-    marginVertical: spacing.lg,
+    marginVertical: spacing.sm,
   },
   gridContainer: {
     flexDirection: 'row',
@@ -309,7 +309,7 @@ export const emptyStateStyles = StyleSheet.create({
     textAlign: 'center',
   },
   featuresTitleTablet: {
-    fontSize: typography.fontSize.base,
+    fontSize: typography.fontSize.sm,
     marginBottom: spacing.lg,
   },
   featureItem: {
@@ -417,8 +417,8 @@ export const headerStyles = StyleSheet.create({
     marginHorizontal: spacing.xl,
     marginTop: spacing.lg,
     marginBottom: spacing.md,
-    padding: spacing.lg,
-    maxWidth: 700,
+    padding: spacing.md,
+    maxWidth: '95%',
     alignSelf: 'center',
     width: '100%',
   },
@@ -445,7 +445,7 @@ export const headerStyles = StyleSheet.create({
     marginTop: 2,
   },
   statLabelTablet: {
-    fontSize: typography.fontSize.sm,
+    fontSize: typography.fontSize.xs,
     marginTop: 4,
   },
 });

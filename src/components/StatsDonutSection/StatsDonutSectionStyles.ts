@@ -39,7 +39,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   chartTitleTablet: {
-    fontSize: 20,
+    fontSize: 28,
   },
   totalBadge: {
     backgroundColor: 'rgba(160, 230, 126, 0.2)',
@@ -92,7 +92,7 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   summaryLabelTablet: {
-    fontSize: 12,
+    fontSize: 14,
   },
   summaryValue: {
     fontSize: 20,
@@ -100,7 +100,7 @@ const styles = StyleSheet.create({
     color: colors.text.white,
   },
   summaryValueTablet: {
-    fontSize: 24,
+    fontSize: 30,
   },
   separator: {
     height: 1,
@@ -160,13 +160,13 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   segmentLabelTablet: {
-    fontSize: 14,
+    fontSize: 18,
   },
   segmentLabelLarge: {
     fontSize: 14,
   },
   segmentLabelLargeTablet: {
-    fontSize: 16,
+    fontSize: 20,
   },
   segmentValue: {
     fontSize: 13,
@@ -174,7 +174,8 @@ const styles = StyleSheet.create({
     color: colors.text.white,
   },
   segmentValueTablet: {
-    fontSize: 15,
+    fontSize: 20,
+    minWidth: 60,
   },
   segmentPercent: {
     fontSize: 11,
@@ -182,7 +183,7 @@ const styles = StyleSheet.create({
     color: colors.text.tertiary,
   },
   segmentPercentTablet: {
-    fontSize: 12,
+    fontSize: 16,
   },
 });
 

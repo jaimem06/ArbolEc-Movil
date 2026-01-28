@@ -377,15 +377,14 @@ export const lightStyles = StyleSheet.create({
   sectionTitleContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    alignSelf: 'flex-start',
+    justifyContent: 'space-between',
     backgroundColor: `${colors.primary.dark}CC`, // 80% opacity
     borderRadius: borderRadius.md,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm, // Increased padding
+    paddingVertical: spacing.sm,
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 4 }
   },
-  // ... (rest of styles)
 
   styleSelector: {
     flexDirection: 'row',
@@ -425,9 +424,9 @@ export const lightStyles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: colors.primary.dark,
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.lg,
-    borderRadius: borderRadius.full,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderRadius: borderRadius.lg,
     gap: spacing.sm,
     ...shadows.md,
   },

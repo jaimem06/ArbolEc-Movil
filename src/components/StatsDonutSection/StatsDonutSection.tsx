@@ -240,8 +240,8 @@ const StatsDonutSection: React.FC<StatsDonutSectionProps> = ({
   const totalValue = useSharedValue(0);
   const decimals = useSharedValue<number[]>([]); // Initialize empty
 
-  const font = useFont(require('@assets/fonts/Roboto-Bold.ttf'), isTablet ? 24 : 20);
-  const smallFont = useFont(require('@assets/fonts/Roboto-Regular.ttf'), isTablet ? 12 : 14);
+  const font = useFont(require('@assets/fonts/Roboto-Bold.ttf'), isTablet ? 30 : 20);
+  const smallFont = useFont(require('@assets/fonts/Roboto-Regular.ttf'), isTablet ? 16 : 14);
 
   const chartData = useMemo(() => {
     if (genericData) {

@@ -193,7 +193,7 @@ const RecordItem = ({ item, onDelete }: { item: any; onDelete: (id: number) => v
               onPress={() => onDelete(item.id)}
               style={[cardStyles.deleteButton, isTablet && cardStyles.deleteButtonTablet]}
             >
-              <MaterialIcons name="delete-outline" size={isTablet ? 24 : 20} color={colors.status.error} />
+              <MaterialIcons name="delete-outline" size={isTablet ? 32 : 20} color={colors.status.error} />
             </TouchableOpacity>
             <MaterialIcons
               name={expanded ? 'expand-less' : 'expand-more'}
