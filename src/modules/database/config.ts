@@ -16,7 +16,6 @@ export const initializeDatabase = async () => {
   const dbPath = dbDir + '/' + DATABASE_NAME;
   const fileInfo = await FileSystem.getInfoAsync(dbPath);
 
-  // Initialize pre-populated database if needed
   if (!fileInfo.exists || fileInfo.size < 100 * 1024) {
     try {
       expoDb.closeSync();
@@ -41,59 +40,77 @@ export const initializeDatabase = async () => {
     }
   }
 
-  // Ensure local tables exist (Migration for local drafts)
   try {
+    expoDb.execSync("PRAGMA foreign_keys = ON;");
+
+    // 1. tb_sitio_local
+    expoDb.execSync(`
+      CREATE TABLE IF NOT EXISTS tb_sitio_local (
+        id_s INTEGER PRIMARY KEY AUTOINCREMENT,
+        idArbol TEXT NOT NULL,
+        nombre TEXT NOT NULL,
+        tipo TEXT,
+        acronimoSitio TEXT NOT NULL,
+        seccion TEXT,
+        idParroquia INTEGER,
+        habilitado INTEGER DEFAULT 1
+      );
+    `);
+
+    // 2. tb_arbol_local
     expoDb.execSync(`
       CREATE TABLE IF NOT EXISTS tb_arbol_local (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        parroquia TEXT NOT NULL,
-        tipoSitio TEXT NOT NULL,
-        sitio TEXT NOT NULL,
-        seccion TEXT,
-        acronimo TEXT,
-        lat TEXT NOT NULL,
-        lng TEXT NOT NULL,
-        altitud TEXT,
-        photoUris TEXT,
-        familia TEXT NOT NULL,
-        especie TEXT NOT NULL,
-        nombreComun TEXT NOT NULL,
-        colector TEXT NOT NULL,
+        idInterno INTEGER PRIMARY KEY AUTOINCREMENT,
+        id_a TEXT NOT NULL,
+        codigo TEXT NOT NULL,
+        colectorRegistro TEXT NOT NULL,
+        idEspecie INTEGER NOT NULL,
+        idSitio INTEGER NOT NULL,
         comentario TEXT,
-        estadoActual TEXT DEFAULT 'Vivo' NOT NULL,
-        estadoRegistro TEXT DEFAULT 'No verificado' NOT NULL,
-        alturaTotal TEXT NOT NULL,
-        alturaComercial TEXT NOT NULL,
-        diametro TEXT NOT NULL,
-        copaNS TEXT NOT NULL,
-        copaEO TEXT NOT NULL,
-        follaje TEXT NOT NULL,
-        madurez TEXT NOT NULL,
-        floracion TEXT NOT NULL,
-        fructificacion TEXT NOT NULL,
-        rectitud TEXT NOT NULL,
-        espacioCrec TEXT NOT NULL,
-        fitosanitario_raiz TEXT,
-        fitosanitario_fuste TEXT,
-        fitosanitario_corteza TEXT,
-        fitosanitario_ramas TEXT,
-        fitosanitario_hojas TEXT,
-        fitosanitario_cima TEXT,
-        fitosanitario_copa TEXT,
-        tipoEnfermedad TEXT,
-        enfermedades TEXT,
-        ubicEnfermedades TEXT,
-        plagas TEXT,
-        ubicPlagas TEXT,
-        problemasFisicos TEXT,
-        riesgos_caida TEXT,
-        riesgos_construcciones TEXT,
-        riesgos_circulacion TEXT,
-        riesgos_redesAereas TEXT,
-        riesgos_danoRaices TEXT,
-        riesgos_otros TEXT,
-        acciones TEXT,
-        fechaRegistro INTEGER DEFAULT (strftime('%s', 'now'))
+        foto TEXT,
+        idUsuarioHabilito TEXT NOT NULL,
+        fechaRegistro TEXT DEFAULT (datetime('now', 'localtime')),
+        habilitado INTEGER DEFAULT 1,
+        vivo INTEGER DEFAULT 1,
+        arbolVerificado INTEGER DEFAULT 0,
+        nombre_comun TEXT,
+        sincronizado INTEGER DEFAULT 0,
+        
+        FOREIGN KEY (idSitio) REFERENCES tb_sitio_local (id_s)
+      );
+    `);
+
+    // Always ensure indexes exist
+    expoDb.execSync(`
+      CREATE INDEX IF NOT EXISTS idx_arbol_local_id_a ON tb_arbol_local (id_a);
+      CREATE INDEX IF NOT EXISTS idx_arbol_local_codigo ON tb_arbol_local (codigo);
+      CREATE INDEX IF NOT EXISTS idx_arbol_local_idEspecie ON tb_arbol_local (idEspecie);
+      CREATE INDEX IF NOT EXISTS idx_arbol_local_idSitio ON tb_arbol_local (idSitio);
+      CREATE INDEX IF NOT EXISTS idx_arbol_local_idUsuarioHabilito ON tb_arbol_local (idUsuarioHabilito);
+    `);
+
+    // 3. tb_caracteristica_local (Optimization: JSON Storage)
+    // We drop the old vertical table to recreate horizontal
+    expoDb.execSync(`DROP TABLE IF EXISTS tb_caracteristica_local;`);
+    expoDb.execSync(`
+      CREATE TABLE IF NOT EXISTS tb_caracteristica_local (
+        id_c INTEGER PRIMARY KEY AUTOINCREMENT,
+        idArbol TEXT NOT NULL,
+        contenido TEXT NOT NULL,
+        fecha_registro TEXT DEFAULT (datetime('now', 'localtime')),
+        habilitado INTEGER DEFAULT 1
+      );
+    `);
+
+    // 4. tb_inconveniente_local (Optimization: JSON Storage)
+    expoDb.execSync(`DROP TABLE IF EXISTS tb_inconveniente_local;`);
+    expoDb.execSync(`
+      CREATE TABLE IF NOT EXISTS tb_inconveniente_local (
+        id_i INTEGER PRIMARY KEY AUTOINCREMENT,
+        idArbol TEXT NOT NULL,
+        contenido TEXT NOT NULL,
+        fecha_registro TEXT DEFAULT (datetime('now', 'localtime')),
+        habilitado INTEGER DEFAULT 1
       );
     `);
   } catch (e) {

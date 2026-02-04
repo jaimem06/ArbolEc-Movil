@@ -1,67 +1,48 @@
-import { sqliteTable, integer, text } from "drizzle-orm/sqlite-core";
+import { sqliteTable, integer, text, real } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 
-export const tb_arbol_local = sqliteTable("tb_arbol_local", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
-
-  // Ubicacion
-  parroquia: text("parroquia").notNull(),
-  tipoSitio: text("tipoSitio").notNull(),
-  sitio: text("sitio").notNull(),
+export const tb_sitio_local = sqliteTable("tb_sitio_local", {
+  id_s: integer("id_s").primaryKey({ autoIncrement: true }),
+  idArbol: text("idArbol").notNull(),
+  nombre: text("nombre").notNull(),
+  tipo: text("tipo"),
+  acronimoSitio: text("acronimoSitio").notNull(),
   seccion: text("seccion"),
-  acronimo: text("acronimo"),
-  lat: text("lat").notNull(),
-  lng: text("lng").notNull(),
-  altitud: text("altitud"),
+  idParroquia: integer("idParroquia"),
+  habilitado: integer("habilitado", { mode: 'boolean' }).default(true),
+});
 
-  // Informacion General
-  photoUris: text("photoUris"),
-  familia: text("familia").notNull(),
-  especie: text("especie").notNull(),
-  nombreComun: text("nombreComun").notNull(),
-  colector: text("colector").notNull(),
+export const tb_arbol_local = sqliteTable("tb_arbol_local", {
+  idInterno: integer("idInterno").primaryKey({ autoIncrement: true }),
+  id_a: text("id_a").notNull(),
+  codigo: text("codigo").notNull(),
+  colectorRegistro: text("colectorRegistro").notNull(),
+  idEspecie: integer("idEspecie").notNull(),
+  idSitio: integer("idSitio").notNull(),
   comentario: text("comentario"),
-  estadoActual: text("estadoActual").default('Vivo').notNull(),
-  estadoRegistro: text("estadoRegistro").default('No verificado').notNull(),
+  foto: text("foto"),
+  idUsuarioHabilito: text("idUsuarioHabilito").notNull(),
+  fechaRegistro: text("fechaRegistro").default(sql`(datetime('now', 'localtime'))`),
+  habilitado: integer("habilitado", { mode: 'boolean' }).default(true),
+  vivo: integer("vivo", { mode: 'boolean' }).default(true),
+  arbolVerificado: integer("arbolVerificado", { mode: 'boolean' }).default(false),
+  // Columnas extra solicitadas
+  nombre_comun: text("nombre_comun"),
+  sincronizado: integer("sincronizado", { mode: 'boolean' }).default(false),
+});
 
-  // Mediciones
-  alturaTotal: text("alturaTotal").notNull(),
-  alturaComercial: text("alturaComercial").notNull(),
-  diametro: text("diametro").notNull(),
-  copaNS: text("copaNS").notNull(),
-  copaEO: text("copaEO").notNull(),
-  follaje: text("follaje").notNull(),
-  madurez: text("madurez").notNull(),
-  floracion: text("floracion").notNull(),
-  fructificacion: text("fructificacion").notNull(),
-  rectitud: text("rectitud").notNull(),
-  espacioCrec: text("espacioCrec").notNull(),
+export const tb_caracteristica_local = sqliteTable("tb_caracteristica_local", {
+  id_c: integer("id_c").primaryKey({ autoIncrement: true }),
+  idArbol: text("idArbol").notNull(),
+  contenido: text("contenido").notNull(), // JSON string
+  fecha_registro: text("fecha_registro").default(sql`(datetime('now', 'localtime'))`),
+  habilitado: integer("habilitado", { mode: 'boolean' }).default(true),
+});
 
-  // Fitosanitario
-  fitosanitario_raiz: text("fitosanitario_raiz"),
-  fitosanitario_fuste: text("fitosanitario_fuste"),
-  fitosanitario_corteza: text("fitosanitario_corteza"),
-  fitosanitario_ramas: text("fitosanitario_ramas"),
-  fitosanitario_hojas: text("fitosanitario_hojas"),
-  fitosanitario_cima: text("fitosanitario_cima"),
-  fitosanitario_copa: text("fitosanitario_copa"),
-
-  tipoEnfermedad: text("tipoEnfermedad"),
-  enfermedades: text("enfermedades"),
-  ubicEnfermedades: text("ubicEnfermedades"),
-  plagas: text("plagas"),
-  ubicPlagas: text("ubicPlagas"),
-  problemasFisicos: text("problemasFisicos"),
-
-  // Riesgos
-  riesgos_caida: text("riesgos_caida"),
-  riesgos_construcciones: text("riesgos_construcciones"),
-  riesgos_circulacion: text("riesgos_circulacion"),
-  riesgos_redesAereas: text("riesgos_redesAereas"),
-  riesgos_danoRaices: text("riesgos_danoRaices"),
-  riesgos_otros: text("riesgos_otros"),
-
-  acciones: text("acciones"),
-
-  fechaRegistro: integer("fechaRegistro", { mode: "timestamp" }).default(sql`(strftime('%s', 'now'))`),
+export const tb_inconveniente_local = sqliteTable("tb_inconveniente_local", {
+  id_i: integer("id_i").primaryKey({ autoIncrement: true }),
+  idArbol: text("idArbol").notNull(),
+  contenido: text("contenido").notNull(), // JSON string
+  fecha_registro: text("fecha_registro").default(sql`(datetime('now', 'localtime'))`),
+  habilitado: integer("habilitado", { mode: 'boolean' }).default(true),
 });

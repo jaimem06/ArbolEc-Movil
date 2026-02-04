@@ -1,6 +1,6 @@
 import { db } from '../../../../../database/config';
-import { tb_arbol_local } from '../../../../../../db/schema';
-import { like, sql } from 'drizzle-orm';
+import { tb_arbol_local, tb_sitio_local } from '../../../../../../db/schema/local_drafts';
+import { like, sql, desc } from 'drizzle-orm';
 
 /**
  * Servicio para generar códigos automáticos de árboles
@@ -17,10 +17,12 @@ import { like, sql } from 'drizzle-orm';
 const extractSyllables = (word: string, count: number): string => {
   if (!word) return '';
 
-  // Limpiamos la palabra y la convertimos a mayúsculas
-  const cleanWord = word.trim().toUpperCase();
-
-  // Retornamos los primeros 'count' caracteres
+  // Limpiar palabra, quitar tildes y convertir a mayúsculas
+  const cleanWord = word
+    .trim()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase();
   return cleanWord.substring(0, count);
 };
 
@@ -74,12 +76,12 @@ export const generateAcronym = (name: string): string => {
 export const getExistingCodesWithPrefix = async (prefix: string): Promise<string[]> => {
   try {
     const trees = await db
-      .select({ acronimo: tb_arbol_local.acronimo })
+      .select({ codigo: tb_arbol_local.codigo })
       .from(tb_arbol_local)
-      .where(like(tb_arbol_local.acronimo, `${prefix}%`));
+      .where(like(tb_arbol_local.codigo, `${prefix}%`));
 
     return trees
-      .map(t => t.acronimo)
+      .map(t => t.codigo)
       .filter((code): code is string => code !== null && code !== undefined);
   } catch (error) {
     console.error('Error fetching existing codes:', error);
@@ -160,7 +162,7 @@ export const isCodeExists = async (code: string): Promise<boolean> => {
     const result = await db
       .select({ count: sql<number>`count(*)` })
       .from(tb_arbol_local)
-      .where(like(tb_arbol_local.acronimo, code));
+      .where(like(tb_arbol_local.codigo, code));
 
     return (result[0]?.count || 0) > 0;
   } catch (error) {
@@ -176,19 +178,20 @@ export const isCodeExists = async (code: string): Promise<boolean> => {
  */
 export const getLastSectionForSite = async (siteName: string): Promise<string> => {
   try {
-    const trees = await db
-      .select({ seccion: tb_arbol_local.seccion })
-      .from(tb_arbol_local)
-      .where(like(tb_arbol_local.sitio, siteName));
+    // Buscar en la tabla de sitios locales, ordenado por id_s descendente
+    const sites = await db
+      .select({ seccion: tb_sitio_local.seccion })
+      .from(tb_sitio_local)
+      .where(like(tb_sitio_local.nombre, siteName))
+      .orderBy(desc(tb_sitio_local.id_s));
 
-    const sections = trees
-      .map(t => t.seccion)
+    const sections = sites
+      .map(s => s.seccion)
       .filter((sec): sec is string => sec !== null && sec !== undefined && sec.trim() !== '');
 
     if (sections.length === 0) return '';
 
-    // Devolver la última sección encontrada (podría ordenarse por fecha si es necesario)
-    return sections[sections.length - 1];
+    return sections[0];
   } catch (error) {
     console.error('Error getting last section for site:', error);
     return '';

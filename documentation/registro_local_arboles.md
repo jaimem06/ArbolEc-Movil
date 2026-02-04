@@ -1,42 +1,58 @@
-# Implementación de Registro Local y Pantalla "Mis Registros"
+# Documentación de Registro Local de Árboles (Offline)
 
-### Base de Datos y ORM
-La implementación utiliza **SQLite** como motor de base de datos local y **Drizzle ORM** para la interacción tipada y segura.
+Este documento detalla la estructura y lógica implementada para el manejo de la base de datos local, diseñada para replicar la estructura relacional del servidor ("Online") y soportar la sincronización futura.
 
-### Esquema: `tb_arbol_local`
-Se creó una nueva tabla `tb_arbol_local` en `src/db/schema/local_drafts.ts` diseñada para almacenar los borradores y registros locales.
+## 1. Objetivo
 
-**Estructura de campos:**
-*   **Identificación y Ubicación (Paso 1):** Campos obligatorios como `parroquia`, `tipoSitio`, `sitio`, `lat`, `lng`. *La altitud es opcional.*
-*   **Información General (Paso 2):** `familia`, `especie`, `nombreComun`, `colector` son obligatorios. Las fotografías se almacenan como un arreglo JSON de URIs locales.
-*   **Mediciones (Paso 3):** Todos los campos de medición (`altura`, `diametro`, `copa`, etc.) son obligatorios para garantizar la calidad del dato.
-*   **Fitosanitario y Riesgos (Pasos 4 y 5):** Todos los campos son opcionales.
-*   **Metadatos:** Se añaden automáticamente `fechaRegistro`, `estadoActual` (Default: "Vivo") y `estadoRegistro` (Default: "No verificado").
+Permitir el registro de árboles sin conexión a internet manteniendo la integridad de los datos y siguiendo la misma lógica relacional que el backend. Esto facilita la sincronización posterior y asegura que no se pierdan datos complejos (como mediciones múltiples o riesgos).
 
-## 1. Servicios Implementados
+## 2. Esquema de Base de Datos (`src/db/schema/local_drafts.ts`)
 
-### `localTreeService.ts`
-Ubicado en `src/modules/drawer/presentation/screens/RegisterTree/data/`, este servicio maneja la lógica de negocio:
+Se han creado tablas "espejo" de las tablas principales del servidor para almacenar borradores locales.
 
-*   **`saveLocalTree(form)`**: Recibe el objeto del formulario completa, transforma los datos (ej. serialización de fotos) y realiza la inserción en la base de datos usando Drizzle.
-*   **`getLocalTrees()`**: Realiza una consulta `SELECT` a la tabla local, ordenando los resultados por fecha de registro descendente (lo más reciente primero).
+### 2.1. `tb_arbol_local`
+Es una copia exacta de la tabla `tb_arbol` del servidor, con dos columnas adicionales para control interno:
+*   **Columnas principales**: `idInterno` (PK), `id_a` (UUID), `codigo`, `idEspecie`, `idSitio`, `colectorRegistro`, etc.
+*   **Columnas extra**:
+    *   `esLocal` (boolean): Indica que el registro fue creado en el dispositivo.
+    *   `sincronizado` (boolean): `false` por defecto. Se pondrá en `true` cuando se suba al servidor.
 
-## 2. Cambios en la Interfaz de Usuario (UI)
+### 2.2. Tablas Auxiliares
+Para soportar la misma complejidad que el registro online, se usan tablas relacionales en lugar de guardar todo en un solo objeto JSON:
 
-### Nueva Pantalla: Mis Registros (`MyRecordsScreen`)
-*   **Ubicación:** Accesible desde el menú lateral (Drawer) bajo la opción "Mis Registros".
-*   **Funcionalidad:** Muestra una lista de tarjetas con la información clave de cada árbol registrado localmente (Especie, Nombre Común, Sitio, Fecha).
-*   **Diseño:** Tarjetas minimalistas con sombra suave, badge de estado "PENDIENTE" y diseño responsivo.
+*   **`tb_sitio_local`**: Almacena la ubicación (Sitio, Tipo, Parroquia) localmente.
+*   **`tb_caracteristica_local`**: Almacena las mediciones (DAP, Altura, Coordenadas, etc.).
+    *   Usa un modelo **Clave-Valor**.
+    *   Columna `key` (texto): Guarda el identificador del campo (ej: 'altitud', 'dap'). Esto es crucial porque offline no siempre tenemos los IDs de metadatos del servidor.
+    *   Columna `valor` (texto): El valor ingresado.
+*   **`tb_inconveniente_local`**: Almacena el estado fitosanitario, riesgos y plagas.
+    *   Similar a características, usa `key` e `inforExtra` para guardar los valores.
+*   **`tb_pseudonimo_local`**: Almacena nombres comunes nuevos ingresados localmente.
 
-### Actualización: Registro de Árbol (`RegisterTreeScreen`)
-1.  **Nuevo Paso de Revisión:** Se añadió un sexto paso al formulario (`StepReview`) que presenta un resumen detallado de todos los datos ingresados para validación final por parte del usuario.
-2.  **Confirmación de Envío:** Al pulsar "Registrar", se muestra una alerta de confirmación nativa.
-3.  **Flujo Post-Registro:** Al confirmar, se invoca `saveLocalTree`. Si es exitoso, una alerta informa al usuario y la navegación lo redirige automáticamente a la pantalla "Mis Registros".
+## 3. Lógica del Servicio (`localTreeService.ts`)
 
-## 5. Guía de Uso del Flujo
+### 3.1. Guardado (`saveLocalTree`)
+El proceso de guardado imita los pasos del registro online, ejecutándose dentro de una **transacción** para asegurar que se guarde todo o nada:
 
-1.  **Navegación:** Ir al menú lateral y seleccionar **"Registro de Árbol"**.
-2.  **Llenado de Datos:** Completar los pasos 1 al 5 (Ubicación, General, Mediciones, Fitosanitario, Riesgos).
-3.  **Revisión:** En el paso 6, verificar que toda la información mostrada sea correcta.
-4.  **Registro:** Presionar el botón **"Registrar"** y confirmar en el diálogo emergente.
-5.  **Verificación:** La app redirigirá a **"Mis Registros"**, donde aparecerá el nuevo árbol en la lista con estado Pendiente.
+1.  **Sitio**: Se inserta el sitio en `tb_sitio_local` y se obtiene su ID.
+2.  **Árbol**:
+    *   Se genera un UUID único localmente para `id_a`.
+    *   Se guarda el árbol en `tb_arbol_local` vinculándolo al ID del sitio.
+3.  **Pseudónimo**: Si hay un nombre común nuevo, se guarda en `tb_pseudonimo_local`.
+4.  **Características**:
+    *   Se recorre el formulario y se mapean los campos (altura, latitud, etc.) a la tabla `tb_caracteristica_local` usando sus claves correspondientes (`ht`, `lat`, etc.).
+5.  **Inconvenientes**:
+    *   Se guardan los riesgos y estados de salud en `tb_inconveniente_local`.
+
+### 3.2. Obtención de Datos (`getLocalTrees`)
+Esta función reconstruye la información para que la pantalla "Mis Registros" pueda mostrarla correctamente:
+
+1.  Realiza una consulta a `tb_arbol_local`.
+2.  Hace **JOINS** con `tb_sitio_local` (para el nombre del sitio) y con las tablas maestras `tb_especie`/`tb_familia` (para nombres científicos).
+3.  **Hidratación (Hydration)**: Para cada árbol recuperado, hace sub-consultas a `tb_caracteristica_local` e `tb_inconveniente_local` para "aplanar" los datos y convertirlos de nuevo al formato que espera la UI (ej: convertir la fila `key='ht', valor='10'` a la propiedad `alturaTotal: '10'`).
+
+## 4. Ventajas de esta Estructura
+
+*   **Consistencia**: Al usar UUIDs y tablas separadas, la estructura es idéntica a la que espera el servidor.
+*   **Robustez**: No dependemos de un JSON gigante que puede corromperse o ser difícil de consultar.
+*   **Sincronización**: Cuando se implemente la subida de datos, será muy sencillo leer de estas tablas y enviar las peticiones al API paso a paso (Sitio -> Árbol -> Features).
