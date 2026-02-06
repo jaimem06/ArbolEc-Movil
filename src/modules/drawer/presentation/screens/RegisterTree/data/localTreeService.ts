@@ -49,11 +49,14 @@ interface LocalInconveniences {
   rsgoInterfCirculacion?: string;
   rsgoRedesElectricas?: string;
   rsgoInfraestructura?: string;
-  enfermOtra?: string;
-  plgOtras?: string;
-  probFisicosOtros?: string;
+  // Multi-select and free text fields
+  enfermedades?: string;
+  ubicEnfermedades?: string;
+  plagas?: string;
+  ubicPlagas?: string;
+  problemasFisicos?: string;
+  acciones?: string;
   riesgoOtros?: string;
-  recomOtros?: string;
 }
 
 // --- Helpers ---
@@ -99,11 +102,13 @@ const mapFormToInconveniences = (form: RegisterTreeForm): LocalInconveniences =>
   rsgoInterfCirculacion: form.riesgos?.circulacion,
   rsgoRedesElectricas: form.riesgos?.redesAereas,
   rsgoInfraestructura: form.riesgos?.danoRaices,
-  enfermOtra: form.enfermedades,
-  plgOtras: form.plagas,
-  probFisicosOtros: form.problemasFisicos,
+  enfermedades: form.enfermedades,
+  ubicEnfermedades: form.ubicEnfermedades,
+  plagas: form.plagas,
+  ubicPlagas: form.ubicPlagas,
+  problemasFisicos: form.problemasFisicos,
+  acciones: form.acciones,
   riesgoOtros: form.riesgos?.otros,
-  recomOtros: form.acciones
 });
 
 const safeJsonParse = <T>(jsonString: string | null): T | null => {
@@ -243,9 +248,9 @@ export const getLocalTrees = async () => {
         copaEO: features.copaEW,
         rectitud: features.fusteRectitud,
         espacioCrec: features.espaciamiento,
-        tipoEnfermedad: inconveniences.enfermOtra,
-        plagas: inconveniences.plgOtras,
-        problemasFisicos: inconveniences.probFisicosOtros,
+        tipoEnfermedad: inconveniences.enfermedades,
+        plagas: inconveniences.plagas,
+        problemasFisicos: inconveniences.problemasFisicos,
         ...features,
       };
 
@@ -348,7 +353,7 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       familiaId: isNewTaxonomy ? undefined : (tree.familiaId || undefined),
       especie: specieName || '',
       nombreComun: tree.nombreComunLocal || '',
-      parroquia: '', // Assuming not strictly needed purely for text or mapped via id
+      parroquia: '',
       tipoSitio: tree.sitioTipo || '',
       sitio: tree.sitioNombre || '',
       seccion: tree.sitioSeccion || '',
@@ -388,12 +393,12 @@ export const syncLocalTree = async (id: number): Promise<void> => {
         cima: inconveniences.calidadCima || '',
         copa: inconveniences.calidadCopa || '',
       },
-      tipoEnfermedad: inconveniences.enfermOtra || '',
-      enfermedades: inconveniences.enfermOtra || '',
-      ubicEnfermedades: '', // Not stored in local explicitly?
-      plagas: inconveniences.plgOtras || '',
-      ubicPlagas: '',
-      problemasFisicos: inconveniences.probFisicosOtros || '',
+      tipoEnfermedad: '',
+      enfermedades: inconveniences.enfermedades || '',
+      ubicEnfermedades: inconveniences.ubicEnfermedades || '',
+      plagas: inconveniences.plagas || '',
+      ubicPlagas: inconveniences.ubicPlagas || '',
+      problemasFisicos: inconveniences.problemasFisicos || '',
       riesgos: {
         caida: inconveniences.rsgoCaida || '',
         construcciones: inconveniences.rsgoAfeccionConstr || '',
@@ -402,7 +407,7 @@ export const syncLocalTree = async (id: number): Promise<void> => {
         danoRaices: inconveniences.rsgoInfraestructura || '',
         otros: inconveniences.riesgoOtros || '',
       },
-      acciones: inconveniences.recomOtros || '',
+      acciones: inconveniences.acciones || '',
     };
 
     // Call API
@@ -425,7 +430,6 @@ export const syncLocalTree = async (id: number): Promise<void> => {
 export const cleanOldSyncedTrees = async (): Promise<void> => {
   try {
     // Delete trees synced more than 3 days ago
-    // SQLite: datetime('now', '-3 days')
     const cutoffDate = sql`datetime('now', '-3 days', 'localtime')`;
 
     // Find IDs first
@@ -452,8 +456,6 @@ export const cleanOldSyncedTrees = async (): Promise<void> => {
         await tx.delete(tb_sitio_local).where(eq(tb_sitio_local.idArbol, tree.id_a));
       }
     });
-
-    console.log(`Cleaned ${treesToDelete.length} old synchronized trees.`);
 
   } catch (error) {
     console.error("Error cleaning old synced trees:", error);
