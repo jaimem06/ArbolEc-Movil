@@ -8,6 +8,10 @@ import MapComponent from '@components/MapComponent';
 import { colors, spacing, borderRadius, shadows, globalTextStyles } from '@styles/theme';
 import { useStep1Selects } from '../hooks/useStep1Selects';
 import { generateTreeCode, getLastSectionForSite } from '../data/treeCodeService';
+import { OfflineMapService } from '@utils/offlineMapService';
+import { INITIAL_LAT, INITIAL_LNG } from '@env';
+import { StorageService } from '@utils/storage';
+import { isAdmin } from '@modules/auth/data/authService';
 
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
 
@@ -23,6 +27,25 @@ export default function StepLocation({
 
   // Estado para loading del código
   const [isGeneratingCode, setIsGeneratingCode] = useState(false);
+
+  // Estado para verificar si el usuario es administrador
+  const [isUserAdmin, setIsUserAdmin] = useState(false);
+
+  // Verificar si el usuario es administrador al montar el componente
+  useEffect(() => {
+    const checkAdminStatus = async () => {
+      try {
+        const token = await StorageService.getToken();
+        if (token) {
+          setIsUserAdmin(isAdmin(token));
+        }
+      } catch (error) {
+        console.error('Error checking admin status:', error);
+        setIsUserAdmin(false);
+      }
+    };
+    checkAdminStatus();
+  }, []);
 
   // Obtener ubicación automáticamente al montar el componente
   useEffect(() => {
@@ -67,6 +90,47 @@ export default function StepLocation({
     loadLastSection();
   }, [form.sitio]);
 
+  // Estado para descarga de mapa
+  const [downloadProgress, setDownloadProgress] = useState<number | null>(null);
+  const [downloadStatus, setDownloadStatus] = useState<string>('');
+  const [hasOfflineMap, setHasOfflineMap] = useState(false);
+
+  useEffect(() => {
+    checkOfflineMap();
+  }, []);
+
+  const checkOfflineMap = async () => {
+    const exists = await OfflineMapService.checkPackExists('Loja_Offline');
+    setHasOfflineMap(exists);
+  };
+
+  const handleDownloadMap = async () => {
+    if (downloadProgress !== null) return; // Ya descargando
+    const centerLat = parseFloat(INITIAL_LAT || '-3.99313');
+    const centerLng = parseFloat(INITIAL_LNG || '-79.20422');
+
+    setDownloadStatus('Iniciando...');
+    setDownloadProgress(0);
+
+    try {
+      await OfflineMapService.downloadMap(
+        'Loja_Offline',
+        [centerLng, centerLat],
+        (percentage: number, status: string) => {
+          setDownloadProgress(percentage);
+          setDownloadStatus(status);
+          if (percentage === 100) {
+            setHasOfflineMap(true);
+            setTimeout(() => setDownloadProgress(null), 2000);
+          }
+        }
+      );
+    } catch (e) {
+      setDownloadStatus('Error descarga');
+      setTimeout(() => setDownloadProgress(null), 2000);
+    }
+  };
+
   const previewCenter = useMemo((): [number, number] | undefined => {
     const lat = parseFloat(form.lat);
     const lng = parseFloat(form.lng);
@@ -109,6 +173,54 @@ export default function StepLocation({
                 Usar GPS
               </Text>
             </TouchableOpacity>
+          </View>
+
+
+          {/* --- OFFLINE MAP BUTTON --- */}
+          <View style={{ marginBottom: spacing.sm, alignItems: 'flex-start' }}>
+            {hasOfflineMap ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
+                <MaterialIcons name="check-circle" size={16} color={colors.primary.green} />
+                <Text style={{ ...globalTextStyles.caption, color: colors.text.secondary }}>Mapa offline disponible</Text>
+              </View>
+            ) : (
+              <TouchableOpacity
+                onPress={handleDownloadMap}
+                disabled={downloadProgress !== null}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  backgroundColor: colors.background.card,
+                  borderColor: colors.primary.green,
+                  borderWidth: 1,
+                  borderRadius: borderRadius.md,
+                  paddingVertical: spacing.xs,
+                  paddingHorizontal: spacing.md,
+                  opacity: downloadProgress !== null ? 0.7 : 1
+                }}
+              >
+                <MaterialIcons
+                  name={downloadProgress !== null ? "downloading" : "cloud-download"}
+                  size={16}
+                  color={colors.primary.green}
+                />
+                <Text style={{
+                  ...globalTextStyles.caption,
+                  color: colors.primary.green,
+                  marginLeft: spacing.xs,
+                  fontWeight: '600'
+                }}>
+                  {downloadProgress !== null
+                    ? `Descargando ${Math.round(downloadProgress)}%`
+                    : "Descargar Mapa Offline (Loja)"}
+                </Text>
+              </TouchableOpacity>
+            )}
+            {downloadStatus !== '' && downloadProgress !== null && downloadProgress !== 100 && (
+              <Text style={{ ...globalTextStyles.caption, color: colors.text.medium, marginTop: 4 }}>
+                {downloadStatus}
+              </Text>
+            )}
           </View>
 
           {/* --- MINI MAPA --- */}
@@ -242,6 +354,37 @@ export default function StepLocation({
             />
           </Col>
         </Row>
+        <Label text="Código de Árbol:" />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
+          <View style={{ flex: 1 }}>
+            <Input
+              value={form.acronimo || ''}
+              onChangeText={(t: string) => setF('acronimo', t)}
+              placeholder={isGeneratingCode ? 'Generando...' : 'Código del árbol'}
+              editable={!isGeneratingCode}
+            />
+          </View>
+          <TouchableOpacity
+            onPress={handleGenerateCode}
+            disabled={isGeneratingCode || !form.sitio}
+            activeOpacity={0.7}
+            style={{
+              backgroundColor: form.sitio ? colors.primary.green : colors.text.medium,
+              borderRadius: borderRadius.md,
+              padding: spacing.md,
+              justifyContent: 'center',
+              alignItems: 'center',
+              opacity: isGeneratingCode ? 0.7 : 1,
+              ...shadows.sm,
+            }}
+          >
+            {isGeneratingCode ? (
+              <ActivityIndicator size="small" color={colors.primary.dark} />
+            ) : (
+              <MaterialIcons name="refresh" size={20} color={colors.primary.dark} />
+            )}
+          </TouchableOpacity>
+        </View>
         <Row title="Datos del Sitio">
           <Col>
             <Label text="Parroquia" required={true} />
@@ -251,12 +394,11 @@ export default function StepLocation({
               onPress={() => setPicker({
                 open: true,
                 field: 'parroquia',
-                options: [
-                  ...parishOptions,
-                  { label: '+ Agregar nueva parroquia', value: '__ADD_NEW__' }
-                ],
+                options: isUserAdmin
+                  ? [...parishOptions, { label: '+ Agregar nueva parroquia', value: '__ADD_NEW__' }]
+                  : parishOptions,
                 relatedFields: ['tipoSitio', 'sitio', 'seccion', 'acronimo'],
-                allowAddNew: true,
+                isAdminField: isUserAdmin,
               })}
             />
           </Col>
@@ -312,39 +454,7 @@ export default function StepLocation({
             />
           </Col>
         </Row>
-
-        <Label text="Código de Árbol" help="Se genera automáticamente basado en sitio y sección" />
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
-          <View style={{ flex: 1 }}>
-            <Input
-              value={form.acronimo || ''}
-              onChangeText={(t: string) => setF('acronimo', t)}
-              placeholder={isGeneratingCode ? 'Generando...' : 'Código del árbol'}
-              editable={!isGeneratingCode}
-            />
-          </View>
-          <TouchableOpacity
-            onPress={handleGenerateCode}
-            disabled={isGeneratingCode || !form.sitio}
-            activeOpacity={0.7}
-            style={{
-              backgroundColor: form.sitio ? colors.primary.green : colors.text.medium,
-              borderRadius: borderRadius.md,
-              padding: spacing.md,
-              justifyContent: 'center',
-              alignItems: 'center',
-              opacity: isGeneratingCode ? 0.7 : 1,
-              ...shadows.sm,
-            }}
-          >
-            {isGeneratingCode ? (
-              <ActivityIndicator size="small" color={colors.primary.dark} />
-            ) : (
-              <MaterialIcons name="refresh" size={20} color={colors.primary.dark} />
-            )}
-          </TouchableOpacity>
-        </View>
-      </SectionCard>
-    </View>
+      </SectionCard >
+    </View >
   );
 }

@@ -6,6 +6,7 @@ import {
   uniqueSiteTypes, uniqueSiteNames, uniqueSectionsBySites, uniqueAcronymsBySites,
   getFamilyBySpecie, getSpecieByCommonName
 } from '../data/selectService';
+import { getLocalAllSelectData } from '../data/localSelectService';
 
 type Option = { label: string; value: number | string };
 
@@ -33,7 +34,19 @@ export function useStep1Selects(selected: {
         setCommons(data.commonNames ?? []);
         setSites(data.sites ?? []);
       } catch (e: any) {
-        setError(e?.message || 'Error al cargar selects');
+        console.warn('API fetch failed, trying local DB:', e);
+        try {
+          const localData = await getLocalAllSelectData();
+          if (!mounted) return;
+          setFamilies(localData.families ?? []);
+          setSpecies(localData.species ?? []);
+          setParishes(localData.parishes ?? []);
+          setCommons(localData.commonNames ?? []);
+          setSites(localData.sites ?? []);
+        } catch (localError) {
+          console.error('Local DB fetch failed:', localError);
+          setError(e?.message || 'Error al cargar selects');
+        }
       } finally { setLoading(false); }
     })();
     return () => { mounted = false; };

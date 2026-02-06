@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { initializeDatabase } from './src/modules/database/config';
 import { View, ActivityIndicator } from 'react-native';
 import { useDrizzleStudio } from 'expo-drizzle-studio-plugin';
-import { expoDb } from './src/db';
+import { expoDb, runRuntimeMigrations } from './src/db';
 import { AlertProvider } from './src/components/Alerts/AlertProvider';
 
 export default function App() {
@@ -13,6 +13,7 @@ export default function App() {
   useEffect(() => {
     const init = async () => {
       await initializeDatabase();
+      runRuntimeMigrations(); // Sync schema with Drizzle definitions
       setIsDbReady(true);
     };
     init();

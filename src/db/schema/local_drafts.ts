@@ -29,6 +29,10 @@ export const tb_arbol_local = sqliteTable("tb_arbol_local", {
   // Columnas extra solicitadas
   nombre_comun: text("nombre_comun"),
   sincronizado: integer("sincronizado", { mode: 'boolean' }).default(false),
+  fechaSincronizacion: text("fechaSincronizacion"),
+  // Columnas para soportar familia/especie nuevas (agregadas por runtime migration)
+  familia_nombre: text("familia_nombre"),
+  especie_nombre: text("especie_nombre"),
 });
 
 export const tb_caracteristica_local = sqliteTable("tb_caracteristica_local", {

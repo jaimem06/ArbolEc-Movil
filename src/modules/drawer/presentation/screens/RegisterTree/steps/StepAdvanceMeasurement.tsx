@@ -25,6 +25,32 @@ export default function StepAdvanceMeasurement({
 
   const { isTablet } = useScreenDimensions();
 
+  const PI = 3.14159265358979323846;
+
+  const handleChangeCircunferencia = (text: string) => {
+    setF('circunferencia', text);
+    const val = parseFloat(text);
+    if (!isNaN(val) && val !== 0) {
+      // Diameter = Circumference / Pi
+      const diametro = (val / PI).toFixed(2);
+      setF('diametro', diametro);
+    } else if (text === '') {
+      setF('diametro', '');
+    }
+  };
+
+  const handleChangeDiametro = (text: string) => {
+    setF('diametro', text);
+    const val = parseFloat(text);
+    if (!isNaN(val) && val !== 0) {
+      // Circumference = Diameter * Pi
+      const circ = (val * PI).toFixed(2);
+      setF('circunferencia', circ);
+    } else if (text === '') {
+      setF('circunferencia', '');
+    }
+  };
+
   // ... (keep loading/error checks)
   if (loading) {
     return (
@@ -72,7 +98,7 @@ export default function StepAdvanceMeasurement({
                 <Label text="Circ. fuste (cm)" required={true} />
                 <Input
                   value={form.circunferencia}
-                  onChangeText={(t: string) => setF('circunferencia', t)}
+                  onChangeText={handleChangeCircunferencia}
                   placeholder="Ej: 80"
                   keyboardType="decimal-pad"
                 />
@@ -81,7 +107,7 @@ export default function StepAdvanceMeasurement({
                 <Label text="Diámetro (cm)" required={true} />
                 <Input
                   value={form.diametro}
-                  onChangeText={(t: string) => setF('diametro', t)}
+                  onChangeText={handleChangeDiametro}
                   placeholder="Ej: 25"
                   keyboardType="decimal-pad"
                 />
@@ -192,7 +218,7 @@ export default function StepAdvanceMeasurement({
                 <Label text="Circ. fuste (cm)" required={true} />
                 <Input
                   value={form.circunferencia}
-                  onChangeText={(t: string) => setF('circunferencia', t)}
+                  onChangeText={handleChangeCircunferencia}
                   placeholder="Ej: 80"
                   keyboardType="decimal-pad"
                 />
@@ -201,7 +227,7 @@ export default function StepAdvanceMeasurement({
                 <Label text="Diámetro (cm)" required={true} />
                 <Input
                   value={form.diametro}
-                  onChangeText={(t: string) => setF('diametro', t)}
+                  onChangeText={handleChangeDiametro}
                   placeholder="Ej: 25"
                   keyboardType="decimal-pad"
                 />

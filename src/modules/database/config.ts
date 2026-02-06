@@ -3,10 +3,12 @@ import { drizzle } from "drizzle-orm/expo-sqlite";
 import * as FileSystem from 'expo-file-system';
 import { Asset } from 'expo-asset';
 
+import * as schema from '../../db/schema';
+
 const DATABASE_NAME = "arbolec.db";
 
 export let expoDb = openDatabaseSync(DATABASE_NAME);
-export let db = drizzle(expoDb);
+export let db = drizzle(expoDb, { schema });
 
 export const initializeDatabase = async () => {
   const dbDir = FileSystem.documentDirectory + 'SQLite';
@@ -75,10 +77,22 @@ export const initializeDatabase = async () => {
         arbolVerificado INTEGER DEFAULT 0,
         nombre_comun TEXT,
         sincronizado INTEGER DEFAULT 0,
+        fechaSincronizacion TEXT,
         
         FOREIGN KEY (idSitio) REFERENCES tb_sitio_local (id_s)
       );
     `);
+
+    // Migration: Add fechaSincronizacion if it doesn't exist
+    try {
+      const columns = expoDb.getAllSync('PRAGMA table_info(tb_arbol_local)');
+      const hasFechaSync = (columns as any[]).some(col => col.name === 'fechaSincronizacion');
+      if (!hasFechaSync) {
+        expoDb.execSync(`ALTER TABLE tb_arbol_local ADD COLUMN fechaSincronizacion TEXT;`);
+      }
+    } catch (e) {
+      console.warn("Error checking/migrating tb_arbol_local:", e);
+    }
 
     // Always ensure indexes exist
     expoDb.execSync(`

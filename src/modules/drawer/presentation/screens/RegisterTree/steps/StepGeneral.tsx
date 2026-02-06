@@ -253,20 +253,21 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
               onPress={() => setPicker({
                 open: true,
                 field: 'especie',
-                // Si hay familia seleccionada, mostrar solo especies de esa familia
+                // Si hay familia seleccionada (por ID o por nombre nuevo), mostrar opción de agregar
                 // Si no, mostrar todas las especies para permitir búsqueda inversa
-                options: form.familiaId
+                options: (form.familiaId || form.familia)
                   ? (isUserAdmin
                     ? [...specieOptions, { label: '+ Agregar nueva especie', value: '__ADD_NEW__' }]
                     : specieOptions)
                   : allSpecieOptions,
-                relatedFields: form.familiaId ? ['nombreComun'] : [], // No resetear familia si viene de búsqueda inversa
+                relatedFields: (form.familiaId || form.familia) ? ['nombreComun'] : [], // No resetear familia si viene de búsqueda inversa
                 isAdminField: isUserAdmin,
                 parentId: form.familiaId,
               })}
             />
           </Col>
         </Row>
+
 
         {/* Nombre común */}
         <Label text="Nombre común" required={true} />
@@ -276,60 +277,35 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
           onPress={() => setPicker({
             open: true,
             field: 'nombreComun',
-            // Si hay especie seleccionada, mostrar solo nombres de esa especie
+            // Si hay especie seleccionada (por ID o por nombre nuevo), mostrar opción de agregar
             // Si no, mostrar todos los nombres comunes para permitir búsqueda inversa
-            options: form.especieId
+            options: (form.especieId || form.especie)
               ? (isUserAdmin
                 ? [...commonNameOptions, { label: '+ Agregar nuevo nombre común', value: '__ADD_NEW__' }]
                 : commonNameOptions)
               : allCommonNameOptions,
-            relatedFields: form.especieId ? [] : [], // No resetear especie/familia si viene de búsqueda inversa
+            relatedFields: (form.especieId || form.especie) ? [] : [], // No resetear especie/familia si viene de búsqueda inversa
             isAdminField: isUserAdmin,
             parentId: form.especieId,
           })}
         />
 
-        {/* Colector y Comentarios - Responsive Grid */}
-        {isTablet ? (
-          <Row>
-            <Col>
-              <Label text="Nombre del colector" required={true} />
-              <Input
-                value={form.colector}
-                onChangeText={(t: string) => setF('colector', t)}
-                placeholder="Quién registró"
-                editable={true}
-              />
-            </Col>
-            <Col>
-              <Label text="Comentario" />
-              <Input
-                value={form.comentario}
-                onChangeText={(t: string) => setF('comentario', t)}
-                placeholder="Observaciones"
-                multiline={false}
-              />
-            </Col>
-          </Row>
-        ) : (
-          <>
-            <Label text="Nombre del colector" required={true} />
-            <Input
-              value={form.colector}
-              onChangeText={(t: string) => setF('colector', t)}
-              placeholder="Quién registró"
-              editable={true}
-            />
+        <Label text="Comentario" />
+        <Input
+          value={form.comentario}
+          onChangeText={(t: string) => setF('comentario', t)}
+          placeholder="Observaciones"
+          multiline={true}
+        />
 
-            <Label text="Comentario" />
-            <Input
-              value={form.comentario}
-              onChangeText={(t: string) => setF('comentario', t)}
-              placeholder="Observaciones"
-              multiline
-            />
-          </>
-        )}
+        {/* Colector - Full width always since Comment moved up */}
+        <Label text="Nombre del colector" required={true} />
+        <Input
+          value={form.colector}
+          onChangeText={(t: string) => setF('colector', t)}
+          placeholder="Quién registró"
+          editable={true}
+        />
 
         {/* Estado de Registro - Solo visible para administradores */}
         {isUserAdmin && (

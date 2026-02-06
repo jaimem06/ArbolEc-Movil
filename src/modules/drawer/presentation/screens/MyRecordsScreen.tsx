@@ -6,7 +6,7 @@ import { ErrorAlert, ConfirmationAlert } from '@components/Alerts';
 import { useFocusEffect } from '@react-navigation/native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors, spacing } from '@styles/theme';
-import { getLocalTrees, deleteLocalTree } from './RegisterTree/data/localTreeService';
+import { getLocalTrees, deleteLocalTree, syncLocalTree, cleanOldSyncedTrees } from './RegisterTree/data/localTreeService';
 import { useScreenDimensions } from '../hooks/useScreenDimensions';
 import HeaderBar from './RegisterTree/components/HeaderBar';
 import { styles, cardStyles, expandedStyles, emptyStateStyles, headerStyles } from './MyRecordsScreen.styles';
@@ -179,7 +179,7 @@ const EmptyState = ({ onCreateNew, isTablet }: { onCreateNew: () => void; isTabl
 );
 
 // Componente individual para cada registro
-const RecordItem = ({ item, onDelete }: { item: any; onDelete: (id: number) => void }) => {
+const RecordItem = ({ item, onDelete, onSync, isSyncing }: { item: any; onDelete: (id: number) => void; onSync: (id: number) => void; isSyncing: boolean }) => {
   const [expanded, setExpanded] = useState(false);
   const { isTablet } = useScreenDimensions();
 
@@ -215,6 +215,19 @@ const RecordItem = ({ item, onDelete }: { item: any; onDelete: (id: number) => v
             >
               <MaterialIcons name="delete-outline" size={isTablet ? 32 : 20} color={colors.status.error} />
             </TouchableOpacity>
+            {!item.sincronizado && (
+              <TouchableOpacity
+                onPress={() => onSync(item.id)}
+                disabled={isSyncing}
+                style={[
+                  cardStyles.deleteButton,
+                  isTablet && cardStyles.deleteButtonTablet,
+                  { marginLeft: spacing.sm, backgroundColor: isSyncing ? colors.border.medium : colors.background.input }
+                ]}
+              >
+                <MaterialIcons name="sync" size={isTablet ? 32 : 20} color={isSyncing ? colors.text.medium : colors.primary.green} />
+              </TouchableOpacity>
+            )}
             <MaterialIcons
               name={expanded ? 'expand-less' : 'expand-more'}
               size={isTablet ? 28 : 24}
@@ -229,8 +242,16 @@ const RecordItem = ({ item, onDelete }: { item: any; onDelete: (id: number) => v
             <Text style={[cardStyles.dateText, isTablet && cardStyles.dateTextTablet]}>
               {new Date(item.fechaRegistro).toLocaleDateString()}
             </Text>
-            <View style={[cardStyles.statusBadge, isTablet && cardStyles.statusBadgeTablet]}>
-              <Text style={[cardStyles.statusText, isTablet && cardStyles.statusTextTablet]}>PENDIENTE</Text>
+            <View style={[
+              cardStyles.statusBadge,
+              isTablet && cardStyles.statusBadgeTablet,
+              item.sincronizado && { backgroundColor: `${colors.status.success}20` }
+            ]}>
+              <Text style={[
+                cardStyles.statusText,
+                isTablet && cardStyles.statusTextTablet,
+                item.sincronizado && { color: colors.status.success }
+              ]}>{item.sincronizado ? 'SINCRONIZADO' : 'PENDIENTE'}</Text>
             </View>
           </View>
         )}
@@ -284,7 +305,7 @@ const RecordItem = ({ item, onDelete }: { item: any; onDelete: (id: number) => v
             </Text>
             <View style={[cardStyles.statusBadge, isTablet && cardStyles.statusBadgeTablet]}>
               <Text style={[cardStyles.statusText, isTablet && cardStyles.statusTextTablet]}>
-                PENDIENTE DE SINCRONIZACIÓN
+                {item.sincronizado ? 'SINCRONIZADO' : 'PENDIENTE DE SINCRONIZACIÓN'}
               </Text>
             </View>
           </View>
@@ -302,6 +323,7 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
   const [records, setRecords] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [autoSync, setAutoSync] = useState(false);
+  const [syncingId, setSyncingId] = useState<number | null>(null);
   const { isTablet } = useScreenDimensions();
 
   const loadRecords = async () => {
@@ -352,6 +374,7 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
     useCallback(() => {
       loadRecords();
       loadSyncSettings();
+      cleanOldSyncedTrees().then(() => loadRecords());
     }, [])
   );
 
@@ -371,6 +394,18 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
       setErrorAlert('No se pudo eliminar el registro.');
     } finally {
       setConfirmDelete(null);
+    }
+  };
+
+  const handleSync = async (id: number) => {
+    setSyncingId(id);
+    try {
+      await syncLocalTree(id);
+      await loadRecords();
+    } catch (error) {
+      setErrorAlert('Error al sincronizar el árbol. Intente nuevamente.');
+    } finally {
+      setSyncingId(null);
     }
   };
 
@@ -395,7 +430,14 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
           <FlatList
             data={records}
             keyExtractor={(item) => String(item.id)}
-            renderItem={({ item }) => <RecordItem item={item} onDelete={handleDelete} />}
+            renderItem={({ item }) => (
+              <RecordItem
+                item={item}
+                onDelete={handleDelete}
+                onSync={handleSync}
+                isSyncing={syncingId === item.id}
+              />
+            )}
             ListHeaderComponent={renderHeader}
             contentContainerStyle={[
               styles.listContent,

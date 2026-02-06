@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { fetchMetaFeatures, MetaFeature } from '../data/selectService';
+import { getLocalMetaFeatures } from '../data/localSelectService';
 
 export const useStep3Selects = () => {
   const [loading, setLoading] = useState(true);
@@ -14,8 +15,15 @@ export const useStep3Selects = () => {
         setMetaFeatures(data);
         setError(null);
       } catch (err: any) {
-        setError(err.message || 'Error al cargar las características');
-        console.error('Error loading meta features:', err);
+        console.warn('API fetch meta-features failed, trying local DB:', err);
+        try {
+          const localData = await getLocalMetaFeatures();
+          setMetaFeatures(localData);
+          setError(null);
+        } catch (localError) {
+          console.error('Local DB fetch meta-features failed:', localError);
+          setError(err.message || 'Error al cargar las características');
+        }
       } finally {
         setLoading(false);
       }

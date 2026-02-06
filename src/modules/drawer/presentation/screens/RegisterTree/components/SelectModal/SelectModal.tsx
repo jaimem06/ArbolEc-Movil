@@ -206,121 +206,57 @@ export default function SelectModal({
         switch (picker.field) {
           // Campos de admin (familia, especie, nombre común)
           case 'familia':
-            result = await createFamily(value, token);
-            if (result.success && result.id) {
-              setField('familia', value);
-              setField('familiaId', result.id);
-              // Limpiar campos dependientes
-              if (picker.relatedFields) {
-                picker.relatedFields.forEach((field: string) => {
-                  setField(field, '');
-                  if (field === 'especie') setField('especieId', undefined);
-                  if (field === 'nombreComun') setField('nombreComunId', undefined);
-                });
-              }
-              showAlert({ title: 'Éxito', message: 'Familia creada correctamente', variant: 'success' });
-            } else {
-              showAlert({ title: 'Error', message: result.message || 'No se pudo crear la familia', variant: 'error' });
-              setIsCreating(false);
-              return;
+            setField('familia', value);
+            setField('familiaId', undefined); // Set to undefined so submitFullRegistration can handle it
+            // Limpiar campos dependientes
+            if (picker.relatedFields) {
+              picker.relatedFields.forEach((field: string) => {
+                setField(field, '');
+                if (field === 'especie') setField('especieId', undefined);
+                if (field === 'nombreComun') setField('nombreComunId', undefined);
+              });
             }
             break;
 
           case 'especie':
-            if (!picker.parentId) {
-              showAlert({ title: 'Error', message: 'Debe seleccionar una familia primero', variant: 'error' });
-              setIsCreating(false);
-              return;
-            }
-            result = await createSpecie(value, picker.parentId, token);
-            if (result.success && result.id) {
-              setField('especie', value);
-              setField('especieId', result.id);
-              // Limpiar campos dependientes
-              if (picker.relatedFields) {
-                picker.relatedFields.forEach((field: string) => {
-                  setField(field, '');
-                  if (field === 'nombreComun') setField('nombreComunId', undefined);
-                });
-              }
-              showAlert({ title: 'Éxito', message: 'Especie creada correctamente', variant: 'success' });
-            } else {
-              showAlert({ title: 'Error', message: result.message || 'No se pudo crear la especie', variant: 'error' });
-              setIsCreating(false);
-              return;
+            // Note: parentId may be undefined if family is new - that's OK, 
+            // submitFullRegistration will create the family first
+            setField('especie', value);
+            setField('especieId', undefined); // Set to undefined so submitFullRegistration can handle it
+            // Limpiar campos dependientes
+            if (picker.relatedFields) {
+              picker.relatedFields.forEach((field: string) => {
+                setField(field, '');
+                if (field === 'nombreComun') setField('nombreComunId', undefined);
+              });
             }
             break;
 
           case 'nombreComun':
-            if (!picker.parentId) {
-              showAlert({ title: 'Error', message: 'Debe seleccionar una especie primero', variant: 'error' });
-              setIsCreating(false);
-              return;
-            }
-            result = await createCommonName(value, picker.parentId, token);
-            if (result.success && result.id) {
-              setField('nombreComun', value);
-              setField('nombreComunId', result.id);
-              showAlert({ title: 'Éxito', message: 'Nombre común creado correctamente', variant: 'success' });
-            } else {
-              showAlert({ title: 'Error', message: result.message || 'No se pudo crear el nombre común', variant: 'error' });
-              setIsCreating(false);
-              return;
-            }
+            setField('nombreComun', value);
+            setField('nombreComunId', undefined);
             break;
 
           // Campos para todos los usuarios (parroquia, sitio, sección)
           case 'parroquia':
-            result = await createParish(value, token);
-            if (result.success && result.id) {
-              setField('parroquia', value);
-              setField('parroquiaId', result.id);
-              // Limpiar campos dependientes
-              if (picker.relatedFields) {
-                picker.relatedFields.forEach((field: string) => {
-                  setField(field, '');
-                });
-              }
-              showAlert({ title: 'Éxito', message: 'Parroquia creada correctamente', variant: 'success' });
-            } else {
-              showAlert({ title: 'Error', message: result.message || 'No se pudo crear la parroquia', variant: 'error' });
-              setIsCreating(false);
-              return;
+            setField('parroquia', value);
+            setField('parroquiaId', undefined); // Set to undefined so submitFullRegistration can handle it
+            // Limpiar campos dependientes
+            if (picker.relatedFields) {
+              picker.relatedFields.forEach((field: string) => {
+                setField(field, '');
+              });
             }
             break;
 
           case 'sitio':
-            if (!picker.parentId) {
-              showAlert({ title: 'Error', message: 'Debe seleccionar una parroquia primero', variant: 'error' });
-              setIsCreating(false);
-              return;
-            }
-            if (!picker.extraData?.tipoSitio) {
-              showAlert({ title: 'Error', message: 'Debe seleccionar un tipo de sitio primero', variant: 'error' });
-              setIsCreating(false);
-              return;
-            }
-            result = await createSite(value, picker.extraData.tipoSitio, picker.parentId, '', '', token);
-            if (result.success && result.id) {
-              setField('sitio', value);
-              // Limpiar campos dependientes
-              if (picker.relatedFields) {
-                picker.relatedFields.forEach((field: string) => {
-                  setField(field, '');
-                });
-              }
-              showAlert({ title: 'Éxito', message: 'Sitio creado correctamente', variant: 'success' });
-            } else {
-              showAlert({ title: 'Error', message: result.message || 'No se pudo crear el sitio', variant: 'error' });
-              setIsCreating(false);
-              return;
-            }
+            setField('sitio', value);
+            setField('sitioId', undefined); // Set to undefined so submitFullRegistration can handle it
             break;
 
           case 'seccion':
             // Para sección, solo se guarda localmente ya que es un campo de texto
             setField('seccion', value);
-            showAlert({ title: 'Éxito', message: 'Sección agregada correctamente', variant: 'success' });
             break;
 
           default:

@@ -186,7 +186,7 @@ export const fetchMetaFeatures = async (): Promise<MetaFeature[]> => {
   try {
     const data = await validateResponse(await fetch(`${BASE_URL}/meta-feature`), 'meta-features');
     if (!data.res || !Array.isArray(data.res)) throw new Error('Formato de respuesta inválido para meta-features');
-    
+
     return data.res
       .filter((mf: MetaFeatureResponse) => isEnabled(mf.habilitado))
       .map((mf: MetaFeatureResponse) => ({
@@ -234,7 +234,7 @@ export const fetchCategoryTypes = async (categoryId: number): Promise<CategoryTy
 // Helper para agrupar opciones por key
 export const groupCategoryTypesByKey = (types: CategoryType[]): Record<string, { description: string; options: string[] }> => {
   const grouped: Record<string, { description: string; options: string[] }> = {};
-  
+
   types.forEach(type => {
     if (!grouped[type.key]) {
       grouped[type.key] = {
@@ -246,7 +246,7 @@ export const groupCategoryTypesByKey = (types: CategoryType[]): Record<string, {
       grouped[type.key].options.push(type.enumValue);
     }
   });
-  
+
   return grouped;
 };
 
@@ -340,7 +340,7 @@ export const getSitesByParishAndType = (sites: Site[], parishId?: number, siteTy
 };
 
 // Opciones únicas para la UI
-export const uniqueSiteTypes = (sites: Site[]) => 
+export const uniqueSiteTypes = (sites: Site[]) =>
   Array.from(new Set(sites.map(s => s.type).filter(Boolean)));
 
 export const uniqueSiteNames = (sites: Site[]) => Array.from(new Set(sites.map(s => s.name)));
@@ -375,7 +375,7 @@ interface CreateResponse {
  */
 export const createFamily = async (name: string, token: string): Promise<CreateResponse> => {
   try {
-    const response = await fetch(`${BASE_URL}/family`, {
+    const response = await fetch(`${BASE_URL}/family/register-family`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -384,7 +384,16 @@ export const createFamily = async (name: string, token: string): Promise<CreateR
       body: JSON.stringify({ nombre: name }),
     });
 
-    const data = await response.json();
+    const textData = await response.text();
+    let data;
+    try {
+      data = JSON.parse(textData);
+    } catch (e) {
+      if (!response.ok) {
+        return { success: false, message: `Error ${response.status}: ${textData.slice(0, 100)}` };
+      }
+      throw new Error('Respuesta inválida del servidor (no es JSON)');
+    }
 
     if (!response.ok) {
       return {
@@ -416,7 +425,7 @@ export const createFamily = async (name: string, token: string): Promise<CreateR
  */
 export const createSpecie = async (scientificName: string, familyId: number, token: string): Promise<CreateResponse> => {
   try {
-    const response = await fetch(`${BASE_URL}/specie`, {
+    const response = await fetch(`${BASE_URL}/specie/register-specie`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -428,7 +437,16 @@ export const createSpecie = async (scientificName: string, familyId: number, tok
       }),
     });
 
-    const data = await response.json();
+    const textData = await response.text();
+    let data;
+    try {
+      data = JSON.parse(textData);
+    } catch (e) {
+      if (!response.ok) {
+        return { success: false, message: `Error ${response.status}: ${textData.slice(0, 100)}` };
+      }
+      throw new Error('Respuesta inválida del servidor (no es JSON)');
+    }
 
     if (!response.ok) {
       return {
@@ -460,7 +478,7 @@ export const createSpecie = async (scientificName: string, familyId: number, tok
  */
 export const createCommonName = async (commonName: string, specieId: number, token: string): Promise<CreateResponse> => {
   try {
-    const response = await fetch(`${BASE_URL}/pseudonym`, {
+    const response = await fetch(`${BASE_URL}/taxonomy/pseudonym/register-pseudonym`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -472,7 +490,16 @@ export const createCommonName = async (commonName: string, specieId: number, tok
       }),
     });
 
-    const data = await response.json();
+    const textData = await response.text();
+    let data;
+    try {
+      data = JSON.parse(textData);
+    } catch (e) {
+      if (!response.ok) {
+        return { success: false, message: `Error ${response.status}: ${textData.slice(0, 100)}` };
+      }
+      throw new Error('Respuesta inválida del servidor (no es JSON)');
+    }
 
     if (!response.ok) {
       return {
@@ -499,12 +526,17 @@ export const createCommonName = async (commonName: string, specieId: number, tok
 
 /**
  * Crea una nueva parroquia en el servidor
+ * Endpoint: POST /parish
+ * Body: { nombre: "NombreParroquia" }
+ * Solo administradores pueden usar este endpoint
+ * 
  * @param name - Nombre de la parroquia
- * @param token - Token de autenticación del usuario
+ * @param token - Token de autenticación del usuario (debe ser admin)
  * @returns Objeto con el resultado de la operación
  */
 export const createParish = async (name: string, token: string): Promise<CreateResponse> => {
   try {
+    console.log(`[API Request] Method: POST URL: ${BASE_URL}/parish`);
     const response = await fetch(`${BASE_URL}/parish`, {
       method: 'POST',
       headers: {
@@ -514,19 +546,49 @@ export const createParish = async (name: string, token: string): Promise<CreateR
       body: JSON.stringify({ nombre: name }),
     });
 
-    const data = await response.json();
+    const textData = await response.text();
+    console.log('[Parish] Response:', response.status, textData);
+
+    let data;
+    try {
+      data = JSON.parse(textData);
+    } catch (e) {
+      if (!response.ok) {
+        return { success: false, message: `Error ${response.status}: ${textData.slice(0, 100)}` };
+      }
+      throw new Error('Respuesta inválida del servidor (no es JSON)');
+    }
+
+    // Manejar parroquia duplicada (400)
+    if (response.status === 400 && data.warning?.includes('ya existente')) {
+      // Buscar la parroquia existente para obtener su ID
+      const parishes = await fetchParishes();
+      const existing = parishes.find(p => p.name.toLowerCase() === name.toLowerCase());
+      if (existing) {
+        return {
+          success: true,
+          id: existing.id,
+          message: 'Parroquia ya existente, usando la existente',
+        };
+      }
+      return { success: false, message: data.warning || 'Parroquia ya existe' };
+    }
 
     if (!response.ok) {
       return {
         success: false,
-        message: data.message || 'Error al crear la parroquia',
+        message: data.message || data.warning || 'Error al crear la parroquia',
       };
     }
 
+    // Éxito - la API no devuelve ID, buscar la parroquia creada
+    const parishes = await fetchParishes();
+    const created = parishes.find(p => p.name.toLowerCase() === name.toLowerCase());
+
     return {
       success: true,
-      id: data.res?.id_pa || data.id_pa || data.id,
-      message: 'Parroquia creada exitosamente',
+      id: created?.id,
+      message: data.message || 'Parroquia creada exitosamente',
     };
   } catch (error) {
     console.error('Error creating parish:', error);
@@ -556,7 +618,7 @@ export const createSite = async (
   token: string
 ): Promise<CreateResponse> => {
   try {
-    const response = await fetch(`${BASE_URL}/site`, {
+    const response = await fetch(`${BASE_URL}/geo/site/register-site`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -571,7 +633,16 @@ export const createSite = async (
       }),
     });
 
-    const data = await response.json();
+    const textData = await response.text();
+    let data;
+    try {
+      data = JSON.parse(textData);
+    } catch (e) {
+      if (!response.ok) {
+        return { success: false, message: `Error ${response.status}: ${textData.slice(0, 100)}` };
+      }
+      throw new Error('Respuesta inválida del servidor (no es JSON)');
+    }
 
     if (!response.ok) {
       return {
@@ -612,7 +683,16 @@ export const updateSiteSection = async (siteId: number, section: string, token: 
       body: JSON.stringify({ seccion: section }),
     });
 
-    const data = await response.json();
+    const textData = await response.text();
+    let data;
+    try {
+      data = JSON.parse(textData);
+    } catch (e) {
+      if (!response.ok) {
+        return { success: false, message: `Error ${response.status}: ${textData.slice(0, 100)}` };
+      }
+      throw new Error('Respuesta inválida del servidor (no es JSON)');
+    }
 
     if (!response.ok) {
       return {

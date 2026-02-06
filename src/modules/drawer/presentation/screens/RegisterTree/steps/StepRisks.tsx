@@ -4,6 +4,7 @@ import SectionCard from '../components/SectionCard';
 import { Row, Col, Label, Input, Select } from '../components/FormPrimitives';
 import { globalTextStyles, spacing, colors } from '@styles/theme';
 import { fetchCategoryTypes, groupCategoryTypesByKey, getCategoryOptionsFromDescriptions, hasMultipleFields } from '../data/selectService';
+import { getLocalCategoryTypes } from '../data/localSelectService';
 
 // Configuración de categorías del paso 5
 const CATEGORIES = [
@@ -21,10 +22,22 @@ export default function StepRisks({ form, setF, setPicker }: any) {
 
   useEffect(() => {
     const loadCategoryTypes = async () => {
+      setLoading(true);
       try {
-        setLoading(true);
         const results = await Promise.all(
-          CATEGORIES.map(cat => fetchCategoryTypes(cat.id))
+          CATEGORIES.map(async (cat) => {
+            try {
+              return await fetchCategoryTypes(cat.id);
+            } catch (err: any) {
+              console.warn(`Online fetch failed for cat ${cat.id}, trying local DB`, err);
+              try {
+                return await getLocalCategoryTypes(cat.id);
+              } catch (localErr) {
+                console.error(`Local fetch failed for cat ${cat.id}`, localErr);
+                return [];
+              }
+            }
+          })
         );
 
         const data = results.reduce((acc, result, index) => {
