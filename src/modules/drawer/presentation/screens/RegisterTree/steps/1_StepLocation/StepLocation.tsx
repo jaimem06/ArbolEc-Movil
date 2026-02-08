@@ -1,25 +1,54 @@
-import React, { useMemo, useEffect, useState, useCallback } from 'react';
-import { View, Text, TouchableOpacity, Animated, ActivityIndicator } from 'react-native';
+import React, { useMemo, useEffect, useState, useCallback, useRef } from 'react';
+import { View, Text, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import MapboxGL from '@rnmapbox/maps';
-import SectionCard from '../components/SectionCard';
-import { Row, Col, Label, Input, Select } from '../components/FormPrimitives';
+import SectionCard from '../../components/SectionCard';
+import { Row, Col, Label, Input, Select } from '../../components/FormPrimitives';
 import MapComponent from '@components/MapComponent';
-import { colors, spacing, borderRadius, shadows, globalTextStyles } from '@styles/theme';
-import { useStep1Selects } from '../hooks/useStep1Selects';
-import { generateTreeCode, getLastSectionForSite } from '../data/treeCodeService';
+import { colors, spacing } from '@styles/theme';
+import { useStep1Selects } from '../../hooks/useStep1Selects';
+import { generateTreeCode, getLastSectionForSite } from '../../data/treeCodeService';
 import { OfflineMapService } from '@utils/offlineMapService';
 import { INITIAL_LAT, INITIAL_LNG } from '@env';
 import { StorageService } from '@utils/storage';
 import { isAdmin } from '@modules/auth/data/authService';
 
-import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
+import { useScreenDimensions } from '../../../../hooks/useScreenDimensions';
+import { styles } from './StepLocation.styles';
+
+interface StepLocationProps {
+  form: {
+    lat: string;
+    lng: string;
+    altitud: string;
+    acronimo: string;
+    parroquia: string;
+    parroquiaId: string;
+    tipoSitio: string;
+    sitio: string;
+    seccion: string;
+  };
+  setF: (field: string, value: string) => void;
+  setPicker: (config: any) => void;
+  selectedLocation: any;
+  setMapVisible: (visible: boolean) => void;
+  getCurrentLocation: () => void;
+}
+
+function useDebouncedValue<T>(value: T, delay: number): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(value), delay);
+    return () => clearTimeout(timer);
+  }, [value, delay]);
+  return debounced;
+}
 
 export default function StepLocation({
-  form, setF, setPicker, selectedLocation, setMapVisible, getCurrentLocation
-}: any) {
-  const { parishOptions, siteTypeOptions, siteOptions, sectionOptions, acronymOptions } = useStep1Selects({
-    parishId: form.parroquiaId,
+  form, setF, setPicker, setMapVisible, getCurrentLocation
+}: StepLocationProps) {
+  const { parishOptions, siteTypeOptions, siteOptions, sectionOptions } = useStep1Selects({
+    parishId: form.parroquiaId ? Number(form.parroquiaId) : undefined,
     siteName: form.sitio,
     siteType: form.tipoSitio
   });
@@ -31,17 +60,28 @@ export default function StepLocation({
   // Estado para verificar si el usuario es administrador
   const [isUserAdmin, setIsUserAdmin] = useState(false);
 
+  // Ref para cancelar operaciones async cuando el componente se desmonta
+  const isMountedRef = useRef(true);
+  // Ref para cancelar generación de código (race condition)
+  const codeGenerationRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
   // Verificar si el usuario es administrador al montar el componente
   useEffect(() => {
     const checkAdminStatus = async () => {
       try {
         const token = await StorageService.getToken();
-        if (token) {
+        if (token && isMountedRef.current) {
           setIsUserAdmin(isAdmin(token));
         }
       } catch (error) {
         console.error('Error checking admin status:', error);
-        setIsUserAdmin(false);
+        if (isMountedRef.current) setIsUserAdmin(false);
       }
     };
     checkAdminStatus();
@@ -59,14 +99,20 @@ export default function StepLocation({
   const handleGenerateCode = useCallback(async () => {
     if (!form.sitio) return;
 
+    const currentGeneration = ++codeGenerationRef.current;
     setIsGeneratingCode(true);
     try {
       const code = await generateTreeCode(form.sitio, form.seccion || '');
-      setF('acronimo', code);
+      // Solo actualizar si esta es la generación más reciente y el componente sigue montado
+      if (currentGeneration === codeGenerationRef.current && isMountedRef.current) {
+        setF('acronimo', code);
+      }
     } catch (error) {
       console.error('Error generating tree code:', error);
     } finally {
-      setIsGeneratingCode(false);
+      if (currentGeneration === codeGenerationRef.current && isMountedRef.current) {
+        setIsGeneratingCode(false);
+      }
     }
   }, [form.sitio, form.seccion, setF]);
 
@@ -75,20 +121,21 @@ export default function StepLocation({
     if (form.sitio && form.sitio.trim() !== '') {
       handleGenerateCode();
     }
-  }, [form.sitio, form.seccion]);
+  }, [form.sitio, form.seccion, handleGenerateCode]);
 
   // Cargar última sección usada cuando se selecciona un sitio
   useEffect(() => {
     const loadLastSection = async () => {
       if (form.sitio && !form.seccion) {
         const lastSection = await getLastSectionForSite(form.sitio);
-        if (lastSection) {
+        if (lastSection && isMountedRef.current) {
           setF('seccion', lastSection);
         }
       }
     };
     loadLastSection();
-  }, [form.sitio]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.sitio]); // Intencional: solo cuando cambia sitio
 
   // Estado para descarga de mapa
   const [downloadProgress, setDownloadProgress] = useState<number | null>(null);
@@ -96,15 +143,14 @@ export default function StepLocation({
   const [hasOfflineMap, setHasOfflineMap] = useState(false);
 
   useEffect(() => {
-    checkOfflineMap();
+    const check = async () => {
+      const exists = await OfflineMapService.checkPackExists('Loja_Offline');
+      if (isMountedRef.current) setHasOfflineMap(exists);
+    };
+    check();
   }, []);
 
-  const checkOfflineMap = async () => {
-    const exists = await OfflineMapService.checkPackExists('Loja_Offline');
-    setHasOfflineMap(exists);
-  };
-
-  const handleDownloadMap = async () => {
+  const handleDownloadMap = useCallback(async () => {
     if (downloadProgress !== null) return; // Ya descargando
     const centerLat = parseFloat(INITIAL_LAT || '-3.99313');
     const centerLng = parseFloat(INITIAL_LNG || '-79.20422');
@@ -117,99 +163,95 @@ export default function StepLocation({
         'Loja_Offline',
         [centerLng, centerLat],
         (percentage: number, status: string) => {
+          if (!isMountedRef.current) return; // Guard contra setState en componente desmontado
           setDownloadProgress(percentage);
           setDownloadStatus(status);
           if (percentage === 100) {
             setHasOfflineMap(true);
-            setTimeout(() => setDownloadProgress(null), 2000);
+            setTimeout(() => {
+              if (isMountedRef.current) setDownloadProgress(null);
+            }, 2000);
           }
         }
       );
     } catch (e) {
+      if (!isMountedRef.current) return;
       setDownloadStatus('Error descarga');
-      setTimeout(() => setDownloadProgress(null), 2000);
+      setTimeout(() => {
+        if (isMountedRef.current) setDownloadProgress(null);
+      }, 2000);
     }
-  };
+  }, [downloadProgress]);
+
+  // Debounce de coordenadas para evitar recrear el mapa en cada keystroke
+  const debouncedLat = useDebouncedValue(form.lat, 800);
+  const debouncedLng = useDebouncedValue(form.lng, 800);
 
   const previewCenter = useMemo((): [number, number] | undefined => {
-    const lat = parseFloat(form.lat);
-    const lng = parseFloat(form.lng);
+    const lat = parseFloat(debouncedLat);
+    const lng = parseFloat(debouncedLng);
     if (!isNaN(lat) && !isNaN(lng) && lat !== 0 && lng !== 0) return [lng, lat];
     return undefined;
-  }, [form.lat, form.lng]);
+  }, [debouncedLat, debouncedLng]);
+
+  // Key estable para el mapa: solo cambia cuando el centro debounced cambia
+  const mapKey = useMemo(() => {
+    if (!previewCenter) return 'no-location';
+    // Redondear a 7 decimales (~1.1 centímetros precisión) para evitar re-mount por micro cambios
+    const roundedLng = previewCenter[0].toFixed(7);
+    const roundedLat = previewCenter[1].toFixed(7);
+    return `${roundedLng}-${roundedLat}`;
+  }, [previewCenter]);
+
+  const miniMapHeight = isTablet ? 550 : 200;
+
+  const miniMapBorderColor = previewCenter
+    ? colors.primary.green
+    : 'rgba(160, 230, 126, 0.3)';
 
   return (
-    <View style={{ flex: 1, gap: spacing.lg }}>
+    <View style={styles.container}>
       <SectionCard title="Ubicación Geográfica" icon="location-on" subtitle="Coordenadas y datos del sitio">
         {/* --- LABEL Y BOTÓN GPS --- */}
-        <View style={{ marginBottom: spacing.xl }}>
-          <View style={{
-            flexDirection: 'row',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            marginBottom: spacing.md,
-          }}>
-            <Label text="Ubicación en el mapa" help="Usa el GPS o selecciona en el mapa" />
+        <View style={styles.locationSection}>
+          <View style={styles.headerRow}>
+            <Label text="Ubicación en el mapa" help="Usa el GPS o toca el mapa:" />
 
             <TouchableOpacity
               onPress={getCurrentLocation}
               activeOpacity={0.85}
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                backgroundColor: colors.primary.green,
-                borderRadius: borderRadius.full,
-                paddingVertical: spacing.sm,
-                paddingHorizontal: spacing.md,
-                ...shadows.sm,
-              }}>
+              style={styles.gpsButton}>
               <MaterialIcons name="my-location" size={isTablet ? 24 : 16} color={colors.primary.dark} />
-              <Text style={{
-                ...globalTextStyles.button,
-                fontSize: isTablet ? 14 : spacing.md,
-                color: colors.primary.dark,
-                marginLeft: spacing.xs,
-              }}>
+              <Text style={[
+                styles.gpsButtonText,
+                { fontSize: isTablet ? 14 : spacing.md },
+              ]}>
                 Usar GPS
               </Text>
             </TouchableOpacity>
           </View>
-
-
           {/* --- OFFLINE MAP BUTTON --- */}
-          <View style={{ marginBottom: spacing.sm, alignItems: 'flex-start' }}>
+          <View style={styles.offlineSection}>
             {hasOfflineMap ? (
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
+              <View style={styles.offlineAvailable}>
                 <MaterialIcons name="check-circle" size={16} color={colors.primary.green} />
-                <Text style={{ ...globalTextStyles.caption, color: colors.text.secondary }}>Mapa offline disponible</Text>
+                <Text style={styles.offlineAvailableText}>Mapa offline disponible</Text>
               </View>
             ) : (
               <TouchableOpacity
                 onPress={handleDownloadMap}
                 disabled={downloadProgress !== null}
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  backgroundColor: colors.background.card,
-                  borderColor: colors.primary.green,
-                  borderWidth: 1,
-                  borderRadius: borderRadius.md,
-                  paddingVertical: spacing.xs,
-                  paddingHorizontal: spacing.md,
-                  opacity: downloadProgress !== null ? 0.7 : 1
-                }}
+                style={[
+                  styles.offlineDownloadButton,
+                  { opacity: downloadProgress !== null ? 0.7 : 1 },
+                ]}
               >
                 <MaterialIcons
                   name={downloadProgress !== null ? "downloading" : "cloud-download"}
                   size={16}
                   color={colors.primary.green}
                 />
-                <Text style={{
-                  ...globalTextStyles.caption,
-                  color: colors.primary.green,
-                  marginLeft: spacing.xs,
-                  fontWeight: '600'
-                }}>
+                <Text style={styles.offlineButtonText}>
                   {downloadProgress !== null
                     ? `Descargando ${Math.round(downloadProgress)}%`
                     : "Descargar Mapa Offline (Loja)"}
@@ -217,7 +259,7 @@ export default function StepLocation({
               </TouchableOpacity>
             )}
             {downloadStatus !== '' && downloadProgress !== null && downloadProgress !== 100 && (
-              <Text style={{ ...globalTextStyles.caption, color: colors.text.medium, marginTop: 4 }}>
+              <Text style={styles.downloadStatusText}>
                 {downloadStatus}
               </Text>
             )}
@@ -227,96 +269,47 @@ export default function StepLocation({
           <TouchableOpacity
             onPress={() => setMapVisible(true)}
             activeOpacity={0.9}
-            style={{
-              height: isTablet ? 550 : 200,
-              borderRadius: borderRadius.md,
-              overflow: 'hidden',
-              ...shadows.md,
-              borderWidth: 1.5,
-              borderColor: previewCenter ? colors.primary.green : 'rgba(160, 230, 126, 0.3)',
-            }}>
+            style={[
+              styles.miniMapContainer,
+              { height: miniMapHeight, borderColor: miniMapBorderColor },
+            ]}>
             {previewCenter ? (
               <>
                 <MapComponent
-                  key={`${previewCenter[0]}-${previewCenter[1]}`}
+                  key={mapKey}
                   mapStyle={MapboxGL.StyleURL.SatelliteStreet}
                   initialCenter={previewCenter}
                   initialZoom={18}
                   containerStyle={{ flex: 1 }}
+                  loadTrees={false}
+                  loadingEnabled={false}
+                  scrollEnabled={false}
+                  zoomEnabled={false}
+                  pitchEnabled={false}
+                  rotateEnabled={false}
                 />
                 <View
-                  style={{
-                    position: 'absolute',
-                    top: '50%',
-                    left: '50%',
-                    transform: [{ translateX: -12 }, { translateY: -24 }],
-                    justifyContent: 'center',
-                    alignItems: 'center',
-                  }}
+                  style={styles.mapMarkerOuter}
                   pointerEvents="none">
-                  <View style={{
-                    borderRadius: borderRadius.full,
-                    borderWidth: 2,
-                    borderColor: colors.primary.white,
-                    backgroundColor: colors.primary.green,
-                  }}>
-                    <MaterialIcons name="circle" size={16} color={colors.primary.green} />
+                  <View style={styles.mapMarkerInner}>
                   </View>
                 </View>
-                <View style={{
-                  position: 'absolute',
-                  bottom: spacing.sm,
-                  left: spacing.sm,
-                  right: spacing.sm,
-                  backgroundColor: 'rgba(30, 59, 79, 0.9)',
-                  borderRadius: borderRadius.sm,
-                  padding: spacing.sm,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                }}>
+                <View style={styles.mapInfoBar}>
                   <MaterialIcons name="info-outline" size={16} color={colors.primary.green} />
-                  <Text style={{
-                    ...globalTextStyles.caption,
-                    color: colors.primary.green,
-                    marginLeft: spacing.xs,
-                    flex: 1,
-                  }}>
+                  <Text style={styles.mapInfoText}>
                     Toca para ajustar la ubicación.
                   </Text>
                 </View>
               </>
             ) : (
-              <View style={{
-                flex: 1,
-                justifyContent: 'center',
-                alignItems: 'center',
-                backgroundColor: colors.primary.medium,
-              }}>
-                <View style={{
-                  width: 80,
-                  height: 80,
-                  borderRadius: borderRadius.full,
-                  backgroundColor: 'rgba(160, 230, 126, 0.15)',
-                  justifyContent: 'center',
-                  alignItems: 'center',
-                  marginBottom: spacing.md,
-                }}>
+              <View style={styles.emptyMapContainer}>
+                <View style={styles.emptyMapIcon}>
                   <MaterialIcons name="map" size={40} color={colors.primary.green} />
                 </View>
-                <Text style={{
-                  ...globalTextStyles.bodyMedium,
-                  color: colors.primary.green,
-                  fontWeight: '700',
-                  marginBottom: spacing.xs,
-                }}>
+                <Text style={styles.emptyMapTitle}>
                   Sin ubicación seleccionada
                 </Text>
-                <Text style={{
-                  ...globalTextStyles.bodySmall,
-                  color: colors.text.secondary,
-                  textAlign: 'center',
-                  paddingHorizontal: spacing.lg,
-                }}>
+                <Text style={styles.emptyMapSubtitle}>
                   Toca aquí o usa el botón GPS
                 </Text>
               </View>
@@ -355,8 +348,8 @@ export default function StepLocation({
           </Col>
         </Row>
         <Label text="Código de Árbol:" />
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
-          <View style={{ flex: 1 }}>
+        <View style={styles.codeRow}>
+          <View style={styles.codeInputWrapper}>
             <Input
               value={form.acronimo || ''}
               onChangeText={(t: string) => setF('acronimo', t)}
@@ -368,15 +361,13 @@ export default function StepLocation({
             onPress={handleGenerateCode}
             disabled={isGeneratingCode || !form.sitio}
             activeOpacity={0.7}
-            style={{
-              backgroundColor: form.sitio ? colors.primary.green : colors.text.medium,
-              borderRadius: borderRadius.md,
-              padding: spacing.md,
-              justifyContent: 'center',
-              alignItems: 'center',
-              opacity: isGeneratingCode ? 0.7 : 1,
-              ...shadows.sm,
-            }}
+            style={[
+              styles.refreshButton,
+              {
+                backgroundColor: form.sitio ? colors.primary.green : colors.text.medium,
+                opacity: isGeneratingCode ? 0.7 : 1,
+              },
+            ]}
           >
             {isGeneratingCode ? (
               <ActivityIndicator size="small" color={colors.primary.dark} />
@@ -454,7 +445,7 @@ export default function StepLocation({
             />
           </Col>
         </Row>
-      </SectionCard >
-    </View >
+      </SectionCard>
+    </View>
   );
 }

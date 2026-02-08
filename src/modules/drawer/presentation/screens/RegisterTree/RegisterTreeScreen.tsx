@@ -7,7 +7,7 @@ import SelectModal from './components/SelectModal';
 import MapModal from './components/MapModal';
 import FooterActions from './components/FooterActions';
 import StepGeneral from './steps/StepGeneral';
-import StepLocation from './steps/StepLocation';
+import StepLocation from './steps/1_StepLocation/StepLocation';
 import StepAdvanceMeasurement from './steps/StepAdvanceMeasurement';
 import StepPhytosanitary from './steps/StepPhytosanitary';
 import StepRisks from './steps/StepRisks';

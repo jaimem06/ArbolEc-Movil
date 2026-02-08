@@ -79,9 +79,6 @@ const CHART_COLORS = [
   colors.status.error,
 ];
 
-// Assuming AnimatedCounter is defined elsewhere or will be added.
-// For the purpose of this diff, I'm adding a placeholder to make the code syntactically valid.
-// In a real scenario, this would be imported or defined properly.
 import { runOnJS } from 'react-native-reanimated';
 import { useState } from 'react';
 

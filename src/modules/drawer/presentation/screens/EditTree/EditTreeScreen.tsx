@@ -8,7 +8,7 @@ import SelectModal from '../RegisterTree/components/SelectModal';
 import MapModal from '../RegisterTree/components/MapModal';
 import FooterActionsEdit from './components/FooterActionsEdit';
 import StepGeneral from '../RegisterTree/steps/StepGeneral';
-import StepLocation from '../RegisterTree/steps/StepLocation';
+import StepLocation from '../RegisterTree/steps/1_StepLocation/StepLocation';
 import StepAdvanceMeasurement from '../RegisterTree/steps/StepAdvanceMeasurement';
 import StepPhytosanitary from '../RegisterTree/steps/StepPhytosanitary';
 import StepRisks from '../RegisterTree/steps/StepRisks';

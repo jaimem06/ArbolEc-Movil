@@ -1,9 +1,8 @@
 import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { View, Text } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import NetInfo from '@react-native-community/netinfo';
 import MapboxGL from '@rnmapbox/maps';
-import { fetchTrees, fetchTreeDetailById, fetchLocalTreeLocations } from '@utils/mapService';
+import { fetchTrees, fetchTreeDetailById } from '@utils/mapService';
 import TreeDetailBottomSheet from '@components/TreeDetailBottomSheet/TreeDetailBottomSheet';
 import type { FeatureCollection, Point } from 'geojson';
 import { RNMAPBOX_MAPS_DOWNLOAD_TOKEN, INITIAL_LNG, INITIAL_LAT } from '@env';
@@ -45,6 +44,10 @@ interface MapComponentProps {
   data?: TreeLocation[];
   flyToLocation?: boolean;
   loadingEnabled?: boolean;
+  scrollEnabled?: boolean;
+  zoomEnabled?: boolean;
+  pitchEnabled?: boolean;
+  rotateEnabled?: boolean;
 }
 
 // ---- estilos memoizados para layers (evita objetos nuevos cada render)
@@ -89,6 +92,10 @@ export default function MapComponent({
   flyToLocation = false,
   data,
   loadingEnabled = true,
+  scrollEnabled = true,
+  zoomEnabled = true,
+  pitchEnabled,
+  rotateEnabled = true,
 }: MapComponentProps) {
   const [trees, setTrees] = useState<TreeLocation[]>([]);
   const [loading, setLoading] = useState(true);
@@ -189,25 +196,8 @@ export default function MapComponent({
         setLoading(false);
       }
     };
-
     loadData();
   }, [onTreeCountChange, loadTrees, data]);
-
-  const loadFromAsyncStorage = async () => {
-    try {
-      const localData = await AsyncStorage.getItem('DatosArbolesMap');
-      if (localData) {
-        const parsed = JSON.parse(localData);
-        const validTrees = validateTrees(parsed);
-        setTrees(validTrees);
-        onTreeCountChange?.(validTrees.length);
-      } else {
-        if (trees.length === 0) setError('No hay datos disponibles');
-      }
-    } catch (err) {
-      setError('Error al cargar datos cacheados.');
-    }
-  };
 
   // ---- GeoJSON memoizado
   const shapeSourceData: FeatureCollection<Point, any> = useMemo(
@@ -302,9 +292,10 @@ export default function MapComponent({
           <MapboxGL.MapView
             style={styles.map}
             styleURL={mapStyle}
-            zoomEnabled
-            rotateEnabled
-            pitchEnabled={is3DStyle} // Habilita pitch solo si es estilo 3D
+            scrollEnabled={scrollEnabled}
+            zoomEnabled={zoomEnabled}
+            rotateEnabled={rotateEnabled}
+            pitchEnabled={pitchEnabled ?? is3DStyle}
             logoEnabled={false}
             attributionEnabled={false}
             onMapIdle={handleMapIdle}

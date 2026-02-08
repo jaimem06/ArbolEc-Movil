@@ -10,12 +10,21 @@ import { WarningAlert, ErrorAlert, ConfirmationAlert } from '@components/Alerts'
 interface GeolocationButtonProps {
   onLocationReceived: (coordinates: [number, number]) => void;
   style?: any;
+  buttonStyle?: any;
+  iconColor?: string;
+  iconSize?: number;
 }
 
-const GeolocationButton: React.FC<GeolocationButtonProps> = ({ onLocationReceived, style }) => {
+const GeolocationButton: React.FC<GeolocationButtonProps> = ({
+  onLocationReceived,
+  style,
+  buttonStyle,
+  iconColor = colors.primary.green,
+  iconSize
+}) => {
   const [locationPermission, setLocationPermission] = useState<boolean>(false);
   const [screenData, setScreenData] = useState(Dimensions.get('window'));
-  
+
   // Estados para alertas
   const [permissionAlert, setPermissionAlert] = useState(false);
   const [locationErrorAlert, setLocationErrorAlert] = useState(false);
@@ -62,6 +71,7 @@ const GeolocationButton: React.FC<GeolocationButtonProps> = ({ onLocationReceive
   };
 
   const isTablet = screenData.width >= 768;
+  const finalIconSize = iconSize || (isTablet ? 28 : 22);
 
   return (
     <View style={[
@@ -70,14 +80,18 @@ const GeolocationButton: React.FC<GeolocationButtonProps> = ({ onLocationReceive
       style
     ]}>
       <TouchableOpacity
-        style={[styles.fabButton, isTablet && styles.fabButtonTablet]}
+        style={[
+          styles.fabButton,
+          isTablet && styles.fabButtonTablet,
+          buttonStyle
+        ]}
         onPress={getCurrentLocation}
         activeOpacity={0.8}
       >
         <Ionicons
           name="location"
-          size={isTablet ? 28 : 22}
-          color={colors.primary.green}
+          size={finalIconSize}
+          color={iconColor}
         />
       </TouchableOpacity>
 
