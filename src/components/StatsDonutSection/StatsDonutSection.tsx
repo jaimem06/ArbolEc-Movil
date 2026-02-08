@@ -1,7 +1,7 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text } from 'react-native';
 import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
-import { useFont, Canvas, Path, Skia, Text as SkText, SkFont } from '@shopify/react-native-skia';
+import Svg, { Circle, G } from 'react-native-svg';
 import Animated, {
   useSharedValue,
   withTiming,
@@ -10,7 +10,9 @@ import Animated, {
   FadeInRight,
   ZoomIn,
   useDerivedValue,
-  SharedValue
+  useAnimatedProps,
+  interpolate,
+  runOnJS,
 } from 'react-native-reanimated';
 import { colors } from '@styles/theme';
 import styles from './StatsDonutSectionStyles';
@@ -43,44 +45,12 @@ interface StatsDonutSectionProps {
   cols?: number;
 }
 
-interface DonutPathProps {
-  strokeWidth: number;
-  outerStrokeWidth: number;
-  gap: number;
-  radius: number;
-  color: string;
-  decimals: SharedValue<number[]>;
-  index: number;
-}
-
-interface DonutChartProps {
-  n: number;
-  gap: number;
-  radius: number;
-  strokeWidth: number;
-  outerStrokeWidth: number;
-  decimals: SharedValue<number[]>;
-  colors: string[];
-  totalValue: SharedValue<number>;
-  font: SkFont;
-  smallFont: SkFont;
-  centerLabel?: string;
-}
-
 const RADIUS = 75;
 const STROKE_WIDTH = 12;
 const OUTER_STROKE_WIDTH = 20;
-const GAP = 0.04;
 
-const CHART_COLORS = [
-  colors.pointsMap.verified,
-  colors.pointsMap.unverified,
-  colors.status.success,
-  colors.status.error,
-];
-
-import { runOnJS } from 'react-native-reanimated';
-import { useState } from 'react';
+// Animated SVG Circle
+const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
 const AnimatedCounter: React.FC<{ value: number; style: any; suffix?: string }> = ({ value, style, suffix = '' }) => {
   const animatedValue = useSharedValue(0);
@@ -98,126 +68,143 @@ const AnimatedCounter: React.FC<{ value: number; style: any; suffix?: string }> 
   return <Text style={style}>{displayValue}</Text>;
 };
 
+interface DonutSegmentProps {
+  radius: number;
+  strokeWidth: number;
+  color: string;
+  startAngle: number;
+  angle: number;
+  delay: number;
+  center: number;
+}
 
-const DonutPath: React.FC<DonutPathProps> = ({
+const DonutSegment: React.FC<DonutSegmentProps> = ({
   radius,
-  gap,
   strokeWidth,
-  outerStrokeWidth,
   color,
-  decimals,
-  index,
+  startAngle,
+  angle,
+  delay,
+  center,
 }) => {
-  const innerRadius = radius - outerStrokeWidth / 2;
-  const path = useMemo(() => {
-    const p = Skia.Path.Make();
-    p.addCircle(radius, radius, innerRadius);
-    return p;
-  }, [radius, innerRadius]);
+  const progress = useSharedValue(0);
+  const circumference = 2 * Math.PI * radius;
 
-  const start = useDerivedValue(() => {
-    if (index === 0) return gap;
-    const decimal = decimals.value.slice(0, index);
-    const sum = decimal.reduce((acc, curr) => acc + curr, 0);
-    return withTiming(sum + gap, { duration: 1500, easing: Easing.out(Easing.exp) });
-  }, []);
+  // Calculate gap in pixels based on circumference
+  const gapArcLength = 14; // Increased gap for visibility
+  const segmentLength = (angle / 360) * circumference;
+  const dataLength = Math.max(0, segmentLength - gapArcLength);
 
-  const end = useDerivedValue(() => {
-    if (index === decimals.value.length - 1) {
-      return withTiming(1, { duration: 1500, easing: Easing.out(Easing.exp) });
-    }
-    const decimal = decimals.value.slice(0, index + 1);
-    const sum = decimal.reduce((acc, curr) => acc + curr, 0);
-    return withTiming(sum, { duration: 1500, easing: Easing.out(Easing.exp) });
-  }, []);
+  useEffect(() => {
+    progress.value = withDelay(
+      delay,
+      withTiming(1, { duration: 1000, easing: Easing.out(Easing.cubic) })
+    );
+  }, [delay]);
+
+  const animatedProps = useAnimatedProps(() => {
+    const strokeDashoffset = interpolate(
+      progress.value,
+      [0, 1],
+      [circumference, circumference - dataLength]
+    );
+    return {
+      strokeDashoffset,
+    };
+  });
+
+  // Calculate rotation to start at the correct angle
+  // SVG Circle starts at 3 o'clock (0 degrees). We usually want 12 o'clock (-90 degrees).
+  // startAngle is accumulating, so we rotate by startAngle - 90.
+  const rotation = startAngle - 90;
 
   return (
-    <Path
-      path={path}
-      color={color}
-      style="stroke"
-      strokeJoin="round"
+    <AnimatedCircle
+      cx={center}
+      cy={center}
+      r={radius}
+      stroke={color}
       strokeWidth={strokeWidth}
-      strokeCap="round"
-      start={start}
-      end={end}
+      fill="transparent"
+      strokeDasharray={[circumference, circumference]}
+      animatedProps={animatedProps}
+      strokeLinecap="round"
+      rotation={rotation}
+      origin={`${center}, ${center}`}
     />
   );
 };
 
-const DonutChart: React.FC<DonutChartProps> = ({
-  n,
-  gap,
-  decimals,
-  colors: segmentColors,
-  totalValue,
-  strokeWidth,
-  outerStrokeWidth,
-  radius,
-  font,
-  smallFont,
-  centerLabel = 'Total',
-}) => {
-  const array = useMemo(() => Array.from({ length: n }), [n]);
-  const innerRadius = radius - outerStrokeWidth / 2;
-  const size = radius * 2;
+const DonutChart: React.FC<{
+  segments: GenericSegment[];
+  calculationTotal: number; // Total used for calculating segment angles (sum of segments)
+  displayTotal: number;   // Total to display in the center
+  radius: number;
+  strokeWidth: number;
+  outerStrokeWidth: number;
+  centerLabel?: string;
+  isTablet: boolean;
+}> = ({ segments, calculationTotal, displayTotal, radius, strokeWidth, outerStrokeWidth, centerLabel, isTablet }) => {
+  const size = radius * 2 + outerStrokeWidth;
+  const center = size / 2;
 
-  const bgPath = useMemo(() => {
-    const p = Skia.Path.Make();
-    p.addCircle(radius, radius, innerRadius);
-    return p;
-  }, [radius, innerRadius]);
-
-  const targetText = useDerivedValue(() => `${Math.round(totalValue.value)}`, []);
-
-  const fontSize = font.measureText('0000');
-  const smallFontSize = smallFont.measureText(centerLabel);
-
-  const textX = useDerivedValue(() => {
-    const _fontSize = font.measureText(targetText.value);
-    return radius - _fontSize.width / 2;
-  }, []);
+  // Calculate angles
+  let currentAngle = 0;
+  const segmentsWithAngles = segments.map((seg) => {
+    const percentage = calculationTotal > 0 ? seg.value / calculationTotal : 0;
+    const angle = percentage * 360;
+    const start = currentAngle;
+    currentAngle += angle;
+    return { ...seg, angle, startAngle: start };
+  });
 
   return (
-    <View style={{ width: size, height: size }}>
-      <Canvas style={{ width: size, height: size }}>
-        <Path
-          path={bgPath}
-          color={'rgba(255, 255, 255, 0.1)'}
-          style="stroke"
-          strokeJoin="round"
+    <View style={{ width: size, height: size, justifyContent: 'center', alignItems: 'center' }}>
+      <Svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+        {/* Background Circle */}
+        <Circle
+          cx={center}
+          cy={center}
+          r={radius}
+          stroke="rgba(255, 255, 255, 0.1)"
           strokeWidth={outerStrokeWidth}
-          strokeCap="round"
-          start={0}
-          end={1}
+          fill="transparent"
         />
-        {array.map((_, index) => (
-          <DonutPath
+
+        {/* Segments */}
+        {segmentsWithAngles.map((seg, index) => (
+          <DonutSegment
             key={index}
             radius={radius}
+            center={center}
             strokeWidth={strokeWidth}
-            outerStrokeWidth={outerStrokeWidth}
-            color={segmentColors[index]}
-            decimals={decimals}
-            index={index}
-            gap={gap}
+            color={seg.color}
+            startAngle={seg.startAngle}
+            angle={seg.angle}
+            delay={index * 200} // Staggered animation
           />
         ))}
-        <SkText
-          x={radius - smallFontSize.width / 2}
-          y={radius + smallFontSize.height / 2 + 10}
-          text={centerLabel}
-          font={smallFont}
-          color={colors.text.secondary}
+      </Svg>
+
+      {/* Center Text Overlay */}
+      <View style={{ position: 'absolute', justifyContent: 'center', alignItems: 'center' }}>
+        <AnimatedCounter
+          value={displayTotal}
+          style={{
+            fontSize: isTablet ? 30 : 20,
+            fontWeight: 'bold',
+            color: colors.text.white,
+            fontFamily: 'Roboto-Bold' // Ensure font logic handles this or falls back
+          }}
         />
-        <SkText
-          x={textX}
-          y={radius + fontSize.height / 2 - 10}
-          text={targetText}
-          font={font}
-          color={colors.text.white}
-        />
-      </Canvas>
+        <Text style={{
+          fontSize: isTablet ? 16 : 12,
+          color: colors.text.secondary,
+          marginTop: 2,
+        }}>
+          {centerLabel}
+        </Text>
+      </View>
     </View>
   );
 };
@@ -234,20 +221,15 @@ const StatsDonutSection: React.FC<StatsDonutSectionProps> = ({
   showTotalBadge = true,
   cols = 1
 }) => {
-  const totalValue = useSharedValue(0);
-  const decimals = useSharedValue<number[]>([]); // Initialize empty
-
-  const font = useFont(require('@assets/fonts/Roboto-Bold.ttf'), isTablet ? 30 : 20);
-  const smallFont = useFont(require('@assets/fonts/Roboto-Regular.ttf'), isTablet ? 16 : 14);
-
   const chartData = useMemo(() => {
     if (genericData) {
       const pieTotal = genericData.reduce((sum, seg) => sum + seg.value, 0);
       return {
         segments: genericData,
         pieTotal,
-        totalTrees: pieTotal,
-        totalSpecies: 0, // Not used in generic mode usually
+        displayTotal: pieTotal, // For generic data, display total is sum of segments
+        totalTrees: pieTotal,   // Legacy prop for badge
+        totalSpecies: 0,
         isGeneric: true
       };
     }
@@ -261,49 +243,23 @@ const StatsDonutSection: React.FC<StatsDonutSectionProps> = ({
       { label: 'Muertos', value: data.deadTrees || 0, color: colors.status.error },
     ];
 
+    // For the chart, we use the sum of all segments so they fill 100% of the circle
     const pieTotal = segments.reduce((sum, seg) => sum + seg.value, 0);
 
     return {
       segments,
-      pieTotal,
+      pieTotal, // Sum of segments (e.g., 12002 if verified+unverified and alive+dead are both totals)
+      displayTotal: data.totalTrees || 0, // Actual total to display in the center (e.g., 6001)
       totalTrees: data.totalTrees || 0,
       totalSpecies: data.totalSpecies || 0,
       isGeneric: false
     };
   }, [data, genericData]);
 
-  useEffect(() => {
-    if (chartData) {
-      totalValue.value = withDelay(
-        300,
-        withTiming(chartData.totalTrees, {
-          duration: 1500,
-          easing: Easing.out(Easing.exp)
-        })
-      );
-
-      if (chartData.pieTotal > 0) {
-        decimals.value = chartData.segments.map(seg => seg.value / chartData.pieTotal);
-      } else {
-        decimals.value = chartData.segments.map(() => 0);
-      }
-    }
-  }, [chartData]);
-
-  if (!font || !smallFont) {
-    return (
-      <View style={styles.loadingContainer}>
-        <Text style={styles.loadingText}>Cargando...</Text>
-      </View>
-    );
-  }
-
   if (!chartData) return null;
 
   const chartRadius = isTablet ? RADIUS * 1.3 : RADIUS;
-  const chartSize = chartRadius * 2;
   const isColumn = layout === 'column';
-  const displayColors = chartData.segments.map(s => s.color);
 
   return (
     <View style={styles.container}>
@@ -336,20 +292,17 @@ const StatsDonutSection: React.FC<StatsDonutSectionProps> = ({
         <View style={isColumn ? styles.contentCol : styles.contentRow}>
           <Animated.View
             entering={ZoomIn.duration(800).easing(Easing.out(Easing.back(1.5)))}
-            style={[styles.chartWrapper, { width: chartSize, height: chartSize }]}
+            style={styles.chartWrapper}
           >
             <DonutChart
+              segments={chartData.segments}
+              calculationTotal={chartData.pieTotal}
+              displayTotal={chartData.displayTotal}
               radius={chartRadius}
-              gap={GAP}
               strokeWidth={isTablet ? STROKE_WIDTH * 1.1 : STROKE_WIDTH}
               outerStrokeWidth={isTablet ? OUTER_STROKE_WIDTH * 1.1 : OUTER_STROKE_WIDTH}
-              font={font}
-              smallFont={smallFont}
-              totalValue={totalValue}
-              n={chartData.segments.length}
-              decimals={decimals}
-              colors={displayColors}
               centerLabel={centerLabel}
+              isTablet={isTablet}
             />
           </Animated.View>
 

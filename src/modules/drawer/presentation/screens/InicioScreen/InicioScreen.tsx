@@ -77,8 +77,8 @@ export default function InicioScreen({ navigation, onToggleDrawer }: InicioScree
   // Accordion state
   const isMapOpen = useSharedValue(false);
 
-  const styles = createStyles(isTablet);
-  const responsiveLightStyles = createLightStyles(isTablet);
+  const styles = React.useMemo(() => createStyles(isTablet), [isTablet]);
+  const responsiveLightStyles = React.useMemo(() => createLightStyles(isTablet), [isTablet]);
 
   const loadData = async () => {
     try {
@@ -128,8 +128,41 @@ export default function InicioScreen({ navigation, onToggleDrawer }: InicioScree
     }
   }, [loading, data]);
 
-  // Derived value needed for icon rotation logic if implemented later, 
-  // or just use isMapOpen value for simpler reactive updates.
+  // Memoize data for StatsDonutSection to prevent unnecessary re-renders
+  const statsData = React.useMemo(() => {
+    if (!data?.meta) return null;
+    return {
+      verifiedTrees: data.meta.verifiedTrees || 0,
+      unverifiedTrees: data.meta.unverifiedTrees || 0,
+      aliveTrees: data.meta.aliveTrees || 0,
+      deadTrees: data.meta.deadTrees || 0,
+      totalTrees: data.meta.totalTrees || 0,
+      totalSpecies: data.meta.totalSpecies || 0,
+    };
+  }, [data?.meta]);
+
+  const topSpeciesData = React.useMemo(() => {
+    if (!data?.meta?.speciesCounts) return undefined;
+
+    return Object.entries(data.meta.speciesCounts)
+      .sort(([, a], [, b]) => b - a)
+      .slice(0, 5)
+      .map(([label, value], index) => {
+        const palette = [
+          colors.primary.green,
+          colors.status.info,
+          colors.primary.medium,
+          colors.status.warning,
+          colors.pointsMap.unverified,
+        ];
+        return {
+          label,
+          value,
+          color: palette[index % palette.length]
+        };
+      });
+  }, [data?.meta?.speciesCounts]);
+
 
   return (
     <ImageBackground source={backgroundImage} style={{ flex: 1 }} resizeMode="cover">
@@ -154,14 +187,7 @@ export default function InicioScreen({ navigation, onToggleDrawer }: InicioScree
           ) : (
             <>
               <StatsDonutSection
-                data={data?.meta ? {
-                  verifiedTrees: data.meta.verifiedTrees || 0,
-                  unverifiedTrees: data.meta.unverifiedTrees || 0,
-                  aliveTrees: data.meta.aliveTrees || 0,
-                  deadTrees: data.meta.deadTrees || 0,
-                  totalTrees: data.meta.totalTrees || 0,
-                  totalSpecies: data.meta.totalSpecies || 0,
-                } : null}
+                data={statsData}
                 isTablet={isTablet}
                 icon="bar-chart"
               />
@@ -173,7 +199,7 @@ export default function InicioScreen({ navigation, onToggleDrawer }: InicioScree
                     <View>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                         <MaterialIcons name="map" size={22} color="#fff" />
-                        <Text style={[lightStyles.sectionTitle]}>Mapa del Inventario</Text>
+                        <Text style={[lightStyles.sectionTitle]}>Mapa del Inventario:</Text>
                       </View>
                       <Text style={lightStyles.sectionSubtitle}>Toca aquí para ver el mapa</Text>
                     </View>
@@ -243,7 +269,7 @@ export default function InicioScreen({ navigation, onToggleDrawer }: InicioScree
                 </AccordionItem>
               </View>
 
-              {data?.meta?.speciesCounts && (
+              {topSpeciesData && (
                 <StatsDonutSection
                   isTablet={isTablet}
                   title="Top 5 Especies:"
@@ -253,23 +279,7 @@ export default function InicioScreen({ navigation, onToggleDrawer }: InicioScree
                   centerLabel="En el Top5"
                   cols={1}
                   showTotalBadge={false}
-                  genericData={Object.entries(data.meta.speciesCounts)
-                    .sort(([, a], [, b]) => b - a)
-                    .slice(0, 5)
-                    .map(([label, value], index) => {
-                      const palette = [
-                        colors.primary.green,
-                        colors.status.info,
-                        colors.primary.medium,
-                        colors.status.warning,
-                        colors.pointsMap.unverified,
-                      ];
-                      return {
-                        label,
-                        value,
-                        color: palette[index % palette.length]
-                      };
-                    })}
+                  genericData={topSpeciesData}
                 />
               )}
             </>

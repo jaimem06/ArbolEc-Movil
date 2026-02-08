@@ -364,7 +364,7 @@ export const lightStyles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
   },
   sectionTitle: {
-    fontSize: 18,
+    fontSize: 16,
     fontWeight: '700',
     color: colors.primary.white,
   },

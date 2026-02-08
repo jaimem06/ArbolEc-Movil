@@ -12,23 +12,14 @@ import { OfflineMapService } from '@utils/offlineMapService';
 import { INITIAL_LAT, INITIAL_LNG } from '@env';
 import { StorageService } from '@utils/storage';
 import { isAdmin } from '@modules/auth/data/authService';
+import { RegisterTreeForm } from '../../types';
 
 import { useScreenDimensions } from '../../../../hooks/useScreenDimensions';
 import { styles } from './StepLocation.styles';
 
 interface StepLocationProps {
-  form: {
-    lat: string;
-    lng: string;
-    altitud: string;
-    acronimo: string;
-    parroquia: string;
-    parroquiaId: string;
-    tipoSitio: string;
-    sitio: string;
-    seccion: string;
-  };
-  setF: (field: string, value: string) => void;
+  form: RegisterTreeForm;
+  setF: (field: string, value: any) => void;
   setPicker: (config: any) => void;
   selectedLocation: any;
   setMapVisible: (visible: boolean) => void;
@@ -48,7 +39,7 @@ export default function StepLocation({
   form, setF, setPicker, setMapVisible, getCurrentLocation
 }: StepLocationProps) {
   const { parishOptions, siteTypeOptions, siteOptions, sectionOptions } = useStep1Selects({
-    parishId: form.parroquiaId ? Number(form.parroquiaId) : undefined,
+    parishId: form.parroquiaId,
     siteName: form.sitio,
     siteType: form.tipoSitio
   });

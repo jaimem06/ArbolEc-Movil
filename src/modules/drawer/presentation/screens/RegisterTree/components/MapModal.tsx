@@ -10,7 +10,7 @@ import GeolocationButton from '@components/GeolocationButton/GeolocationButton';
 interface MapModalProps {
   visible: boolean;
   onClose: () => void;
-  selectedLocation?: [number, number];
+  selectedLocation?: [number, number] | null;
   onConfirm: (location: [number, number]) => void;
   form?: any;
 }
@@ -27,7 +27,6 @@ export default function MapModal({
     parseFloat(INITIAL_LAT || '-3.99313')
   ];
 
-  // Actualizar currentCenter cuando selectedLocation cambia desde afuera
   useEffect(() => {
     if (selectedLocation) {
       setCurrentCenter(selectedLocation);
