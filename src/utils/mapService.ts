@@ -1,4 +1,5 @@
 import { BASE_URL } from '@env';
+import { API_CONFIG } from '../config/apiConfig';
 import { db } from '../modules/database/config';
 import { vw_location, tb_arbol, tb_especie, tb_sitio, tb_caracteristica, tb_inconveniente, tb_tipo_categoria, tb_familia, tb_pseudonimo } from '../db/schema';
 import { eq, and } from 'drizzle-orm';
@@ -134,7 +135,7 @@ export async function fetchTrees(): Promise<TreeLocation[]> {
 
   if (netState.isConnected) {
     try {
-      const response = await fetch(`${BASE_URL}/feature/locations`);
+      const response = await fetch(API_CONFIG.TREE.LOCATIONS);
 
       if (!response.ok) {
         throw new Error(`Error al obtener ubicaciones: ${response.statusText}`);
@@ -175,7 +176,7 @@ export async function fetchDashboardData(): Promise<DashboardData> {
 
   if (netState.isConnected) {
     try {
-      const response = await fetch(`${BASE_URL}/feature/locations`);
+      const response = await fetch(API_CONFIG.TREE.LOCATIONS);
 
       if (response.ok) {
         const data = await response.json();
@@ -344,7 +345,7 @@ export async function fetchTreeDetailById(id: string): Promise<TransformedTreeDe
 
   if (netState.isConnected) {
     try {
-      const response = await fetch(`${BASE_URL}/feature/${id}`);
+      const response = await fetch(API_CONFIG.TREE.FEATURE_GET(id));
       if (response.ok) {
         const rawData: RawTreeDetailResponse = await response.json();
         const properties = rawData.properties;

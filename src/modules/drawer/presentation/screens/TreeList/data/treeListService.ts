@@ -1,4 +1,4 @@
-import { BASE_URL } from '@env';
+import { API_CONFIG } from '../../../../../../config/apiConfig';
 import { db } from '../../../../../database/config';
 import { tb_arbol, tb_especie, tb_familia, tb_sitio, tb_caracteristica, tb_parroquia } from '../../../../../../db/schema';
 import { eq, like, and, sql, inArray, desc } from 'drizzle-orm';
@@ -186,13 +186,13 @@ const fetchLocalTreeData = async (
 const formatDateLog = (dateValue: any): string => {
   try {
     if (!dateValue) return '';
-    
+
     // Already a Date object from Drizzle
     if (dateValue instanceof Date) {
       if (isNaN(dateValue.getTime())) return '';
       return dateValue.toISOString();
     }
-    
+
     // Object with getTime (Drizzle sometimes wraps dates)
     if (typeof dateValue === 'object' && dateValue !== null) {
       // Try to extract timestamp
@@ -202,31 +202,31 @@ const formatDateLog = (dateValue: any): string => {
         if (!isNaN(date.getTime())) return date.toISOString();
       }
     }
-    
+
     // String - try to parse
     if (typeof dateValue === 'string') {
       const parsed = new Date(dateValue);
       if (!isNaN(parsed.getTime())) return parsed.toISOString();
       return '';
     }
-    
+
     // Number - could be seconds or milliseconds
     if (typeof dateValue === 'number') {
       // Timestamps in seconds are typically 10 digits (before year 2286)
       // Timestamps in milliseconds are typically 13 digits
       let timestamp = dateValue;
-      
+
       // If it's 10 digits or less, assume seconds and convert to ms
       if (dateValue > 0 && dateValue < 10000000000) {
         timestamp = dateValue * 1000;
       }
-      
+
       const date = new Date(timestamp);
       if (!isNaN(date.getTime()) && date.getFullYear() > 1970 && date.getFullYear() < 2100) {
         return date.toISOString();
       }
     }
-    
+
     return '';
   } catch {
     return '';
@@ -264,7 +264,7 @@ export const fetchTreeData = async (
       params.append('section', filters.section);
     }
 
-    const url = `${BASE_URL}/public-reports/data?${params.toString()}`;
+    const url = `${API_CONFIG.REPORTS.DATA}?${params.toString()}`;
 
     const response = await fetch(url, {
       method: 'GET',

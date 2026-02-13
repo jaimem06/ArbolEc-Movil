@@ -1,4 +1,4 @@
-import { BASE_URL } from '@env';
+import { API_CONFIG } from '../../../../../../config/apiConfig';
 
 // --- API responses (campos reales de la API)
 interface FamilyResponse { id_f: number; nombre: string; habilitado?: any; }
@@ -104,7 +104,7 @@ const isEnabled = (raw: PseudonymApiItem['habilitado']): boolean => {
 
 export const fetchFamilies = async (): Promise<Family[]> => {
   try {
-    const data = await validateResponse(await fetch(`${BASE_URL}/family`), 'familias');
+    const data = await validateResponse(await fetch(API_CONFIG.TAXONOMY.FAMILY), 'familias');
     if (!data.res || !Array.isArray(data.res)) throw new Error('Formato de respuesta inválido para familias');
     return data.res.map((f: FamilyResponse) => ({ id: f.id_f, name: f.nombre }));
   } catch (e) { return handleFetchError('familias')(e); }
@@ -112,7 +112,7 @@ export const fetchFamilies = async (): Promise<Family[]> => {
 
 export const fetchSpecies = async (): Promise<Specie[]> => {
   try {
-    const data = await validateResponse(await fetch(`${BASE_URL}/specie`), 'especies');
+    const data = await validateResponse(await fetch(API_CONFIG.TAXONOMY.SPECIE), 'especies');
     if (!data.res || !Array.isArray(data.res)) throw new Error('Formato de respuesta inválido para especies');
     return data.res.map((s: SpecieResponse) => ({
       id: s.id_e,
@@ -124,7 +124,7 @@ export const fetchSpecies = async (): Promise<Specie[]> => {
 
 export const fetchParishes = async (): Promise<Parish[]> => {
   try {
-    const data = await validateResponse(await fetch(`${BASE_URL}/parish`), 'parroquias');
+    const data = await validateResponse(await fetch(API_CONFIG.GEO.PARISH), 'parroquias');
     if (!data.res || !Array.isArray(data.res)) throw new Error('Formato de respuesta inválido para parroquias');
     return data.res.map((p: ParishResponse) => ({ id: p.id_pa, name: p.nombre }));
   } catch (e) { return handleFetchError('parroquias')(e); }
@@ -132,7 +132,7 @@ export const fetchParishes = async (): Promise<Parish[]> => {
 
 export const fetchCommonNames = async (): Promise<CommonName[]> => {
   try {
-    const response = await fetch(`${BASE_URL}/pseudonym`, {
+    const response = await fetch(API_CONFIG.TAXONOMY.PSEUDONYM, {
       method: 'GET',
       headers: { 'Content-Type': 'application/json' },
     });
@@ -169,7 +169,7 @@ export const fetchCommonNames = async (): Promise<CommonName[]> => {
 
 export const fetchSites = async (): Promise<Site[]> => {
   try {
-    const data = await validateResponse(await fetch(`${BASE_URL}/site`), 'sitios');
+    const data = await validateResponse(await fetch(API_CONFIG.GEO.SITE), 'sitios');
     if (!data.res || !Array.isArray(data.res)) throw new Error('Formato de respuesta inválido para sitios');
     return data.res.map((s: SiteResponse) => ({
       id: s.id_s,
@@ -184,7 +184,7 @@ export const fetchSites = async (): Promise<Site[]> => {
 
 export const fetchMetaFeatures = async (): Promise<MetaFeature[]> => {
   try {
-    const data = await validateResponse(await fetch(`${BASE_URL}/meta-feature`), 'meta-features');
+    const data = await validateResponse(await fetch(API_CONFIG.METADATA.FEATURES), 'meta-features');
     if (!data.res || !Array.isArray(data.res)) throw new Error('Formato de respuesta inválido para meta-features');
 
     return data.res
@@ -202,7 +202,7 @@ export const fetchMetaFeatures = async (): Promise<MetaFeature[]> => {
 
 export const fetchCategories = async (): Promise<Category[]> => {
   try {
-    const data = await validateResponse(await fetch(`${BASE_URL}/category`), 'categorías');
+    const data = await validateResponse(await fetch(API_CONFIG.METADATA.CATEGORIES), 'categorías');
     if (!data.res || !Array.isArray(data.res)) throw new Error('Formato de respuesta inválido para categorías');
     return data.res
       .filter((c: CategoryResponse) => isEnabled(c.habilitado))
@@ -216,7 +216,7 @@ export const fetchCategories = async (): Promise<Category[]> => {
 export const fetchCategoryTypes = async (categoryId: number): Promise<CategoryType[]> => {
   try {
     const data = await validateResponse(
-      await fetch(`${BASE_URL}/category-type/category/${categoryId}`),
+      await fetch(API_CONFIG.METADATA.CATEGORY_TYPES_BY_CAT(categoryId)),
       `tipos de categoría ${categoryId}`
     );
     if (!data.res || !Array.isArray(data.res)) throw new Error('Formato de respuesta inválido para tipos de categoría');
@@ -375,7 +375,7 @@ interface CreateResponse {
  */
 export const createFamily = async (name: string, token: string): Promise<CreateResponse> => {
   try {
-    const response = await fetch(`${BASE_URL}/family/register-family`, {
+    const response = await fetch(API_CONFIG.TAXONOMY.FAMILY_REGISTER, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -425,7 +425,7 @@ export const createFamily = async (name: string, token: string): Promise<CreateR
  */
 export const createSpecie = async (scientificName: string, familyId: number, token: string): Promise<CreateResponse> => {
   try {
-    const response = await fetch(`${BASE_URL}/specie/register-specie`, {
+    const response = await fetch(API_CONFIG.TAXONOMY.SPECIE_REGISTER, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -478,7 +478,7 @@ export const createSpecie = async (scientificName: string, familyId: number, tok
  */
 export const createCommonName = async (commonName: string, specieId: number, token: string): Promise<CreateResponse> => {
   try {
-    const response = await fetch(`${BASE_URL}/taxonomy/pseudonym/register-pseudonym`, {
+    const response = await fetch(API_CONFIG.TAXONOMY.PSEUDONYM_REGISTER, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -536,8 +536,8 @@ export const createCommonName = async (commonName: string, specieId: number, tok
  */
 export const createParish = async (name: string, token: string): Promise<CreateResponse> => {
   try {
-    console.log(`[API Request] Method: POST URL: ${BASE_URL}/parish`);
-    const response = await fetch(`${BASE_URL}/parish`, {
+    console.log(`[API Request] Method: POST URL: ${API_CONFIG.GEO.PARISH}`);
+    const response = await fetch(API_CONFIG.GEO.PARISH, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -618,7 +618,7 @@ export const createSite = async (
   token: string
 ): Promise<CreateResponse> => {
   try {
-    const response = await fetch(`${BASE_URL}/geo/site/register-site`, {
+    const response = await fetch(API_CONFIG.GEO.SITE_REGISTER_GEO, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -674,7 +674,7 @@ export const createSite = async (
  */
 export const updateSiteSection = async (siteId: number, section: string, token: string): Promise<CreateResponse> => {
   try {
-    const response = await fetch(`${BASE_URL}/site/${siteId}`, {
+    const response = await fetch(API_CONFIG.GEO.SITE_UPDATE(siteId), {
       method: 'PATCH',
       headers: {
         'Content-Type': 'application/json',

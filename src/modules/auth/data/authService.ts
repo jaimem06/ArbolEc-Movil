@@ -1,4 +1,4 @@
-import { BASE_URL } from '@env';
+import { API_CONFIG } from '../../../config/apiConfig';
 import { UserData } from '@utils/storage';
 
 interface LoginResponse {
@@ -42,7 +42,7 @@ const decodeJWT = (token: string): any => {
 const validateTokenOffline = (token: string): VerifyResponse => {
   try {
     const decoded = decodeJWT(token);
-    
+
     if (!decoded) {
       return {
         auth: false,
@@ -89,7 +89,7 @@ const validateTokenOffline = (token: string): VerifyResponse => {
 
 export const login = async ({ email, password }: { email: string; password: string }): Promise<LoginResponse> => {
   try {
-    const response = await fetch(`${BASE_URL}/auth/login`, {
+    const response = await fetch(API_CONFIG.AUTH.LOGIN, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -123,7 +123,7 @@ export const login = async ({ email, password }: { email: string; password: stri
 
 export const verifyToken = async (token: string): Promise<VerifyResponse> => {
   try {
-    const response = await fetch(`${BASE_URL}/auth/is-verify`, {
+    const response = await fetch(API_CONFIG.AUTH.VERIFY, {
       method: 'GET',
       headers: {
         'Content-Type': 'application/json',
@@ -152,7 +152,7 @@ export const getUserData = async (token: string): Promise<UserResponse> => {
   try {
     // Decodificar el token para obtener el ID del usuario
     const decoded = decodeJWT(token);
-    
+
     if (!decoded || !decoded.user || !decoded.user.id) {
       return {
         auth: false,
@@ -164,7 +164,7 @@ export const getUserData = async (token: string): Promise<UserResponse> => {
     const userId = decoded.user.id;
 
     // Obtener datos del usuario usando el ID extraído del token
-    const response = await fetch(`${BASE_URL}/app-user/${userId}`, {
+    const response = await fetch(API_CONFIG.AUTH.USER(userId), {
       method: 'GET',
       headers: {
         'Content-Type': 'application/json',

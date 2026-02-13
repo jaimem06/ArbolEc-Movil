@@ -1,4 +1,4 @@
-import { BASE_URL } from '@env';
+import { API_CONFIG } from '../../../../../../config/apiConfig';
 import SecureStorage from '@modules/auth/data/secureStorage';
 import { RegisterTreeForm } from '../types';
 
@@ -86,7 +86,7 @@ const apiFetch = async <T>(
   options: RequestInit = {},
   headers: ApiHeaders
 ): Promise<T> => {
-  const fullUrl = `${BASE_URL}${endpoint}`;
+  const fullUrl = endpoint.startsWith('http') ? endpoint : `${API_CONFIG.BASE_URL}${endpoint}`;
   console.log(`[API Request] Method: ${options.method || 'GET'} URL: ${fullUrl}`);
 
   const response = await fetch(fullUrl, {
@@ -112,7 +112,7 @@ export const fetchMetaFeatures = async (
 ): Promise<{ res: MetaFeature[] }> => {
   try {
     return await apiFetch<{ res: MetaFeature[] }>(
-      '/meta-feature',
+      API_CONFIG.METADATA.FEATURES,
       { method: 'GET' },
       headers
     );
@@ -127,7 +127,7 @@ export const fetchCategoryTypes = async (
 ): Promise<{ res: CategoryType[] }> => {
   try {
     return await apiFetch<{ res: CategoryType[] }>(
-      '/category-type',
+      API_CONFIG.METADATA.CATEGORY_TYPES,
       { method: 'GET' },
       headers
     );
@@ -144,7 +144,7 @@ export const registerFamily = async (
   headers: ApiHeaders
 ): Promise<FamilyApiResponse> => {
   const body = { nombre: familyName };
-  const fullUrl = `${BASE_URL}/family/register-family`;
+  const fullUrl = API_CONFIG.TAXONOMY.FAMILY_REGISTER;
   console.log(`[API Request] Method: POST URL: ${fullUrl}`);
 
   const response = await fetch(fullUrl, {
@@ -160,7 +160,7 @@ export const registerFamily = async (
     let id = data?.action?.id || data?.res?.id_f || data?.id_f || data?.id;
 
     if (!id && (data?.action === 'created' || data?.message?.includes('creado'))) {
-      const familiesResponse = await fetch(`${BASE_URL}/family`, { headers });
+      const familiesResponse = await fetch(API_CONFIG.TAXONOMY.FAMILY, { headers });
       if (familiesResponse.ok) {
         const familiesData = await familiesResponse.json();
         const families = familiesData.res || familiesData;
@@ -180,7 +180,7 @@ export const registerFamily = async (
     try {
       const errorData = JSON.parse(responseText);
       if (errorData.message?.includes('ya registrada') || errorData.action === 'notCreated') {
-        const familiesResponse = await fetch(`${BASE_URL}/family`, { headers });
+        const familiesResponse = await fetch(API_CONFIG.TAXONOMY.FAMILY, { headers });
         if (familiesResponse.ok) {
           const familiesData = await familiesResponse.json();
           const families = familiesData.res || familiesData;
@@ -215,7 +215,7 @@ export const registerSpecie = async (
     habilitado: true,
   };
 
-  const fullUrl = `${BASE_URL}/specie/register-specie`;
+  const fullUrl = API_CONFIG.TAXONOMY.SPECIE_REGISTER;
   console.log(`[API Request] Method: POST URL: ${fullUrl}`);
 
   const response = await fetch(fullUrl, {
@@ -231,7 +231,7 @@ export const registerSpecie = async (
     let id = data?.action?.id || data?.res?.id_e || data?.id_e || data?.id;
 
     if (!id && (data?.action === 'created' || data?.message?.includes('creado'))) {
-      const speciesResponse = await fetch(`${BASE_URL}/specie/filter-family/${familyId}`, { headers });
+      const speciesResponse = await fetch(API_CONFIG.TAXONOMY.SPECIE_BY_FAMILY(familyId), { headers });
       if (speciesResponse.ok) {
         const speciesData = await speciesResponse.json();
         const species = speciesData.res || speciesData;
@@ -251,7 +251,7 @@ export const registerSpecie = async (
     try {
       const errorData = JSON.parse(responseText);
       if (errorData.message?.includes('ya registrada') || errorData.action === 'notCreated') {
-        const speciesResponse = await fetch(`${BASE_URL}/specie/filter-family/${familyId}`, { headers });
+        const speciesResponse = await fetch(API_CONFIG.TAXONOMY.SPECIE_BY_FAMILY(familyId), { headers });
         if (speciesResponse.ok) {
           const speciesData = await speciesResponse.json();
           const species = speciesData.res || speciesData;
@@ -290,7 +290,7 @@ export const registerSite = (
   };
 
   return apiFetch<SiteApiResponse>(
-    '/site/register-site',
+    API_CONFIG.GEO.SITE_REGISTER,
     {
       method: 'POST',
       body: JSON.stringify(body),
@@ -317,7 +317,7 @@ export const registerTree = (
   };
 
   return apiFetch<TreeApiResponse>(
-    '/tree/register-tree',
+    API_CONFIG.TREE.REGISTER,
     {
       method: 'POST',
       body: JSON.stringify(body),
@@ -333,7 +333,7 @@ export const registerPseudonyms = (
   const body = { data: pseudonyms };
 
   return apiFetch(
-    '/pseudonym/register-pseudonym-batch',
+    API_CONFIG.TAXONOMY.PSEUDONYM_REGISTER_BATCH,
     {
       method: 'POST',
       body: JSON.stringify(body),
@@ -373,7 +373,7 @@ export const registerFeatures = async (
     if (!formValue || formValue.trim() === '') continue;
 
     const body = { id: mf.id_mc, value: formValue };
-    const url = `/feature/create-feature/${treeId}`;
+    const url = API_CONFIG.TREE.FEATURE_CREATE(treeId);
     try {
       const response = await apiFetch(
         url,
@@ -508,7 +508,7 @@ export const registerInconveniences = async (
   }
 
   return apiFetch<InconvenienceApiResponse>(
-    `/inconvenience/update-inconvenience/${treeId}`,
+    API_CONFIG.TREE.INCONVENIENCE_UPDATE(treeId),
     {
       method: 'POST',
       body: JSON.stringify(body),

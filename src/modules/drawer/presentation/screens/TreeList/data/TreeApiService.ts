@@ -1,9 +1,9 @@
-import { BASE_URL } from '@env';
+import { API_CONFIG } from '../../../../../../config/apiConfig';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { hasInternetConnection } from '../../../../../../utils/networkService';
 import { RegisterTreeForm } from '../../RegisterTree/types';
 
-const API_PREFIX = '/api/v2';
+
 
 export interface TreeApiResponse {
   success: boolean;
@@ -117,11 +117,11 @@ const buildHeaders = async (): Promise<HeadersInit> => {
     'Content-Type': 'application/json',
     'Accept': 'application/json',
   };
-  
+
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
   }
-  
+
   return headers;
 };
 
@@ -262,7 +262,7 @@ interface FeatureApiResponse {
 // Transform /feature/{id} response to TreeServerData format
 const transformFeatureResponseToServerData = (response: FeatureApiResponse): TreeServerData => {
   const props = response.properties;
-  
+
   const getAttrValue = (...keys: string[]): string => {
     for (const key of keys) {
       const attr = props.attributes?.find(a => a.metaFeature?.key === key);
@@ -270,14 +270,14 @@ const transformFeatureResponseToServerData = (response: FeatureApiResponse): Tre
     }
     return '';
   };
-  
+
   const getInconvenienceValue = (categoryName: string, typeKey: string): string => {
     const inc = props.inconveniences?.find(
       i => i.name === categoryName && i.type?.key === typeKey
     );
     return inc?.type?.value || '';
   };
-  
+
   const getInconveniencesByCategory = (categoryName: string): string => {
     const incs = props.inconveniences?.filter(i => i.name === categoryName) || [];
     return incs.map(i => i.type?.description || i.type?.key).filter(Boolean).join(', ');
@@ -362,7 +362,7 @@ export const transformServerToForm = (data: TreeServerData): RegisterTreeForm =>
     familia: data.especie?.familia?.nombre || '',
     especie: data.especie?.nombre_cientifico || '',
     nombreComun: data.especie?.nombre_comun || '',
-    
+
     familiaId: data.especie?.familia?.id,
     especieId: data.especie?.id,
     nombreComunId: undefined,
@@ -373,7 +373,7 @@ export const transformServerToForm = (data: TreeServerData): RegisterTreeForm =>
     sitio: data.sitio?.nombre || '',
     seccion: data.sitio?.seccion || '',
     acronimo: data.codigo?.split('.')[0] || data.codigo?.split('-')[0] || '',
-    
+
     estadoActual: data.estado || 'Vivo',
     estadoRegistro: data.verificado ? 'Verificado' : 'No verificado',
     colector: data.colector || '',
@@ -390,7 +390,7 @@ export const transformServerToForm = (data: TreeServerData): RegisterTreeForm =>
     alturaComercial: data.caracteristicas?.alturaComercial ? String(data.caracteristicas.alturaComercial) : '',
     copaNS: data.caracteristicas?.copaNS ? String(data.caracteristicas.copaNS) : '',
     copaEO: data.caracteristicas?.copaEW ? String(data.caracteristicas.copaEW) : '',
-    
+
     follaje: data.caracteristicas?.follaje || '',
     madurez: data.caracteristicas?.madurez || '',
     floracion: data.caracteristicas?.floracion || '',
@@ -431,7 +431,7 @@ export const transformServerToForm = (data: TreeServerData): RegisterTreeForm =>
 export const registerTree = async (form: RegisterTreeForm): Promise<TreeApiResponse> => {
   try {
     const isOnline = await hasInternetConnection();
-    
+
     if (!isOnline) {
       return {
         success: false,
@@ -443,7 +443,7 @@ export const registerTree = async (form: RegisterTreeForm): Promise<TreeApiRespo
     const headers = await buildHeaders();
     const body = transformFormToApi(form);
 
-    const response = await fetch(`${BASE_URL}${API_PREFIX}/trees/tree/register-tree`, {
+    const response = await fetch(API_CONFIG.TREE.REGISTER, {
       method: 'POST',
       headers,
       body: JSON.stringify(body),
@@ -484,7 +484,7 @@ const updateTreeTable = async (
   headers: HeadersInit
 ): Promise<TreeApiResponse> => {
   try {
-    const response = await fetch(`${BASE_URL}/tree/update-tree/${treeId}`, {
+    const response = await fetch(API_CONFIG.TREE.UPDATE(treeId), {
       method: 'PUT',
       headers,
       body: JSON.stringify(data),
@@ -516,7 +516,7 @@ const updateSiteTable = async (
   headers: HeadersInit
 ): Promise<TreeApiResponse> => {
   try {
-    const response = await fetch(`${BASE_URL}/site/register-site`, {
+    const response = await fetch(API_CONFIG.GEO.SITE_REGISTER, {
       method: 'POST',
       headers,
       body: JSON.stringify(data),
@@ -545,7 +545,7 @@ const updateFeatures = async (
   headers: HeadersInit
 ): Promise<TreeApiResponse> => {
   try {
-    const response = await fetch(`${BASE_URL}/feature/update-feature/${treeId}`, {
+    const response = await fetch(API_CONFIG.TREE.FEATURE_UPDATE(treeId), {
       method: 'POST',
       headers,
       body: JSON.stringify(data),
@@ -574,7 +574,7 @@ const updateInconveniences = async (
   headers: HeadersInit
 ): Promise<TreeApiResponse> => {
   try {
-    const response = await fetch(`${BASE_URL}/inconvenience/update-inconvenience/${treeId}`, {
+    const response = await fetch(API_CONFIG.TREE.INCONVENIENCE_UPDATE(treeId), {
       method: 'POST',
       headers,
       body: JSON.stringify(data),
@@ -624,7 +624,7 @@ const transformFormToSite = (form: RegisterTreeForm): Record<string, any> => {
  */
 const transformFormToFeatures = (form: RegisterTreeForm): Record<string, any> => {
   const features: Record<string, any> = {};
-  
+
   // Map form fields to metaFeature keys (using actual backend keys)
   if (form.lat) features['latY'] = { value: form.lat };
   if (form.lng) features['longX'] = { value: form.lng };
@@ -665,10 +665,10 @@ const transformFormToInconveniences = (form: RegisterTreeForm): Record<string, a
 
   // Enfermedades (Category 2) - these are chip/multi-select type
   if (form.enfermedades) inconveniences['enfermedades'] = { value: form.enfermedades, category: 2 };
-  
+
   // Plagas (Category 4)
   if (form.plagas) inconveniences['plagas'] = { value: form.plagas, category: 4 };
-  
+
   // Problemas físicos (Category 6)
   if (form.problemasFisicos) inconveniences['problemasFisicos'] = { value: form.problemasFisicos, category: 6 };
 
@@ -696,7 +696,7 @@ export const updateTree = async (
 ): Promise<TreeApiResponse> => {
   try {
     const isOnline = await hasInternetConnection();
-    
+
     if (!isOnline) {
       return {
         success: false,
@@ -787,7 +787,7 @@ export const updateTree = async (
 export const getTreeById = async (treeId: string): Promise<TreeApiResponse> => {
   try {
     const isOnline = await hasInternetConnection();
-    
+
     if (!isOnline) {
       return {
         success: false,
@@ -799,7 +799,7 @@ export const getTreeById = async (treeId: string): Promise<TreeApiResponse> => {
     const headers = await buildHeaders();
 
     // Use /feature/{id} endpoint (same as web app)
-    const response = await fetch(`${BASE_URL}/feature/${treeId}`, {
+    const response = await fetch(API_CONFIG.TREE.FEATURE_GET(treeId), {
       method: 'GET',
       headers,
     });
@@ -814,7 +814,7 @@ export const getTreeById = async (treeId: string): Promise<TreeApiResponse> => {
     }
 
     const data = await response.json();
-    
+
     const responseData = data.properties ? data : { properties: data };
     const serverData = transformFeatureResponseToServerData(responseData);
 
@@ -842,13 +842,13 @@ export const checkForConflicts = async (
 ): Promise<ConflictData | null> => {
   try {
     const response = await getTreeById(treeId);
-    
+
     if (!response.success || !response.data) {
       return null;
     }
 
     const serverData = response.data as TreeServerData;
-    
+
     // No conflict if versions match
     if (serverData.version === originalVersion) {
       return null;
@@ -874,7 +874,7 @@ export const checkForConflicts = async (
     for (const field of fieldsToCompare) {
       const localValue = localForm[field.key];
       const serverValue = serverForm[field.key];
-      
+
       if (localValue !== serverValue) {
         differences.push({
           field: field.key,
@@ -912,9 +912,9 @@ export const validateTreeCode = async (treeId: string): Promise<{ valid: boolean
     if (!isOnline) {
       return { valid: true, enabled: true, verified: false };
     }
-    
-    const url = `${BASE_URL}/tree/is-valid/${treeId}`;
-    
+
+    const url = API_CONFIG.TREE.IS_VALID(treeId);
+
     const response = await fetch(url, {
       method: 'GET',
       headers: {
@@ -925,13 +925,13 @@ export const validateTreeCode = async (treeId: string): Promise<{ valid: boolean
     if (response.status === 404) {
       return { valid: true, enabled: true, verified: false };
     }
-    
+
     if (!response.ok) {
       return { valid: false, enabled: false, verified: false };
     }
 
     const data = await response.json();
-    
+
     return {
       valid: data.valid === true,
       enabled: data.enable === true,
