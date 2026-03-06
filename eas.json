@@ -7,15 +7,27 @@
     "development": {
       "developmentClient": true,
       "distribution": "internal",
-      "channel": "development"
+      "channel": "development",
+      "env": {
+        "BASE_URL": "http://192.168.0.1:3000/app2",
+        "BASE_URL_WEB": "http://192.168.0.1:3000"
+      }
     },
     "preview": {
       "distribution": "internal",
-      "channel": "preview"
+      "channel": "preview",
+      "env": {
+        "BASE_URL": "https://arbolec.unl.edu.ec/app2",
+        "BASE_URL_WEB": "https://arbolec.unl.edu.ec"
+      }
     },
     "production": {
       "autoIncrement": true,
-      "channel": "production"
+      "channel": "production",
+      "env": {
+        "BASE_URL": "https://arbolec.unl.edu.ec/app2",
+        "BASE_URL_WEB": "https://arbolec.unl.edu.ec"
+      }
     }
   },
   "submit": {

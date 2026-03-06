@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, ImageBackground, useWindowDimensions, ActivityIndicator, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, TouchableOpacity, ImageBackground, useWindowDimensions, ActivityIndicator } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { SuccessAlert, ErrorAlert, WarningAlert, ConfirmationAlert, showAlert } from '@components/Alerts';
 import HeaderBar from './components/HeaderBar';
 import Stepper from './components/Stepper';
@@ -238,48 +239,42 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
       <HeaderBar onMenu={onToggleDrawer} onBack={() => navigation.goBack()} title="Registro de Árbol" />
       <Stepper step={step} total={total} />
 
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 70} // Adjust based on header height
+      <KeyboardAwareScrollView
+        style={{
+          flex: 1,
+          width: '100%',
+          maxWidth: isTablet ? '90%' : 800,
+          alignSelf: 'center',
+          marginTop: isTablet ? spacing.lg : 0,
+        }}
+        contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingVertical: spacing.lg, paddingBottom: spacing.lg }}
+        keyboardShouldPersistTaps="handled"
+        bottomOffset={40}
       >
-        <ScrollView
-          style={{
-            flex: 1,
-            width: '100%',
-            maxWidth: isTablet ? '90%' : 800,
-            alignSelf: 'center',
-            marginTop: isTablet ? spacing.lg : 0,
-            // marginBottom removed since footer is no longer absolute
-          }}
-          contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingVertical: spacing.lg, paddingBottom: spacing.lg }}
-          keyboardShouldPersistTaps="handled"
-        >
-          {step === 0 && (
-            <StepLocation
-              form={form}
-              setF={(k: string, v: any) => { setF(k, v); if (k === 'lat' || k === 'lng') { const lat = parseFloat(k === 'lat' ? v : form.lat); const lng = parseFloat(k === 'lng' ? v : form.lng); if (!isNaN(lat) && !isNaN(lng)) setSelectedLocation([lng, lat]); } }}
-              setPicker={setPicker}
-              selectedLocation={selectedLocation}
-              setMapVisible={setMapVisible}
-              getCurrentLocation={getCurrentLocation}
-            />
-          )}
-          {step === 1 && <StepGeneral form={form} setPicker={setPicker} setF={setF} onTakePhoto={handleTakePhoto} onPickImage={handlePickImage} onDeletePhoto={handleDeletePhoto} />}
-          {step === 2 && (
-            <StepAdvanceMeasurement form={form} setF={setF} setPicker={setPicker} />
-          )}
-          {step === 3 && (
-            <StepPhytosanitary form={form} setF={setF} setPicker={setPicker} />
-          )}
-          {step === 4 && (
-            <StepRisks form={form} setF={setF} setPicker={setPicker} />
-          )}
-          {step === 5 && (
-            <StepReview form={form} />
-          )}
-        </ScrollView>
-      </KeyboardAvoidingView>
+        {step === 0 && (
+          <StepLocation
+            form={form}
+            setF={(k: string, v: any) => { setF(k, v); if (k === 'lat' || k === 'lng') { const lat = parseFloat(k === 'lat' ? v : form.lat); const lng = parseFloat(k === 'lng' ? v : form.lng); if (!isNaN(lat) && !isNaN(lng)) setSelectedLocation([lng, lat]); } }}
+            setPicker={setPicker}
+            selectedLocation={selectedLocation}
+            setMapVisible={setMapVisible}
+            getCurrentLocation={getCurrentLocation}
+          />
+        )}
+        {step === 1 && <StepGeneral form={form} setPicker={setPicker} setF={setF} onTakePhoto={handleTakePhoto} onPickImage={handlePickImage} onDeletePhoto={handleDeletePhoto} />}
+        {step === 2 && (
+          <StepAdvanceMeasurement form={form} setF={setF} setPicker={setPicker} />
+        )}
+        {step === 3 && (
+          <StepPhytosanitary form={form} setF={setF} setPicker={setPicker} />
+        )}
+        {step === 4 && (
+          <StepRisks form={form} setF={setF} setPicker={setPicker} />
+        )}
+        {step === 5 && (
+          <StepReview form={form} />
+        )}
+      </KeyboardAwareScrollView>
 
       {/* Footer con acciones */}
       <FooterActions

@@ -5,6 +5,7 @@ import { View, ActivityIndicator } from 'react-native';
 import { useDrizzleStudio } from 'expo-drizzle-studio-plugin';
 import { expoDb, runRuntimeMigrations } from './src/db';
 import { AlertProvider } from './src/components/Alerts/AlertProvider';
+import { KeyboardProvider } from 'react-native-keyboard-controller';
 
 export default function App() {
   useDrizzleStudio(expoDb);
@@ -28,8 +29,10 @@ export default function App() {
   }
 
   return (
-    <AlertProvider>
-      <AppNavigator />
-    </AlertProvider>
+    <KeyboardProvider>
+      <AlertProvider>
+        <AppNavigator />
+      </AlertProvider>
+    </KeyboardProvider>
   );
 }

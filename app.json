@@ -39,7 +39,12 @@
     "extra": {
       "eas": {
         "projectId": "2cc3b0d1-58ee-4fd5-bf91-06e24b82b35d"
-      }
+      },
+      "INITIAL_LNG": "-79.19965025504222",
+      "INITIAL_LAT": "-3.9937270031046435",
+      "DATABASE_URL": "./src/db/arbolec.db",
+      "DATABASE_NAME": "arbolec.db",
+      "QR_URL_PREFIXES": "tree,loja,cuenca"
     },
     "slug": "app",
     "runtimeVersion": {

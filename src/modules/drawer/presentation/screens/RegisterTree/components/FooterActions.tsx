@@ -36,10 +36,6 @@ export default function FooterActions({
   return (
     <View style={{
       width: '100%',
-      // position: 'absolute', // Removed to prevent floating issues
-      // left: 0,
-      // right: 0,
-      // bottom: 0,
       backgroundColor: colors.primary.white + 'CC',
       paddingHorizontal: spacing.md,
       paddingTop: spacing.md,
