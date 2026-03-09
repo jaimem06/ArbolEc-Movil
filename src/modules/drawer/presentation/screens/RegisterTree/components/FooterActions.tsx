@@ -1,5 +1,6 @@
 import React from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, spacing, globalComponentStyles } from '@styles/theme';
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
 
@@ -22,9 +23,8 @@ export default function FooterActions({
 }: FooterActionsProps) {
   const isLastStep = step >= totalSteps - 1;
   const { isTablet } = useScreenDimensions();
+  const insets = useSafeAreaInsets();
 
-  // On tablet, scale() makes spacing.md and spacing.lg HUGE. 
-  // We override padding to be more reasonable.
   const buttonStyleOverride = isTablet ? {
     paddingVertical: 12,
     paddingHorizontal: 20,
@@ -39,7 +39,7 @@ export default function FooterActions({
       backgroundColor: colors.primary.white + 'CC',
       paddingHorizontal: spacing.md,
       paddingTop: spacing.md,
-      paddingBottom: spacing.lg,
+      paddingBottom: Math.max(spacing.lg, insets.bottom),
       borderTopWidth: 1,
       borderTopColor: colors.primary.green + '40'
     }}>

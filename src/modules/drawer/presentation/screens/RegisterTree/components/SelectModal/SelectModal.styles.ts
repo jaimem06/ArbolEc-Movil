@@ -12,10 +12,17 @@ export const getIconSizes = (isTablet: boolean) => ({
 });
 
 export const createSelectModalStyles = (isTablet: boolean) => StyleSheet.create({
+  overlayContainer: {
+    flex: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.80)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+
   modalContainer: {
     width: isTablet ? '80%' : '90%',
     maxWidth: isTablet ? '75%' : undefined,
-    maxHeight: isTablet ? '65%' : '85%',
+    maxHeight: isTablet ? '85%' : screenHeight * 0.85,
     padding: 0,
     backgroundColor: colors.primary.dark,
     borderRadius: borderRadius.xl,
@@ -127,6 +134,21 @@ export const createSelectModalStyles = (isTablet: boolean) => StyleSheet.create(
     color: colors.primary.dark,
     fontWeight: '600',
     marginRight: spacing.xs,
+  },
+  unselectedItemChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+    borderRadius: borderRadius.full,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.2)',
+  },
+  unselectedItemText: {
+    fontSize: isTablet ? 16 : 12,
+    color: 'rgba(255, 255, 255, 0.7)',
+    fontWeight: '500',
   },
 
   optionsList: {

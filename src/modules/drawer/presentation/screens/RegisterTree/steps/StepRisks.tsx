@@ -5,6 +5,8 @@ import { Row, Col, Label, Input, Select } from '../components/FormPrimitives';
 import { globalTextStyles, spacing, colors } from '@styles/theme';
 import { fetchCategoryTypes, groupCategoryTypesByKey, getCategoryOptionsFromDescriptions, hasMultipleFields } from '../data/selectService';
 import { getLocalCategoryTypes } from '../data/localSelectService';
+import { MultiSelectModal } from '../components/SelectModal';
+import { PickerState } from '../types';
 
 // Configuración de categorías del paso 5
 const CATEGORIES = [
@@ -15,10 +17,11 @@ const CATEGORIES = [
 
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
 
-export default function StepRisks({ form, setF, setPicker }: any) {
+export default function StepRisks({ form, setF, setPicker, setForm }: any) {
   const [categoryData, setCategoryData] = useState<Record<number, { isMultiField: boolean; data: any }>>({});
   const [loading, setLoading] = useState(true);
   const { isTablet } = useScreenDimensions();
+  const [multiPicker, setMultiPicker] = useState<PickerState>({ open: false });
 
   useEffect(() => {
     const loadCategoryTypes = async () => {
@@ -94,7 +97,7 @@ export default function StepRisks({ form, setF, setPicker }: any) {
         <Select
           value={form.problemasFisicos}
           placeholder="Seleccionar tipo"
-          onPress={() => setPicker({
+          onPress={() => setMultiPicker({
             open: true,
             field: 'problemasFisicos',
             displayName: 'Problemas Físicos',
@@ -279,7 +282,7 @@ export default function StepRisks({ form, setF, setPicker }: any) {
         <Select
           value={form.acciones}
           placeholder="Seleccionar acción"
-          onPress={() => setPicker({
+          onPress={() => setMultiPicker({
             open: true,
             field: 'acciones',
             displayName: 'Acciones Recomendadas',
@@ -288,6 +291,13 @@ export default function StepRisks({ form, setF, setPicker }: any) {
           })}
         />
       </SectionCard>
+
+      <MultiSelectModal
+        picker={multiPicker}
+        setPicker={setMultiPicker}
+        setForm={setForm}
+        form={form}
+      />
     </View>
   );
 }

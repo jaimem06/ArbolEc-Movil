@@ -266,10 +266,10 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
           <StepAdvanceMeasurement form={form} setF={setF} setPicker={setPicker} />
         )}
         {step === 3 && (
-          <StepPhytosanitary form={form} setF={setF} setPicker={setPicker} />
+          <StepPhytosanitary form={form} setF={setF} setPicker={setPicker} setForm={setForm} />
         )}
         {step === 4 && (
-          <StepRisks form={form} setF={setF} setPicker={setPicker} />
+          <StepRisks form={form} setF={setF} setPicker={setPicker} setForm={setForm} />
         )}
         {step === 5 && (
           <StepReview form={form} />

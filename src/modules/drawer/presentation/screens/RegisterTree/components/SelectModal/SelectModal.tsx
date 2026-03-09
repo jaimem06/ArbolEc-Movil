@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Modal, ScrollView, TouchableOpacity, View, Text, TextInput, ActivityIndicator } from 'react-native';
 import { showAlert } from '@components/Alerts';
 import { globalComponentStyles, globalTextStyles, colors, spacing } from '@styles/theme';
@@ -6,40 +6,10 @@ import { PickerState } from '../../types';
 import { useNestedSetter } from '../../useNestedSetter';
 import { MaterialIcons } from '@expo/vector-icons';
 import AddNewItemModal from '../AddNewItemModal';
-import { createFamily, createSpecie, createCommonName, createParish, createSite } from '../../data/selectService';
 import { StorageService } from '@utils/storage';
 import { useScreenDimensions } from '../../../../hooks/useScreenDimensions';
 import { createSelectModalStyles, getIconSizes } from './SelectModal.styles';
-
-/**
- * Patrones de opciones que permiten agregar un valor personalizado.
- * Cuando el usuario selecciona una opción que coincide con estos patrones,
- * se muestra el modal para ingresar un valor personalizado.
- */
-const CUSTOM_INPUT_PATTERNS = [
-  'otras enfermedades',
-  'otra ubicación',
-  'otra ubicacion',
-  'otras plagas',
-  'otros sitios',
-  'otros problemas físicos',
-  'otros problemas fisicos',
-  'otras recomendaciones',
-  'otro',
-  'otra',
-  'otros',
-  'otras',
-];
-
-/**
- * Verifica si una opción debe activar el input personalizado
- */
-const isCustomInputOption = (label: string): boolean => {
-  const normalizedLabel = label.toLowerCase().trim();
-  return CUSTOM_INPUT_PATTERNS.some(pattern =>
-    normalizedLabel.includes(pattern) || normalizedLabel.startsWith(pattern)
-  );
-};
+import MultiSelectModal from './MultiSelectModal';
 
 export default function SelectModal({
   picker,
@@ -60,30 +30,6 @@ export default function SelectModal({
   const [query, setQuery] = useState('');
   const [showAddNew, setShowAddNew] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
-
-  // Para multi-select: mantiene las selecciones actuales
-  const [selectedItems, setSelectedItems] = useState<string[]>([]);
-
-  // Para opciones "Otros/Otras": guardar la opción base seleccionada
-  const [customInputBaseOption, setCustomInputBaseOption] = useState<string | null>(null);
-
-  // Inicializar selectedItems cuando se abre el modal en modo multiSelect
-  useEffect(() => {
-    if (picker.open && picker.multiSelect && picker.field && form) {
-      // Obtener el valor actual del campo
-      const currentValue = picker.field?.includes('.')
-        ? picker.field.split('.').reduce((obj: any, key: string) => obj?.[key], form)
-        : form[picker.field || ''];
-
-      if (currentValue && typeof currentValue === 'string') {
-        setSelectedItems(currentValue.split(', ').filter(Boolean));
-      } else {
-        setSelectedItems([]);
-      }
-    } else if (!picker.open) {
-      setSelectedItems([]);
-    }
-  }, [picker.open, picker.multiSelect, picker.field, form]);
 
   // Verificar si hay opción de agregar nuevo en las opciones
   const hasAddNewOption = useMemo(() => {
@@ -115,27 +61,7 @@ export default function SelectModal({
       return;
     }
 
-    // Detectar opciones tipo "Otros/Otras" que requieren input personalizado
-    if (isCustomInputOption(option.label)) {
-      setCustomInputBaseOption(option.label);
-      setShowAddNew(true);
-      return;
-    }
-
-    // Modo multi-select: toggle selección
-    if (picker.multiSelect) {
-      setSelectedItems(prev => {
-        const isSelected = prev.includes(option.label);
-        if (isSelected) {
-          return prev.filter(item => item !== option.label);
-        } else {
-          return [...prev, option.label];
-        }
-      });
-      return; // No cerrar el modal en multi-select
-    }
-
-    // Modo single-select (comportamiento original)
+    // Modo single-select
     setField(picker.field, option.label);
 
     switch (picker.field) {
@@ -177,19 +103,6 @@ export default function SelectModal({
 
   const handleAddNew = async (value: string) => {
     if (!picker.field) return;
-
-    // Si viene de una opción "Otros/Otras", formatear el valor con el prefijo
-    const finalValue = customInputBaseOption
-      ? `${customInputBaseOption}: ${value}`
-      : value;
-
-    // En modo multi-select, agregar a la lista
-    if (picker.multiSelect) {
-      setSelectedItems(prev => [...prev, finalValue]);
-      setShowAddNew(false);
-      setCustomInputBaseOption(null);
-      return;
-    }
 
     // Si permite agregar sin validar admin (allowAddNew) o es admin (isAdminField)
     if (picker.allowAddNew || picker.isAdminField) {
@@ -284,21 +197,22 @@ export default function SelectModal({
     handleClose();
   };
 
-  // Confirmar selección múltiple
-  const handleConfirmMultiSelect = () => {
-    if (!picker.field) return;
-    const value = selectedItems.join(', ');
-    setField(picker.field, value);
-    handleClose();
-  };
-
   const handleClose = () => {
     setPicker({ open: false });
     setQuery('');
     setShowAddNew(false);
-    setSelectedItems([]);
-    setCustomInputBaseOption(null);
   };
+
+  if (picker.multiSelect) {
+    return (
+      <MultiSelectModal
+        picker={picker}
+        setPicker={setPicker}
+        setForm={setForm}
+        form={form}
+      />
+    );
+  }
 
   return (
     <Modal
@@ -307,7 +221,7 @@ export default function SelectModal({
       animationType="fade"
       onRequestClose={handleClose}
     >
-      <View style={globalComponentStyles.overlay}>
+      <View style={styles.overlayContainer}>
         <View style={[styles.modalContainer]}>
           {/* Header */}
           <View style={styles.headerContainer}>
@@ -317,9 +231,7 @@ export default function SelectModal({
               ellipsizeMode="tail"
             >
               {showAddNew
-                ? customInputBaseOption
-                  ? `Especificar: ${customInputBaseOption}`
-                  : `Agregar nuevo`
+                ? `Agregar nuevo`
                 : `${picker.displayName || picker.field}`}
             </Text>
             <TouchableOpacity
@@ -341,11 +253,10 @@ export default function SelectModal({
                 </View>
               ) : (
                 <AddNewItemModal
-                  fieldName={customInputBaseOption || picker.field || ''}
+                  fieldName={picker.field || ''}
                   onAdd={handleAddNew}
                   onCancel={() => {
                     setShowAddNew(false);
-                    setCustomInputBaseOption(null);
                   }}
                 />
               )
@@ -398,45 +309,20 @@ export default function SelectModal({
                   </View>
                 ) : (
                   <>
-                    {/* Items seleccionados en multi-select */}
-                    {picker.multiSelect && selectedItems.length > 0 && (
-                      <ScrollView
-                        style={{ maxHeight: 120, marginBottom: 16 }}
-                        nestedScrollEnabled={true}
-                        showsVerticalScrollIndicator={true}
-                        contentContainerStyle={{ paddingBottom: 8 }}
-                      >
-                        <View style={styles.selectedItemsContainer}>
-                          {selectedItems.map((item, idx) => (
-                            <TouchableOpacity
-                              key={`selected-${idx}`}
-                              onPress={() => setSelectedItems(prev => prev.filter(i => i !== item))}
-                              style={styles.selectedItemChip}
-                            >
-                              <Text style={[styles.selectedItemText]}>
-                                {item}
-                              </Text>
-                              <MaterialIcons name="close" size={iconSizes.selectedItemCloseIcon} color={colors.primary.dark} />
-                            </TouchableOpacity>
-                          ))}
-                        </View>
-                      </ScrollView>
-                    )}
-
                     <ScrollView
-                      style={picker.multiSelect ? styles.optionsListMultiSelect : styles.optionsList}
+                      style={styles.optionsList}
                       showsVerticalScrollIndicator={false}
                       keyboardShouldPersistTaps="handled"
                       contentContainerStyle={{ paddingBottom: spacing.md }}
                     >
                       {filteredOptions.map((option, index) => {
-                        const uniqueKey = `${option.label}-${option.value}-${index}`;
                         const isAddNew = option.value === '__ADD_NEW__';
-                        const isSelected = picker.multiSelect && selectedItems.includes(option.label);
 
                         if (hasAddNewOption && isAddNew) {
                           return null;
                         }
+
+                        const uniqueKey = `${option.label}-${option.value}-${index}`;
 
                         return (
                           <TouchableOpacity
@@ -448,31 +334,7 @@ export default function SelectModal({
                             ]}
                             activeOpacity={0.7}
                           >
-                            {picker.multiSelect ? (
-                              <MaterialIcons
-                                name={isSelected ? 'check-box' : 'check-box-outline-blank'}
-                                size={iconSizes.optionCheckboxIcon}
-                                color={isSelected ? colors.primary.green : colors.text.medium}
-                                style={styles.optionCheckboxContainer}
-                              />
-                            ) : (
-                              // Indicador de selección simple sutil
-                              isSelected && (
-                                <View style={{
-                                  width: 3,
-                                  height: '70%',
-                                  backgroundColor: colors.primary.green,
-                                  marginRight: 10,
-                                  borderRadius: 2
-                                }} />
-                              )
-                            )}
-                            <Text
-                              style={[
-                                styles.optionText,
-                                isSelected && { color: colors.primary.green, fontWeight: '700' },
-                              ]}
-                            >
+                            <Text style={[styles.optionText]}>
                               {option.label}
                             </Text>
                           </TouchableOpacity>
@@ -481,24 +343,11 @@ export default function SelectModal({
                     </ScrollView>
                   </>
                 )}
-
-                {/* Botón confirmar para multi-select */}
-                {picker.multiSelect && filteredOptions.length > 0 && (
-                  <TouchableOpacity
-                    onPress={handleConfirmMultiSelect}
-                    style={styles.confirmButton}
-                    activeOpacity={0.8}
-                  >
-                    <Text style={[styles.confirmButtonText]}>
-                      CONFIRMAR SELECCIÓN
-                    </Text>
-                  </TouchableOpacity>
-                )}
               </>
             )}
           </View>
         </View>
       </View>
-    </Modal >
+    </Modal>
   );
 }

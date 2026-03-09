@@ -5,6 +5,8 @@ import { Row, Col, Label, Select } from '../components/FormPrimitives';
 import { globalTextStyles, spacing, colors } from '@styles/theme';
 import { fetchCategoryTypes, groupCategoryTypesByKey, getCategoryOptionsFromDescriptions, hasMultipleFields } from '../data/selectService';
 import { getLocalCategoryTypes } from '../data/localSelectService';
+import { MultiSelectModal } from '../components/SelectModal';
+import { PickerState } from '../types';
 
 // Configuración de categorías del paso 4
 const CATEGORIES = [
@@ -17,10 +19,11 @@ const CATEGORIES = [
 
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
 
-export default function StepPhytosanitary({ form, setF, setPicker }: any) {
+export default function StepPhytosanitary({ form, setF, setPicker, setForm }: any) {
   const [categoryData, setCategoryData] = useState<Record<number, { isMultiField: boolean; data: any }>>({});
   const [loading, setLoading] = useState(true);
   const { isTablet } = useScreenDimensions();
+  const [multiPicker, setMultiPicker] = useState<PickerState>({ open: false });
 
   useEffect(() => {
     const loadCategoryTypes = async () => {
@@ -306,7 +309,7 @@ export default function StepPhytosanitary({ form, setF, setPicker }: any) {
             <Select
               value={form.enfermedades}
               placeholder="Seleccionar tipo"
-              onPress={() => setPicker({
+              onPress={() => setMultiPicker({
                 open: true,
                 field: 'enfermedades',
                 displayName: 'Presencia de Enfermedades',
@@ -320,7 +323,7 @@ export default function StepPhytosanitary({ form, setF, setPicker }: any) {
             <Select
               value={form.ubicEnfermedades}
               placeholder="Seleccionar ubicación"
-              onPress={() => setPicker({
+              onPress={() => setMultiPicker({
                 open: true,
                 field: 'ubicEnfermedades',
                 displayName: 'Ubicación de Enfermedades',
@@ -340,7 +343,7 @@ export default function StepPhytosanitary({ form, setF, setPicker }: any) {
             <Select
               value={form.plagas}
               placeholder="Seleccionar tipo"
-              onPress={() => setPicker({
+              onPress={() => setMultiPicker({
                 open: true,
                 field: 'plagas',
                 displayName: 'Presencia de Plagas',
@@ -354,7 +357,7 @@ export default function StepPhytosanitary({ form, setF, setPicker }: any) {
             <Select
               value={form.ubicPlagas}
               placeholder="Seleccionar ubicación"
-              onPress={() => setPicker({
+              onPress={() => setMultiPicker({
                 open: true,
                 field: 'ubicPlagas',
                 displayName: 'Ubicación de Plagas',
@@ -365,6 +368,13 @@ export default function StepPhytosanitary({ form, setF, setPicker }: any) {
           </Col>
         </Row>
       </SectionCard>
+
+      <MultiSelectModal
+        picker={multiPicker}
+        setPicker={setMultiPicker}
+        setForm={setForm}
+        form={form}
+      />
     </View>
   );
 }
