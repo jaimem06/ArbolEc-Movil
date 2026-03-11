@@ -14,3 +14,7 @@ declare module '@modules/*';
 declare module '@store/*';
 declare module '@styles/*';
 declare module '@utils/*';
+declare module '*.geojson' {
+  const value: any;
+  export default value;
+}

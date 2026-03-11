@@ -84,7 +84,6 @@ export default function MapScreen() {
         mapStyle={mapStyle}
         lightingPreset={lightingPreset}
         initialCenter={initialCenter}
-        initialZoom={13}
         userLocation={userLocation}
         flyToLocation={flyToUser}
         onTreePress={handleTreePress}

@@ -9,7 +9,8 @@ import { colors, spacing } from '@styles/theme';
 import { useStep1Selects } from '../../hooks/useStep1Selects';
 import { generateTreeCode, getLastSectionForSite } from '../../data/treeCodeService';
 import { OfflineMapService } from '@utils/offlineMapService';
-import { INITIAL_LAT, INITIAL_LNG } from '@env';
+import { findParroquiaByCoordinates } from '@utils/geoUtils';
+import { showAlert } from '@components/Alerts';
 import { StorageService } from '@utils/storage';
 import { isAdmin } from '@modules/auth/data/authService';
 import { RegisterTreeForm } from '../../types';
@@ -78,6 +79,44 @@ export default function StepLocation({
     checkAdminStatus();
   }, []);
 
+  // Auto-detectar parroquia basándose en coordenadas GPS y polígonos GeoJSON
+  const lastDetectedCoordsRef = useRef<string>('');
+
+  useEffect(() => {
+    const lat = parseFloat(form.lat);
+    const lng = parseFloat(form.lng);
+    if (isNaN(lat) || isNaN(lng) || lat === 0 || lng === 0) return;
+    if (parishOptions.length === 0) return;
+
+    // Evitar recalcular si las coordenadas no cambiaron
+    const coordsKey = `${lat.toFixed(6)},${lng.toFixed(6)}`;
+    if (coordsKey === lastDetectedCoordsRef.current) return;
+    lastDetectedCoordsRef.current = coordsKey;
+
+    const parroquiaName = findParroquiaByCoordinates(lat, lng);
+
+    if (!parroquiaName) {
+      showAlert({
+        title: 'Ubicación fuera del área',
+        message: 'Las coordenadas actuales no se encuentran dentro de ninguna parroquia en el mapa. Seleccionar parroquia manualmente.',
+        variant: 'warning',
+        buttonText: 'Entendido',
+      });
+      return;
+    }
+
+    const match = parishOptions.find(
+      (opt) => opt.label.toLowerCase() === parroquiaName.toLowerCase()
+    );
+    if (match) {
+      // Solo actualizar si la parroquia cambió
+      if (form.parroquia !== match.label) {
+        setF('parroquiaId', match.value);
+        setF('parroquia', match.label);
+      }
+    }
+  }, [form.lat, form.lng, parishOptions, setF, form.parroquia]);
+
   // Obtener ubicación automáticamente al montar el componente
   useEffect(() => {
     // Obtener ubicación si no hay coordenadas establecidas
@@ -143,8 +182,6 @@ export default function StepLocation({
 
   const handleDownloadMap = useCallback(async () => {
     if (downloadProgress !== null) return; // Ya descargando
-    const centerLat = parseFloat(INITIAL_LAT || '-3.99313');
-    const centerLng = parseFloat(INITIAL_LNG || '-79.20422');
 
     setDownloadStatus('Iniciando...');
     setDownloadProgress(0);
@@ -152,7 +189,6 @@ export default function StepLocation({
     try {
       await OfflineMapService.downloadMap(
         'Loja_Offline',
-        [centerLng, centerLat],
         (percentage: number, status: string) => {
           if (!isMountedRef.current) return; // Guard contra setState en componente desmontado
           setDownloadProgress(percentage);

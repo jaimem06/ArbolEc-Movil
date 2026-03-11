@@ -1,43 +1,71 @@
 import MapboxGL from '@rnmapbox/maps';
+const lojaGeoJson = require('@assets/geo/loja.geojson');
 
-const REGION_DELTA = 0.05; // Aprox 11km a la redonda
+type GeoJsonFeatureCollection = {
+  features: Array<{
+    geometry: {
+      type: string;
+      coordinates: number[][][][];
+    };
+  }>;
+};
+
+/**
+ * Calcula el bounding box [minLng, minLat, maxLng, maxLat] de un GeoJSON
+ */
+function getBoundsFromGeoJson(
+  geojson: GeoJsonFeatureCollection
+): [[number, number], [number, number]] {
+  let minLng = Infinity;
+  let minLat = Infinity;
+  let maxLng = -Infinity;
+  let maxLat = -Infinity;
+
+  for (const feature of geojson.features) {
+    const { coordinates, type } = feature.geometry;
+    const rings =
+      type === 'MultiPolygon'
+        ? coordinates.flat()
+        : (coordinates as unknown as number[][][]);
+
+    for (const ring of rings) {
+      for (const [lng, lat] of ring) {
+        if (lng < minLng) minLng = lng;
+        if (lng > maxLng) maxLng = lng;
+        if (lat < minLat) minLat = lat;
+        if (lat > maxLat) maxLat = lat;
+      }
+    }
+  }
+
+  return [
+    [maxLng, maxLat], // NE
+    [minLng, minLat], // SW
+  ];
+}
 
 /**
  * Servicio para gestionar descargas de mapas offline
  */
 export const OfflineMapService = {
   /**
-   * Descarga un mapa offline para una región dada
+   * Descarga el mapa offline basado en los bounds del GeoJSON de Loja
    * @param name Nombre único del pack (ej: "Loja_Offline")
-   * @param center Coordenadas centrales [lng, lat]
    * @param progressListener Callback para progreso
    */
   downloadMap: async (
     name: string,
-    center: [number, number],
     progressListener: (percentage: number, status: string) => void
   ) => {
     try {
-      const [lng, lat] = center;
-
-      // Definir bounds (cuadrado alrededor del centro)
-      const bounds = [
-        [lng - REGION_DELTA, lat - REGION_DELTA], // NE (rnmapbox espera [ne, sw] o bounds object, let's check docs pattern)
-        [lng + REGION_DELTA, lat + REGION_DELTA]  // SW
-      ];
-
-      // Mapbox V10 expects: [neLng, neLat, swLng, swLat] or similar. 
-      // Actually OfflineManager.createPack takes options.
+      const bounds = getBoundsFromGeoJson(lojaGeoJson as unknown as GeoJsonFeatureCollection);
 
       const options = {
         name,
         styleURL: MapboxGL.StyleURL.SatelliteStreet,
-        bounds: [
-          [lng + REGION_DELTA, lat + REGION_DELTA], // NE
-          [lng - REGION_DELTA, lat - REGION_DELTA], // SW
-        ] as any,
+        bounds: bounds as any,
         minZoom: 10,
-        maxZoom: 16, // Zoom suficiente para ver calles
+        maxZoom: 16,
         metadata: {
           name,
         },
@@ -47,7 +75,6 @@ export const OfflineMapService = {
       MapboxGL.offlineManager.createPack(
         options,
         (region, status) => {
-          // Progress callback
           const percentage = status.percentage;
           const isComplete = status.state === MapboxGL.OfflinePackDownloadState.Complete;
 
@@ -59,7 +86,6 @@ export const OfflineMapService = {
           }
         },
         (region, err) => {
-          // Error callback
           console.error('Offline pack error:', err);
           progressListener(0, 'Error');
         }

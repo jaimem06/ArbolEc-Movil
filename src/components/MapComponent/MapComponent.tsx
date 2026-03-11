@@ -5,22 +5,45 @@ import MapboxGL from '@rnmapbox/maps';
 import { fetchTrees, fetchTreeDetailById } from '@utils/mapService';
 import TreeDetailBottomSheet from '@components/TreeDetailBottomSheet/TreeDetailBottomSheet';
 import type { FeatureCollection, Point } from 'geojson';
-import { RNMAPBOX_MAPS_DOWNLOAD_TOKEN, INITIAL_LNG, INITIAL_LAT } from '@env';
+import { RNMAPBOX_MAPS_DOWNLOAD_TOKEN } from '@env';
 import { colors } from '@styles/theme';
 import Loader from '@components/Loader/Loader';
 import type { TreeDetailData } from '@components/TreeDetailBottomSheet/TreeDetailBottomSheet';
 import { MapComponentStyles as styles } from './MapComponentStyles';
 
 const TREE_MODEL = require('../../assets/models/tree.glb');
+const lojaGeoJson = require('../../assets/geo/loja.geojson');
 
 MapboxGL.setAccessToken(RNMAPBOX_MAPS_DOWNLOAD_TOKEN);
 
 type LightingPreset = 'day' | 'night' | 'dawn' | 'dusk';
 
-const INITIAL_COORDINATE: [number, number] = [
-  Number(INITIAL_LNG),
-  Number(INITIAL_LAT),
-];
+/**
+ * Calcula el centro del bounding box del GeoJSON
+ */
+function getCenterFromGeoJson(geojson: any): [number, number] {
+  let minLng = Infinity;
+  let minLat = Infinity;
+  let maxLng = -Infinity;
+  let maxLat = -Infinity;
+
+  for (const feature of geojson.features) {
+    const { coordinates, type } = feature.geometry;
+    const rings = type === 'MultiPolygon' ? coordinates.flat() : coordinates;
+    for (const ring of rings) {
+      for (const [lng, lat] of ring) {
+        if (lng < minLng) minLng = lng;
+        if (lng > maxLng) maxLng = lng;
+        if (lat < minLat) minLat = lat;
+        if (lat > maxLat) maxLat = lat;
+      }
+    }
+  }
+
+  return [(minLng + maxLng) / 2, (minLat + maxLat) / 2];
+}
+
+const INITIAL_COORDINATE: [number, number] = getCenterFromGeoJson(lojaGeoJson);
 
 type TreeLocation = {
   id: string;
@@ -82,7 +105,7 @@ export default function MapComponent({
   mapStyle = MapboxGL.StyleURL.SatelliteStreet,
   lightingPreset = 'day',
   initialCenter,
-  initialZoom = 16,
+  initialZoom = 12,
   onTreePress,
   onTreeCountChange,
   userLocation,
@@ -238,6 +261,43 @@ export default function MapComponent({
   const treePointStyle = useTreePointStyle();
   const userPointStyle = useUserLocationStyle();
 
+  const boundaryLineStyle = useMemo(
+    () => ({
+      lineColor: colors.primary.green,
+      lineWidth: 2,
+      lineOpacity: 0.9,
+    }),
+    []
+  );
+
+  const boundaryFillStyle = useMemo(
+    () => ({
+      fillColor: colors.primary.white,
+      fillOpacity: 0.12,
+    }),
+    []
+  );
+
+  const boundaryLabelStyle = useMemo(
+    () => ({
+      textField: ['get', 'NOMBRE'] as any,
+      textSize: 10,
+      textColor: colors.primary.dark,
+      textHaloColor: colors.primary.green,
+      textHaloWidth: 8,
+      textHaloBlur: 0,
+      textAllowOverlap: false,
+      textIgnorePlacement: false,
+      textFont: ['Open Sans Bold'],
+      textTransform: 'uppercase' as const,
+      textLetterSpacing: 0.1,
+      textAnchor: 'center' as const,
+      textOffset: [0, -1.5] as any,
+      symbolSortKey: 1,
+    }),
+    []
+  );
+
   const is3DStyle = useMemo(() => {
     if (!mapStyle) return false;
     return (
@@ -325,6 +385,24 @@ export default function MapComponent({
               animationMode="flyTo"
               animationDuration={2000}
             />
+
+            <MapboxGL.ShapeSource
+              id="loja-boundary"
+              shape={lojaGeoJson}
+            >
+              <MapboxGL.FillLayer
+                id="lojaFill"
+                style={boundaryFillStyle}
+              />
+              <MapboxGL.LineLayer
+                id="lojaLine"
+                style={boundaryLineStyle}
+              />
+              <MapboxGL.SymbolLayer
+                id="lojaLabels"
+                style={boundaryLabelStyle}
+              />
+            </MapboxGL.ShapeSource>
 
             {loadTrees && is3DStyle && (
               <MapboxGL.ShapeSource
