@@ -22,7 +22,7 @@ export const createSelectModalStyles = (isTablet: boolean) => StyleSheet.create(
   modalContainer: {
     width: isTablet ? '80%' : '90%',
     maxWidth: isTablet ? '75%' : undefined,
-    maxHeight: isTablet ? '85%' : screenHeight * 0.85,
+    maxHeight: screenHeight * 0.9,
     padding: 0,
     backgroundColor: colors.primary.dark,
     borderRadius: borderRadius.xl,
@@ -42,9 +42,9 @@ export const createSelectModalStyles = (isTablet: boolean) => StyleSheet.create(
   headerTitle: {
     flex: 1,
     fontSize: isTablet ? 26 : 20,
-    fontWeight: '200',
+    fontWeight: '400',
     color: colors.primary.green,
-    letterSpacing: 0.5,
+    letterSpacing: 0.5,    
   },
   closeButton: {
     padding: spacing.xs,
@@ -127,18 +127,18 @@ export const createSelectModalStyles = (isTablet: boolean) => StyleSheet.create(
     paddingHorizontal: spacing.md,
     paddingVertical: 6,
     borderRadius: borderRadius.full,
-    ...shadows.sm,
+    borderWidth: 1,
+    borderColor: colors.primary.green,
   },
   selectedItemText: {
-    fontSize: isTablet ? 16 : 12,
+    fontSize: isTablet ? 22 : 16,
     color: colors.primary.dark,
-    fontWeight: '600',
-    marginRight: spacing.xs,
+    fontWeight: '500',
   },
   unselectedItemChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    backgroundColor: colors.primary.white,
     paddingHorizontal: spacing.md,
     paddingVertical: 6,
     borderRadius: borderRadius.full,
@@ -146,17 +146,17 @@ export const createSelectModalStyles = (isTablet: boolean) => StyleSheet.create(
     borderColor: 'rgba(255, 255, 255, 0.2)',
   },
   unselectedItemText: {
-    fontSize: isTablet ? 16 : 12,
-    color: 'rgba(255, 255, 255, 0.7)',
+    fontSize: isTablet ? 22 : 16,
+    color: colors.primary.medium,
     fontWeight: '500',
   },
 
   optionsList: {
-    maxHeight: screenHeight * (isTablet ? 0.30 : 0.35),
+    maxHeight: screenHeight * (isTablet ? 0.65 : 0.70),
     flexGrow: 0,
   },
   optionsListMultiSelect: {
-    maxHeight: screenHeight * 0.30,
+    maxHeight: screenHeight * 0.65,
     flexGrow: 0,
   },
   optionItem: {
@@ -176,7 +176,7 @@ export const createSelectModalStyles = (isTablet: boolean) => StyleSheet.create(
     marginRight: spacing.md,
   },
   optionText: {
-    fontSize: isTablet ? 18 : 16,
+    fontSize: isTablet ? 22 : 20,
     lineHeight: isTablet ? 27 : 25,
     color: 'rgba(255, 255, 255, 0.9)',
     flex: 1,
@@ -186,23 +186,25 @@ export const createSelectModalStyles = (isTablet: boolean) => StyleSheet.create(
   confirmButton: {
     marginTop: spacing.sm,
     paddingVertical: spacing.sm,
-    backgroundColor: colors.primary.green,
-    borderRadius: borderRadius.full,
+    backgroundColor: colors.primary.medium,
+    borderRadius: borderRadius.lg,
     alignItems: 'center',
     ...shadows.md,
+    borderColor: colors.primary.green,
+    borderWidth: 4,
   },
   confirmButtonText: {
-    fontSize: isTablet ? 18 : 14,
-    color: colors.primary.dark,
-    fontWeight: '700'
-  },
+    fontSize: isTablet ? 22 : 16,
+    color: colors.primary.white,
+    fontWeight: '700',
+    letterSpacing: 1,},
 
   loadingContainer: {
     padding: spacing.xl,
     alignItems: 'center',
   },
   loadingText: {
-    fontSize: isTablet ? 16 : 14,
+    fontSize: isTablet ? 22 : 16,
     color: colors.text.secondary,
     marginTop: spacing.md,
   },

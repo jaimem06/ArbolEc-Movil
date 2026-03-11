@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { View, Text, TouchableOpacity, ImageBackground, useWindowDimensions, ActivityIndicator } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { SuccessAlert, ErrorAlert, WarningAlert, ConfirmationAlert, showAlert } from '@components/Alerts';
@@ -105,6 +105,15 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
     }
     setMapVisible(false);
   };
+
+  useEffect(() => {
+    const lat = parseFloat(form.lat);
+    const lng = parseFloat(form.lng);
+
+    if (!isNaN(lat) && !isNaN(lng)) {
+      setSelectedLocation([lng, lat]);
+    }
+  }, [form.lat, form.lng]);
 
   const getCurrentLocation = async () => {
     const { status } = await Location.requestForegroundPermissionsAsync();
@@ -254,7 +263,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
         {step === 0 && (
           <StepLocation
             form={form}
-            setF={(k: string, v: any) => { setF(k, v); if (k === 'lat' || k === 'lng') { const lat = parseFloat(k === 'lat' ? v : form.lat); const lng = parseFloat(k === 'lng' ? v : form.lng); if (!isNaN(lat) && !isNaN(lng)) setSelectedLocation([lng, lat]); } }}
+            setF={setF}
             setPicker={setPicker}
             selectedLocation={selectedLocation}
             setMapVisible={setMapVisible}

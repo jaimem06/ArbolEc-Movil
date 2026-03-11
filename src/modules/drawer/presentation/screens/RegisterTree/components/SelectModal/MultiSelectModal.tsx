@@ -25,9 +25,8 @@ const CUSTOM_INPUT_PATTERNS = [
 
 const isCustomInputOption = (label: string): boolean => {
   const normalizedLabel = label.toLowerCase().trim();
-  return CUSTOM_INPUT_PATTERNS.some(pattern =>
-    normalizedLabel.includes(pattern) || normalizedLabel.startsWith(pattern)
-  );
+  if (normalizedLabel.includes(':')) return false;
+  return CUSTOM_INPUT_PATTERNS.some(pattern => normalizedLabel === pattern);
 };
 
 export default function MultiSelectModal({
@@ -84,6 +83,15 @@ export default function MultiSelectModal({
       );
   }, [picker.options, query]);
 
+  // Combinar opciones filtradas con items custom agregados
+  const combinedOptions = useMemo(() => {
+    const optionLabels = new Set(filteredOptions.map(o => o.label));
+    const customOptions = selectedItems
+      .filter(item => !optionLabels.has(item))
+      .map(item => ({ label: item, value: item }));
+    return [...filteredOptions, ...customOptions];
+  }, [filteredOptions, selectedItems]);
+
   const handleSelect = (option: { label: string; value: any }) => {
     if (isCustomInputOption(option.label)) {
       setCustomInputBaseOption(option.label);
@@ -102,11 +110,20 @@ export default function MultiSelectModal({
   };
 
   const handleAddNew = (value: string) => {
-    const finalValue = customInputBaseOption
-      ? `${customInputBaseOption}: ${value}`
-      : value;
+    const finalValue = value.trim();
 
-    setSelectedItems(prev => [...prev, finalValue]);
+    if (!finalValue) {
+      return;
+    }
+
+    setSelectedItems(prev => {
+      // Evitar duplicados (ignorando mayusculas/minusculas)
+      const exists = prev.some(item => item.toLowerCase() === finalValue.toLowerCase());
+      if (exists) {
+        return prev;
+      }
+      return [...prev, finalValue];
+    });
     setShowAddNew(false);
     setCustomInputBaseOption(null);
   };
@@ -185,7 +202,7 @@ export default function MultiSelectModal({
                   />
                 </View>
 
-                {filteredOptions.length === 0 ? (
+                {combinedOptions.length === 0 ? (
                   <View style={styles.emptyContainer}>
                     <Text style={[styles.emptyText]}>
                       No hay opciones disponibles
@@ -200,7 +217,7 @@ export default function MultiSelectModal({
                       contentContainerStyle={{ paddingBottom: spacing.md }}
                     >
                       <View style={styles.selectedItemsContainer}>
-                        {filteredOptions.map((option, index) => {
+                        {combinedOptions.map((option, index) => {
                           const uniqueKey = `${option.label}-${option.value}-${index}`;
                           const isSelected = selectedItems.includes(option.label);
 
@@ -216,9 +233,6 @@ export default function MultiSelectModal({
                               >
                                 {option.label}
                               </Text>
-                              {isSelected && (
-                                <MaterialIcons name="close" size={iconSizes.selectedItemCloseIcon} color={colors.primary.dark} />
-                              )}
                             </TouchableOpacity>
                           );
                         })}
@@ -228,7 +242,7 @@ export default function MultiSelectModal({
                 )}
 
                 {/* Botón confirmar */}
-                {filteredOptions.length > 0 && (
+                {combinedOptions.length > 0 && (
                   <TouchableOpacity
                     onPress={handleConfirm}
                     style={styles.confirmButton}
