@@ -34,7 +34,8 @@
       ],
       "expo-font",
       "expo-sqlite",
-      "expo-asset"
+      "expo-asset",
+      "expo-background-fetch"
     ],
     "extra": {
       "eas": {

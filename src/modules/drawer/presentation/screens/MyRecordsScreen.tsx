@@ -1,12 +1,12 @@
 import React, { useCallback, useState } from 'react';
 import { View, Text, FlatList, TouchableOpacity, RefreshControl, LayoutAnimation, Platform, UIManager, ImageBackground, Image } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import CustomToggle from '@components/CustomToggle';
 import { ErrorAlert, ConfirmationAlert } from '@components/Alerts';
 import { useFocusEffect } from '@react-navigation/native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors, spacing } from '@styles/theme';
 import { getLocalTrees, deleteLocalTree, syncLocalTree, cleanOldSyncedTrees } from './RegisterTree/data/localTreeService';
+import { getAutoSyncEnabled, setAutoSyncEnabled, triggerForegroundAutoSync } from './RegisterTree/data/autoSyncService';
 import { useScreenDimensions } from '../hooks/useScreenDimensions';
 import HeaderBar from './RegisterTree/components/HeaderBar';
 import { styles, cardStyles, expandedStyles, emptyStateStyles, headerStyles } from './MyRecordsScreen.styles';
@@ -380,8 +380,6 @@ const RecordItem = ({ item, onDelete, onSync, isSyncing }: { item: any; onDelete
 
 const backgroundImage = require('@assets/backgrounds/screen_registers.png');
 
-const SYNC_SETTINGS_KEY = 'autoSyncEnabled';
-
 export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
   const [records, setRecords] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -389,19 +387,18 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
   const [syncingId, setSyncingId] = useState<number | null>(null);
   const { isTablet } = useScreenDimensions();
 
-  const loadRecords = async () => {
+  const loadRecords = useCallback(async () => {
     setLoading(true);
     const data = await getLocalTrees();
     setRecords(data);
     setLoading(false);
-  };
+    return data;
+  }, []);
 
   const loadSyncSettings = async () => {
     try {
-      const savedValue = await AsyncStorage.getItem(SYNC_SETTINGS_KEY);
-      if (savedValue !== null) {
-        setAutoSync(savedValue === 'true');
-      }
+      const enabled = await getAutoSyncEnabled();
+      setAutoSync(enabled);
     } catch {
     }
   };
@@ -418,23 +415,32 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
 
   const saveAutoSync = async (value: boolean) => {
     try {
-      await AsyncStorage.setItem(SYNC_SETTINGS_KEY, value.toString());
+      await setAutoSyncEnabled(value);
       setAutoSync(value);
+
+      if (value) {
+        await triggerForegroundAutoSync();
+        await loadRecords();
+      }
     } catch {
     }
   };
 
   const confirmAutoSyncAction = () => {
-    saveAutoSync(true);
+    void saveAutoSync(true);
     setConfirmAutoSync(false);
   };
 
   useFocusEffect(
     useCallback(() => {
-      loadRecords();
-      loadSyncSettings();
-      cleanOldSyncedTrees().then(() => loadRecords());
-    }, [])
+      void (async () => {
+        await loadSyncSettings();
+        await cleanOldSyncedTrees();
+        await loadRecords();
+        await triggerForegroundAutoSync();
+        await loadRecords();
+      })();
+    }, [loadRecords])
   );
 
   const [confirmDelete, setConfirmDelete] = useState<{ id: number } | null>(null);

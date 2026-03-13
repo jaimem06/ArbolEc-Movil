@@ -7,6 +7,7 @@ import { expoDb, runRuntimeMigrations } from './src/db';
 import { AlertProvider } from './src/components/Alerts/AlertProvider';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { initializeAutoSyncService } from './src/modules/drawer/presentation/screens/RegisterTree/data/autoSyncService';
 
 export default function App() {
   useDrizzleStudio(expoDb);
@@ -16,6 +17,7 @@ export default function App() {
     const init = async () => {
       await initializeDatabase();
       runRuntimeMigrations(); // Sync schema with Drizzle definitions
+      await initializeAutoSyncService();
       setIsDbReady(true);
     };
     init();

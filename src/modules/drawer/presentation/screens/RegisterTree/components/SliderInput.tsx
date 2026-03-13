@@ -314,7 +314,7 @@ const styles = StyleSheet.create({
     height: TRACK_HEIGHT,
   },
   inputTablet: {
-    fontSize: typography.fontSize.lg,
+    fontSize: typography.fontSize.sm,
     lineHeight: typography.fontSize.xl,
     borderRadius: borderRadius.lg,
     paddingHorizontal: spacing.lg,
