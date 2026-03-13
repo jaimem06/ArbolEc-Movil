@@ -11,6 +11,7 @@ interface FooterActionsProps {
   onNext: () => void;
   onSaveDraft: () => void;
   onSubmit: () => void;
+  disabled?: boolean;
 }
 
 export default function FooterActions({
@@ -19,7 +20,8 @@ export default function FooterActions({
   onPrevious,
   onNext,
   onSaveDraft,
-  onSubmit
+  onSubmit,
+  disabled = false,
 }: FooterActionsProps) {
   const isLastStep = step >= totalSteps - 1;
   const { isTablet } = useScreenDimensions();
@@ -51,12 +53,14 @@ export default function FooterActions({
       }}>
         <TouchableOpacity
           onPress={onSaveDraft}
+          disabled={disabled}
           style={[
             globalComponentStyles.primaryButton,
             {
               flex: step > 0 ? 0 : 1,
               minWidth: step > 0 ? 100 : undefined,
-              backgroundColor: colors.background.primary
+              backgroundColor: colors.background.primary,
+              opacity: disabled ? 0.6 : 1,
             },
             buttonStyleOverride
           ]}
@@ -69,9 +73,10 @@ export default function FooterActions({
         {step > 0 && (
           <TouchableOpacity
             onPress={onPrevious}
+            disabled={disabled}
             style={[
               globalComponentStyles.primaryButton,
-              { flex: 1, minWidth: 100 },
+              { flex: 1, minWidth: 100, opacity: disabled ? 0.6 : 1 },
               buttonStyleOverride
             ]}
           >
@@ -84,9 +89,10 @@ export default function FooterActions({
         {isLastStep ? (
           <TouchableOpacity
             onPress={onSubmit}
+            disabled={disabled}
             style={[
               globalComponentStyles.primaryButton,
-              { flex: 1, minWidth: 100, backgroundColor: colors.primary.green },
+              { flex: 1, minWidth: 100, backgroundColor: colors.primary.green, opacity: disabled ? 0.6 : 1 },
               buttonStyleOverride
             ]}
           >
@@ -97,9 +103,10 @@ export default function FooterActions({
         ) : (
           <TouchableOpacity
             onPress={onNext}
+            disabled={disabled}
             style={[
               globalComponentStyles.primaryButton,
-              { flex: 1, minWidth: 100, backgroundColor: colors.primary.green },
+              { flex: 1, minWidth: 100, backgroundColor: colors.primary.green, opacity: disabled ? 0.6 : 1 },
               buttonStyleOverride
             ]}
           >

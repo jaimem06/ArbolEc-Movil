@@ -66,13 +66,12 @@ const generateUUID = () => {
   });
 };
 
+const MAX_LOCAL_PHOTOS = 6;
+
 const persistLocalPhotoUri = async (photoUri?: string | null): Promise<string | null> => {
   if (!photoUri) return null;
 
   try {
-    const sourceInfo = await FileSystem.getInfoAsync(photoUri);
-    if (!sourceInfo.exists) return null;
-
     const photosDir = `${FileSystem.documentDirectory}tree_photos`;
     const photosDirInfo = await FileSystem.getInfoAsync(photosDir);
     if (!photosDirInfo.exists) {
@@ -92,6 +91,91 @@ const persistLocalPhotoUri = async (photoUri?: string | null): Promise<string | 
   } catch {
     return photoUri;
   }
+};
+
+const persistLocalPhotoUris = async (photoUris?: string[] | null): Promise<string[]> => {
+  if (!photoUris?.length) return [];
+
+  const normalized = Array.from(new Set(photoUris.map((uri) => String(uri || '').trim()).filter(Boolean)))
+    .slice(0, MAX_LOCAL_PHOTOS);
+
+  const persisted = await Promise.all(normalized.map((uri) => persistLocalPhotoUri(uri)));
+  return persisted.filter((uri): uri is string => Boolean(uri));
+};
+
+const parseStoredPhotoUris = (storedPhoto: string | null | undefined): string[] => {
+  if (!storedPhoto) return [];
+
+  const raw = String(storedPhoto).trim();
+  if (!raw) return [];
+
+  try {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return parsed.filter((uri): uri is string => typeof uri === 'string' && uri.trim() !== '');
+    }
+    if (typeof parsed === 'string' && parsed.trim() !== '') {
+      return [parsed];
+    }
+    if (parsed && typeof parsed === 'object' && typeof (parsed as any).uri === 'string') {
+      return [(parsed as any).uri];
+    }
+  } catch {
+  }
+
+  if (raw.includes(',')) {
+    return raw.split(',').map((part) => part.trim()).filter(Boolean);
+  }
+
+  return [raw];
+};
+
+const normalizePhotoUri = (uri: string): string => {
+  const normalized = uri.trim();
+  if (!normalized) return normalized;
+  if (normalized.startsWith('file://') || normalized.startsWith('content://') || normalized.startsWith('http://') || normalized.startsWith('https://')) {
+    return normalized;
+  }
+  if (normalized.startsWith('/')) {
+    return `file://${normalized}`;
+  }
+  return normalized;
+};
+
+const resolveSyncPhotoUris = async (storedPhoto: string | null | undefined): Promise<string[]> => {
+  const candidates = Array.from(new Set(parseStoredPhotoUris(storedPhoto).map(normalizePhotoUri).filter(Boolean)));
+  if (candidates.length === 0) return [];
+
+  const resolved = await Promise.all(candidates.map(async (uri) => {
+    if (uri === 'null' || uri === 'undefined' || uri === '[object Object]') {
+      return null;
+    }
+
+    if (uri.startsWith('content://')) {
+      const persistedUri = await persistLocalPhotoUri(uri);
+      return persistedUri || uri;
+    }
+
+    if (uri.startsWith('http://') || uri.startsWith('https://') || uri.startsWith('content://')) {
+      return uri;
+    }
+
+    try {
+      const info = await FileSystem.getInfoAsync(uri);
+      if (info.exists) return uri;
+
+      if (uri.startsWith('file://')) {
+        const withoutFileScheme = uri.replace(/^file:\/\//, '');
+        const fallbackInfo = await FileSystem.getInfoAsync(withoutFileScheme);
+        if (fallbackInfo.exists) return withoutFileScheme;
+      }
+    } catch {
+    }
+
+    return uri;
+  }));
+
+  return resolved.filter((uri): uri is string => Boolean(uri));
 };
 
 const mapFormToFeatures = (form: RegisterTreeForm): LocalFeatures => ({
@@ -146,7 +230,10 @@ const safeJsonParse = <T>(jsonString: string | null): T | null => {
   }
 };
 
-export const saveLocalTree = async (form: RegisterTreeForm): Promise<void> => {
+const saveLocalTreeWithSyncStatus = async (
+  form: RegisterTreeForm,
+  synced: boolean
+): Promise<void> => {
   try {
     const lastTrees = await db.select()
       .from(tb_arbol_local)
@@ -172,7 +259,10 @@ export const saveLocalTree = async (form: RegisterTreeForm): Promise<void> => {
       const treeUUID = generateUUID();
       const mappedFeatures = mapFormToFeatures(form);
       const mappedInconveniences = mapFormToInconveniences(form);
-      const persistedPhotoUri = await persistLocalPhotoUri(form.photoUris?.[0]);
+      const persistedPhotoUris = await persistLocalPhotoUris(form.photoUris);
+      const storedPhotoValue = persistedPhotoUris.length > 0
+        ? JSON.stringify(persistedPhotoUris)
+        : null;
 
       const [site] = await tx.insert(tb_sitio_local).values({
         idArbol: treeUUID,
@@ -191,13 +281,14 @@ export const saveLocalTree = async (form: RegisterTreeForm): Promise<void> => {
         idEspecie: form.especieId || 0,
         idSitio: site.id,
         comentario: form.comentario,
-        foto: persistedPhotoUri,
+        foto: storedPhotoValue,
         idUsuarioHabilito: "local-user",
         habilitado: true,
         vivo: form.estadoActual === 'Vivo',
         arbolVerificado: form.estadoRegistro === 'Verificado',
         nombre_comun: form.nombreComun || null,
-        sincronizado: false,
+        sincronizado: synced,
+        fechaSincronizacion: synced ? sql`(datetime('now', 'localtime'))` : null,
         familia_nombre: !form.familiaId ? form.familia : null,
         especie_nombre: !form.especieId ? form.especie : null,
       });
@@ -218,6 +309,14 @@ export const saveLocalTree = async (form: RegisterTreeForm): Promise<void> => {
   } catch (error) {
     throw error;
   }
+};
+
+export const saveLocalTree = async (form: RegisterTreeForm): Promise<void> => {
+  await saveLocalTreeWithSyncStatus(form, false);
+};
+
+export const saveSyncedLocalTree = async (form: RegisterTreeForm): Promise<void> => {
+  await saveLocalTreeWithSyncStatus(form, true);
 };
 
 export const getLocalTrees = async () => {
@@ -260,6 +359,7 @@ export const getLocalTrees = async () => {
     return trees.map((t) => {
       const features = safeJsonParse<LocalFeatures>(t.featuresJson) || {};
       const inconveniences = safeJsonParse<LocalInconveniences>(t.inconveniencesJson) || {};
+      const photoUris = parseStoredPhotoUris(t.foto);
 
       const uiFeatures = {
         altitud: features.altitud,
@@ -315,6 +415,8 @@ export const getLocalTrees = async () => {
       const mappedTree = {
         ...t,
         ...uiFeatures,
+        foto: photoUris[0] || undefined,
+        photoUris,
         parroquia: t.parroquiaNombre || undefined,
         especie: t.especie || t.especieNombreLocal || undefined,
         familia: t.familia || t.familiaNombreLocal || undefined,
@@ -370,6 +472,7 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       comentario: tb_arbol_local.comentario,
       vivo: tb_arbol_local.vivo,
       arbolVerificado: tb_arbol_local.arbolVerificado,
+      foto: tb_arbol_local.foto,
       nombreComunLocal: tb_arbol_local.nombre_comun,
       familiaNombreLocal: tb_arbol_local.familia_nombre,
       especieNombreLocal: tb_arbol_local.especie_nombre,
@@ -395,6 +498,8 @@ export const syncLocalTree = async (id: number): Promise<void> => {
     const tree = trees[0];
     if (!tree) throw new Error("Tree not found");
 
+    const photoUris = (await resolveSyncPhotoUris(tree.foto)).slice(0, MAX_LOCAL_PHOTOS);
+
     const features = safeJsonParse<LocalFeatures>(tree.featuresJson) || {};
     const inconveniences = safeJsonParse<LocalInconveniences>(tree.inconveniencesJson) || {};
 
@@ -416,6 +521,7 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       estadoRegistro: tree.arbolVerificado ? 'Verificado' : 'Por verificar',
       colector: tree.colector,
       comentario: tree.comentario || '',
+      photoUris,
       especieId: isNewTaxonomy ? undefined : tree.idEspecie,
       parroquiaId: tree.sitioParroquia || undefined,
 
@@ -461,7 +567,7 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       acciones: inconveniences.acciones || '',
     };
 
-    await submitFullRegistration(formData);
+    await submitFullRegistration(formData, { requirePhotoUpload: true });
 
     await db.update(tb_arbol_local)
       .set({

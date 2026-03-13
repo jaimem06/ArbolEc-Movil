@@ -11,13 +11,13 @@ import { isAdmin } from '@modules/auth/data/authService';
 // ... imports
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
 
-export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPickImage, onDeletePhoto }: any) {
+export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPickImage, onDeletePhoto, useOnlineCatalogs = false }: any) {
   const {
     loading, error,
     familyOptions, specieOptions, allSpecieOptions, commonNameOptions, allCommonNameOptions,
     lookupFamilyBySpecie, lookupSpecieByCommonName,
     families, species
-  } = useStep1Selects({ familyId: form.familiaId, specieId: form.especieId });
+  } = useStep1Selects({ familyId: form.familiaId, specieId: form.especieId }, useOnlineCatalogs);
   const { isTablet } = useScreenDimensions();
   const [isUserAdmin, setIsUserAdmin] = useState(false);
 
@@ -290,11 +290,11 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
           })}
         />
 
-        <Label text="Comentario" />
+        <Label text="Referencia del Árbol" />
         <Input
           value={form.comentario}
           onChangeText={(t: string) => setF('comentario', t)}
-          placeholder="Observaciones"
+          placeholder="Dato adicional para Identificar el Árbol"
           multiline={true}
         />
 

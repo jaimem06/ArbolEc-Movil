@@ -152,9 +152,9 @@ export const expandedStyles = StyleSheet.create({
     borderRadius: borderRadius.sm,
   },
   sectionHeaderTablet: {
-    marginBottom: spacing.md,
+    marginBottom: spacing.xs,
     gap: spacing.sm,
-    paddingVertical: spacing.sm,
+    paddingVertical: spacing.xs,
   },
   sectionTitle: {
     fontSize: typography.fontSize.base,
@@ -163,7 +163,8 @@ export const expandedStyles = StyleSheet.create({
     flex: 1,
   },
   sectionTitleTablet: {
-    fontSize: typography.fontSize.lg,
+    fontSize: typography.fontSize.sm,
+    fontWeight: '300' as const,
   },
   localPhoto: {
     width: '100%',

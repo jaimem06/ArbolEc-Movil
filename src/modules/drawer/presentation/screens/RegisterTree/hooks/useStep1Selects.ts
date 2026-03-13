@@ -12,7 +12,7 @@ type Option = { label: string; value: number | string };
 
 export function useStep1Selects(selected: {
   familyId?: number; specieId?: number; parishId?: number; siteName?: string; siteType?: string;
-}) {
+}, preferOnlineCatalogs: boolean = false) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | undefined>();
   const [families, setFamilies] = useState<Family[]>([]);
@@ -26,31 +26,35 @@ export function useStep1Selects(selected: {
     (async () => {
       try {
         setLoading(true);
-        const data = await fetchAllSelectData();
+        const data = preferOnlineCatalogs
+          ? await fetchAllSelectData()
+          : await getLocalAllSelectData();
+
         if (!mounted) return;
         setFamilies(data.families ?? []);
         setSpecies(data.species ?? []);
         setParishes(data.parishes ?? []);
         setCommons(data.commonNames ?? []);
         setSites(data.sites ?? []);
+        setError(undefined);
       } catch (e: any) {
-        console.warn('API fetch failed, trying local DB:', e);
         try {
-          const localData = await getLocalAllSelectData();
+          const fallback = await getLocalAllSelectData();
           if (!mounted) return;
-          setFamilies(localData.families ?? []);
-          setSpecies(localData.species ?? []);
-          setParishes(localData.parishes ?? []);
-          setCommons(localData.commonNames ?? []);
-          setSites(localData.sites ?? []);
-        } catch (localError) {
-          console.error('Local DB fetch failed:', localError);
-          setError(e?.message || 'Error al cargar selects');
+          setFamilies(fallback.families ?? []);
+          setSpecies(fallback.species ?? []);
+          setParishes(fallback.parishes ?? []);
+          setCommons(fallback.commonNames ?? []);
+          setSites(fallback.sites ?? []);
+          setError(undefined);
+        } catch (fallbackError: any) {
+          if (!mounted) return;
+          setError(fallbackError?.message || e?.message || 'Error al cargar catálogos');
         }
       } finally { setLoading(false); }
     })();
     return () => { mounted = false; };
-  }, []);
+  }, [preferOnlineCatalogs]);
 
   // util para desduplicar por value y filtrar indefinidos
   const dedupe = (opts: Option[]) => {

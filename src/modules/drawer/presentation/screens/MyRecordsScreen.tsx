@@ -1,12 +1,13 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, FlatList, TouchableOpacity, RefreshControl, LayoutAnimation, Platform, UIManager, ImageBackground, Image } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import CustomToggle from '@components/CustomToggle';
 import { ErrorAlert, ConfirmationAlert } from '@components/Alerts';
 import { useFocusEffect } from '@react-navigation/native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors, spacing } from '@styles/theme';
 import { getLocalTrees, deleteLocalTree, syncLocalTree, cleanOldSyncedTrees } from './RegisterTree/data/localTreeService';
-import { getAutoSyncEnabled, setAutoSyncEnabled, triggerForegroundAutoSync } from './RegisterTree/data/autoSyncService';
+import { hasInternetConnection } from '@utils/networkService';
 import { useScreenDimensions } from '../hooks/useScreenDimensions';
 import HeaderBar from './RegisterTree/components/HeaderBar';
 import { styles, cardStyles, expandedStyles, emptyStateStyles, headerStyles } from './MyRecordsScreen.styles';
@@ -57,13 +58,15 @@ const SectionHeader = ({ title, icon, isTablet }: SectionHeaderProps) => (
 );
 
 interface StatsHeaderProps {
-  count: number;
+  totalCount: number;
+  pendingCount: number;
+  syncedCount: number;
   isTablet: boolean;
   autoSync: boolean;
   onToggleSync: (value: boolean) => void;
 }
 
-const StatsHeader = ({ count, isTablet, autoSync, onToggleSync }: StatsHeaderProps) => (
+const StatsHeader = ({ totalCount, pendingCount, syncedCount, isTablet, autoSync, onToggleSync }: StatsHeaderProps) => (
   <View style={[headerStyles.statsContainer, isTablet && headerStyles.statsContainerTablet]}>
     <View style={headerStyles.syncRow}>
       <Text style={[headerStyles.syncLabel, isTablet && headerStyles.syncLabelTablet]}>
@@ -74,20 +77,20 @@ const StatsHeader = ({ count, isTablet, autoSync, onToggleSync }: StatsHeaderPro
 
     <View style={headerStyles.statsRow}>
       <View style={headerStyles.statItem}>
-        <Text style={[headerStyles.statValue, isTablet && headerStyles.statValueTablet]}>{count}</Text>
+        <Text style={[headerStyles.statValue, isTablet && headerStyles.statValueTablet]}>{totalCount}</Text>
         <Text style={[headerStyles.statLabel, isTablet && headerStyles.statLabelTablet]}>Locales</Text>
       </View>
       <View style={headerStyles.statDivider} />
       <View style={headerStyles.statItem}>
         <Text style={[headerStyles.statValue, isTablet && headerStyles.statValueTablet, { color: colors.status.warning }]}>
-          {count}
+          {pendingCount}
         </Text>
         <Text style={[headerStyles.statLabel, isTablet && headerStyles.statLabelTablet]}>Pendientes</Text>
       </View>
       <View style={headerStyles.statDivider} />
       <View style={headerStyles.statItem}>
         <Text style={[headerStyles.statValue, isTablet && headerStyles.statValueTablet, { color: colors.status.success }]}>
-          0
+          {syncedCount}
         </Text>
         <Text style={[headerStyles.statLabel, isTablet && headerStyles.statLabelTablet]}>Sincronizados</Text>
       </View>
@@ -380,11 +383,14 @@ const RecordItem = ({ item, onDelete, onSync, isSyncing }: { item: any; onDelete
 
 const backgroundImage = require('@assets/backgrounds/screen_registers.png');
 
+const SYNC_SETTINGS_KEY = 'autoSyncEnabled';
+
 export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
   const [records, setRecords] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [autoSync, setAutoSync] = useState(false);
   const [syncingId, setSyncingId] = useState<number | null>(null);
+  const autoSyncInProgress = useRef(false);
   const { isTablet } = useScreenDimensions();
 
   const loadRecords = useCallback(async () => {
@@ -397,13 +403,42 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
 
   const loadSyncSettings = async () => {
     try {
-      const enabled = await getAutoSyncEnabled();
-      setAutoSync(enabled);
+      const savedValue = await AsyncStorage.getItem(SYNC_SETTINGS_KEY);
+      if (savedValue !== null) {
+        setAutoSync(savedValue === 'true');
+      }
     } catch {
     }
   };
 
   const [confirmAutoSync, setConfirmAutoSync] = useState(false);
+
+  const runAutoSync = useCallback(async (sourceRecords?: any[]) => {
+    if (!autoSync || autoSyncInProgress.current || syncingId !== null) return;
+
+    const isOnline = await hasInternetConnection();
+    if (!isOnline) return;
+
+    const recordsToEvaluate = sourceRecords || records;
+    const pendingRecords = recordsToEvaluate.filter((record) => !record.sincronizado);
+    if (pendingRecords.length === 0) return;
+
+    autoSyncInProgress.current = true;
+
+    try {
+      for (const pendingRecord of pendingRecords) {
+        setSyncingId(pendingRecord.id);
+        try {
+          await syncLocalTree(pendingRecord.id);
+        } catch {
+        }
+      }
+    } finally {
+      setSyncingId(null);
+      autoSyncInProgress.current = false;
+      await loadRecords();
+    }
+  }, [autoSync, loadRecords, records, syncingId]);
 
   const toggleAutoSync = (value: boolean) => {
     if (value) {
@@ -415,31 +450,26 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
 
   const saveAutoSync = async (value: boolean) => {
     try {
-      await setAutoSyncEnabled(value);
+      await AsyncStorage.setItem(SYNC_SETTINGS_KEY, value.toString());
       setAutoSync(value);
-
-      if (value) {
-        await triggerForegroundAutoSync();
-        await loadRecords();
-      }
     } catch {
     }
   };
 
   const confirmAutoSyncAction = () => {
-    void saveAutoSync(true);
+    saveAutoSync(true);
     setConfirmAutoSync(false);
   };
 
+  useEffect(() => {
+    if (!autoSync) return;
+    void runAutoSync(records);
+  }, [autoSync, records, runAutoSync]);
+
   useFocusEffect(
     useCallback(() => {
-      void (async () => {
-        await loadSyncSettings();
-        await cleanOldSyncedTrees();
-        await loadRecords();
-        await triggerForegroundAutoSync();
-        await loadRecords();
-      })();
+      void loadSyncSettings();
+      void cleanOldSyncedTrees().then(() => loadRecords());
     }, [loadRecords])
   );
 
@@ -467,8 +497,9 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
     try {
       await syncLocalTree(id);
       await loadRecords();
-    } catch (error) {
-      setErrorAlert('Error al sincronizar el árbol. Intente nuevamente.');
+    } catch (error: any) {
+      const details = error?.message ? ` ${error.message}` : '';
+      setErrorAlert(`Error al sincronizar el árbol.${details}`);
     } finally {
       setSyncingId(null);
     }
@@ -476,9 +507,16 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
 
   const renderHeader = () => {
     if (records.length === 0) return null;
+
+    const totalCount = records.length;
+    const syncedCount = records.filter((record) => !!record.sincronizado).length;
+    const pendingCount = totalCount - syncedCount;
+
     return (
       <StatsHeader
-        count={records.length}
+        totalCount={totalCount}
+        pendingCount={pendingCount}
+        syncedCount={syncedCount}
         isTablet={isTablet}
         autoSync={autoSync}
         onToggleSync={toggleAutoSync}

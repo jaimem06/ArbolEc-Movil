@@ -1,12 +1,14 @@
-import React, { useMemo, useState, useEffect } from 'react';
-import { View, Text, TouchableOpacity, ImageBackground, useWindowDimensions, ActivityIndicator } from 'react-native';
+import React, { useMemo, useState, useEffect, useCallback } from 'react';
+import { View, Text, TouchableOpacity, ImageBackground, useWindowDimensions } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { SuccessAlert, ErrorAlert, WarningAlert, ConfirmationAlert, showAlert } from '@components/Alerts';
+import { useFocusEffect } from '@react-navigation/native';
 import HeaderBar from './components/HeaderBar';
 import Stepper from './components/Stepper';
 import SelectModal from './components/SelectModal';
 import MapModal from './components/MapModal';
 import FooterActions from './components/FooterActions';
+import Loader from '@components/Loader/Loader';
 import StepGeneral from './steps/StepGeneral';
 import StepLocation from './steps/1_StepLocation/StepLocation';
 import StepAdvanceMeasurement from './steps/StepAdvanceMeasurement';
@@ -19,7 +21,7 @@ import { useNestedSetter } from './useNestedSetter';
 
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
-import { saveLocalTree } from './data/localTreeService';
+import { saveLocalTree, saveSyncedLocalTree } from './data/localTreeService';
 import { submitFullRegistration } from './data/registerService';
 import { hasInternetConnection } from '../../../../../utils/networkService';
 import { useScreenDimensions } from '../../hooks/useScreenDimensions';
@@ -66,15 +68,48 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
   const [successAlert, setSuccessAlert] = useState<{ title: string; message: string } | null>(null);
   const [confirmRegister, setConfirmRegister] = useState(false);
   const [mapVisible, setMapVisible] = useState(false);
+  const [useOnlineCatalogs, setUseOnlineCatalogs] = useState<boolean | null>(null);
+  const [isLocating, setIsLocating] = useState(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      let mounted = true;
+
+      const checkConnectivity = async () => {
+        const isOnline = await hasInternetConnection();
+        if (mounted) {
+          setUseOnlineCatalogs(isOnline);
+        }
+      };
+
+      void checkConnectivity();
+
+      return () => {
+        mounted = false;
+      };
+    }, [])
+  );
 
   const handleRegister = async () => {
+    setConfirmRegister(false);
     setIsSubmitting(true);
     try {
       const isOnline = await hasInternetConnection();
       if (isOnline) {
         try {
           const result = await submitFullRegistration(form);
-          setSuccessAlert({ title: 'Éxito', message: result });
+          try {
+            await saveSyncedLocalTree(form);
+            setSuccessAlert({
+              title: 'Éxito',
+              message: `${result} También se guardó en auditoría local como sincronizado.`,
+            });
+          } catch {
+            setSuccessAlert({
+              title: 'Éxito',
+              message: `${result} El registro remoto fue exitoso, pero no se pudo guardar la auditoría local.`,
+            });
+          }
         } catch (apiError: any) {
           // Server failed, save locally
           await saveLocalTree(form);
@@ -93,7 +128,6 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
       setErrorAlert(`No se pudo guardar el árbol: ${error.message}`);
     } finally {
       setIsSubmitting(false);
-      setConfirmRegister(false);
     }
   };
 
@@ -116,21 +150,29 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
   }, [form.lat, form.lng]);
 
   const getCurrentLocation = async () => {
-    const { status } = await Location.requestForegroundPermissionsAsync();
-    if (status !== 'granted') { setErrorAlert('Permiso de ubicación denegado'); return; }
-    const { coords } = await Location.getCurrentPositionAsync({
-      accuracy: Location.Accuracy.BestForNavigation, // Mejor precisión para obtener altitud
-    });
+    setIsLocating(true);
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        setErrorAlert('Permiso de ubicación denegado');
+        return;
+      }
 
-    // Limitar coordenadas a 15 caracteres
-    const limitedLat = String(coords.latitude).substring(0, 24);
-    const limitedLng = String(coords.longitude).substring(0, 24);
-    const altitude = coords.altitude !== null ? String(Math.round(coords.altitude)) : '';
+      const { coords } = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.BestForNavigation,
+      });
 
-    setF('lat', limitedLat);
-    setF('lng', limitedLng);
-    setF('altitud', altitude);
-    setSelectedLocation([parseFloat(limitedLng), parseFloat(limitedLat)]);
+      const limitedLat = String(coords.latitude).substring(0, 24);
+      const limitedLng = String(coords.longitude).substring(0, 24);
+      const altitude = coords.altitude !== null ? String(Math.round(coords.altitude)) : '';
+
+      setF('lat', limitedLat);
+      setF('lng', limitedLng);
+      setF('altitud', altitude);
+      setSelectedLocation([parseFloat(limitedLng), parseFloat(limitedLat)]);
+    } finally {
+      setIsLocating(false);
+    }
   };
 
   const handleTakePhoto = async () => {
@@ -168,8 +210,6 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
       return;
     }
     const result = await ImagePicker.launchImageLibraryAsync({
-      allowsEditing: true,
-      aspect: [3, 4],
       quality: 0.5,
       allowsMultipleSelection: true,
       selectionLimit: 5,
@@ -248,6 +288,39 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
       <HeaderBar onMenu={onToggleDrawer} onBack={() => navigation.goBack()} title="Registro de Árbol" />
       <Stepper step={step} total={total} />
 
+      <View style={{
+        width: '100%',
+        maxWidth: isTablet ? '90%' : 800,
+        alignSelf: 'center',
+        marginTop: spacing.sm,
+        paddingHorizontal: spacing.lg,
+      }}>
+        <View style={{
+          borderRadius: 10,
+          paddingVertical: 8,
+          paddingHorizontal: 12,
+          backgroundColor: useOnlineCatalogs
+            ? 'rgba(76, 175, 80, 0.15)'
+            : 'rgba(255, 152, 0, 0.15)',
+          borderWidth: 1,
+          borderColor: useOnlineCatalogs
+            ? 'rgba(76, 175, 80, 0.45)'
+            : 'rgba(255, 152, 0, 0.45)',
+        }}>
+          <Text style={{
+            color: useOnlineCatalogs ? colors.primary.dark : colors.text.dark,
+            fontSize: isTablet ? 14 : 12,
+            fontWeight: '600',
+          }}>
+            {useOnlineCatalogs === null
+              ? 'Verificando conectividad para catálogos...'
+              : useOnlineCatalogs
+                ? 'Catálogos: modo online (con respaldo local)'
+                : 'Catálogos: modo local offline'}
+          </Text>
+        </View>
+      </View>
+
       <KeyboardAwareScrollView
         style={{
           flex: 1,
@@ -268,17 +341,18 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
             selectedLocation={selectedLocation}
             setMapVisible={setMapVisible}
             getCurrentLocation={getCurrentLocation}
+            useOnlineCatalogs={useOnlineCatalogs === true}
           />
         )}
-        {step === 1 && <StepGeneral form={form} setPicker={setPicker} setF={setF} onTakePhoto={handleTakePhoto} onPickImage={handlePickImage} onDeletePhoto={handleDeletePhoto} />}
+        {step === 1 && <StepGeneral form={form} setPicker={setPicker} setF={setF} onTakePhoto={handleTakePhoto} onPickImage={handlePickImage} onDeletePhoto={handleDeletePhoto} useOnlineCatalogs={useOnlineCatalogs === true} />}
         {step === 2 && (
-          <StepAdvanceMeasurement form={form} setF={setF} setPicker={setPicker} />
+          <StepAdvanceMeasurement form={form} setF={setF} setPicker={setPicker} useOnlineCatalogs={useOnlineCatalogs === true} />
         )}
         {step === 3 && (
-          <StepPhytosanitary form={form} setF={setF} setPicker={setPicker} setForm={setForm} />
+          <StepPhytosanitary form={form} setF={setF} setPicker={setPicker} setForm={setForm} useOnlineCatalogs={useOnlineCatalogs === true} />
         )}
         {step === 4 && (
-          <StepRisks form={form} setF={setF} setPicker={setPicker} setForm={setForm} />
+          <StepRisks form={form} setF={setF} setPicker={setPicker} setForm={setForm} useOnlineCatalogs={useOnlineCatalogs === true} />
         )}
         {step === 5 && (
           <StepReview form={form} />
@@ -293,6 +367,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
         onNext={next}
         onSaveDraft={handleSaveDraft}
         onSubmit={handleSubmit}
+        disabled={isSubmitting}
       />
 
       {/* Modales reutilizables */}
@@ -347,6 +422,24 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
           confirmText="Sí, Registrar"
           variant="warning"
         />
+      )}
+
+      {(useOnlineCatalogs === null || isLocating || isSubmitting) && (
+        <View
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: colors.primary.light + 'CC',
+            justifyContent: 'center',
+            alignItems: 'center',
+            paddingHorizontal: spacing.lg,
+          }}
+        >
+          <Loader />
+        </View>
       )}
     </ImageBackground>
   );

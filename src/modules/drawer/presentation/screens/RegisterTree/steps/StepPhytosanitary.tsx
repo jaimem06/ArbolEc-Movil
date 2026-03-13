@@ -19,7 +19,7 @@ const CATEGORIES = [
 
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
 
-export default function StepPhytosanitary({ form, setF, setPicker, setForm }: any) {
+export default function StepPhytosanitary({ form, setF, setPicker, setForm, useOnlineCatalogs = false }: any) {
   const [categoryData, setCategoryData] = useState<Record<number, { isMultiField: boolean; data: any }>>({});
   const [loading, setLoading] = useState(true);
   const { isTablet } = useScreenDimensions();
@@ -31,17 +31,15 @@ export default function StepPhytosanitary({ form, setF, setPicker, setForm }: an
       try {
         const results = await Promise.all(
           CATEGORIES.map(async (cat) => {
-            try {
-              return await fetchCategoryTypes(cat.id);
-            } catch (err: any) {
-              console.warn(`Online fetch failed for cat ${cat.id}, trying local DB`, err);
+            if (useOnlineCatalogs) {
               try {
+                return await fetchCategoryTypes(cat.id);
+              } catch {
                 return await getLocalCategoryTypes(cat.id);
-              } catch (localErr) {
-                console.error(`Local fetch failed for cat ${cat.id}`, localErr);
-                return [];
               }
             }
+
+            return await getLocalCategoryTypes(cat.id);
           })
         );
 
@@ -60,14 +58,14 @@ export default function StepPhytosanitary({ form, setF, setPicker, setForm }: an
 
         setCategoryData(data);
       } catch (error) {
-        console.error('Error loading category types:', error);
+        setCategoryData({});
       } finally {
         setLoading(false);
       }
     };
 
     loadCategoryTypes();
-  }, []);
+  }, [useOnlineCatalogs]);
 
   const createOptions = (options: string[]) =>
     (options || []).map(opt => ({ label: opt, value: opt }));

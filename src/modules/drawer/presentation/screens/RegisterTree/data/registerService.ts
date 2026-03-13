@@ -85,7 +85,7 @@ interface TreePhotosUploadResponse {
   photos: UploadedPhoto[];
 }
 
-const DEFAULT_TENANT_ID = 'default';
+const DEFAULT_TENANT_ID = 'loja';
 const MAX_PHOTOS_PER_REQUEST = 6;
 
 const getMimeTypeFromUri = (uri: string): string => {
@@ -103,6 +103,18 @@ const getFileNameFromUri = (uri: string, index: number): string => {
   const mime = getMimeTypeFromUri(uri);
   const extension = mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg';
   return `photo_${index + 1}.${extension}`;
+};
+
+const compressPhotoForUpload = async (uri: string) => {
+  return {
+    uri,
+    mimeType: getMimeTypeFromUri(uri),
+  };
+  // Compresión desactivada temporalmente hasta próximo build nativo.
+  // Plan para reactivar:
+  // 1) Instalar expo-image-manipulator
+  // 2) Redimensionar a 1920px máx.
+  // 3) Comprimir con calidad alta (ej. 0.82)
 };
 
 // --- Auth & Fetch Helper ---
@@ -397,13 +409,26 @@ export const registerTreePhotos = async (
 
   if (photosToUpload.length === 0) return null;
 
+  const preparedPhotos = await Promise.all(
+    photosToUpload.map(async (uri) => {
+      try {
+        return await compressPhotoForUpload(uri);
+      } catch {
+        return {
+          uri,
+          mimeType: getMimeTypeFromUri(uri),
+        };
+      }
+    })
+  );
+
   const multipartBody = new FormData();
 
-  photosToUpload.forEach((uri, index) => {
+  preparedPhotos.forEach((photo, index) => {
     multipartBody.append('photos', {
-      uri,
-      name: getFileNameFromUri(uri, index),
-      type: getMimeTypeFromUri(uri),
+      uri: photo.uri,
+      name: getFileNameFromUri(photo.uri, index),
+      type: photo.mimeType,
     } as any);
   });
 
@@ -422,7 +447,13 @@ export const registerTreePhotos = async (
     throw new Error(`Error de API (${response.status}): ${errorBody || response.statusText}`);
   }
 
-  return (await response.json()) as TreePhotosUploadResponse;
+  const payload = (await response.json()) as TreePhotosUploadResponse;
+  const savedPhotosCount = Array.isArray(payload?.photos) ? payload.photos.length : 0;
+  if (photosToUpload.length > 0 && savedPhotosCount === 0) {
+    throw new Error('El servidor no confirmó el guardado de imágenes del árbol.');
+  }
+
+  return payload;
 };
 
 export const registerFeatures = async (
@@ -601,7 +632,8 @@ export const registerInconveniences = async (
 };
 
 export const submitFullRegistration = async (
-  formData: RegisterTreeForm
+  formData: RegisterTreeForm,
+  options?: { requirePhotoUpload?: boolean }
 ): Promise<string> => {
   try {
     const headers = await getAuthHeaders();
@@ -660,11 +692,16 @@ export const submitFullRegistration = async (
         return null;
       });
 
-    const photoPromise = registerTreePhotos(treeId, formData.photoUris || [])
-      .catch(err => {
-        console.warn('Warning: Failed to upload tree photos:', err.message);
-        return null;
-      });
+    const hasPhotos = (formData.photoUris || []).length > 0;
+    const requirePhotoUpload = options?.requirePhotoUpload === true && hasPhotos;
+
+    const photoPromise = requirePhotoUpload
+      ? registerTreePhotos(treeId, formData.photoUris || [])
+      : registerTreePhotos(treeId, formData.photoUris || [])
+        .catch(err => {
+          console.warn('Warning: Failed to upload tree photos:', err.message);
+          return null;
+        });
 
     await Promise.all([featurePromise, inconveniencePromise, photoPromise]);
 

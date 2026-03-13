@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { fetchMetaFeatures, MetaFeature } from '../data/selectService';
 import { getLocalMetaFeatures } from '../data/localSelectService';
 
-export const useStep3Selects = () => {
+export const useStep3Selects = (preferOnlineCatalogs: boolean = false) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [metaFeatures, setMetaFeatures] = useState<MetaFeature[]>([]);
@@ -11,18 +11,19 @@ export const useStep3Selects = () => {
     const loadData = async () => {
       try {
         setLoading(true);
-        const data = await fetchMetaFeatures();
+        const data = preferOnlineCatalogs
+          ? await fetchMetaFeatures()
+          : await getLocalMetaFeatures();
+
         setMetaFeatures(data);
         setError(null);
       } catch (err: any) {
-        console.warn('API fetch meta-features failed, trying local DB:', err);
         try {
-          const localData = await getLocalMetaFeatures();
-          setMetaFeatures(localData);
+          const fallback = await getLocalMetaFeatures();
+          setMetaFeatures(fallback);
           setError(null);
-        } catch (localError) {
-          console.error('Local DB fetch meta-features failed:', localError);
-          setError(err.message || 'Error al cargar las características');
+        } catch (fallbackError: any) {
+          setError(fallbackError.message || err.message || 'Error al cargar características');
         }
       } finally {
         setLoading(false);
@@ -30,7 +31,7 @@ export const useStep3Selects = () => {
     };
 
     loadData();
-  }, []);
+  }, [preferOnlineCatalogs]);
 
   // Helper para obtener opciones por key
   const getOptionsByKey = (key: string) => {

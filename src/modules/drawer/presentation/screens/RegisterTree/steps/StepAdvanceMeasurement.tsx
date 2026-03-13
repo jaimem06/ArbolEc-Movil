@@ -10,7 +10,7 @@ import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
 
 // Paso 3: Registro de árbol para Mediciones avanzadas
 export default function StepAdvanceMeasurement({
-  form, setF, setPicker
+  form, setF, setPicker, useOnlineCatalogs = false
 }: any) {
   const {
     loading,
@@ -20,7 +20,7 @@ export default function StepAdvanceMeasurement({
     fructificacionOptions,
     rectitudOptions,
     espacioCrecOptions
-  } = useStep3Selects();
+  } = useStep3Selects(useOnlineCatalogs);
 
   const { isTablet } = useScreenDimensions();
 

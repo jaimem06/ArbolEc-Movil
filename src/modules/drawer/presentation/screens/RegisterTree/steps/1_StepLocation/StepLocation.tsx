@@ -26,6 +26,7 @@ interface StepLocationProps {
   selectedLocation: any;
   setMapVisible: (visible: boolean) => void;
   getCurrentLocation: () => void;
+  useOnlineCatalogs?: boolean;
 }
 
 function useDebouncedValue<T>(value: T, delay: number): T {
@@ -38,13 +39,13 @@ function useDebouncedValue<T>(value: T, delay: number): T {
 }
 
 export default function StepLocation({
-  form, setF, setPicker, setMapVisible, getCurrentLocation
+  form, setF, setPicker, setMapVisible, getCurrentLocation, useOnlineCatalogs = false
 }: StepLocationProps) {
   const { parishOptions, siteTypeOptions, siteOptions, sectionOptions } = useStep1Selects({
     parishId: form.parroquiaId,
     siteName: form.sitio,
     siteType: form.tipoSitio
-  });
+  }, useOnlineCatalogs);
   const { isTablet } = useScreenDimensions();
 
   // Estado para loading del código
