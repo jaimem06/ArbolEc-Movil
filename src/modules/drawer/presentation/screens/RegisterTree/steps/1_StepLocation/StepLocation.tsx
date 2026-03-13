@@ -14,6 +14,7 @@ import { showAlert } from '@components/Alerts';
 import { StorageService } from '@utils/storage';
 import { isAdmin } from '@modules/auth/data/authService';
 import { RegisterTreeForm } from '../../types';
+import SliderInput from '../../components/SliderInput';
 
 import { useScreenDimensions } from '../../../../hooks/useScreenDimensions';
 import { styles } from './StepLocation.styles';
@@ -366,11 +367,13 @@ export default function StepLocation({
         <Row>
           <Col>
             <Label text="Altitud (m s.n.m.)" />
-            <Input
+            <SliderInput
               value={form.altitud}
-              onChangeText={(t: string) => setF('altitud', t)}
+              onChange={(t: string) => setF('altitud', t)}
               placeholder="Ingresa la altitud"
-              keyboardType="numeric"
+              min={0}
+              max={5000}
+              step={1}
             />
           </Col>
         </Row>

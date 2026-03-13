@@ -3,10 +3,9 @@ import { Text, View, StyleSheet, ActivityIndicator } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import SectionCard from '../components/SectionCard';
 import { Row, Col, Label, Input, Select } from '../components/FormPrimitives';
+import SliderInput from '../components/SliderInput';
 import { useStep3Selects } from '../hooks/useStep3Selects';
 import { globalTextStyles, spacing, colors } from '@styles/theme';
-
-// ... imports
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
 
 // Paso 3: Registro de árbol para Mediciones avanzadas
@@ -84,71 +83,93 @@ export default function StepAdvanceMeasurement({
             <Row style={styles.row}>
               <Col style={styles.colFull}>
                 <Label text="Altura total (m)" required={true} />
-                <Input
+                <SliderInput
                   value={form.alturaTotal}
-                  onChangeText={(t: string) => setF('alturaTotal', t)}
-                  placeholder="Ej: 15.5"
-                  keyboardType="decimal-pad"
+                  onChange={(t: string) => setF('alturaTotal', t)}
+                  placeholder="Ingresar Altura Total"
+                  min={0}
+                  max={90}
+                  step={0.1}
                 />
               </Col>
             </Row>
 
             <Row style={styles.row}>
-              <Col style={styles.col}>
+              <Col style={styles.colFull}>
                 <Label text="Circ. fuste (cm)" required={true} />
-                <Input
+                <SliderInput
                   value={form.circunferencia}
-                  onChangeText={handleChangeCircunferencia}
-                  placeholder="Ej: 80"
-                  keyboardType="decimal-pad"
+                  onChange={handleChangeCircunferencia}
+                  placeholder="Ingresar Circunferencia"
+                  min={0}
+                  max={1600}
+                  step={1}
                 />
               </Col>
-              <Col style={styles.col}>
+            </Row>
+            <Row style={styles.row}>
+              <Col style={styles.colFull}>
                 <Label text="Diámetro (cm)" required={true} />
-                <Input
+                <SliderInput
                   value={form.diametro}
-                  onChangeText={handleChangeDiametro}
-                  placeholder="Ej: 25"
-                  keyboardType="decimal-pad"
+                  onChange={handleChangeDiametro}
+                  placeholder="Ingresar Diámetro"
+                  min={0}
+                  max={509}
+                  step={0.1}
                 />
               </Col>
-              <Col style={styles.col}>
+            </Row>
+            <Row style={styles.row}>
+              <Col style={styles.colFull}>
                 <Label text="Alt. comercial (m)" required={true} />
-                <Input
+                <SliderInput
                   value={form.alturaComercial}
-                  onChangeText={(t: string) => setF('alturaComercial', t)}
-                  placeholder="Ej: 8.5"
-                  keyboardType="decimal-pad"
+                  onChange={(t: string) => setF('alturaComercial', t)}
+                  placeholder="Ingresar Altura Comercial"
+                  min={0}
+                  max={50}
+                  step={0.1}
                 />
               </Col>
             </Row>
 
             <Row style={styles.row}>
-              <Col style={styles.col}>
+              <Col style={styles.colFull}>
                 <Label text="Copa N-S (m)" required={true} />
-                <Input
+                <SliderInput
                   value={form.copaNS}
-                  onChangeText={(t: string) => setF('copaNS', t)}
-                  placeholder="Ej: 4.2"
-                  keyboardType="decimal-pad"
+                  onChange={(t: string) => setF('copaNS', t)}
+                  placeholder="Ingresar Copa N-S"
+                  min={0}
+                  max={60}
+                  step={0.1}
                 />
               </Col>
-              <Col style={styles.col}>
+            </Row>
+            <Row style={styles.row}>
+              <Col style={styles.colFull}>
                 <Label text="Copa E-O (m)" required={true} />
-                <Input
+                <SliderInput
                   value={form.copaEO}
-                  onChangeText={(t: string) => setF('copaEO', t)}
-                  placeholder="Ej: 3.8"
-                  keyboardType="decimal-pad"
+                  onChange={(t: string) => setF('copaEO', t)}
+                  placeholder="Ingresar Copa E-O"
+                  min={0}
+                  max={60}
+                  step={0.1}
                 />
               </Col>
-              <Col style={styles.col}>
+            </Row>
+            <Row style={styles.row}>
+              <Col style={styles.colFull}>
                 <Label text="% Follaje" required={true} />
-                <Input
+                <SliderInput
                   value={form.follaje}
-                  onChangeText={(t: string) => setF('follaje', t)}
-                  placeholder="Ej: 75"
-                  keyboardType="number-pad"
+                  onChange={(t: string) => setF('follaje', t)}
+                  placeholder="Ingresar % Follaje"
+                  min={0}
+                  max={100}
+                  step={1}
                 />
               </Col>
             </Row>
@@ -204,73 +225,93 @@ export default function StepAdvanceMeasurement({
             <Row style={styles.row}>
               <Col style={styles.colFull}>
                 <Label text="Altura total (m)" required={true} />
-                <Input
+                <SliderInput
                   value={form.alturaTotal}
-                  onChangeText={(t: string) => setF('alturaTotal', t)}
+                  onChange={(t: string) => setF('alturaTotal', t)}
                   placeholder="Ej: 15.5"
-                  keyboardType="decimal-pad"
+                  min={0}
+                  max={90}
+                  step={0.1}
                 />
               </Col>
             </Row>
             {/* ... other mobile rows ... */}
             <Row style={styles.row}>
-              <Col style={styles.col}>
+              <Col style={styles.colFull}>
                 <Label text="Circ. fuste (cm)" required={true} />
-                <Input
+                <SliderInput
                   value={form.circunferencia}
-                  onChangeText={handleChangeCircunferencia}
+                  onChange={handleChangeCircunferencia}
                   placeholder="Ej: 80"
-                  keyboardType="decimal-pad"
-                />
-              </Col>
-              <Col style={styles.col}>
-                <Label text="Diámetro (cm)" required={true} />
-                <Input
-                  value={form.diametro}
-                  onChangeText={handleChangeDiametro}
-                  placeholder="Ej: 25"
-                  keyboardType="decimal-pad"
+                  min={0}
+                  max={1600}
+                  step={1}
                 />
               </Col>
             </Row>
             <Row style={styles.row}>
-              <Col style={styles.col}>
-                <Label text="Alt. comercial (m)" required={true} />
-                <Input
-                  value={form.alturaComercial}
-                  onChangeText={(t: string) => setF('alturaComercial', t)}
-                  placeholder="Ej: 8.5"
-                  keyboardType="decimal-pad"
+              <Col style={styles.colFull}>
+                <Label text="Diámetro (cm)" required={true} />
+                <SliderInput
+                  value={form.diametro}
+                  onChange={handleChangeDiametro}
+                  placeholder="Ej: 25"
+                  min={0}
+                  max={500}
+                  step={0.1}
                 />
               </Col>
-              <Col style={styles.col}>
+            </Row>
+            <Row style={styles.row}>
+              <Col style={styles.colFull}>
+                <Label text="Alt. comercial (m)" required={true} />
+                <SliderInput
+                  value={form.alturaComercial}
+                  onChange={(t: string) => setF('alturaComercial', t)}
+                  placeholder="Ej: 8.5"
+                  min={0}
+                  max={50}
+                  step={0.1}
+                />
+              </Col>
+            </Row>
+            <Row style={styles.row}>
+              <Col style={styles.colFull}>
                 <Label text="Copa N-S (m)" required={true} />
-                <Input
+                <SliderInput
                   value={form.copaNS}
-                  onChangeText={(t: string) => setF('copaNS', t)}
+                  onChange={(t: string) => setF('copaNS', t)}
                   placeholder="Ej: 4.2"
-                  keyboardType="decimal-pad"
+                  min={0}
+                  max={60}
+                  step={0.1}
                 />
               </Col>
             </Row>
 
             <Row style={styles.row}>
-              <Col style={styles.col}>
+              <Col style={styles.colFull}>
                 <Label text="Copa E-O (m)" required={true} />
-                <Input
+                <SliderInput
                   value={form.copaEO}
-                  onChangeText={(t: string) => setF('copaEO', t)}
+                  onChange={(t: string) => setF('copaEO', t)}
                   placeholder="Ej: 3.8"
-                  keyboardType="decimal-pad"
+                  min={0}
+                  max={60}
+                  step={0.1}
                 />
               </Col>
-              <Col style={styles.col}>
+            </Row>
+            <Row style={styles.row}>
+              <Col style={styles.colFull}>
                 <Label text="% Follaje" required={true} />
-                <Input
+                <SliderInput
                   value={form.follaje}
-                  onChangeText={(t: string) => setF('follaje', t)}
+                  onChange={(t: string) => setF('follaje', t)}
                   placeholder="Ej: 75"
-                  keyboardType="number-pad"
+                  min={0}
+                  max={100}
+                  step={1}
                 />
               </Col>
             </Row>

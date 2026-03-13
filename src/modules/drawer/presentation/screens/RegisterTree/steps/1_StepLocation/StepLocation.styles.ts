@@ -47,7 +47,7 @@ export const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: borderRadius.md,
     paddingVertical: spacing.xs,
-    paddingHorizontal: spacing.md,
+    paddingHorizontal: spacing.sm,
   },
   offlineButtonText: {
     ...globalTextStyles.caption,

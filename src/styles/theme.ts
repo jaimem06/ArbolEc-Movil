@@ -7,8 +7,8 @@ export const colors = {
   primary: {
     dark: '#1E3B4F',      // Azul oscuro principal
     green: '#A0E67E',     // Verde principal
-    medium: '#304D63',    // Azul medio para elementos secundarios
-    light: '#2C495F',     // Azul claro para bordes y divisores
+    medium: '#2C495F',    // Azul medio para elementos secundarios
+    light: '#304D63',     // Azul claro para bordes y divisores
     white: '#FFFFFF',     // Blanco puro
   },
 
@@ -88,7 +88,7 @@ export const typography = {
 
   // Tamaños de fuente siguiendo una escala consistente (Responsiva)
   fontSize: {
-    xs: scale(10),
+    xs: scale(8),
     sm: scale(12),
     base: scale(14),
     lg: scale(16),

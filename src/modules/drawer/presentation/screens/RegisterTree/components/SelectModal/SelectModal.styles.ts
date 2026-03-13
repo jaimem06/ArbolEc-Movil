@@ -20,8 +20,7 @@ export const createSelectModalStyles = (isTablet: boolean) => StyleSheet.create(
   },
 
   modalContainer: {
-    width: isTablet ? '80%' : '90%',
-    maxWidth: isTablet ? '75%' : undefined,
+    width: '90%',
     maxHeight: screenHeight * 0.9,
     padding: 0,
     backgroundColor: colors.primary.dark,
@@ -131,7 +130,7 @@ export const createSelectModalStyles = (isTablet: boolean) => StyleSheet.create(
     borderColor: colors.primary.green,
   },
   selectedItemText: {
-    fontSize: isTablet ? 22 : 16,
+    fontSize: isTablet ? 24 : 16,
     color: colors.primary.dark,
     fontWeight: '500',
   },
@@ -146,7 +145,7 @@ export const createSelectModalStyles = (isTablet: boolean) => StyleSheet.create(
     borderColor: 'rgba(255, 255, 255, 0.2)',
   },
   unselectedItemText: {
-    fontSize: isTablet ? 22 : 16,
+    fontSize: isTablet ? 24 : 16,
     color: colors.primary.medium,
     fontWeight: '500',
   },
@@ -166,9 +165,17 @@ export const createSelectModalStyles = (isTablet: boolean) => StyleSheet.create(
     paddingHorizontal: spacing.md,
     borderRadius: borderRadius.md,
     marginBottom: spacing.xs,
-    backgroundColor: 'rgba(255, 255, 255, 0.04)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
+    backgroundColor: colors.primary.white,
+    borderWidth: 2,
+    borderColor: colors.primary.green,
+  },
+  twoColumnOptionsContainer: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+  },
+  twoColumnOptionItem: {
+    width: '48.5%',
   },
   optionItemBorder: {
   },
@@ -176,9 +183,9 @@ export const createSelectModalStyles = (isTablet: boolean) => StyleSheet.create(
     marginRight: spacing.md,
   },
   optionText: {
-    fontSize: isTablet ? 22 : 20,
-    lineHeight: isTablet ? 27 : 25,
-    color: 'rgba(255, 255, 255, 0.9)',
+    fontSize: isTablet ? 20 : 16,
+    lineHeight: isTablet ? 22 : 18,
+    color: colors.text.dark,
     flex: 1,
     letterSpacing: 0.3,
   },

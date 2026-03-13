@@ -6,6 +6,7 @@ import { useDrizzleStudio } from 'expo-drizzle-studio-plugin';
 import { expoDb, runRuntimeMigrations } from './src/db';
 import { AlertProvider } from './src/components/Alerts/AlertProvider';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 export default function App() {
   useDrizzleStudio(expoDb);
@@ -29,10 +30,12 @@ export default function App() {
   }
 
   return (
-    <KeyboardProvider>
-      <AlertProvider>
-        <AppNavigator />
-      </AlertProvider>
-    </KeyboardProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <KeyboardProvider>
+        <AlertProvider>
+          <AppNavigator />
+        </AlertProvider>
+      </KeyboardProvider>
+    </GestureHandlerRootView>
   );
 }

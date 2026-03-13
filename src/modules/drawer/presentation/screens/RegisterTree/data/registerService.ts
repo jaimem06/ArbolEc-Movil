@@ -68,6 +68,43 @@ interface InconvenienceApiResponse {
   }[];
 }
 
+interface UploadedPhoto {
+  id_tp: number;
+  idArbol: string;
+  filename: string;
+  url: string;
+  originalName: string;
+  size: number;
+  order: number;
+  createdAt: string;
+}
+
+interface TreePhotosUploadResponse {
+  saved: boolean;
+  message: string;
+  photos: UploadedPhoto[];
+}
+
+const DEFAULT_TENANT_ID = 'default';
+const MAX_PHOTOS_PER_REQUEST = 6;
+
+const getMimeTypeFromUri = (uri: string): string => {
+  const normalized = uri.toLowerCase();
+  if (normalized.endsWith('.png')) return 'image/png';
+  if (normalized.endsWith('.webp')) return 'image/webp';
+  return 'image/jpeg';
+};
+
+const getFileNameFromUri = (uri: string, index: number): string => {
+  const bySlash = uri.split('/').pop() || '';
+  const byQuery = bySlash.split('?')[0];
+  if (byQuery) return byQuery;
+
+  const mime = getMimeTypeFromUri(uri);
+  const extension = mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg';
+  return `photo_${index + 1}.${extension}`;
+};
+
 // --- Auth & Fetch Helper ---
 
 const getAuthHeaders = async (): Promise<ApiHeaders> => {
@@ -342,6 +379,52 @@ export const registerPseudonyms = (
   );
 };
 
+export const registerTreePhotos = async (
+  treeId: string,
+  photoUris: string[],
+  tenantId: string = DEFAULT_TENANT_ID,
+): Promise<TreePhotosUploadResponse | null> => {
+  if (!treeId || !photoUris?.length) return null;
+
+  const token = await SecureStorage.getToken();
+  if (!token) {
+    throw new Error('Token de autenticación no encontrado.');
+  }
+
+  const photosToUpload = photoUris
+    .filter((uri) => !!uri)
+    .slice(0, MAX_PHOTOS_PER_REQUEST);
+
+  if (photosToUpload.length === 0) return null;
+
+  const multipartBody = new FormData();
+
+  photosToUpload.forEach((uri, index) => {
+    multipartBody.append('photos', {
+      uri,
+      name: getFileNameFromUri(uri, index),
+      type: getMimeTypeFromUri(uri),
+    } as any);
+  });
+
+  const response = await fetch(API_CONFIG.TREE.PHOTO_UPLOAD(treeId), {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'multipart/form-data',
+      'x-tenant-id': tenantId || DEFAULT_TENANT_ID,
+    },
+    body: multipartBody,
+  });
+
+  if (!response.ok) {
+    const errorBody = await response.text();
+    throw new Error(`Error de API (${response.status}): ${errorBody || response.statusText}`);
+  }
+
+  return (await response.json()) as TreePhotosUploadResponse;
+};
+
 export const registerFeatures = async (
   treeId: string,
   formData: RegisterTreeForm,
@@ -577,7 +660,13 @@ export const submitFullRegistration = async (
         return null;
       });
 
-    await Promise.all([featurePromise, inconveniencePromise]);
+    const photoPromise = registerTreePhotos(treeId, formData.photoUris || [])
+      .catch(err => {
+        console.warn('Warning: Failed to upload tree photos:', err.message);
+        return null;
+      });
+
+    await Promise.all([featurePromise, inconveniencePromise, photoPromise]);
 
     console.log('[Server Registration] Success! Tree ID:', treeId);
     return `Árbol ${treeId} registrado exitosamente.`;

@@ -1,7 +1,6 @@
 import { StyleSheet } from 'react-native';
 import { colors, spacing, globalTextStyles, borderRadius, shadows, typography } from '@styles/theme';
 
-// GPS WayPoints y Gps Status
 export const styles = StyleSheet.create({
   container: {
     flex: 1,
@@ -131,9 +130,9 @@ export const expandedStyles = StyleSheet.create({
   expandedContent: {
     paddingHorizontal: spacing.md,
     paddingBottom: spacing.md,
-    backgroundColor: '#FAFAFA',
+    backgroundColor: colors.primary.white,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(0,0,0,0.05)',
+    borderTopColor: colors.primary.light,
     paddingTop: spacing.md,
   },
   expandedContentTablet: {
@@ -146,63 +145,88 @@ export const expandedStyles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: spacing.sm,
     gap: spacing.xs,
+    width: '100%',
+    backgroundColor: colors.primary.green,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs + 1,
+    borderRadius: borderRadius.sm,
   },
   sectionHeaderTablet: {
     marginBottom: spacing.md,
     gap: spacing.sm,
+    paddingVertical: spacing.sm,
   },
   sectionTitle: {
-    fontSize: typography.fontSize.sm,
+    fontSize: typography.fontSize.base,
     fontWeight: '700' as const,
-    color: colors.primary.dark,
+    color: colors.text.dark,
+    flex: 1,
   },
   sectionTitleTablet: {
-    fontSize: typography.fontSize.xs,
+    fontSize: typography.fontSize.lg,
+  },
+  localPhoto: {
+    width: '100%',
+    height: 180,
+    borderRadius: borderRadius.sm,
+    borderWidth: 1,
+    borderColor: colors.primary.light,
+    backgroundColor: colors.secondary.lightOverlay,
+  },
+  localPhotoTablet: {
+    height: 260,
+  },
+  detailGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+    alignItems: 'flex-start',
+  },
+  detailGridTablet: {
+    gap: spacing.md,
   },
   detailRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 4,
+    backgroundColor: colors.secondary.lightOverlay,
+    borderRadius: borderRadius.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs + 1,
+    gap: spacing.xs,
+    minHeight: 50,
   },
   detailRowTablet: {
-    marginBottom: 8,
+    minHeight: 58,
+    paddingVertical: spacing.xs + 1,
   },
   detailLabel: {
-    fontSize: typography.fontSize.sm,
+    ...globalTextStyles.bodySmall,
     color: colors.text.medium,
-    flex: 1,
+    fontWeight: '700' as const,
+    textTransform: 'uppercase',
   },
   detailLabelTablet: {
-    fontSize: typography.fontSize.xs,
+    fontSize: 16,
   },
   detailValue: {
-    fontSize: typography.fontSize.sm,
+    ...globalTextStyles.bodyMedium,
     color: colors.text.dark,
-    fontWeight: '500' as const,
-    flex: 1,
-    textAlign: 'right',
+    fontWeight: '600' as const,
+    textAlign: 'left',
   },
   detailValueTablet: {
-    fontSize: typography.fontSize.xs,
+    fontSize: 22,
+    lineHeight: 24,
   },
   divider: {
     height: 1,
-    backgroundColor: 'rgba(0,0,0,0.05)',
+    backgroundColor: colors.primary.light,
     marginVertical: spacing.md,
   },
   dividerTablet: {
     marginVertical: spacing.sm,
   },
-  gridContainer: {
-    flexDirection: 'row',
-    gap: spacing.lg,
-  },
-  gridContainerTablet: {
-    gap: spacing.xl,
-  },
   footerExpanded: {
     marginTop: spacing.lg,
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: spacing.xs,
   },
   footerExpandedTablet: {

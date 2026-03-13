@@ -53,6 +53,10 @@ export default function SelectModal({
       );
   }, [picker.options, query]);
 
+  const isTwoColumnField = useMemo(() => {
+    return ['familia', 'especie', 'nombreComun'].includes(picker.field || '');
+  }, [picker.field]);
+
   const handleSelect = (option: { label: string; value: any }) => {
     if (!picker.field) return;
 
@@ -315,31 +319,34 @@ export default function SelectModal({
                       keyboardShouldPersistTaps="handled"
                       contentContainerStyle={{ paddingBottom: spacing.md }}
                     >
-                      {filteredOptions.map((option, index) => {
-                        const isAddNew = option.value === '__ADD_NEW__';
+                      <View style={isTwoColumnField ? styles.twoColumnOptionsContainer : undefined}>
+                        {filteredOptions.map((option, index) => {
+                          const isAddNew = option.value === '__ADD_NEW__';
 
-                        if (hasAddNewOption && isAddNew) {
-                          return null;
-                        }
+                          if (hasAddNewOption && isAddNew) {
+                            return null;
+                          }
 
-                        const uniqueKey = `${option.label}-${option.value}-${index}`;
+                          const uniqueKey = `${option.label}-${option.value}-${index}`;
 
-                        return (
-                          <TouchableOpacity
-                            key={uniqueKey}
-                            onPress={() => handleSelect(option)}
-                            style={[
-                              styles.optionItem,
-                              index !== filteredOptions.length - 1 && styles.optionItemBorder,
-                            ]}
-                            activeOpacity={0.7}
-                          >
-                            <Text style={[styles.optionText]}>
-                              {option.label}
-                            </Text>
-                          </TouchableOpacity>
-                        );
-                      })}
+                          return (
+                            <TouchableOpacity
+                              key={uniqueKey}
+                              onPress={() => handleSelect(option)}
+                              style={[
+                                styles.optionItem,
+                                isTwoColumnField && styles.twoColumnOptionItem,
+                                !isTwoColumnField && index !== filteredOptions.length - 1 && styles.optionItemBorder,
+                              ]}
+                              activeOpacity={0.7}
+                            >
+                              <Text style={[styles.optionText]}>
+                                {option.label}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
                     </ScrollView>
                   </>
                 )}

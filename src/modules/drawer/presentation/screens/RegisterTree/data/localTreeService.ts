@@ -7,13 +7,13 @@ import {
 } from '../../../../../../db/schema/local_drafts';
 import {
   tb_especie,
-  tb_familia
+  tb_familia,
+  tb_parroquia,
 } from '../../../../../../db/schema';
 import { RegisterTreeForm } from '../types';
 import { submitFullRegistration } from './registerService';
 import { desc, eq, sql, lt, and } from 'drizzle-orm';
-
-// --- Types & Interfaces ---
+import * as FileSystem from 'expo-file-system';
 
 interface LocalFeatures {
   altitud?: string;
@@ -31,7 +31,6 @@ interface LocalFeatures {
   fructificacion?: string;
   fusteRectitud?: string;
   espaciamiento?: string;
-  // Nuevos campos para taxonomía nueva (cuando no hay ID del servidor)
   familia_nombre?: string;
   especie_nombre?: string;
 }
@@ -49,7 +48,7 @@ interface LocalInconveniences {
   rsgoInterfCirculacion?: string;
   rsgoRedesElectricas?: string;
   rsgoInfraestructura?: string;
-  // Multi-select and free text fields
+  tipoEnfermedad?: string;
   enfermedades?: string;
   ubicEnfermedades?: string;
   plagas?: string;
@@ -59,13 +58,40 @@ interface LocalInconveniences {
   riesgoOtros?: string;
 }
 
-// --- Helpers ---
-
 const generateUUID = () => {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
-    var r = Math.random() * 16 | 0, v = c == 'x' ? r : (r & 0x3 | 0x8);
+    const r = Math.random() * 16 | 0;
+    const v = c === 'x' ? r : ((r & 0x3) | 0x8);
     return v.toString(16);
   });
+};
+
+const persistLocalPhotoUri = async (photoUri?: string | null): Promise<string | null> => {
+  if (!photoUri) return null;
+
+  try {
+    const sourceInfo = await FileSystem.getInfoAsync(photoUri);
+    if (!sourceInfo.exists) return null;
+
+    const photosDir = `${FileSystem.documentDirectory}tree_photos`;
+    const photosDirInfo = await FileSystem.getInfoAsync(photosDir);
+    if (!photosDirInfo.exists) {
+      await FileSystem.makeDirectoryAsync(photosDir, { intermediates: true });
+    }
+
+    const extensionMatch = photoUri.match(/\.(jpg|jpeg|png|webp|heic)(\?|$)/i);
+    const extension = extensionMatch?.[1]?.toLowerCase() || 'jpg';
+    const destinationUri = `${photosDir}/${generateUUID()}.${extension}`;
+
+    await FileSystem.copyAsync({
+      from: photoUri,
+      to: destinationUri,
+    });
+
+    return destinationUri;
+  } catch {
+    return photoUri;
+  }
 };
 
 const mapFormToFeatures = (form: RegisterTreeForm): LocalFeatures => ({
@@ -84,7 +110,6 @@ const mapFormToFeatures = (form: RegisterTreeForm): LocalFeatures => ({
   fructificacion: form.fructificacion,
   fusteRectitud: form.rectitud,
   espaciamiento: form.espacioCrec,
-  // Guardar nombres de taxonomía nueva cuando no hay ID
   familia_nombre: !form.familiaId ? form.familia : undefined,
   especie_nombre: !form.especieId ? form.especie : undefined,
 });
@@ -102,6 +127,7 @@ const mapFormToInconveniences = (form: RegisterTreeForm): LocalInconveniences =>
   rsgoInterfCirculacion: form.riesgos?.circulacion,
   rsgoRedesElectricas: form.riesgos?.redesAereas,
   rsgoInfraestructura: form.riesgos?.danoRaices,
+  tipoEnfermedad: form.tipoEnfermedad,
   enfermedades: form.enfermedades,
   ubicEnfermedades: form.ubicEnfermedades,
   plagas: form.plagas,
@@ -115,15 +141,13 @@ const safeJsonParse = <T>(jsonString: string | null): T | null => {
   if (!jsonString) return null;
   try {
     return JSON.parse(jsonString) as T;
-  } catch (e) {
-    console.error("Error parsing JSON:", e);
+  } catch {
     return null;
   }
 };
 
 export const saveLocalTree = async (form: RegisterTreeForm): Promise<void> => {
   try {
-    // 0. Pre-check: Evitar duplicados inmediatos.
     const lastTrees = await db.select()
       .from(tb_arbol_local)
       .where(eq(tb_arbol_local.codigo, form.acronimo))
@@ -139,7 +163,6 @@ export const saveLocalTree = async (form: RegisterTreeForm): Promise<void> => {
         const nowTime = new Date().getTime();
 
         if (!isNaN(lastTimeMs) && Math.abs(nowTime - lastTimeMs) < 5000) {
-          console.warn(`Doble registro detectado (Diff: ${nowTime - lastTimeMs}ms). Ignorando.`);
           return;
         }
       }
@@ -147,8 +170,10 @@ export const saveLocalTree = async (form: RegisterTreeForm): Promise<void> => {
 
     await db.transaction(async (tx) => {
       const treeUUID = generateUUID();
+      const mappedFeatures = mapFormToFeatures(form);
+      const mappedInconveniences = mapFormToInconveniences(form);
+      const persistedPhotoUri = await persistLocalPhotoUri(form.photoUris?.[0]);
 
-      // 1. Registrar Sitio Local
       const [site] = await tx.insert(tb_sitio_local).values({
         idArbol: treeUUID,
         nombre: form.sitio,
@@ -159,7 +184,6 @@ export const saveLocalTree = async (form: RegisterTreeForm): Promise<void> => {
         habilitado: true,
       }).returning({ id: tb_sitio_local.id_s });
 
-      // 2. Registrar Árbol Local
       await tx.insert(tb_arbol_local).values({
         id_a: treeUUID,
         codigo: form.acronimo,
@@ -167,35 +191,31 @@ export const saveLocalTree = async (form: RegisterTreeForm): Promise<void> => {
         idEspecie: form.especieId || 0,
         idSitio: site.id,
         comentario: form.comentario,
-        foto: form.photoUris?.[0] || null,
+        foto: persistedPhotoUri,
         idUsuarioHabilito: "local-user",
         habilitado: true,
         vivo: form.estadoActual === 'Vivo',
         arbolVerificado: form.estadoRegistro === 'Verificado',
         nombre_comun: form.nombreComun || null,
         sincronizado: false,
-        // Guardar nombres de taxonomía nueva (columnas agregadas por runtime migration)
         familia_nombre: !form.familiaId ? form.familia : null,
         especie_nombre: !form.especieId ? form.especie : null,
       });
 
-      // 3. Registrar Características
       await tx.insert(tb_caracteristica_local).values({
         idArbol: treeUUID,
-        contenido: JSON.stringify(mapFormToFeatures(form)),
+        contenido: JSON.stringify(mappedFeatures),
         habilitado: true,
       });
 
-      // 4. Registrar Inconvenientes
       await tx.insert(tb_inconveniente_local).values({
         idArbol: treeUUID,
-        contenido: JSON.stringify(mapFormToInconveniences(form)),
+        contenido: JSON.stringify(mappedInconveniences),
         habilitado: true,
       });
     });
 
   } catch (error) {
-    console.error("Error saving local tree:", error);
     throw error;
   }
 };
@@ -205,29 +225,32 @@ export const getLocalTrees = async () => {
     const trees = await db.select({
       id: tb_arbol_local.idInterno,
       id_a: tb_arbol_local.id_a,
+      acronimo: tb_arbol_local.codigo,
       fechaRegistro: tb_arbol_local.fechaRegistro,
-      // Site
       sitio: tb_sitio_local.nombre,
       tipoSitio: tb_sitio_local.tipo,
       seccion: tb_sitio_local.seccion,
       parroquiaId: tb_sitio_local.idParroquia,
-      // Tree
+      parroquiaNombre: tb_parroquia.nombre,
       idEspecie: tb_arbol_local.idEspecie,
       colector: tb_arbol_local.colectorRegistro,
       comentario: tb_arbol_local.comentario,
       estadoActual: sql<string>`CASE WHEN ${tb_arbol_local.vivo} THEN 'Vivo' ELSE 'Muerto' END`,
+      estadoRegistro: sql<string>`CASE WHEN ${tb_arbol_local.arbolVerificado} THEN 'Verificado' ELSE 'No verificado' END`,
+      foto: tb_arbol_local.foto,
       nombreComunLocal: tb_arbol_local.nombre_comun,
+      familiaNombreLocal: tb_arbol_local.familia_nombre,
+      especieNombreLocal: tb_arbol_local.especie_nombre,
       sincronizado: tb_arbol_local.sincronizado,
       fechaSincronizacion: tb_arbol_local.fechaSincronizacion,
-      // Species
       especie: tb_especie.nombre_cientifico,
       familia: tb_familia.nombre,
-      // Metadata JSON
       featuresJson: tb_caracteristica_local.contenido,
       inconveniencesJson: tb_inconveniente_local.contenido,
     })
       .from(tb_arbol_local)
       .leftJoin(tb_sitio_local, eq(tb_arbol_local.idSitio, tb_sitio_local.id_s))
+      .leftJoin(tb_parroquia, eq(tb_sitio_local.idParroquia, tb_parroquia.id_pa))
       .leftJoin(tb_especie, eq(tb_arbol_local.idEspecie, tb_especie.id_e))
       .leftJoin(tb_familia, eq(tb_especie.idFamilia, tb_familia.id_f))
       .leftJoin(tb_caracteristica_local, eq(tb_arbol_local.id_a, tb_caracteristica_local.idArbol))
@@ -239,45 +262,83 @@ export const getLocalTrees = async () => {
       const inconveniences = safeJsonParse<LocalInconveniences>(t.inconveniencesJson) || {};
 
       const uiFeatures = {
+        altitud: features.altitud,
         lng: features.longX,
         lat: features.lat,
+        circunferencia: features.cap,
         diametro: features.dap,
         alturaTotal: features.ht,
         alturaComercial: features.hc,
         copaNS: features.copaNS,
         copaEO: features.copaEW,
+        follaje: features.follaje,
+        madurez: features.madurez,
+        floracion: features.floracion,
+        fructificacion: features.fructificacion,
         rectitud: features.fusteRectitud,
         espacioCrec: features.espaciamiento,
-        tipoEnfermedad: inconveniences.enfermedades,
+        tipoEnfermedad: inconveniences.tipoEnfermedad || inconveniences.enfermedades,
+        enfermedades: inconveniences.enfermedades,
+        ubicEnfermedades: inconveniences.ubicEnfermedades,
         plagas: inconveniences.plagas,
+        ubicPlagas: inconveniences.ubicPlagas,
         problemasFisicos: inconveniences.problemasFisicos,
-        ...features,
+        acciones: inconveniences.acciones,
+        raiz: inconveniences.calidadRaiz,
+        fuste: inconveniences.calidadFuste,
+        corteza: inconveniences.calidadCorteza,
+        ramas: inconveniences.calidadRamas,
+        hojas: inconveniences.calidadHojas,
+        cima: inconveniences.calidadCima,
+        copa: inconveniences.calidadCopa,
+        fitoRaiz: inconveniences.calidadRaiz,
+        fitoFuste: inconveniences.calidadFuste,
+        fitoCorteza: inconveniences.calidadCorteza,
+        fitoRamas: inconveniences.calidadRamas,
+        fitoHojas: inconveniences.calidadHojas,
+        fitoCima: inconveniences.calidadCima,
+        fitoCopa: inconveniences.calidadCopa,
+        caida: inconveniences.rsgoCaida,
+        construcciones: inconveniences.rsgoAfeccionConstr,
+        circulacion: inconveniences.rsgoInterfCirculacion,
+        redesAereas: inconveniences.rsgoRedesElectricas,
+        danoRaices: inconveniences.rsgoInfraestructura,
+        otros: inconveniences.riesgoOtros,
+        riesgoCaida: inconveniences.rsgoCaida,
+        riesgoConstrucciones: inconveniences.rsgoAfeccionConstr,
+        riesgoCirculacion: inconveniences.rsgoInterfCirculacion,
+        riesgoRedesAereas: inconveniences.rsgoRedesElectricas,
+        riesgoDanoRaices: inconveniences.rsgoInfraestructura,
+        riesgoOtros: inconveniences.riesgoOtros,
       };
 
-      return {
+      const mappedTree = {
         ...t,
         ...uiFeatures,
+        parroquia: t.parroquiaNombre || undefined,
+        especie: t.especie || t.especieNombreLocal || undefined,
+        familia: t.familia || t.familiaNombreLocal || undefined,
         nombreComun: t.nombreComunLocal || 'Sin nombre común',
         featuresJson: undefined,
         inconveniencesJson: undefined,
         nombreComunLocal: undefined,
       };
+
+      return mappedTree;
     });
   } catch (error) {
-    console.error("Error fetching local trees:", error);
     return [];
   }
-}
+};
 
 export const getLocalTreeCount = async (): Promise<number> => {
   try {
     const result = await db.select({ count: sql<number>`count(*)` }).from(tb_arbol_local);
     return result[0]?.count || 0;
-  } catch (error) {
-    console.error("Error fetching local tree count:", error);
+  } catch {
     return 0;
   }
-}
+};
 
 export const deleteLocalTree = async (id: number): Promise<void> => {
   try {
@@ -294,10 +355,9 @@ export const deleteLocalTree = async (id: number): Promise<void> => {
       });
     }
   } catch (error) {
-    console.error("Error deleting local tree:", error);
     throw error;
   }
-}
+};
 
 export const syncLocalTree = async (id: number): Promise<void> => {
   try {
@@ -311,20 +371,16 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       vivo: tb_arbol_local.vivo,
       arbolVerificado: tb_arbol_local.arbolVerificado,
       nombreComunLocal: tb_arbol_local.nombre_comun,
-      // New taxonomy columns (added by runtime migration)
       familiaNombreLocal: tb_arbol_local.familia_nombre,
       especieNombreLocal: tb_arbol_local.especie_nombre,
-      // Site
       sitioNombre: tb_sitio_local.nombre,
       sitioTipo: tb_sitio_local.tipo,
       sitioSeccion: tb_sitio_local.seccion,
       sitioParroquia: tb_sitio_local.idParroquia,
       sitioAcronimo: tb_sitio_local.acronimoSitio,
-      // Species (from JOIN - will be null if idEspecie = 0)
       especieNombre: tb_especie.nombre_cientifico,
       familiaNombre: tb_familia.nombre,
       familiaId: tb_especie.idFamilia,
-      // Metadata JSON
       featuresJson: tb_caracteristica_local.contenido,
       inconveniencesJson: tb_inconveniente_local.contenido,
     })
@@ -342,13 +398,11 @@ export const syncLocalTree = async (id: number): Promise<void> => {
     const features = safeJsonParse<LocalFeatures>(tree.featuresJson) || {};
     const inconveniences = safeJsonParse<LocalInconveniences>(tree.inconveniencesJson) || {};
 
-    // Use local names from DB columns if JOIN returned null (meaning it's a new family/species)
     const isNewTaxonomy = tree.idEspecie === 0;
     const familyName = isNewTaxonomy ? tree.familiaNombreLocal : tree.familiaNombre;
     const specieName = isNewTaxonomy ? tree.especieNombreLocal : tree.especieNombre;
 
     const formData: RegisterTreeForm = {
-      // Step 1
       familia: familyName || '',
       familiaId: isNewTaxonomy ? undefined : (tree.familiaId || undefined),
       especie: specieName || '',
@@ -362,11 +416,9 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       estadoRegistro: tree.arbolVerificado ? 'Verificado' : 'Por verificar',
       colector: tree.colector,
       comentario: tree.comentario || '',
-      // IDs - set to undefined if it's new taxonomy
       especieId: isNewTaxonomy ? undefined : tree.idEspecie,
       parroquiaId: tree.sitioParroquia || undefined,
 
-      // Step 2
       altitud: features.altitud || '',
       lat: features.lat || '',
       lng: features.longX || '',
@@ -383,7 +435,6 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       rectitud: features.fusteRectitud || '',
       espacioCrec: features.espaciamiento || '',
 
-      // Step 3
       fitosanitario: {
         raiz: inconveniences.calidadRaiz || '',
         fuste: inconveniences.calidadFuste || '',
@@ -393,7 +444,7 @@ export const syncLocalTree = async (id: number): Promise<void> => {
         cima: inconveniences.calidadCima || '',
         copa: inconveniences.calidadCopa || '',
       },
-      tipoEnfermedad: '',
+      tipoEnfermedad: inconveniences.tipoEnfermedad || '',
       enfermedades: inconveniences.enfermedades || '',
       ubicEnfermedades: inconveniences.ubicEnfermedades || '',
       plagas: inconveniences.plagas || '',
@@ -410,10 +461,8 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       acciones: inconveniences.acciones || '',
     };
 
-    // Call API
     await submitFullRegistration(formData);
 
-    // Update Local Status
     await db.update(tb_arbol_local)
       .set({
         sincronizado: true,
@@ -422,17 +471,14 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       .where(eq(tb_arbol_local.idInterno, id));
 
   } catch (error) {
-    console.error("Error syncing local tree:", error);
     throw error;
   }
-}
+};
 
 export const cleanOldSyncedTrees = async (): Promise<void> => {
   try {
-    // Delete trees synced more than 3 days ago
     const cutoffDate = sql`datetime('now', '-3 days', 'localtime')`;
 
-    // Find IDs first
     const treesToDelete = await db.select({
       idInterno: tb_arbol_local.idInterno,
       id_a: tb_arbol_local.id_a
@@ -447,7 +493,6 @@ export const cleanOldSyncedTrees = async (): Promise<void> => {
 
     if (treesToDelete.length === 0) return;
 
-    // Delete in transaction
     await db.transaction(async tx => {
       for (const tree of treesToDelete) {
         await tx.delete(tb_caracteristica_local).where(eq(tb_caracteristica_local.idArbol, tree.id_a));
@@ -457,7 +502,6 @@ export const cleanOldSyncedTrees = async (): Promise<void> => {
       }
     });
 
-  } catch (error) {
-    console.error("Error cleaning old synced trees:", error);
+  } catch {
   }
-}
+};

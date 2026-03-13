@@ -103,30 +103,68 @@ export const initializeDatabase = async () => {
       CREATE INDEX IF NOT EXISTS idx_arbol_local_idUsuarioHabilito ON tb_arbol_local (idUsuarioHabilito);
     `);
 
-    // 3. tb_caracteristica_local (Optimization: JSON Storage)
-    // We drop the old vertical table to recreate horizontal
-    expoDb.execSync(`DROP TABLE IF EXISTS tb_caracteristica_local;`);
-    expoDb.execSync(`
-      CREATE TABLE IF NOT EXISTS tb_caracteristica_local (
-        id_c INTEGER PRIMARY KEY AUTOINCREMENT,
-        idArbol TEXT NOT NULL,
-        contenido TEXT NOT NULL,
-        fecha_registro TEXT DEFAULT (datetime('now', 'localtime')),
-        habilitado INTEGER DEFAULT 1
-      );
-    `);
+    // 3. tb_caracteristica_local (JSON Storage)
+    // IMPORTANT: never drop on startup; only recreate if legacy schema is detected.
+    try {
+      expoDb.execSync(`
+        CREATE TABLE IF NOT EXISTS tb_caracteristica_local (
+          id_c INTEGER PRIMARY KEY AUTOINCREMENT,
+          idArbol TEXT NOT NULL,
+          contenido TEXT NOT NULL,
+          fecha_registro TEXT DEFAULT (datetime('now', 'localtime')),
+          habilitado INTEGER DEFAULT 1
+        );
+      `);
 
-    // 4. tb_inconveniente_local (Optimization: JSON Storage)
-    expoDb.execSync(`DROP TABLE IF EXISTS tb_inconveniente_local;`);
-    expoDb.execSync(`
-      CREATE TABLE IF NOT EXISTS tb_inconveniente_local (
-        id_i INTEGER PRIMARY KEY AUTOINCREMENT,
-        idArbol TEXT NOT NULL,
-        contenido TEXT NOT NULL,
-        fecha_registro TEXT DEFAULT (datetime('now', 'localtime')),
-        habilitado INTEGER DEFAULT 1
-      );
-    `);
+      const cColumns = expoDb.getAllSync('PRAGMA table_info(tb_caracteristica_local)') as any[];
+      const hasContenidoC = cColumns.some(col => col.name === 'contenido');
+      if (!hasContenidoC) {
+        console.warn('Legacy schema detected in tb_caracteristica_local. Recreating table to JSON format.');
+        expoDb.execSync(`DROP TABLE IF EXISTS tb_caracteristica_local;`);
+        expoDb.execSync(`
+          CREATE TABLE IF NOT EXISTS tb_caracteristica_local (
+            id_c INTEGER PRIMARY KEY AUTOINCREMENT,
+            idArbol TEXT NOT NULL,
+            contenido TEXT NOT NULL,
+            fecha_registro TEXT DEFAULT (datetime('now', 'localtime')),
+            habilitado INTEGER DEFAULT 1
+          );
+        `);
+      }
+    } catch (e) {
+      console.warn('Error checking/migrating tb_caracteristica_local:', e);
+    }
+
+    // 4. tb_inconveniente_local (JSON Storage)
+    try {
+      expoDb.execSync(`
+        CREATE TABLE IF NOT EXISTS tb_inconveniente_local (
+          id_i INTEGER PRIMARY KEY AUTOINCREMENT,
+          idArbol TEXT NOT NULL,
+          contenido TEXT NOT NULL,
+          fecha_registro TEXT DEFAULT (datetime('now', 'localtime')),
+          habilitado INTEGER DEFAULT 1
+        );
+      `);
+
+      const iColumns = expoDb.getAllSync('PRAGMA table_info(tb_inconveniente_local)') as any[];
+      const hasContenidoI = iColumns.some(col => col.name === 'contenido');
+      if (!hasContenidoI) {
+        console.warn('Legacy schema detected in tb_inconveniente_local. Recreating table to JSON format.');
+        expoDb.execSync(`DROP TABLE IF EXISTS tb_inconveniente_local;`);
+        expoDb.execSync(`
+          CREATE TABLE IF NOT EXISTS tb_inconveniente_local (
+            id_i INTEGER PRIMARY KEY AUTOINCREMENT,
+            idArbol TEXT NOT NULL,
+            contenido TEXT NOT NULL,
+            fecha_registro TEXT DEFAULT (datetime('now', 'localtime')),
+            habilitado INTEGER DEFAULT 1
+          );
+        `);
+      }
+    } catch (e) {
+      console.warn('Error checking/migrating tb_inconveniente_local:', e);
+    }
   } catch (e) {
     console.error("Error creating local tables:", e);
   }

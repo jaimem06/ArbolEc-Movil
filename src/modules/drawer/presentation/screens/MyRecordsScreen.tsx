@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, FlatList, TouchableOpacity, RefreshControl, LayoutAnimation, Platform, UIManager, ImageBackground } from 'react-native';
+import { View, Text, FlatList, TouchableOpacity, RefreshControl, LayoutAnimation, Platform, UIManager, ImageBackground, Image } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import CustomToggle from '@components/CustomToggle';
 import { ErrorAlert, ConfirmationAlert } from '@components/Alerts';
@@ -11,23 +11,34 @@ import { useScreenDimensions } from '../hooks/useScreenDimensions';
 import HeaderBar from './RegisterTree/components/HeaderBar';
 import { styles, cardStyles, expandedStyles, emptyStateStyles, headerStyles } from './MyRecordsScreen.styles';
 
-// Habilitar LayoutAnimation para Android
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
 
 interface DetailRowProps {
   label: string;
-  value: string | null | undefined;
+  value: string | number | null | undefined;
   isTablet: boolean;
 }
 
+const getDynamicItemWidth = (contentLength: number, isTablet?: boolean) => {
+  if (contentLength > 56) return '100%';
+  if (contentLength > 30) return isTablet ? '48%' : '100%';
+  return isTablet ? '31.8%' : '48.5%';
+};
+
 const DetailRow = ({ label, value, isTablet }: DetailRowProps) => {
-  if (!value) return null;
+  const safeValue = value !== null && value !== undefined && String(value).trim() !== ''
+    ? String(value)
+    : '—';
+  const contentLength = `${label}${safeValue}`.length;
+  const dynamicWidth = getDynamicItemWidth(contentLength, isTablet);
+  const isLongContent = contentLength > 56;
+
   return (
-    <View style={[expandedStyles.detailRow, isTablet && expandedStyles.detailRowTablet]}>
-      <Text style={[expandedStyles.detailLabel, isTablet && expandedStyles.detailLabelTablet]}>{label}:</Text>
-      <Text style={[expandedStyles.detailValue, isTablet && expandedStyles.detailValueTablet]}>{value}</Text>
+    <View style={[expandedStyles.detailRow, { width: dynamicWidth }, isTablet && expandedStyles.detailRowTablet]}>
+      <Text style={[expandedStyles.detailLabel, isTablet && expandedStyles.detailLabelTablet]} numberOfLines={1}>{label}</Text>
+      <Text style={[expandedStyles.detailValue, isTablet && expandedStyles.detailValueTablet]} numberOfLines={isLongContent ? undefined : 2}>{safeValue}</Text>
     </View>
   );
 };
@@ -45,7 +56,6 @@ const SectionHeader = ({ title, icon, isTablet }: SectionHeaderProps) => (
   </View>
 );
 
-// Componente de estadísticas con toggle integrado
 interface StatsHeaderProps {
   count: number;
   isTablet: boolean;
@@ -55,7 +65,6 @@ interface StatsHeaderProps {
 
 const StatsHeader = ({ count, isTablet, autoSync, onToggleSync }: StatsHeaderProps) => (
   <View style={[headerStyles.statsContainer, isTablet && headerStyles.statsContainerTablet]}>
-    {/* Toggle en la parte superior */}
     <View style={headerStyles.syncRow}>
       <Text style={[headerStyles.syncLabel, isTablet && headerStyles.syncLabelTablet]}>
         Sincronización Automática:
@@ -63,7 +72,6 @@ const StatsHeader = ({ count, isTablet, autoSync, onToggleSync }: StatsHeaderPro
       <CustomToggle value={autoSync} onValueChange={onToggleSync} />
     </View>
 
-    {/* Estadísticas */}
     <View style={headerStyles.statsRow}>
       <View style={headerStyles.statItem}>
         <Text style={[headerStyles.statValue, isTablet && headerStyles.statValueTablet]}>{count}</Text>
@@ -87,18 +95,15 @@ const StatsHeader = ({ count, isTablet, autoSync, onToggleSync }: StatsHeaderPro
   </View>
 );
 
-// Componente de estado vacío mejorado
 const EmptyState = ({ onCreateNew, isTablet }: { onCreateNew: () => void; isTablet: boolean }) => (
   <View style={[emptyStateStyles.container, isTablet && emptyStateStyles.containerTablet]}>
     <View style={[emptyStateStyles.mainCard, isTablet && emptyStateStyles.mainCardTablet]}>
-      {/* Ilustración */}
       <View style={[emptyStateStyles.illustrationContainer, isTablet && emptyStateStyles.illustrationContainerTablet]}>
         <View style={[emptyStateStyles.illustrationInner, isTablet && emptyStateStyles.illustrationInnerTablet]}>
           <MaterialIcons name="forest" size={isTablet ? 64 : 48} color={colors.primary.dark} />
         </View>
       </View>
 
-      {/* Título y subtítulo */}
       <Text style={[emptyStateStyles.title, isTablet && emptyStateStyles.titleTablet]}>
         Sin Registros Locales
       </Text>
@@ -106,7 +111,6 @@ const EmptyState = ({ onCreateNew, isTablet }: { onCreateNew: () => void; isTabl
         Aún no has guardado ningún árbol en tu dispositivo. Los Registros Locales te permiten trabajar sin conexión.
       </Text>
 
-      {/* Card de características */}
       <View style={[emptyStateStyles.featuresCard, isTablet && emptyStateStyles.featuresCardTablet]}>
         <Text style={[emptyStateStyles.featuresTitle, isTablet && emptyStateStyles.featuresTitleTablet]}>
           Beneficios de los Registros Locales:
@@ -155,7 +159,6 @@ const EmptyState = ({ onCreateNew, isTablet }: { onCreateNew: () => void; isTabl
         </View>
       </View>
 
-      {/* Botón de acción */}
       <TouchableOpacity
         style={[emptyStateStyles.createButton, isTablet && emptyStateStyles.createButtonTablet]}
         onPress={onCreateNew}
@@ -167,7 +170,6 @@ const EmptyState = ({ onCreateNew, isTablet }: { onCreateNew: () => void; isTabl
         </Text>
       </TouchableOpacity>
 
-      {/* Tip */}
       <View style={[emptyStateStyles.tipContainer, isTablet && emptyStateStyles.tipContainerTablet]}>
         <MaterialIcons name="lightbulb-outline" size={isTablet ? 18 : 14} color={colors.primary.green} />
         <Text style={[emptyStateStyles.tipText, isTablet && emptyStateStyles.tipTextTablet]}>
@@ -178,10 +180,14 @@ const EmptyState = ({ onCreateNew, isTablet }: { onCreateNew: () => void; isTabl
   </View>
 );
 
-// Componente individual para cada registro
 const RecordItem = ({ item, onDelete, onSync, isSyncing }: { item: any; onDelete: (id: number) => void; onSync: (id: number) => void; isSyncing: boolean }) => {
   const [expanded, setExpanded] = useState(false);
   const { isTablet } = useScreenDimensions();
+
+  const withUnit = (raw: any, unit: string) => {
+    if (raw === null || raw === undefined || String(raw).trim() === '') return undefined;
+    return `${raw} ${unit}`;
+  };
 
   const toggleExpand = () => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
@@ -259,45 +265,102 @@ const RecordItem = ({ item, onDelete, onSync, isSyncing }: { item: any; onDelete
 
       {expanded && (
         <View style={[expandedStyles.expandedContent, isTablet && expandedStyles.expandedContentTablet]}>
+          {!!item.foto && (
+            <>
+              <SectionHeader title="Fotografía" icon="camera-alt" isTablet={isTablet} />
+              <Image
+                source={{ uri: item.foto }}
+                style={[expandedStyles.localPhoto, isTablet && expandedStyles.localPhotoTablet]}
+                resizeMode="cover"
+              />
+              <View style={[expandedStyles.divider, isTablet && expandedStyles.dividerTablet]} />
+            </>
+          )}
+
           <SectionHeader title="Ubicación" icon="location-on" isTablet={isTablet} />
-          <DetailRow label="Tipo de Sitio" value={item.tipoSitio} isTablet={isTablet} />
-          <DetailRow label="Sección" value={item.seccion} isTablet={isTablet} />
-          <DetailRow label="Latitud" value={item.lat} isTablet={isTablet} />
-          <DetailRow label="Longitud" value={item.lng} isTablet={isTablet} />
-          <DetailRow label="Altitud" value={item.altitud ? `${item.altitud} m` : null} isTablet={isTablet} />
+          <View style={[expandedStyles.detailGrid, isTablet && expandedStyles.detailGridTablet]}>
+            <DetailRow label="Parroquia" value={item.parroquia} isTablet={isTablet} />
+            <DetailRow label="Tipo de Sitio" value={item.tipoSitio} isTablet={isTablet} />
+            <DetailRow label="Sector/Sitio" value={item.sitio} isTablet={isTablet} />
+            <DetailRow label="Sección" value={item.seccion} isTablet={isTablet} />
+            <DetailRow label="Código de Árbol" value={item.acronimo} isTablet={isTablet} />
+            <DetailRow label="Latitud" value={item.lat} isTablet={isTablet} />
+            <DetailRow label="Longitud" value={item.lng} isTablet={isTablet} />
+            <DetailRow label="Altitud" value={withUnit(item.altitud, 'msnm')} isTablet={isTablet} />
+          </View>
 
           <View style={[expandedStyles.divider, isTablet && expandedStyles.dividerTablet]} />
-          <SectionHeader title="Taxonomía" icon="park" isTablet={isTablet} />
-          <DetailRow label="Familia" value={item.familia} isTablet={isTablet} />
-          <DetailRow label="Colector" value={item.colector} isTablet={isTablet} />
-          <DetailRow label="Comentario" value={item.comentario} isTablet={isTablet} />
+          <SectionHeader title="Información General" icon="nature" isTablet={isTablet} />
+          <View style={[expandedStyles.detailGrid, isTablet && expandedStyles.detailGridTablet]}>
+            <DetailRow label="Familia" value={item.familia} isTablet={isTablet} />
+            <DetailRow label="Especie" value={item.especie} isTablet={isTablet} />
+            <DetailRow label="Nombre Común" value={item.nombreComun} isTablet={isTablet} />
+            <DetailRow label="Estado Actual" value={item.estadoActual} isTablet={isTablet} />
+            <DetailRow label="Estado Registro" value={item.estadoRegistro} isTablet={isTablet} />
+            <DetailRow label="Colector" value={item.colector} isTablet={isTablet} />
+            <DetailRow label="Comentarios" value={item.comentario} isTablet={isTablet} />
+          </View>
 
           <View style={[expandedStyles.divider, isTablet && expandedStyles.dividerTablet]} />
           <SectionHeader title="Mediciones" icon="straighten" isTablet={isTablet} />
-          <View style={[expandedStyles.gridContainer, isTablet && expandedStyles.gridContainerTablet]}>
-            <View style={{ flex: 1 }}>
-              <DetailRow label="Altura Total" value={`${item.alturaTotal} m`} isTablet={isTablet} />
-              <DetailRow label="DAP" value={`${item.diametro} cm`} isTablet={isTablet} />
-              <DetailRow label="Copa N-S" value={`${item.copaNS} m`} isTablet={isTablet} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <DetailRow label="Alt. Com." value={`${item.alturaComercial} m`} isTablet={isTablet} />
-              <DetailRow label="Follaje" value={`${item.follaje}%`} isTablet={isTablet} />
-              <DetailRow label="Copa E-O" value={`${item.copaEO} m`} isTablet={isTablet} />
-            </View>
+          <View style={[expandedStyles.detailGrid, isTablet && expandedStyles.detailGridTablet]}>
+            <DetailRow label="Altura Total" value={withUnit(item.alturaTotal, 'm')} isTablet={isTablet} />
+            <DetailRow label="Altura Comercial" value={withUnit(item.alturaComercial, 'm')} isTablet={isTablet} />
+            <DetailRow label="Circunferencia Fuste" value={withUnit(item.circunferencia, 'cm')} isTablet={isTablet} />
+            <DetailRow label="Diámetro" value={withUnit(item.diametro, 'cm')} isTablet={isTablet} />
+            <DetailRow label="Copa N-S" value={withUnit(item.copaNS, 'm')} isTablet={isTablet} />
+            <DetailRow label="Copa E-O" value={withUnit(item.copaEO, 'm')} isTablet={isTablet} />
+            <DetailRow label="Follaje" value={withUnit(item.follaje, '%')} isTablet={isTablet} />
+            <DetailRow label="Madurez" value={item.madurez} isTablet={isTablet} />
+            <DetailRow label="Floración" value={item.floracion} isTablet={isTablet} />
+            <DetailRow label="Fructificación" value={item.fructificacion} isTablet={isTablet} />
+            <DetailRow label="Rectitud" value={item.rectitud} isTablet={isTablet} />
+            <DetailRow label="Espacio Crecimiento" value={item.espacioCrec} isTablet={isTablet} />
           </View>
-          <DetailRow label="Madurez" value={item.madurez} isTablet={isTablet} />
-          <DetailRow label="Estado" value={item.estadoActual} isTablet={isTablet} />
+
+          <View style={[expandedStyles.divider, isTablet && expandedStyles.dividerTablet]} />
+          <SectionHeader title="Estado Fitosanitario" icon="health-and-safety" isTablet={isTablet} />
+          <View style={[expandedStyles.detailGrid, isTablet && expandedStyles.detailGridTablet]}>
+            <DetailRow label="Raíz" value={item.fitoRaiz ?? item.raiz} isTablet={isTablet} />
+            <DetailRow label="Fuste" value={item.fitoFuste ?? item.fuste} isTablet={isTablet} />
+            <DetailRow label="Corteza" value={item.fitoCorteza ?? item.corteza} isTablet={isTablet} />
+            <DetailRow label="Ramas" value={item.fitoRamas ?? item.ramas} isTablet={isTablet} />
+            <DetailRow label="Hojas" value={item.fitoHojas ?? item.hojas} isTablet={isTablet} />
+            <DetailRow label="Copa" value={item.fitoCopa ?? item.copa} isTablet={isTablet} />
+            <DetailRow label="Cima" value={item.fitoCima ?? item.cima} isTablet={isTablet} />
+          </View>
 
           {(item.tipoEnfermedad || item.plagas || item.problemasFisicos) && (
             <>
               <View style={[expandedStyles.divider, isTablet && expandedStyles.dividerTablet]} />
-              <SectionHeader title="Salud" icon="medical-services" isTablet={isTablet} />
-              <DetailRow label="Enfermedad" value={item.tipoEnfermedad} isTablet={isTablet} />
-              <DetailRow label="Plagas" value={item.plagas} isTablet={isTablet} />
-              <DetailRow label="Problemas Físicos" value={item.problemasFisicos} isTablet={isTablet} />
+              <SectionHeader title="Enfermedades y Plagas" icon="bug-report" isTablet={isTablet} />
+              <View style={[expandedStyles.detailGrid, isTablet && expandedStyles.detailGridTablet]}>
+                <DetailRow label="Enfermedades" value={item.enfermedades} isTablet={isTablet} />
+                <DetailRow label="Tipo Enfermedad" value={item.tipoEnfermedad} isTablet={isTablet} />
+                <DetailRow label="Ubicación Enfermedades" value={item.ubicEnfermedades} isTablet={isTablet} />
+                <DetailRow label="Plagas" value={item.plagas} isTablet={isTablet} />
+                <DetailRow label="Ubicación Plagas" value={item.ubicPlagas} isTablet={isTablet} />
+                <DetailRow label="Problemas Físicos" value={item.problemasFisicos} isTablet={isTablet} />
+              </View>
             </>
           )}
+
+          <View style={[expandedStyles.divider, isTablet && expandedStyles.dividerTablet]} />
+          <SectionHeader title="Riesgos Potenciales" icon="warning" isTablet={isTablet} />
+          <View style={[expandedStyles.detailGrid, isTablet && expandedStyles.detailGridTablet]}>
+            <DetailRow label="Caída de ramas" value={item.riesgoCaida ?? item.caida} isTablet={isTablet} />
+            <DetailRow label="Afect. Construcciones" value={item.riesgoConstrucciones ?? item.construcciones} isTablet={isTablet} />
+            <DetailRow label="Interf. Circulación" value={item.riesgoCirculacion ?? item.circulacion} isTablet={isTablet} />
+            <DetailRow label="Interf. Redes Aéreas" value={item.riesgoRedesAereas ?? item.redesAereas} isTablet={isTablet} />
+            <DetailRow label="Daño por Raíces" value={item.riesgoDanoRaices ?? item.danoRaices} isTablet={isTablet} />
+            <DetailRow label="Otros Riesgos" value={item.riesgoOtros ?? item.otros} isTablet={isTablet} />
+          </View>
+
+          <View style={[expandedStyles.divider, isTablet && expandedStyles.dividerTablet]} />
+          <SectionHeader title="Acciones Recomendadas" icon="build" isTablet={isTablet} />
+          <View style={[expandedStyles.detailGrid, isTablet && expandedStyles.detailGridTablet]}>
+            <DetailRow label="Acciones" value={item.acciones} isTablet={isTablet} />
+          </View>
 
           <View style={[expandedStyles.footerExpanded, isTablet && expandedStyles.footerExpandedTablet]}>
             <Text style={[cardStyles.dateText, isTablet && cardStyles.dateTextTablet]}>
@@ -339,8 +402,7 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
       if (savedValue !== null) {
         setAutoSync(savedValue === 'true');
       }
-    } catch (error) {
-      console.error('Error al cargar configuración de sincronización:', error);
+    } catch {
     }
   };
 
@@ -348,10 +410,8 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
 
   const toggleAutoSync = (value: boolean) => {
     if (value) {
-      // Mostrar advertencia antes de activar
       setConfirmAutoSync(true);
     } else {
-      // Desactivar directamente
       saveAutoSync(false);
     }
   };
@@ -360,8 +420,7 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
     try {
       await AsyncStorage.setItem(SYNC_SETTINGS_KEY, value.toString());
       setAutoSync(value);
-    } catch (error) {
-      console.error('Error al guardar configuración de sincronización:', error);
+    } catch {
     }
   };
 
@@ -456,7 +515,6 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
           />
         </View>
       </ImageBackground>
-      {/* Confirmación de borrado */}
       {confirmDelete && (
         <ConfirmationAlert
           visible={!!confirmDelete}
@@ -469,7 +527,6 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
           variant="error"
         />
       )}
-      {/* Alerta de error */}
       {errorAlert && (
         <ErrorAlert
           visible={!!errorAlert}
@@ -478,7 +535,6 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
           onClose={() => setErrorAlert(null)}
         />
       )}
-      {/* Confirmación de sincronización automática */}
       {confirmAutoSync && (
         <ConfirmationAlert
           visible={confirmAutoSync}

@@ -1,4 +1,3 @@
-/* eslint-disable react-native/no-inline-styles */
 import React, { useState } from 'react';
 import { View, Text, Image, ScrollView, StyleSheet, ViewStyle, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { showAlert } from '@components/Alerts';
@@ -12,19 +11,36 @@ interface StepReviewProps {
   form: RegisterTreeForm;
 }
 
-const InfoRow = ({ label, value, isTablet }: { label: string; value: string | undefined, isTablet?: boolean }) => (
-  <View style={[styles.infoRow, isTablet && { width: '50%', paddingRight: spacing.md }]}>
-    <Text style={[styles.label, isTablet && { fontSize: 20, fontWeight: 'bold' }]}>{label}:</Text>
-    <Text style={[styles.value, isTablet && { fontSize: 20 }]}>{value || ''}</Text>
-  </View>
-);
+const getDynamicItemWidth = (contentLength: number, isTablet?: boolean) => {
+  if (contentLength > 56) return '100%';
+  if (contentLength > 30) return isTablet ? '48%' : '100%';
+  return isTablet ? '31.8%' : '48.5%';
+};
+
+const InfoRow = ({ label, value, isTablet }: { label: string; value: string | undefined, isTablet?: boolean }) => {
+  const safeValue = value?.trim() ? value : '—';
+  const contentLength = `${label}${safeValue}`.length;
+  const dynamicWidth = getDynamicItemWidth(contentLength, isTablet);
+  const isLongContent = contentLength > 56;
+
+  return (
+    <View style={[styles.infoRow, { width: dynamicWidth }, isTablet && styles.infoRowTablet]}>
+      <Text style={[styles.label, isTablet && styles.labelTablet]} numberOfLines={1}>
+        {label}
+      </Text>
+      <Text style={[styles.value, isTablet && styles.valueTablet]} numberOfLines={isLongContent ? undefined : 2}>
+        {safeValue}
+      </Text>
+    </View>
+  );
+};
 
 const SectionHeader = ({ title, icon, isTablet }: { title: string; icon: keyof typeof MaterialIcons.glyphMap; isTablet?: boolean }) => (
   <View style={styles.sectionHeader}>
     <View style={[styles.iconContainer, isTablet && { width: 50, height: 50 }]}>
-      <MaterialIcons name={icon} size={isTablet ? 30 : 18} color={colors.primary.green} />
+      <MaterialIcons name={icon} size={isTablet ? 30 : 18} color={colors.text.dark} />
     </View>
-    <Text style={[styles.sectionTitle, isTablet && { fontSize: 22 }]}>{title}</Text>
+    <Text style={[styles.sectionTitle, isTablet && { fontSize: 22 }]} numberOfLines={1}>{title}</Text>
   </View>
 );
 
@@ -33,8 +49,10 @@ export default function StepReview({ form }: StepReviewProps) {
   const [isExporting, setIsExporting] = useState(false);
 
   const gridStyle: ViewStyle = {
-    flexDirection: isTablet ? 'row' : 'column',
-    flexWrap: isTablet ? 'wrap' : 'nowrap',
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+    alignItems: 'flex-start',
   };
 
   const handleExportPdf = async () => {
@@ -48,36 +66,26 @@ export default function StepReview({ form }: StepReviewProps) {
       }
     } catch (error) {
       showAlert({ title: 'Error', message: 'Ocurrió un error al exportar el PDF', variant: 'error' });
-      console.error('PDF Export Error:', error);
     } finally {
       setIsExporting(false);
     }
   };
 
   return (
-    <View style={{ flex: 1, gap: spacing.lg }}>
+    <View style={styles.container}>
       <View style={styles.headerContainer}>
         <View style={[styles.warningContainer, isTablet && styles.warningContainerTablet]}>
-
-          <Text
-            style={[
-              globalTextStyles.heading2,
-              {
-                color: colors.primary.green,
-                textAlign: 'center',
-                fontWeight: 'bold',
-                marginTop: 0,
-                marginBottom: spacing.xs,
-                fontSize: isTablet ? 28 : 20,
-              },
-            ]}
-          >
-            PANTALLA DE REVISIÓN DE DATOS
-          </Text>
+          <View style={styles.titleBanner}>
+            <Text style={[styles.reviewTitle, isTablet && styles.reviewTitleTablet]}>
+              PANTALLA DE REVISIÓN DE DATOS
+            </Text>
+            <Text style={[styles.reviewSubtitle, isTablet && styles.reviewSubtitleTablet]}>
+              Verifica la información antes de guardar o exportar
+            </Text>
+          </View>
 
           <View style={styles.warningDivider} />
 
-          {/* Exportar PDF */}
           <View style={[styles.exportSection, isTablet && styles.exportSectionTablet]}>
             <Text style={[styles.exportHint, isTablet && styles.exportHintTablet]}>
               Puedes guardar una copia del registro:
@@ -95,7 +103,7 @@ export default function StepReview({ form }: StepReviewProps) {
               {isExporting ? (
                 <ActivityIndicator size={isTablet ? 'large' : 'small'} color={colors.primary.green} />
               ) : (
-                <MaterialIcons name="picture-as-pdf" size={isTablet ? 24 : 16} color={colors.primary.green} />
+                <MaterialIcons name="picture-as-pdf" size={isTablet ? 24 : 16} color={colors.primary.medium} />
               )}
               <Text style={[styles.exportButtonText, isTablet && styles.exportButtonTextTablet]}>
                 {isExporting ? 'Exportando...' : 'Exportar PDF'}
@@ -108,8 +116,6 @@ export default function StepReview({ form }: StepReviewProps) {
       <View style={styles.cardContainer}>
         <View style={styles.glassBackground} />
         <View style={styles.cardContent}>
-
-          {/* Fotografías */}
           {(form.photoUris && form.photoUris.length > 0) && (
             <View style={styles.sectionContainer}>
               <SectionHeader title="Fotografías" icon="camera-alt" isTablet={isTablet} />
@@ -121,8 +127,6 @@ export default function StepReview({ form }: StepReviewProps) {
               <View style={styles.divider} />
             </View>
           )}
-
-          {/* Ubicación */}
           <View style={styles.sectionContainer}>
             <SectionHeader title="Ubicación" icon="location-on" isTablet={isTablet} />
             <View style={gridStyle}>
@@ -137,8 +141,6 @@ export default function StepReview({ form }: StepReviewProps) {
             </View>
             <View style={styles.divider} />
           </View>
-
-          {/* Información General */}
           <View style={styles.sectionContainer}>
             <SectionHeader title="Información General" icon="nature" isTablet={isTablet} />
             <View style={gridStyle}>
@@ -152,8 +154,6 @@ export default function StepReview({ form }: StepReviewProps) {
             </View>
             <View style={styles.divider} />
           </View>
-
-          {/* Medidas */}
           <View style={styles.sectionContainer}>
             <SectionHeader title="Medidas" icon="straighten" isTablet={isTablet} />
             <View style={gridStyle}>
@@ -172,8 +172,6 @@ export default function StepReview({ form }: StepReviewProps) {
             </View>
             <View style={styles.divider} />
           </View>
-
-          {/* Estado Fitosanitario */}
           <View style={styles.sectionContainer}>
             <SectionHeader title="Estado Fitosanitario" icon="health-and-safety" isTablet={isTablet} />
             <View style={gridStyle}>
@@ -187,8 +185,6 @@ export default function StepReview({ form }: StepReviewProps) {
             </View>
             <View style={styles.divider} />
           </View>
-
-          {/* Enfermedades y Plagas */}
           <View style={styles.sectionContainer}>
             <SectionHeader title="Enfermedades y Plagas" icon="bug-report" isTablet={isTablet} />
             <View style={gridStyle}>
@@ -200,8 +196,6 @@ export default function StepReview({ form }: StepReviewProps) {
             </View>
             <View style={styles.divider} />
           </View>
-
-          {/* Problemas Físicos */}
           <View style={styles.sectionContainer}>
             <SectionHeader title="Problemas Físicos" icon="report-problem" isTablet={isTablet} />
             <View style={gridStyle}>
@@ -209,8 +203,6 @@ export default function StepReview({ form }: StepReviewProps) {
             </View>
             <View style={styles.divider} />
           </View>
-
-          {/* Riesgos */}
           <View style={styles.sectionContainer}>
             <SectionHeader title="Riesgos Potenciales" icon="warning" isTablet={isTablet} />
             <View style={gridStyle}>
@@ -223,8 +215,6 @@ export default function StepReview({ form }: StepReviewProps) {
             </View>
             <View style={styles.divider} />
           </View>
-
-          {/* Acciones Recomendadas */}
           <View style={styles.sectionContainer}>
             <SectionHeader title="Acciones Recomendadas" icon="build" isTablet={isTablet} />
             <View style={gridStyle}>
@@ -238,32 +228,43 @@ export default function StepReview({ form }: StepReviewProps) {
 }
 
 const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    gap: spacing.lg,
+    paddingHorizontal: spacing.sm,
+  },
   cardContainer: {
     borderRadius: borderRadius.lg,
     overflow: 'hidden',
     position: 'relative',
     marginVertical: spacing.sm,
     borderWidth: 1.5,
-    borderColor: 'rgba(160, 230, 126, 0.4)',
+    borderColor: colors.primary.light,
+    ...shadows.sm,
   },
   glassBackground: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: colors.primary.dark,
-    opacity: 0.80,
+    backgroundColor: colors.primary.white,
+    opacity: 1,
   },
   cardContent: {
     padding: spacing.md,
     position: 'relative',
     zIndex: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    backgroundColor: colors.primary.white,
   },
   sectionContainer: {
-    marginBottom: spacing.md,
+    marginBottom: spacing.sm,
   },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     marginBottom: spacing.sm,
+    width: '100%',
+    backgroundColor: colors.primary.green,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    borderRadius: borderRadius.sm,
   },
   iconContainer: {
     justifyContent: 'center',
@@ -272,26 +273,42 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     ...globalTextStyles.heading3,
-    color: colors.primary.green,
+    color: colors.text.dark,
     fontSize: 16,
     fontWeight: '700',
+    flex: 1,
   },
   infoRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingVertical: spacing.xs,
+    backgroundColor: colors.secondary.lightOverlay,
+    borderRadius: borderRadius.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs + 1,
+    gap: spacing.xs,
+    minHeight: 50,
+  },
+  infoRowTablet: {
+    minHeight: 58,
+    paddingVertical: spacing.xs + 1,
+    gap: spacing.xs,
   },
   label: {
-    ...globalTextStyles.bodyMedium,
-    color: colors.text.secondary,
-    flex: 1,
+    ...globalTextStyles.bodySmall,
+    color: colors.text.medium,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+  },
+  labelTablet: {
+    fontSize: 16,
   },
   value: {
     ...globalTextStyles.bodyMedium,
-    color: colors.text.primary,
+    color: colors.text.dark,
     fontWeight: '600',
-    flex: 1,
-    textAlign: 'right',
+    textAlign: 'left',
+  },
+  valueTablet: {
+    fontSize: 22,
+    lineHeight: 24,
   },
   headerContainer: {
     marginBottom: spacing.xs,
@@ -299,10 +316,40 @@ const styles = StyleSheet.create({
   },
   warningContainer: {
     flexDirection: 'column',
-    backgroundColor: colors.primary.medium,
+    backgroundColor: colors.primary.white,
     padding: spacing.md,
     borderRadius: borderRadius.md,
     marginTop: spacing.sm,
+    borderWidth: 1,
+    borderColor: colors.primary.light,
+    width: '100%',
+    ...shadows.sm,
+  },
+  titleBanner: {
+    backgroundColor: colors.primary.green,
+    borderRadius: borderRadius.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.sm,
+  },
+  reviewTitle: {
+    ...globalTextStyles.heading2,
+    color: colors.text.dark,
+    textAlign: 'center',
+    fontWeight: '700',
+    fontSize: 18,
+    marginBottom: spacing.xs,
+  },
+  reviewTitleTablet: {
+    fontSize: 28,
+  },
+  reviewSubtitle: {
+    ...globalTextStyles.bodySmall,
+    color: colors.primary.medium,
+    textAlign: 'center',
+    fontWeight: '600',
+  },
+  reviewSubtitleTablet: {
+    fontSize: 20,
   },
   warningContent: {
     flexDirection: 'row',
@@ -310,7 +357,7 @@ const styles = StyleSheet.create({
   },
   warningDivider: {
     height: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    backgroundColor: colors.primary.light,
     marginVertical: spacing.xs,
   },
   exportSection: {
@@ -324,7 +371,7 @@ const styles = StyleSheet.create({
   },
   exportHint: {
     ...globalTextStyles.bodySmall,
-    color: 'rgba(255, 255, 255, 0.7)',
+    color: colors.text.medium,
     flex: 1,
   },
   exportHintTablet: {
@@ -336,12 +383,8 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     position: 'relative',
     borderWidth: 1.5,
-    borderColor: 'rgba(160, 230, 126, 0.4)',
-    shadowColor: colors.primary.dark,
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.15,
-    shadowRadius: 10,
-    elevation: 6,
+    borderColor: colors.primary.light,
+    ...shadows.md,
   },
   thumbnail: {
     width: 80,
@@ -352,16 +395,15 @@ const styles = StyleSheet.create({
   },
   divider: {
     height: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.15)',
+    backgroundColor: colors.primary.light,
     marginTop: spacing.sm,
   },
   exportButton: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'transparent',
     borderWidth: 1,
-    borderColor: colors.primary.green,
+    borderColor: colors.primary.dark,
     paddingVertical: spacing.xs + 2,
     paddingHorizontal: spacing.sm,
     borderRadius: borderRadius.sm,
@@ -378,7 +420,7 @@ const styles = StyleSheet.create({
   },
   exportButtonText: {
     ...globalTextStyles.button,
-    color: colors.primary.green,
+    color: colors.primary.medium,
     fontWeight: '600',
     fontSize: 12,
   },

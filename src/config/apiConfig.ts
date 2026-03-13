@@ -59,6 +59,9 @@ export const API_CONFIG = {
     // Inconveniences
     INCONVENIENCE_UPDATE: (treeId: string) => `${BASE_URL}/inconvenience/update-inconvenience/${treeId}`,
 
+    // Photos
+    PHOTO_UPLOAD: (treeId: string) => `${BASE_URL}/tree-photos/upload/${treeId}`,
+
     // Locations
     LOCATIONS: `${BASE_URL}/feature/locations`,
   },
