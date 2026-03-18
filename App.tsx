@@ -7,6 +7,10 @@ import { expoDb, runRuntimeMigrations } from './src/db';
 import { AlertProvider } from './src/components/Alerts/AlertProvider';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { SyncProvider } from './src/services/SyncProvider';
+
+// Register background sync task at module level (expo-task-manager requirement)
+import './src/services/backgroundSyncTask';
 
 export default function App() {
   useDrizzleStudio(expoDb);
@@ -33,9 +37,11 @@ export default function App() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <KeyboardProvider>
         <AlertProvider>
-          <AppNavigator />
+          <SyncProvider>
+            <AppNavigator />
+          </SyncProvider>
         </AlertProvider>
       </KeyboardProvider>
     </GestureHandlerRootView>
   );
-}
+}

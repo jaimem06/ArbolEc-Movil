@@ -581,6 +581,17 @@ export const syncLocalTree = async (id: number): Promise<void> => {
   }
 };
 
+export const getPendingLocalTreeIds = async (): Promise<number[]> => {
+  try {
+    const rows = await db.select({ id: tb_arbol_local.idInterno })
+      .from(tb_arbol_local)
+      .where(eq(tb_arbol_local.sincronizado, false));
+    return rows.map((r) => r.id);
+  } catch {
+    return [];
+  }
+};
+
 export const cleanOldSyncedTrees = async (): Promise<void> => {
   try {
     const cutoffDate = sql`datetime('now', '-3 days', 'localtime')`;

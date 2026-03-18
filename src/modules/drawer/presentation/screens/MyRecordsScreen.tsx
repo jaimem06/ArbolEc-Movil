@@ -1,16 +1,15 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { View, Text, FlatList, TouchableOpacity, RefreshControl, LayoutAnimation, Platform, UIManager, ImageBackground, Image } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import CustomToggle from '@components/CustomToggle';
 import { ErrorAlert, ConfirmationAlert } from '@components/Alerts';
 import { useFocusEffect } from '@react-navigation/native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors, spacing } from '@styles/theme';
 import { getLocalTrees, deleteLocalTree, syncLocalTree, cleanOldSyncedTrees } from './RegisterTree/data/localTreeService';
-import { hasInternetConnection } from '@utils/networkService';
 import { useScreenDimensions } from '../hooks/useScreenDimensions';
 import HeaderBar from './RegisterTree/components/HeaderBar';
 import { styles, cardStyles, expandedStyles, emptyStateStyles, headerStyles } from './MyRecordsScreen.styles';
+import { useSyncContext } from '../../../../services/SyncProvider';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
@@ -383,15 +382,15 @@ const RecordItem = ({ item, onDelete, onSync, isSyncing }: { item: any; onDelete
 
 const backgroundImage = require('@assets/backgrounds/screen_registers.png');
 
-const SYNC_SETTINGS_KEY = 'autoSyncEnabled';
-
 export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
   const [records, setRecords] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [autoSync, setAutoSync] = useState(false);
-  const [syncingId, setSyncingId] = useState<number | null>(null);
-  const autoSyncInProgress = useRef(false);
   const { isTablet } = useScreenDimensions();
+
+  // Use the global sync context instead of local sync logic
+  const { autoSync, isSyncing, syncingId, toggleAutoSync } = useSyncContext();
+
+  const [confirmAutoSync, setConfirmAutoSync] = useState(false);
 
   const loadRecords = useCallback(async () => {
     setLoading(true);
@@ -401,80 +400,39 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
     return data;
   }, []);
 
-  const loadSyncSettings = async () => {
-    try {
-      const savedValue = await AsyncStorage.getItem(SYNC_SETTINGS_KEY);
-      if (savedValue !== null) {
-        setAutoSync(savedValue === 'true');
-      }
-    } catch {
-    }
-  };
-
-  const [confirmAutoSync, setConfirmAutoSync] = useState(false);
-
-  const runAutoSync = useCallback(async (sourceRecords?: any[]) => {
-    if (!autoSync || autoSyncInProgress.current || syncingId !== null) return;
-
-    const isOnline = await hasInternetConnection();
-    if (!isOnline) return;
-
-    const recordsToEvaluate = sourceRecords || records;
-    const pendingRecords = recordsToEvaluate.filter((record) => !record.sincronizado);
-    if (pendingRecords.length === 0) return;
-
-    autoSyncInProgress.current = true;
-
-    try {
-      for (const pendingRecord of pendingRecords) {
-        setSyncingId(pendingRecord.id);
-        try {
-          await syncLocalTree(pendingRecord.id);
-        } catch {
-        }
-      }
-    } finally {
-      setSyncingId(null);
-      autoSyncInProgress.current = false;
-      await loadRecords();
-    }
-  }, [autoSync, loadRecords, records, syncingId]);
-
-  const toggleAutoSync = (value: boolean) => {
-    if (value) {
-      setConfirmAutoSync(true);
-    } else {
-      saveAutoSync(false);
-    }
-  };
-
-  const saveAutoSync = async (value: boolean) => {
-    try {
-      await AsyncStorage.setItem(SYNC_SETTINGS_KEY, value.toString());
-      setAutoSync(value);
-    } catch {
-    }
-  };
-
-  const confirmAutoSyncAction = () => {
-    saveAutoSync(true);
-    setConfirmAutoSync(false);
-  };
-
-  useEffect(() => {
-    if (!autoSync) return;
-    void runAutoSync(records);
-  }, [autoSync, records, runAutoSync]);
-
+  // Reload records when screen is focused (catches background sync changes)
   useFocusEffect(
     useCallback(() => {
-      void loadSyncSettings();
       void cleanOldSyncedTrees().then(() => loadRecords());
     }, [loadRecords])
   );
 
+  // Reload records when sync finishes (so UI stays in sync)
+  const prevSyncingRef = React.useRef(isSyncing);
+  React.useEffect(() => {
+    if (prevSyncingRef.current && !isSyncing) {
+      // Sync just finished → reload list
+      loadRecords();
+    }
+    prevSyncingRef.current = isSyncing;
+  }, [isSyncing, loadRecords]);
+
+  const handleToggleSync = (value: boolean) => {
+    if (value) {
+      setConfirmAutoSync(true);
+    } else {
+      toggleAutoSync(false);
+    }
+  };
+
+  const confirmAutoSyncAction = () => {
+    toggleAutoSync(true);
+    setConfirmAutoSync(false);
+  };
+
   const [confirmDelete, setConfirmDelete] = useState<{ id: number } | null>(null);
   const [errorAlert, setErrorAlert] = useState<string | null>(null);
+  const [manualSyncingId, setManualSyncingId] = useState<number | null>(null);
 
   const handleDelete = (id: number) => {
     setConfirmDelete({ id });
@@ -493,7 +451,7 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
   };
 
   const handleSync = async (id: number) => {
-    setSyncingId(id);
+    setManualSyncingId(id);
     try {
       await syncLocalTree(id);
       await loadRecords();
@@ -501,7 +459,7 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
       const details = error?.message ? ` ${error.message}` : '';
       setErrorAlert(`Error al sincronizar el árbol.${details}`);
     } finally {
-      setSyncingId(null);
+      setManualSyncingId(null);
     }
   };
 
@@ -519,7 +477,7 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
         syncedCount={syncedCount}
         isTablet={isTablet}
         autoSync={autoSync}
-        onToggleSync={toggleAutoSync}
+        onToggleSync={handleToggleSync}
       />
     );
   };
@@ -538,7 +496,7 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
                 item={item}
                 onDelete={handleDelete}
                 onSync={handleSync}
-                isSyncing={syncingId === item.id}
+                isSyncing={syncingId === item.id || manualSyncingId === item.id}
               />
             )}
             ListHeaderComponent={renderHeader}

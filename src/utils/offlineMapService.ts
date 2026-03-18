@@ -38,9 +38,11 @@ function getBoundsFromGeoJson(
     }
   }
 
+  // Añadir padding (~0.02° ≈ ~2km) para cubrir bordes del polígono completo
+  const padding = 0.02;
   return [
-    [maxLng, maxLat], // NE
-    [minLng, minLat], // SW
+    [maxLng + padding, maxLat + padding], // NE con margen
+    [minLng - padding, minLat - padding], // SW con margen
   ];
 }
 
@@ -50,7 +52,7 @@ function getBoundsFromGeoJson(
 export const OfflineMapService = {
   /**
    * Descarga el mapa offline basado en los bounds del GeoJSON de Loja
-   * @param name Nombre único del pack (ej: "Loja_Offline")
+   * @param name Nombre único del pack.
    * @param progressListener Callback para progreso
    */
   downloadMap: async (
@@ -64,8 +66,8 @@ export const OfflineMapService = {
         name,
         styleURL: MapboxGL.StyleURL.SatelliteStreet,
         bounds: bounds as any,
-        minZoom: 10,
-        maxZoom: 16,
+        minZoom: 8,
+        maxZoom: 18,
         metadata: {
           name,
         },
