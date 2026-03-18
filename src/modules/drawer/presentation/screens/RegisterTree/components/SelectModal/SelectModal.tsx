@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Modal, ScrollView, TouchableOpacity, View, Text, TextInput, ActivityIndicator } from 'react-native';
+import { Keyboard, Modal, ScrollView, TouchableOpacity, View, Text, TextInput, ActivityIndicator } from 'react-native';
 import { showAlert } from '@components/Alerts';
 import { globalComponentStyles, globalTextStyles, colors, spacing } from '@styles/theme';
 import { PickerState } from '../../types';
@@ -202,6 +202,7 @@ export default function SelectModal({
   };
 
   const handleClose = () => {
+    Keyboard.dismiss();
     setPicker({ open: false });
     setQuery('');
     setShowAddNew(false);

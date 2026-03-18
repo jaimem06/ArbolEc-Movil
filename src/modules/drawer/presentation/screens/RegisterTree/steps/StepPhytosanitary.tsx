@@ -91,6 +91,74 @@ export default function StepPhytosanitary({ form, setF, setPicker, setForm, useO
 
   return (
     <View style={{ flex: 1, gap: spacing.lg }}>
+      {/* Enfermedades */}
+      <SectionCard title="Enfermedades" icon="bug-report" subtitle="Presencia y ubicación de enfermedades">
+        <Row>
+          <Col>
+            <Label text="Presencia de enfermedades" />
+            <Select
+              value={form.enfermedades}
+              placeholder="Seleccionar tipo"
+              onPress={() => setMultiPicker({
+                open: true,
+                field: 'enfermedades',
+                displayName: 'Presencia de Enfermedades',
+                options: createOptions(getSimpleOptions(2)),
+                multiSelect: true
+              })}
+            />
+          </Col>
+          <Col>
+            <Label text="Ubicación de enfermedades" />
+            <Select
+              value={form.ubicEnfermedades}
+              placeholder="Seleccionar ubicación"
+              onPress={() => setMultiPicker({
+                open: true,
+                field: 'ubicEnfermedades',
+                displayName: 'Ubicación de Enfermedades',
+                options: createOptions(getSimpleOptions(3)),
+                multiSelect: true
+              })}
+            />
+          </Col>
+        </Row>
+      </SectionCard>
+
+      {/* Plagas */}
+      <SectionCard title="Plagas" icon="pest-control" subtitle="Presencia y ubicación de plagas">
+        <Row>
+          <Col>
+            <Label text="Presencia de plagas" />
+            <Select
+              value={form.plagas}
+              placeholder="Seleccionar tipo"
+              onPress={() => setMultiPicker({
+                open: true,
+                field: 'plagas',
+                displayName: 'Presencia de Plagas',
+                options: createOptions(getSimpleOptions(4)),
+                multiSelect: true
+              })}
+            />
+          </Col>
+          <Col>
+            <Label text="Ubicación de plagas" />
+            <Select
+              value={form.ubicPlagas}
+              placeholder="Seleccionar ubicación"
+              onPress={() => setMultiPicker({
+                open: true,
+                field: 'ubicPlagas',
+                displayName: 'Ubicación de Plagas',
+                options: createOptions(getSimpleOptions(5)),
+                multiSelect: true
+              })}
+            />
+          </Col>
+        </Row>
+      </SectionCard>
+
       {/* Estado Fitosanitario */}
       <SectionCard title="Estado Fitosanitario" icon="healing" subtitle="Condición de las partes del árbol">
         {isTablet ? (
@@ -177,24 +245,6 @@ export default function StepPhytosanitary({ form, setF, setPicker, setForm, useO
                   })}
                 />
               </Col>
-            </Row>
-            <Row>
-              <Col>
-                <Label text={fitosanitario.calidadCopa?.description || "Copa"} />
-                <Select
-                  value={form.fitosanitario?.copa}
-                  placeholder="Estado"
-                  onPress={() => setPicker({
-                    open: true,
-                    field: 'fitosanitario.copa',
-                    displayName: 'Estado de Copa',
-                    options: createOptions(fitosanitario.calidadCopa?.options || [])
-                  })}
-                />
-              </Col>
-              {/* Spacer cols to keep alignment if desired, or let it stretch */}
-              <Col />
-              <Col />
             </Row>
           </>
         ) : (
@@ -284,87 +334,8 @@ export default function StepPhytosanitary({ form, setF, setPicker, setForm, useO
                 />
               </Col>
             </Row>
-            <Label text={fitosanitario.calidadCopa?.description || "Copa"} />
-            <Select
-              value={form.fitosanitario?.copa}
-              placeholder="Estado"
-              onPress={() => setPicker({
-                open: true,
-                field: 'fitosanitario.copa',
-                displayName: 'Estado de Copa',
-                options: createOptions(fitosanitario.calidadCopa?.options || [])
-              })}
-            />
           </>
         )}
-      </SectionCard>
-
-      {/* Enfermedades */}
-      <SectionCard title="Enfermedades" icon="bug-report" subtitle="Presencia y ubicación de enfermedades">
-        <Row>
-          <Col>
-            <Label text="Presencia de enfermedades" />
-            <Select
-              value={form.enfermedades}
-              placeholder="Seleccionar tipo"
-              onPress={() => setMultiPicker({
-                open: true,
-                field: 'enfermedades',
-                displayName: 'Presencia de Enfermedades',
-                options: createOptions(getSimpleOptions(2)),
-                multiSelect: true
-              })}
-            />
-          </Col>
-          <Col>
-            <Label text="Ubicación de enfermedades" />
-            <Select
-              value={form.ubicEnfermedades}
-              placeholder="Seleccionar ubicación"
-              onPress={() => setMultiPicker({
-                open: true,
-                field: 'ubicEnfermedades',
-                displayName: 'Ubicación de Enfermedades',
-                options: createOptions(getSimpleOptions(3)),
-                multiSelect: true
-              })}
-            />
-          </Col>
-        </Row>
-      </SectionCard>
-
-      {/* Plagas */}
-      <SectionCard title="Plagas" icon="pest-control" subtitle="Presencia y ubicación de plagas">
-        <Row>
-          <Col>
-            <Label text="Presencia de plagas" />
-            <Select
-              value={form.plagas}
-              placeholder="Seleccionar tipo"
-              onPress={() => setMultiPicker({
-                open: true,
-                field: 'plagas',
-                displayName: 'Presencia de Plagas',
-                options: createOptions(getSimpleOptions(4)),
-                multiSelect: true
-              })}
-            />
-          </Col>
-          <Col>
-            <Label text="Ubicación de plagas" />
-            <Select
-              value={form.ubicPlagas}
-              placeholder="Seleccionar ubicación"
-              onPress={() => setMultiPicker({
-                open: true,
-                field: 'ubicPlagas',
-                displayName: 'Ubicación de Plagas',
-                options: createOptions(getSimpleOptions(5)),
-                multiSelect: true
-              })}
-            />
-          </Col>
-        </Row>
       </SectionCard>
 
       <MultiSelectModal

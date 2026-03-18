@@ -32,6 +32,14 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
   const { isTablet } = useScreenDimensions();
   const [step, setStep] = useState(0);
   const total = 6;
+  const stepLabels = [
+    '1. Ubicación Geográfica',
+    '2. Información General',
+    '3. Mediciones Avanzadas',
+    '4. Estado Fitosanitario',
+    '5. Riesgos del Árbol',
+    '6. Revisión de Datos',
+  ];
 
   const [form, setForm] = useState<RegisterTreeForm>({
     familia: '', especie: '', nombreComun: '', parroquia: '', tipoSitio: '', sitio: '', seccion: '', acronimo: '',
@@ -286,7 +294,14 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
   return (
     <ImageBackground source={backgroundImage} style={globalComponentStyles.container} resizeMode="cover">
       <HeaderBar onMenu={onToggleDrawer} onBack={() => navigation.goBack()} title="Registro de Árbol" />
-      <Stepper step={step} total={total} />
+      <Stepper
+        step={step}
+        total={total}
+        stepLabels={stepLabels}
+        onSwipeNext={next}
+        onSwipePrev={prev}
+        onStepPress={(index) => setStep(index)}
+      />
 
       <View style={{
         width: '100%',

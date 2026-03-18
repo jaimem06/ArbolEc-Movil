@@ -1,6 +1,6 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { Modal, View, TouchableOpacity, Text, StyleSheet, Platform, StatusBar } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import MapboxGL from '@rnmapbox/maps';
 import { colors, spacing, globalTextStyles, shadows, borderRadius } from '@styles/theme';
@@ -18,6 +18,7 @@ interface MapModalProps {
 export default function MapModal({
   visible, onClose, selectedLocation, onConfirm
 }: MapModalProps) {
+  const insets = useSafeAreaInsets();
   const cameraRef = useRef<MapboxGL.Camera>(null);
   const [currentCenter, setCurrentCenter] = useState<[number, number] | undefined>(selectedLocation || undefined);
   const [isMapLoaded, setIsMapLoaded] = useState(false);
@@ -115,7 +116,7 @@ export default function MapModal({
         <View style={styles.bottomSheetContainer} pointerEvents="box-none">
 
           {/* Coordinate Info & Confirm Button */}
-          <View style={styles.panelContent}>
+          <View style={[styles.panelContent, { paddingBottom: Math.max(spacing.lg, insets.bottom) }]}>
             <View style={styles.dragHandle} />
 
             {/* Instruction message */}
@@ -256,7 +257,6 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 24,
     paddingTop: 10,
     paddingHorizontal: spacing.md,
-    paddingBottom: Platform.OS === 'ios' ? 36 : spacing.lg,
     ...shadows.lg,
     borderTopWidth: 1,
     borderColor: 'rgba(160, 230, 126, 0.15)',
