@@ -1,5 +1,6 @@
 import React, { useMemo, useState, useEffect, useCallback } from 'react';
 import { View, Text, TouchableOpacity, ImageBackground, useWindowDimensions } from 'react-native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { SuccessAlert, ErrorAlert, WarningAlert, ConfirmationAlert, showAlert } from '@components/Alerts';
 import { useFocusEffect } from '@react-navigation/native';
@@ -31,15 +32,36 @@ const backgroundImage = require('@assets/backgrounds/screen_register.png');
 export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) {
   const { isTablet } = useScreenDimensions();
   const [step, setStep] = useState(0);
-  const total = 6;
-  const stepLabels = [
-    '1. Ubicación Geográfica',
-    '2. Información General',
-    '3. Mediciones Avanzadas',
-    '4. Estado Fitosanitario',
-    '5. Riesgos del Árbol',
-    '6. Revisión de Datos',
-  ];
+  const stepItems = useMemo(
+    () => [
+      {
+        label: 'Ubicación Geográfica',
+        icon: <MaterialCommunityIcons key="step-location" name="map-marker" size={22} color={colors.primary.dark} />,
+      },
+      {
+        label: 'Información General',
+        icon: <MaterialCommunityIcons key="step-info" name="information-outline" size={22} color={colors.primary.dark} />,
+      },
+      {
+        label: 'Mediciones Avanzadas',
+        icon: <MaterialCommunityIcons key="step-measure" name="ruler-square-compass" size={22} color={colors.primary.dark} />,
+      },
+      {
+        label: 'Estado Fitosanitario',
+        icon: <MaterialCommunityIcons key="step-phytosanitary" name="bug" size={22} color={colors.primary.dark} />,
+      },
+      {
+        label: 'Riesgos del Árbol',
+        icon: <MaterialCommunityIcons key="step-risk" name="alert-outline" size={22} color={colors.primary.dark} />,
+      },
+      {
+        label: 'Revisión de Datos',
+        icon: <MaterialCommunityIcons key="step-review" name="clipboard-check-outline" size={22} color={colors.primary.dark} />,
+      },
+    ],
+    []
+  );
+  const total = stepItems.length;
 
   const [form, setForm] = useState<RegisterTreeForm>({
     familia: '', especie: '', nombreComun: '', parroquia: '', tipoSitio: '', sitio: '', seccion: '', acronimo: '',
@@ -297,7 +319,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
       <Stepper
         step={step}
         total={total}
-        stepLabels={stepLabels}
+        stepItems={stepItems}
         onSwipeNext={next}
         onSwipePrev={prev}
         onStepPress={(index) => setStep(index)}
