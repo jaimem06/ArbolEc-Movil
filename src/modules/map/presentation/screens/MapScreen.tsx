@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { View } from 'react-native';
 import MapboxGL from '@rnmapbox/maps';
+import NetInfo from '@react-native-community/netinfo';
 import MapComponent from '@components/MapComponent';
 import MapStyleSelector from '@components/MapStyleSelector/MapStyleSelector';
 import GeolocationButton from '@components/GeolocationButton/GeolocationButton';
@@ -8,14 +9,17 @@ import QuantityTree from '@components/QuantityTree/QuantityTree';
 import TreeDetailBottomSheet from '@components/TreeDetailBottomSheet/TreeDetailBottomSheet';
 import type { TreeDetailData } from '@components/TreeDetailBottomSheet/TreeDetailBottomSheet';
 import { fetchTreeDetailById } from '@utils/mapService';
+import { OFFLINE_MAP_CONFIG, OfflineMapService } from '@utils/offlineMapService';
 import { MapScreenStyles as styles } from '@modules/map/presentation/styles/MapScreenStyles';
 import { useRoute, RouteProp } from '@react-navigation/native';
 import { MainTabParamList } from '@navigation/AppNavigator';
 
 type LightingPreset = 'day' | 'night' | 'dawn' | 'dusk';
 
+const OFFLINE_PACK_NAME = 'Loja_Offline';
+
 export default function MapScreen() {
-  const [mapStyle, setMapStyle] = useState(MapboxGL.StyleURL.SatelliteStreet as any);
+  const [mapStyle, setMapStyle] = useState(OFFLINE_MAP_CONFIG.STYLE_URL as any);
   const [lightingPreset, setLightingPreset] = useState<LightingPreset>('day');
   const [userLocation, setUserLocation] = useState<[number, number] | null>(null);
   const [flyToUser, setFlyToUser] = useState(false);
@@ -24,7 +28,13 @@ export default function MapScreen() {
   const [treeDetail, setTreeDetail] = useState<TreeDetailData | null>(null);
   const [detailVisible, setDetailVisible] = useState(false);
   const [loadingDetail, setLoadingDetail] = useState(false);
+  const [isConnected, setIsConnected] = useState<boolean | null>(null);
+  const [hasOfflinePack, setHasOfflinePack] = useState(false);
+  const [isOfflineStyleForced, setIsOfflineStyleForced] = useState(false);
   const route = useRoute<RouteProp<MainTabParamList, 'Map'>>();
+  const preferredMapStyleRef = useRef<any>(OFFLINE_MAP_CONFIG.STYLE_URL);
+  const preForcedMapStyleRef = useRef<any>(OFFLINE_MAP_CONFIG.STYLE_URL);
+  const currentMapStyleRef = useRef<any>(OFFLINE_MAP_CONFIG.STYLE_URL);
 
   // Determinar coordenadas iniciales del mapa
   const initialCenter: [number, number] | undefined = React.useMemo(() => {
@@ -37,6 +47,77 @@ export default function MapScreen() {
     }
     return undefined;
   }, [route?.params]);
+
+  useEffect(() => {
+    currentMapStyleRef.current = mapStyle;
+  }, [mapStyle]);
+
+  useEffect(() => {
+    const refreshOfflineCapability = async () => {
+      try {
+        const [state, packExists] = await Promise.all([
+          NetInfo.fetch(),
+          OfflineMapService.checkPackExists(OFFLINE_PACK_NAME),
+        ]);
+
+        setIsConnected(state.isConnected ?? false);
+        setHasOfflinePack(packExists);
+      } catch (error) {
+        console.error('Error refreshing offline capability:', error);
+      }
+    };
+
+    refreshOfflineCapability();
+
+    const unsubscribe = NetInfo.addEventListener((state) => {
+      setIsConnected(state.isConnected ?? false);
+    });
+
+    return () => unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    if (isConnected === null) return;
+
+    const syncPackAvailability = async () => {
+      const packExists = await OfflineMapService.checkPackExists(OFFLINE_PACK_NAME);
+      setHasOfflinePack(packExists);
+    };
+
+    syncPackAvailability();
+  }, [isConnected]);
+
+  useEffect(() => {
+    const shouldForceOffline = isConnected === false && hasOfflinePack;
+
+    if (shouldForceOffline) {
+      if (!isOfflineStyleForced) {
+        preForcedMapStyleRef.current = mapStyle;
+      }
+
+      if (mapStyle !== OFFLINE_MAP_CONFIG.STYLE_URL) {
+        setMapStyle(OFFLINE_MAP_CONFIG.STYLE_URL as any);
+      }
+
+      setIsOfflineStyleForced(true);
+
+      return;
+    }
+
+    if (isOfflineStyleForced) {
+      const restoreStyle = preferredMapStyleRef.current || preForcedMapStyleRef.current;
+      setMapStyle(restoreStyle);
+      setIsOfflineStyleForced(false);
+    }
+  }, [hasOfflinePack, isConnected, isOfflineStyleForced, mapStyle]);
+
+  const handleSetMapStyle = (nextStyle: any) => {
+    preferredMapStyleRef.current = nextStyle;
+
+    if (isOfflineStyleForced) return;
+
+    setMapStyle(nextStyle);
+  };
 
   const handleLocationFound = (coordinates: [number, number]) => {
     setUserLocation(coordinates);
@@ -73,7 +154,7 @@ export default function MapScreen() {
     <View style={styles.container}>
       <MapStyleSelector
         mapStyle={mapStyle}
-        setMapStyle={setMapStyle}
+        setMapStyle={handleSetMapStyle as any}
         lightingPreset={lightingPreset}
         setLightingPreset={setLightingPreset}
       />

@@ -1,6 +1,5 @@
 import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { View, Text } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import MapboxGL from '@rnmapbox/maps';
 import { fetchTrees, fetchTreeDetailById } from '@utils/mapService';
 import TreeDetailBottomSheet from '@components/TreeDetailBottomSheet/TreeDetailBottomSheet';
@@ -9,41 +8,20 @@ import { RNMAPBOX_MAPS_DOWNLOAD_TOKEN } from '@env';
 import { colors } from '@styles/theme';
 import Loader from '@components/Loader/Loader';
 import type { TreeDetailData } from '@components/TreeDetailBottomSheet/TreeDetailBottomSheet';
+import {
+  LOJA_BOUNDARY_LAYER_STYLES,
+  LOJA_GEOJSON,
+  getGeoJsonCenter,
+} from '@utils/lojaGeoConfig';
 import { MapComponentStyles as styles } from './MapComponentStyles';
 
 const TREE_MODEL = require('../../assets/models/tree.glb');
-const lojaGeoJson = require('../../assets/geo/loja.geojson');
 
 MapboxGL.setAccessToken(RNMAPBOX_MAPS_DOWNLOAD_TOKEN);
 
 type LightingPreset = 'day' | 'night' | 'dawn' | 'dusk';
 
-/**
- * Calcula el centro del bounding box del GeoJSON
- */
-function getCenterFromGeoJson(geojson: any): [number, number] {
-  let minLng = Infinity;
-  let minLat = Infinity;
-  let maxLng = -Infinity;
-  let maxLat = -Infinity;
-
-  for (const feature of geojson.features) {
-    const { coordinates, type } = feature.geometry;
-    const rings = type === 'MultiPolygon' ? coordinates.flat() : coordinates;
-    for (const ring of rings) {
-      for (const [lng, lat] of ring) {
-        if (lng < minLng) minLng = lng;
-        if (lng > maxLng) maxLng = lng;
-        if (lat < minLat) minLat = lat;
-        if (lat > maxLat) maxLat = lat;
-      }
-    }
-  }
-
-  return [(minLng + maxLng) / 2, (minLat + maxLat) / 2];
-}
-
-const INITIAL_COORDINATE: [number, number] = getCenterFromGeoJson(lojaGeoJson);
+const INITIAL_COORDINATE: [number, number] = getGeoJsonCenter(LOJA_GEOJSON);
 
 type TreeLocation = {
   id: string;
@@ -71,6 +49,8 @@ interface MapComponentProps {
   zoomEnabled?: boolean;
   pitchEnabled?: boolean;
   rotateEnabled?: boolean;
+  minZoomLevel?: number;
+  maxZoomLevel?: number;
 }
 
 // ---- estilos memoizados para layers (evita objetos nuevos cada render)
@@ -119,11 +99,12 @@ export default function MapComponent({
   zoomEnabled = true,
   pitchEnabled,
   rotateEnabled = true,
+  minZoomLevel,
+  maxZoomLevel,
 }: MapComponentProps) {
   const [trees, setTrees] = useState<TreeLocation[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [selectedTreeId, setSelectedTreeId] = useState<string | null>(null);
   const [treeDetail, setTreeDetail] = useState<TreeDetailData | null>(null);
   const [detailVisible, setDetailVisible] = useState(false);
   const [loadingDetail, setLoadingDetail] = useState(false);
@@ -173,7 +154,6 @@ export default function MapComponent({
 
         if (showTreeDetails) {
           try {
-            setSelectedTreeId(treeId);
             setLoadingDetail(true);
             setDetailVisible(true);
             const detail = await fetchTreeDetailById(treeId);
@@ -261,43 +241,6 @@ export default function MapComponent({
   const treePointStyle = useTreePointStyle();
   const userPointStyle = useUserLocationStyle();
 
-  const boundaryLineStyle = useMemo(
-    () => ({
-      lineColor: colors.primary.green,
-      lineWidth: 2,
-      lineOpacity: 0.9,
-    }),
-    []
-  );
-
-  const boundaryFillStyle = useMemo(
-    () => ({
-      fillColor: colors.primary.white,
-      fillOpacity: 0.12,
-    }),
-    []
-  );
-
-  const boundaryLabelStyle = useMemo(
-    () => ({
-      textField: ['get', 'NOMBRE'] as any,
-      textSize: 10,
-      textColor: colors.primary.dark,
-      textHaloColor: colors.primary.green,
-      textHaloWidth: 8,
-      textHaloBlur: 0,
-      textAllowOverlap: false,
-      textIgnorePlacement: false,
-      textFont: ['Open Sans Bold'],
-      textTransform: 'uppercase' as const,
-      textLetterSpacing: 0.1,
-      textAnchor: 'center' as const,
-      textOffset: [0, -1.5] as any,
-      symbolSortKey: 1,
-    }),
-    []
-  );
-
   const is3DStyle = useMemo(() => {
     if (!mapStyle) return false;
     return (
@@ -316,9 +259,21 @@ export default function MapComponent({
     }
   }, [userLocation, flyToLocation, isMapReady, is3DStyle]);
 
-  const handleMapIdle = useCallback(() => {
+  const handleMapIdle = useCallback((event?: any) => {
+    const zoom = event?.properties?.zoom;
+    if (
+      typeof zoom === 'number' &&
+      typeof maxZoomLevel === 'number' &&
+      zoom > maxZoomLevel &&
+      cameraRef.current
+    ) {
+      cameraRef.current.setCamera({
+        zoomLevel: maxZoomLevel,
+        animationDuration: 0,
+      });
+    }
     setIsMapReady(true);
-  }, []);
+  }, [maxZoomLevel]);
 
   return (
     <View style={[styles.container, containerStyle]} onLayout={() => setLayoutReady(true)}>
@@ -356,6 +311,8 @@ export default function MapComponent({
             zoomEnabled={zoomEnabled}
             rotateEnabled={rotateEnabled}
             pitchEnabled={pitchEnabled ?? is3DStyle}
+            minZoomLevel={minZoomLevel}
+            maxZoomLevel={maxZoomLevel}
             logoEnabled={false}
             attributionEnabled={false}
             onMapIdle={handleMapIdle}
@@ -388,19 +345,19 @@ export default function MapComponent({
 
             <MapboxGL.ShapeSource
               id="loja-boundary"
-              shape={lojaGeoJson}
+              shape={LOJA_GEOJSON}
             >
               <MapboxGL.FillLayer
                 id="lojaFill"
-                style={boundaryFillStyle}
+                style={LOJA_BOUNDARY_LAYER_STYLES.fill}
               />
               <MapboxGL.LineLayer
                 id="lojaLine"
-                style={boundaryLineStyle}
+                style={LOJA_BOUNDARY_LAYER_STYLES.line}
               />
               <MapboxGL.SymbolLayer
                 id="lojaLabels"
-                style={boundaryLabelStyle}
+                style={LOJA_BOUNDARY_LAYER_STYLES.label}
               />
             </MapboxGL.ShapeSource>
 

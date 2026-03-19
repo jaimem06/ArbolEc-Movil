@@ -6,6 +6,8 @@ import MapboxGL from '@rnmapbox/maps';
 import { colors, spacing, globalTextStyles, shadows, borderRadius } from '@styles/theme';
 import { INITIAL_LNG, INITIAL_LAT } from '@env';
 import GeolocationButton from '@components/GeolocationButton/GeolocationButton';
+import { OFFLINE_MAP_CONFIG } from '@utils/offlineMapService';
+import { LOJA_BOUNDARY_LAYER_STYLES, LOJA_GEOJSON } from '@utils/lojaGeoConfig';
 
 interface MapModalProps {
   visible: boolean;
@@ -21,7 +23,6 @@ export default function MapModal({
   const insets = useSafeAreaInsets();
   const cameraRef = useRef<MapboxGL.Camera>(null);
   const [currentCenter, setCurrentCenter] = useState<[number, number] | undefined>(selectedLocation || undefined);
-  const [isMapLoaded, setIsMapLoaded] = useState(false);
 
   const defaultCenter: [number, number] = [
     parseFloat(INITIAL_LNG || '-79.20422'),
@@ -50,6 +51,18 @@ export default function MapModal({
     if (event?.properties?.center) {
       setCurrentCenter(event.properties.center);
     }
+
+    const zoom = event?.properties?.zoom;
+    if (
+      typeof zoom === 'number' &&
+      zoom > OFFLINE_MAP_CONFIG.MAX_ZOOM &&
+      cameraRef.current
+    ) {
+      cameraRef.current.setCamera({
+        zoomLevel: OFFLINE_MAP_CONFIG.MAX_ZOOM,
+        animationDuration: 0,
+      });
+    }
   };
 
   const handleGeolocation = (userLocation: [number, number]) => {
@@ -77,9 +90,10 @@ export default function MapModal({
         {/* Full Screen Map */}
         <MapboxGL.MapView
           style={styles.map}
-          styleURL={MapboxGL.StyleURL.SatelliteStreet}
+          styleURL={OFFLINE_MAP_CONFIG.STYLE_URL}
+          minZoomLevel={OFFLINE_MAP_CONFIG.MIN_ZOOM}
+          maxZoomLevel={OFFLINE_MAP_CONFIG.MAX_ZOOM}
           onMapIdle={handleMapIdle}
-          onDidFinishLoadingMap={() => setIsMapLoaded(true)}
           logoEnabled={false}
           attributionEnabled={false}
           scaleBarEnabled={false}
@@ -91,6 +105,21 @@ export default function MapModal({
             animationMode="flyTo"
             animationDuration={800}
           />
+
+          <MapboxGL.ShapeSource id="loja-boundary-modal" shape={LOJA_GEOJSON}>
+            <MapboxGL.FillLayer
+              id="lojaFillModal"
+              style={LOJA_BOUNDARY_LAYER_STYLES.fill}
+            />
+            <MapboxGL.LineLayer
+              id="lojaLineModal"
+              style={LOJA_BOUNDARY_LAYER_STYLES.line}
+            />
+            <MapboxGL.SymbolLayer
+              id="lojaLabelsModal"
+              style={LOJA_BOUNDARY_LAYER_STYLES.label}
+            />
+          </MapboxGL.ShapeSource>
         </MapboxGL.MapView>
 
         {/* --- Floating Back Button --- */}

@@ -1,14 +1,13 @@
 import React, { useMemo, useEffect, useState, useCallback, useRef } from 'react';
 import { View, Text, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
-import MapboxGL from '@rnmapbox/maps';
 import SectionCard from '../../components/SectionCard';
 import { Row, Col, Label, Input, Select } from '../../components/FormPrimitives';
 import MapComponent from '@components/MapComponent';
 import { colors, spacing } from '@styles/theme';
 import { useStep1Selects } from '../../hooks/useStep1Selects';
 import { generateTreeCode, getLastSectionForSite } from '../../data/treeCodeService';
-import { OfflineMapService } from '@utils/offlineMapService';
+import { OFFLINE_MAP_CONFIG, OfflineMapService } from '@utils/offlineMapService';
 import { findParroquiaByCoordinates } from '@utils/geoUtils';
 import { showAlert } from '@components/Alerts';
 import { StorageService } from '@utils/storage';
@@ -28,6 +27,8 @@ interface StepLocationProps {
   getCurrentLocation: () => void;
   useOnlineCatalogs?: boolean;
 }
+
+const OFFLINE_PACK_NAME = 'Loja_Offline';
 
 function useDebouncedValue<T>(value: T, delay: number): T {
   const [debounced, setDebounced] = useState(value);
@@ -176,7 +177,7 @@ export default function StepLocation({
 
   useEffect(() => {
     const check = async () => {
-      const exists = await OfflineMapService.checkPackExists('Loja_Offline');
+      const exists = await OfflineMapService.checkPackExists(OFFLINE_PACK_NAME);
       if (isMountedRef.current) setHasOfflineMap(exists);
     };
     check();
@@ -190,9 +191,10 @@ export default function StepLocation({
 
     try {
       await OfflineMapService.downloadMap(
-        'Loja_Offline',
+        OFFLINE_PACK_NAME,
         (percentage: number, status: string) => {
           if (!isMountedRef.current) return; // Guard contra setState en componente desmontado
+
           setDownloadProgress(percentage);
           setDownloadStatus(status);
           if (percentage === 100) {
@@ -306,9 +308,10 @@ export default function StepLocation({
               <>
                 <MapComponent
                   key={mapKey}
-                  mapStyle={MapboxGL.StyleURL.SatelliteStreet}
+                  mapStyle={OFFLINE_MAP_CONFIG.STYLE_URL}
                   initialCenter={previewCenter}
                   initialZoom={18}
+                  maxZoomLevel={OFFLINE_MAP_CONFIG.MAX_ZOOM}
                   containerStyle={{ flex: 1 }}
                   loadTrees={false}
                   loadingEnabled={false}
