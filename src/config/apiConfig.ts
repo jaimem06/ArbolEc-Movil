@@ -30,7 +30,7 @@ export const API_CONFIG = {
     SPECIE_REGISTER: `${BASE_URL}/specie/register-specie`,
     SPECIE_BY_FAMILY: (familyId: number) => `${BASE_URL}/specie/filter-family/${familyId}`,
     PSEUDONYM: `${BASE_URL}/pseudonym`,
-    PSEUDONYM_REGISTER: `${BASE_URL}/taxonomy/pseudonym/register-pseudonym`,
+    PSEUDONYM_REGISTER: `${BASE_URL}/pseudonym/register-pseudonym`,
     PSEUDONYM_REGISTER_BATCH: `${BASE_URL}/pseudonym/register-pseudonym-batch`,
   },
 

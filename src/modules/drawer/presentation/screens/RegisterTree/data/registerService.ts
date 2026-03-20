@@ -46,7 +46,7 @@ interface SpecieApiResponse {
 
 interface RegisterCompleteApiResponse {
   action: string;
-  tree: string;
+  tree: { id: string; codigo?: string; googleCode?: string | null } | string;
 }
 
 interface UploadedPhoto {
@@ -67,6 +67,9 @@ interface TreePhotosUploadResponse {
 }
 
 const DEFAULT_TENANT_ID = 'loja';
+const DEFAULT_TENANT_ID_NUMERIC = 1;  // Loja municipality tenant ID
+const DEFAULT_ZONE_TYPE_ID = 1;       // idTipoZona (from web payload reference)
+const DEFAULT_SITE_TYPE_ID = 5;       // idTipoSitio (from web payload reference)
 const MAX_PHOTOS_PER_REQUEST = 6;
 
 const getMimeTypeFromUri = (uri: string): string => {
@@ -86,12 +89,10 @@ const getFileNameFromUri = (uri: string, index: number): string => {
   return `photo_${index + 1}.${extension}`;
 };
 
-const compressPhotoForUpload = async (uri: string) => {
-  return {
-    uri,
-    mimeType: getMimeTypeFromUri(uri),
-  };
-};
+const getPhotoMetadata = (uri: string): { uri: string; mimeType: string } => ({
+  uri,
+  mimeType: getMimeTypeFromUri(uri),
+});
 
 // --- Auth & Fetch Helper ---
 
@@ -311,18 +312,7 @@ export const registerTreePhotos = async (
 
   if (photosToUpload.length === 0) return null;
 
-  const preparedPhotos = await Promise.all(
-    photosToUpload.map(async (uri) => {
-      try {
-        return await compressPhotoForUpload(uri);
-      } catch {
-        return {
-          uri,
-          mimeType: getMimeTypeFromUri(uri),
-        };
-      }
-    })
-  );
+  const preparedPhotos = photosToUpload.map(getPhotoMetadata);
 
   const multipartBody = new FormData();
 
@@ -359,9 +349,6 @@ export const registerTreePhotos = async (
 };
 
 // --- Inconveniences Body Builder (pure function, reusable for offline sync) ---
-
-// Category IDs processed as free text (inforExtra) by backend
-const idOthersfield = [86, 87, 88, 89, 90, 91, 92];
 
 export const buildInconveniencesBody = (
   formData: RegisterTreeForm,
@@ -512,16 +499,18 @@ export const submitFullRegistration = async (
       lng: formData.lng,
       specieId,
       sitio: formData.sitio,
-      recorded: formData.colector,
       acronimoSitio: 'GPS',
       seccion: 'S1',
+      idTipoZona: DEFAULT_ZONE_TYPE_ID,
+      idTipoSitio: DEFAULT_SITE_TYPE_ID,
+      tenantId: DEFAULT_TENANT_ID_NUMERIC,
       modoCodigoPlusCode: true,
-      commit: formData.comentario,
+      colector: formData.colector,
+      comentario: formData.comentario,
       referencia_ubicacion: formData.referencia_ubicacion || null,
-      treeVerified: formData.estadoRegistro === 'Verificado',
-      alive: formData.estadoActual === 'Vivo',
+      arbolVerificado: formData.estadoRegistro === 'Verificado',
+      vivo: formData.estadoActual === 'Vivo',
       prioridadAtencion: formData.prioridadAtencion || null,
-      tenantId: DEFAULT_TENANT_ID,
       inconveniences: Object.keys(inconveniencesBody).length > 0 ? inconveniencesBody : undefined,
       altitud: formData.altitud,
       dap: formData.diametro,
@@ -543,7 +532,8 @@ export const submitFullRegistration = async (
       { method: 'POST', body: JSON.stringify(completeBody) },
       headers
     );
-    const treeId = completeResponse.tree;
+    const rawTree = completeResponse.tree;
+    const treeId = typeof rawTree === 'object' ? String(rawTree.id) : rawTree;
     if (!treeId) throw new Error('No se pudo obtener el ID del árbol.');
 
     // 6. Register Pseudonym (Optional)

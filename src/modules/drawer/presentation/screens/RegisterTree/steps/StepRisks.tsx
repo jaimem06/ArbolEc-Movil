@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, ActivityIndicator } from 'react-native';
+import { View, Text, ActivityIndicator, TouchableOpacity } from 'react-native';
 import SectionCard from '../components/SectionCard';
 import { Row, Col, Label, Input, Select } from '../components/FormPrimitives';
 import { globalTextStyles, spacing, colors } from '@styles/theme';
@@ -8,6 +8,7 @@ import { getLocalCategoryTypes } from '../data/localSelectService';
 import { MultiSelectModal } from '../components/SelectModal';
 import { PickerState } from '../types';
 import TrafficLightSelector from '../components/TrafficLightSelector';
+import { getTrafficTone } from '../components/trafficLightUtils';
 
 // Configuración de categorías del paso 5
 const CATEGORIES = [
@@ -127,6 +128,22 @@ export default function StepRisks({ form, setF, setPicker, setForm, useOnlineCat
   const getMultiFieldData = (categoryId: number) =>
     categoryData[categoryId]?.isMultiField ? categoryData[categoryId].data : {};
 
+  const markAllAsLow = () => {
+    const lowValues = RISK_FIELDS.reduce((acc, field) => {
+      const catalogData = riesgos?.[field.catalogKey] || {};
+      const options: string[] = catalogData.options || [];
+      const lowOption = options.find(
+        (opt, idx) => getTrafficTone(opt, idx, options.length) === 'success'
+      );
+      acc[field.formField] = lowOption ?? (options.length > 0 ? options[0] : 'Bajo');
+      return acc;
+    }, {} as Record<string, string>);
+    setForm((prev: any) => ({
+      ...prev,
+      riesgos: { ...prev.riesgos, ...lowValues },
+    }));
+  };
+
   const renderRiskLabel = (text: string, compact: boolean = false) => (
     <View style={{ minHeight: compact ? (isTablet ? 40 : 36) : (isTablet ? 54 : 50), justifyContent: 'flex-end' }}>
       <Label text={text} />
@@ -189,6 +206,28 @@ export default function StepRisks({ form, setF, setPicker, setForm, useOnlineCat
 
   return (
     <View style={{ flex: 1, gap: spacing.lg }}>
+      {/* Riesgos Potenciales */}
+      <SectionCard
+        title="Riesgos Potenciales"
+        icon="warning"
+        subtitle="Evaluación de riesgos y amenazas"
+        right={
+          <TouchableOpacity
+            onPress={markAllAsLow}
+            style={{
+              paddingHorizontal: 8,
+              paddingVertical: 3,
+              borderRadius: 10,
+              backgroundColor: colors.primary.light,
+            }}
+          >
+            <Text style={{ fontSize: 11, color: colors.text.white, fontWeight: '700' }}>✓ Todo Bajo</Text>
+          </TouchableOpacity>
+        }
+      >
+        {renderRiskRows(isTablet ? TABLET_RISK_LAYOUT : MOBILE_RISK_LAYOUT, riesgos)}
+      </SectionCard>
+
       {/* Problemas Físicos */}
       <SectionCard title="Problemas Físicos" icon="report-problem" subtitle="Daños y defectos estructurales">
         <Label text="Tipo de problema físico" />
@@ -203,11 +242,12 @@ export default function StepRisks({ form, setF, setPicker, setForm, useOnlineCat
             multiSelect: true
           })}
         />
-      </SectionCard>
-
-      {/* Riesgos Potenciales */}
-      <SectionCard title="Riesgos Potenciales" icon="warning" subtitle="Evaluación de riesgos y amenazas">
-        {renderRiskRows(isTablet ? TABLET_RISK_LAYOUT : MOBILE_RISK_LAYOUT, riesgos)}
+        <Label text="Prioridad de atención" />
+        <TrafficLightSelector
+          value={form.prioridadAtencion || ''}
+          onChange={val => setF('prioridadAtencion', val)}
+          fallbackLevels={['Baja', 'Media', 'Alta', 'Urgente']}
+        />
       </SectionCard>
 
       {/* Acciones Recomendadas */}

@@ -3,6 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 const STORAGE_KEYS = {
   TOKEN: 'userToken',
   USER_DATA: 'userData',
+  OFFLINE_MAP_VERSION: 'offlineMap_lastDownloaded',
 };
 
 export interface UserData {
@@ -41,6 +42,15 @@ export const StorageService = {
 
   async removeUserData(): Promise<void> {
     await AsyncStorage.removeItem(STORAGE_KEYS.USER_DATA);
+  },
+
+  // Offline map version
+  async getOfflineMapVersion(): Promise<string | null> {
+    return await AsyncStorage.getItem(STORAGE_KEYS.OFFLINE_MAP_VERSION);
+  },
+
+  async saveOfflineMapVersion(version: string): Promise<void> {
+    await AsyncStorage.setItem(STORAGE_KEYS.OFFLINE_MAP_VERSION, version);
   },
 
   // Clear all

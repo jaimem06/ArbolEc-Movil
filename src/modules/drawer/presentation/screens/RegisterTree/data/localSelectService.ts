@@ -129,6 +129,52 @@ export const getLocalCategoryTypes = async (categoryId: number): Promise<Categor
 };
 
 
+// --- Local Catalog Inserters (persist new offline values for future dropdowns) ---
+
+export const insertLocalFamily = async (name: string): Promise<void> => {
+  try {
+    const existing = await db.select({ id: tb_familia.id_f })
+      .from(tb_familia)
+      .where(eq(tb_familia.nombre, name.trim()));
+    if (existing.length > 0) return;
+    await db.insert(tb_familia).values({ nombre: name.trim(), habilitado: true });
+  } catch (e) {
+    console.warn('insertLocalFamily error:', e);
+  }
+};
+
+export const insertLocalSpecie = async (name: string, familyId: number): Promise<void> => {
+  try {
+    const existing = await db.select({ id: tb_especie.id_e })
+      .from(tb_especie)
+      .where(eq(tb_especie.nombre_cientifico, name.trim()));
+    if (existing.length > 0) return;
+    await db.insert(tb_especie).values({ nombre_cientifico: name.trim(), idFamilia: familyId, habilitado: true });
+  } catch (e) {
+    console.warn('insertLocalSpecie error:', e);
+  }
+};
+
+export const insertLocalCommonName = async (name: string, specieId: number): Promise<void> => {
+  try {
+    await db.insert(tb_pseudonimo).values({ nombre_comun: name.trim(), idEspecie: specieId, habilitado: true });
+  } catch (e) {
+    console.warn('insertLocalCommonName error:', e);
+  }
+};
+
+export const insertLocalSite = async (name: string): Promise<void> => {
+  try {
+    const existing = await db.select({ id: tb_sitio.id_s })
+      .from(tb_sitio)
+      .where(eq(tb_sitio.nombre, name.trim()));
+    if (existing.length > 0) return;
+    await db.insert(tb_sitio).values({ nombre: name.trim(), habilitado: true });
+  } catch (e) {
+    console.warn('insertLocalSite error:', e);
+  }
+};
+
 export const getLocalAllSelectData = async () => {
   try {
     const [families, species, parishes, commonNames, sites, categories, metaFeatures] = await Promise.all([

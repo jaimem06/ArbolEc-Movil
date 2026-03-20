@@ -1,14 +1,15 @@
-import React, { useMemo, useEffect, useState, useCallback, useRef } from 'react';
+import React, { useMemo, useEffect, useState, useRef } from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import SectionCard from '../../components/SectionCard';
 import { Row, Col, Label, Input, Select } from '../../components/FormPrimitives';
-import MapComponent from '@components/MapComponent';
+import MapComponent, { TreeLocation } from '@components/MapComponent';
 import { colors, spacing } from '@styles/theme';
 import { OFFLINE_MAP_CONFIG, OfflineMapService } from '@utils/offlineMapService';
 import { RegisterTreeForm } from '../../types';
 import SliderInput from '../../components/SliderInput';
 import { useStepLocationSelects } from '../../hooks/useStepLocationSelects';
+import { getLocalTrees } from '../../data/localTreeService';
 
 import { useScreenDimensions } from '../../../../hooks/useScreenDimensions';
 import { styles } from './StepLocation.styles';
@@ -21,6 +22,7 @@ interface StepLocationProps {
   setMapVisible: (visible: boolean) => void;
   getCurrentLocation: () => void;
   useOnlineCatalogs?: boolean;
+  isEditMode?: boolean;
 }
 
 const OFFLINE_PACK_NAME = 'Loja_Offline';
@@ -35,7 +37,7 @@ function useDebouncedValue<T>(value: T, delay: number): T {
 }
 
 export default function StepLocation({
-  form, setF, setPicker, setMapVisible, getCurrentLocation, useOnlineCatalogs = false
+  form, setF, setPicker, setMapVisible, getCurrentLocation, useOnlineCatalogs = false, isEditMode = false
 }: StepLocationProps) {
   const { isTablet } = useScreenDimensions();
   const { loading: loadingSites, error: errorSites, siteOptions } = useStepLocationSelects(useOnlineCatalogs);
@@ -49,17 +51,34 @@ export default function StepLocation({
     };
   }, []);
 
-  // Obtener ubicación automáticamente al montar el componente
+  // Obtener ubicación automáticamente al montar el componente (no en modo edición)
   useEffect(() => {
-    if (!form.lat || !form.lng || form.lat === '' || form.lng === '') {
+    if (!isEditMode && (!form.lat || !form.lng || form.lat === '' || form.lng === '')) {
       getCurrentLocation();
     }
   }, []);
 
-  // Estado para descarga de mapa
-  const [downloadProgress, setDownloadProgress] = useState<number | null>(null);
-  const [downloadStatus, setDownloadStatus] = useState<string>('');
+  // Estado para mapa offline
   const [hasOfflineMap, setHasOfflineMap] = useState(false);
+
+  // Árboles locales para mostrar en el minimapa
+  const [localTreeData, setLocalTreeData] = useState<TreeLocation[]>([]);
+
+  useEffect(() => {
+    getLocalTrees().then((trees) => {
+      if (!isMountedRef.current) return;
+      const locations: TreeLocation[] = trees
+        .filter((t) => t.lat && t.lng && parseFloat(t.lat) !== 0 && parseFloat(t.lng) !== 0)
+        .map((t) => ({
+          id: String(t.id),
+          code: t.acronimo || String(t.id),
+          treeVerified: t.estadoRegistro === 'Verificado',
+          lat: parseFloat(t.lat),
+          lng: parseFloat(t.lng),
+        }));
+      setLocalTreeData(locations);
+    }).catch(() => {});
+  }, []);
 
   useEffect(() => {
     const check = async () => {
@@ -68,37 +87,6 @@ export default function StepLocation({
     };
     check();
   }, []);
-
-  const handleDownloadMap = useCallback(async () => {
-    if (downloadProgress !== null) return;
-
-    setDownloadStatus('Iniciando...');
-    setDownloadProgress(0);
-
-    try {
-      await OfflineMapService.downloadMap(
-        OFFLINE_PACK_NAME,
-        (percentage: number, status: string) => {
-          if (!isMountedRef.current) return;
-
-          setDownloadProgress(percentage);
-          setDownloadStatus(status);
-          if (percentage === 100) {
-            setHasOfflineMap(true);
-            setTimeout(() => {
-              if (isMountedRef.current) setDownloadProgress(null);
-            }, 2000);
-          }
-        }
-      );
-    } catch (e) {
-      if (!isMountedRef.current) return;
-      setDownloadStatus('Error descarga');
-      setTimeout(() => {
-        if (isMountedRef.current) setDownloadProgress(null);
-      }, 2000);
-    }
-  }, [downloadProgress]);
 
   // Debounce de coordenadas para evitar recrear el mapa en cada keystroke
   const debouncedLat = useDebouncedValue(form.lat, 800);
@@ -146,41 +134,6 @@ export default function StepLocation({
               </Text>
             </TouchableOpacity>
           </View>
-          {/* --- OFFLINE MAP BUTTON --- */}
-          <View style={styles.offlineSection}>
-            {hasOfflineMap ? (
-              <View style={styles.offlineAvailable}>
-                <MaterialIcons name="check-circle" size={16} color={colors.primary.green} />
-                <Text style={styles.offlineAvailableText}>Mapa offline disponible</Text>
-              </View>
-            ) : (
-              <TouchableOpacity
-                onPress={handleDownloadMap}
-                disabled={downloadProgress !== null}
-                style={[
-                  styles.offlineDownloadButton,
-                  { opacity: downloadProgress !== null ? 0.7 : 1 },
-                ]}
-              >
-                <MaterialIcons
-                  name={downloadProgress !== null ? "downloading" : "cloud-download"}
-                  size={16}
-                  color={colors.primary.green}
-                />
-                <Text style={styles.offlineButtonText}>
-                  {downloadProgress !== null
-                    ? `Descargando ${Math.round(downloadProgress)}%`
-                    : "Descargar Mapa Offline (Loja)"}
-                </Text>
-              </TouchableOpacity>
-            )}
-            {downloadStatus !== '' && downloadProgress !== null && downloadProgress !== 100 && (
-              <Text style={styles.downloadStatusText}>
-                {downloadStatus}
-              </Text>
-            )}
-          </View>
-
           {/* --- MINI MAPA --- */}
           <TouchableOpacity
             onPress={() => setMapVisible(true)}
@@ -198,7 +151,9 @@ export default function StepLocation({
                   initialZoom={18}
                   maxZoomLevel={OFFLINE_MAP_CONFIG.MAX_ZOOM}
                   containerStyle={{ flex: 1 }}
-                  loadTrees={false}
+                  loadTrees={true}
+                  data={localTreeData}
+                  showTreeDetails={false}
                   loadingEnabled={false}
                   scrollEnabled={false}
                   zoomEnabled={false}
@@ -216,6 +171,12 @@ export default function StepLocation({
                   <Text style={styles.mapInfoText}>
                     Toca para ajustar la ubicación.
                   </Text>
+                  {hasOfflineMap && (
+                    <View style={styles.offlineAvailable}>
+                      <MaterialIcons name="check-circle" size={14} color={colors.primary.green} />
+                      <Text style={styles.offlineAvailableText}>Mapa Offline Disponible</Text>
+                    </View>
+                  )}
                 </View>
               </>
             ) : (
@@ -272,12 +233,14 @@ export default function StepLocation({
           <Col>
             <Label text="Sitio" required={true} />
             <Select
-              value={form.sitio}
+              value={form.sitioLabel || ''}
               placeholder="Seleccionar sitio"
               onPress={() => setPicker({
                 open: true,
                 field: 'sitio',
+                displayName: 'Sitio',
                 options: siteOptions,
+                allowAddNew: true,
               })}
             />
           </Col>
@@ -285,36 +248,18 @@ export default function StepLocation({
 
         <Row>
           <Col>
-            <Label text="Referencia de ubicación" />
+            <Label text="Referencia de Ubicación" />
             <Input
               value={form.referencia_ubicacion || ''}
               onChangeText={(t: string) => setF('referencia_ubicacion', t)}
-              placeholder="Ej: Frente al parque central, lado norte"
+              placeholder="Dato adicional para ubicar el Árbol"
               multiline
               numberOfLines={2}
             />
           </Col>
         </Row>
 
-        <Row>
-          <Col>
-            <Label text="Prioridad de atención" />
-            <Select
-              value={form.prioridadAtencion || ''}
-              placeholder="Seleccionar prioridad"
-              onPress={() => setPicker({
-                open: true,
-                field: 'prioridadAtencion',
-                options: [
-                  { label: 'Baja', value: 'baja' },
-                  { label: 'Media', value: 'media' },
-                  { label: 'Alta', value: 'alta' },
-                  { label: 'Urgente', value: 'urgente' },
-                ],
-              })}
-            />
-          </Col>
-        </Row>
+        {/* Prioridad de atención movida a StepRisks */}
       </SectionCard>
     </View>
   );

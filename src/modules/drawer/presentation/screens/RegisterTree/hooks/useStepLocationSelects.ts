@@ -5,7 +5,7 @@ import { fetchSites, Site } from '../data/selectService';
 
 interface SiteOption {
   label: string;
-  value: number;
+  value: number | string;
 }
 
 export function useStepLocationSelects(useOnline: boolean) {
@@ -47,10 +47,10 @@ export function useStepLocationSelects(useOnline: boolean) {
     loadSites();
   }, [db, useOnline]);
 
-  const siteOptions: SiteOption[] = sites.map(site => ({
-    label: site.name,
-    value: site.id,
-  }));
+  const siteOptions: SiteOption[] = [
+    ...sites.map(site => ({ label: site.name, value: site.id })),
+    { label: '+ Agregar nuevo sitio', value: '__ADD_NEW__' },
+  ];
 
   return { loading, error, sites, siteOptions };
 }

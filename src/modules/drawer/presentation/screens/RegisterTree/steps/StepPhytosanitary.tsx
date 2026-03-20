@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, ActivityIndicator } from 'react-native';
+import { View, Text, ActivityIndicator, TouchableOpacity } from 'react-native';
 import SectionCard from '../components/SectionCard';
 import { Row, Col, Label, Select } from '../components/FormPrimitives';
 import { globalTextStyles, spacing, colors } from '@styles/theme';
@@ -18,7 +18,6 @@ const CATEGORIES = [
   { id: 5, name: 'Ubicación de plagas' },
 ];
 
-import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
 
 const PHYTOSANITARY_FIELDS = [
   {
@@ -58,24 +57,18 @@ const PHYTOSANITARY_FIELD_MAP = PHYTOSANITARY_FIELDS.reduce((acc, field) => {
   return acc;
 }, {} as Record<(typeof PHYTOSANITARY_FIELDS)[number]['formField'], (typeof PHYTOSANITARY_FIELDS)[number]>);
 
-const TABLET_PHYTOSANITARY_LAYOUT = [
+const PHYTOSANITARY_LAYOUT = [
   ['raiz'],
-  ['fuste', 'corteza'],
+  ['fuste'],
+  ['corteza'],
   ['ramas'],
-  ['hojas', 'cima'],
-] as const;
-
-const MOBILE_PHYTOSANITARY_LAYOUT = [
-  ['raiz'],
-  ['fuste', 'corteza'],
-  ['ramas'],
-  ['hojas', 'cima'],
+  ['hojas'],
+  ['cima'],
 ] as const;
 
 export default function StepPhytosanitary({ form, setF, setPicker, setForm, useOnlineCatalogs = false }: any) {
   const [categoryData, setCategoryData] = useState<Record<number, { isMultiField: boolean; data: any }>>({});
   const [loading, setLoading] = useState(true);
-  const { isTablet } = useScreenDimensions();
   const [multiPicker, setMultiPicker] = useState<PickerState>({ open: false });
 
   useEffect(() => {
@@ -129,6 +122,19 @@ export default function StepPhytosanitary({ form, setF, setPicker, setForm, useO
   const getMultiFieldData = (categoryId: number) =>
     categoryData[categoryId]?.isMultiField ? categoryData[categoryId].data : {};
 
+  const markAllAsGood = () => {
+    const goodValues = PHYTOSANITARY_FIELDS.reduce((acc, field) => {
+      const catalogData = fitosanitario?.[field.catalogKey] || {};
+      const options: string[] = catalogData.options || [];
+      acc[field.formField] = options.length > 0 ? options[0] : 'Bueno';
+      return acc;
+    }, {} as Record<string, string>);
+    setForm((prev: any) => ({
+      ...prev,
+      fitosanitario: { ...prev.fitosanitario, ...goodValues },
+    }));
+  };
+
   const renderPhytosanitaryOptionCell = (fieldName: string, fitosanitario: any) => {
     const fieldConfig = PHYTOSANITARY_FIELD_MAP[fieldName as keyof typeof PHYTOSANITARY_FIELD_MAP];
     if (!fieldConfig) return null;
@@ -144,7 +150,7 @@ export default function StepPhytosanitary({ form, setF, setPicker, setForm, useO
           onChange={(selected) => setF(`fitosanitario.${fieldConfig.formField}`, selected)}
           options={catalogData.options || []}
           fallbackLevels={['Bueno', 'Regular', 'Malo']}
-          columns={fieldConfig.formField === 'raiz' || fieldConfig.formField === 'ramas' ? 1 : 2}
+          columns={1}
         />
       </Col>
     );
@@ -242,8 +248,25 @@ export default function StepPhytosanitary({ form, setF, setPicker, setForm, useO
       </SectionCard>
 
       {/* Estado Fitosanitario */}
-      <SectionCard title="Estado Fitosanitario" icon="healing" subtitle="Condición de las partes del árbol">
-        {renderPhytosanitaryRows(isTablet ? TABLET_PHYTOSANITARY_LAYOUT : MOBILE_PHYTOSANITARY_LAYOUT, fitosanitario)}
+      <SectionCard
+        title="Estado Fitosanitario"
+        icon="healing"
+        subtitle="Condición de las partes del árbol"
+        right={
+          <TouchableOpacity
+            onPress={markAllAsGood}
+            style={{
+              paddingHorizontal: 8,
+              paddingVertical: 3,
+              borderRadius: 10,
+              backgroundColor: colors.primary.light,
+            }}
+          >
+            <Text style={{ fontSize: 11, color: colors.text.white, fontWeight: '700' }}>✓ Todo Bueno</Text>
+          </TouchableOpacity>
+        }
+      >
+        {renderPhytosanitaryRows(PHYTOSANITARY_LAYOUT, fitosanitario)}
       </SectionCard>
 
       <MultiSelectModal

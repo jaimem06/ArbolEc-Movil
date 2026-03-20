@@ -13,7 +13,7 @@ const path = require('path');
 const INPUT_FILE = path.resolve(
   'C:/Users/D4v1D/Desktop/Pasantias/BD/bd_desarrollo.sql'
 );
-const OUTPUT_FILE = path.resolve(__dirname, '../src/assets/bd/data_sqlite.sql');
+const OUTPUT_FILE = path.resolve(__dirname, '../src/assets/bd/arbolec_prod.sql');
 
 const INCLUDED_TABLES = new Set([
   // Catálogos

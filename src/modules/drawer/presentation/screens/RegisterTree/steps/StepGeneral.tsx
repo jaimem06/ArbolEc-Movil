@@ -242,6 +242,9 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
                   : familyOptions,
                 relatedFields: ['especie', 'nombreComun'],
                 isAdminField: isUserAdmin,
+                allOptions: isUserAdmin
+                  ? [...familyOptions, { label: '+ Agregar nueva familia', value: '__ADD_NEW__' }]
+                  : familyOptions,
               })}
             />
           </Col>
@@ -253,14 +256,15 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
               onPress={() => setPicker({
                 open: true,
                 field: 'especie',
-                // Si hay familia seleccionada (por ID o por nombre nuevo), mostrar opción de agregar
-                // Si no, mostrar todas las especies para permitir búsqueda inversa
                 options: (form.familiaId || form.familia)
                   ? (isUserAdmin
                     ? [...specieOptions, { label: '+ Agregar nueva especie', value: '__ADD_NEW__' }]
                     : specieOptions)
                   : allSpecieOptions,
-                relatedFields: (form.familiaId || form.familia) ? ['nombreComun'] : [], // No resetear familia si viene de búsqueda inversa
+                allOptions: isUserAdmin
+                  ? [...allSpecieOptions, { label: '+ Agregar nueva especie', value: '__ADD_NEW__' }]
+                  : allSpecieOptions,
+                relatedFields: (form.familiaId || form.familia) ? ['nombreComun'] : [],
                 isAdminField: isUserAdmin,
                 parentId: form.familiaId,
               })}
@@ -277,14 +281,15 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
           onPress={() => setPicker({
             open: true,
             field: 'nombreComun',
-            // Si hay especie seleccionada (por ID o por nombre nuevo), mostrar opción de agregar
-            // Si no, mostrar todos los nombres comunes para permitir búsqueda inversa
             options: (form.especieId || form.especie)
               ? (isUserAdmin
                 ? [...commonNameOptions, { label: '+ Agregar nuevo nombre común', value: '__ADD_NEW__' }]
                 : commonNameOptions)
               : allCommonNameOptions,
-            relatedFields: (form.especieId || form.especie) ? [] : [], // No resetear especie/familia si viene de búsqueda inversa
+            allOptions: isUserAdmin
+              ? [...allCommonNameOptions, { label: '+ Agregar nuevo nombre común', value: '__ADD_NEW__' }]
+              : allCommonNameOptions,
+            relatedFields: (form.especieId || form.especie) ? [] : [],
             isAdminField: isUserAdmin,
             parentId: form.especieId,
           })}

@@ -1,11 +1,13 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, FlatList, TouchableOpacity, RefreshControl, LayoutAnimation, Platform, UIManager, ImageBackground, Image } from 'react-native';
+import { View, Text, FlatList, TouchableOpacity, RefreshControl, LayoutAnimation, Platform, UIManager, ImageBackground } from 'react-native';
+import PhotoCarousel from '@components/PhotoCarousel/PhotoCarousel';
 import CustomToggle from '@components/CustomToggle';
 import { ErrorAlert, ConfirmationAlert } from '@components/Alerts';
 import { useFocusEffect } from '@react-navigation/native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors, spacing } from '@styles/theme';
 import { getLocalTrees, deleteLocalTree, syncLocalTree, cleanOldSyncedTrees } from './RegisterTree/data/localTreeService';
+import { RegisterTreeForm } from './RegisterTree/types';
 import { useScreenDimensions } from '../hooks/useScreenDimensions';
 import HeaderBar from './RegisterTree/components/HeaderBar';
 import { styles, cardStyles, expandedStyles, emptyStateStyles, headerStyles } from './MyRecordsScreen.styles';
@@ -182,7 +184,7 @@ const EmptyState = ({ onCreateNew, isTablet }: { onCreateNew: () => void; isTabl
   </View>
 );
 
-const RecordItem = ({ item, onDelete, onSync, isSyncing }: { item: any; onDelete: (id: number) => void; onSync: (id: number) => void; isSyncing: boolean }) => {
+const RecordItem = ({ item, onDelete, onSync, onEdit, isSyncing }: { item: any; onDelete: (id: number) => void; onSync: (id: number) => void; onEdit: (item: any) => void; isSyncing: boolean }) => {
   const [expanded, setExpanded] = useState(false);
   const { isTablet } = useScreenDimensions();
 
@@ -211,18 +213,28 @@ const RecordItem = ({ item, onDelete, onSync, isSyncing }: { item: any; onDelete
             <View style={cardStyles.locationContainer}>
               <MaterialIcons name="place" size={isTablet ? 18 : 14} color={colors.text.medium} />
               <Text style={[cardStyles.locationText, isTablet && cardStyles.locationTextTablet]} numberOfLines={1}>
-                {item.sitio} • {item.parroquia}
+                {item.sitio}
               </Text>
             </View>
           </View>
 
           <View style={{ alignItems: 'flex-end', justifyContent: 'space-between' }}>
-            <TouchableOpacity
-              onPress={() => onDelete(item.id)}
-              style={[cardStyles.deleteButton, isTablet && cardStyles.deleteButtonTablet]}
-            >
-              <MaterialIcons name="delete-outline" size={isTablet ? 32 : 20} color={colors.status.error} />
-            </TouchableOpacity>
+            <View style={{ flexDirection: 'row', gap: 4 }}>
+              {!item.sincronizado && (
+                <TouchableOpacity
+                  onPress={() => onEdit(item)}
+                  style={[cardStyles.deleteButton, isTablet && cardStyles.deleteButtonTablet, { backgroundColor: 'rgba(160, 230, 126, 0.15)' }]}
+                >
+                  <MaterialIcons name="edit" size={isTablet ? 32 : 20} color={colors.primary.green} />
+                </TouchableOpacity>
+              )}
+              <TouchableOpacity
+                onPress={() => onDelete(item.id)}
+                style={[cardStyles.deleteButton, isTablet && cardStyles.deleteButtonTablet]}
+              >
+                <MaterialIcons name="delete-outline" size={isTablet ? 32 : 20} color={colors.status.error} />
+              </TouchableOpacity>
+            </View>
             {!item.sincronizado && (
               <TouchableOpacity
                 onPress={() => onSync(item.id)}
@@ -267,25 +279,18 @@ const RecordItem = ({ item, onDelete, onSync, isSyncing }: { item: any; onDelete
 
       {expanded && (
         <View style={[expandedStyles.expandedContent, isTablet && expandedStyles.expandedContentTablet]}>
-          {!!item.foto && (
+          {(item.photoUris?.length > 0) && (
             <>
-              <SectionHeader title="Fotografía" icon="camera-alt" isTablet={isTablet} />
-              <Image
-                source={{ uri: item.foto }}
-                style={[expandedStyles.localPhoto, isTablet && expandedStyles.localPhotoTablet]}
-                resizeMode="cover"
-              />
+              <SectionHeader title="Fotografías" icon="camera-alt" isTablet={isTablet} />
+              <PhotoCarousel uris={item.photoUris} previewHeight={isTablet ? 280 : 200} />
               <View style={[expandedStyles.divider, isTablet && expandedStyles.dividerTablet]} />
             </>
           )}
 
           <SectionHeader title="Ubicación" icon="location-on" isTablet={isTablet} />
           <View style={[expandedStyles.detailGrid, isTablet && expandedStyles.detailGridTablet]}>
-            <DetailRow label="Parroquia" value={item.parroquia} isTablet={isTablet} />
-            <DetailRow label="Tipo de Sitio" value={item.tipoSitio} isTablet={isTablet} />
-            <DetailRow label="Sector/Sitio" value={item.sitio} isTablet={isTablet} />
-            <DetailRow label="Sección" value={item.seccion} isTablet={isTablet} />
-            <DetailRow label="Código de Árbol" value={item.acronimo} isTablet={isTablet} />
+            <DetailRow label="Sitio" value={item.sitio} isTablet={isTablet} />
+            <DetailRow label="Referencia" value={item.referencia_ubicacion} isTablet={isTablet} />
             <DetailRow label="Latitud" value={item.lat} isTablet={isTablet} />
             <DetailRow label="Longitud" value={item.lng} isTablet={isTablet} />
             <DetailRow label="Altitud" value={withUnit(item.altitud, 'msnm')} isTablet={isTablet} />
@@ -301,6 +306,7 @@ const RecordItem = ({ item, onDelete, onSync, isSyncing }: { item: any; onDelete
             <DetailRow label="Estado Registro" value={item.estadoRegistro} isTablet={isTablet} />
             <DetailRow label="Colector" value={item.colector} isTablet={isTablet} />
             <DetailRow label="Comentarios" value={item.comentario} isTablet={isTablet} />
+            <DetailRow label="Prioridad" value={item.prioridadAtencion} isTablet={isTablet} />
           </View>
 
           <View style={[expandedStyles.divider, isTablet && expandedStyles.dividerTablet]} />
@@ -323,22 +329,21 @@ const RecordItem = ({ item, onDelete, onSync, isSyncing }: { item: any; onDelete
           <View style={[expandedStyles.divider, isTablet && expandedStyles.dividerTablet]} />
           <SectionHeader title="Estado Fitosanitario" icon="health-and-safety" isTablet={isTablet} />
           <View style={[expandedStyles.detailGrid, isTablet && expandedStyles.detailGridTablet]}>
-            <DetailRow label="Raíz" value={item.fitoRaiz ?? item.raiz} isTablet={isTablet} />
-            <DetailRow label="Fuste" value={item.fitoFuste ?? item.fuste} isTablet={isTablet} />
-            <DetailRow label="Corteza" value={item.fitoCorteza ?? item.corteza} isTablet={isTablet} />
-            <DetailRow label="Ramas" value={item.fitoRamas ?? item.ramas} isTablet={isTablet} />
-            <DetailRow label="Hojas" value={item.fitoHojas ?? item.hojas} isTablet={isTablet} />
-            <DetailRow label="Copa" value={item.fitoCopa ?? item.copa} isTablet={isTablet} />
-            <DetailRow label="Cima" value={item.fitoCima ?? item.cima} isTablet={isTablet} />
+            <DetailRow label="Raíz" value={item.fitoRaiz} isTablet={isTablet} />
+            <DetailRow label="Fuste" value={item.fitoFuste} isTablet={isTablet} />
+            <DetailRow label="Corteza" value={item.fitoCorteza} isTablet={isTablet} />
+            <DetailRow label="Ramas" value={item.fitoRamas} isTablet={isTablet} />
+            <DetailRow label="Hojas" value={item.fitoHojas} isTablet={isTablet} />
+            <DetailRow label="Copa" value={item.fitoCopa} isTablet={isTablet} />
+            <DetailRow label="Cima" value={item.fitoCima} isTablet={isTablet} />
           </View>
 
-          {(item.tipoEnfermedad || item.plagas || item.problemasFisicos) && (
+          {(item.enfermedades || item.plagas || item.problemasFisicos) && (
             <>
               <View style={[expandedStyles.divider, isTablet && expandedStyles.dividerTablet]} />
               <SectionHeader title="Enfermedades y Plagas" icon="bug-report" isTablet={isTablet} />
               <View style={[expandedStyles.detailGrid, isTablet && expandedStyles.detailGridTablet]}>
                 <DetailRow label="Enfermedades" value={item.enfermedades} isTablet={isTablet} />
-                <DetailRow label="Tipo Enfermedad" value={item.tipoEnfermedad} isTablet={isTablet} />
                 <DetailRow label="Ubicación Enfermedades" value={item.ubicEnfermedades} isTablet={isTablet} />
                 <DetailRow label="Plagas" value={item.plagas} isTablet={isTablet} />
                 <DetailRow label="Ubicación Plagas" value={item.ubicPlagas} isTablet={isTablet} />
@@ -350,12 +355,12 @@ const RecordItem = ({ item, onDelete, onSync, isSyncing }: { item: any; onDelete
           <View style={[expandedStyles.divider, isTablet && expandedStyles.dividerTablet]} />
           <SectionHeader title="Riesgos Potenciales" icon="warning" isTablet={isTablet} />
           <View style={[expandedStyles.detailGrid, isTablet && expandedStyles.detailGridTablet]}>
-            <DetailRow label="Caída de ramas" value={item.riesgoCaida ?? item.caida} isTablet={isTablet} />
-            <DetailRow label="Afect. Construcciones" value={item.riesgoConstrucciones ?? item.construcciones} isTablet={isTablet} />
-            <DetailRow label="Interf. Circulación" value={item.riesgoCirculacion ?? item.circulacion} isTablet={isTablet} />
-            <DetailRow label="Interf. Redes Aéreas" value={item.riesgoRedesAereas ?? item.redesAereas} isTablet={isTablet} />
-            <DetailRow label="Daño por Raíces" value={item.riesgoDanoRaices ?? item.danoRaices} isTablet={isTablet} />
-            <DetailRow label="Otros Riesgos" value={item.riesgoOtros ?? item.otros} isTablet={isTablet} />
+            <DetailRow label="Caída de ramas" value={item.riesgoCaida} isTablet={isTablet} />
+            <DetailRow label="Afect. Construcciones" value={item.riesgoConstrucciones} isTablet={isTablet} />
+            <DetailRow label="Interf. Circulación" value={item.riesgoCirculacion} isTablet={isTablet} />
+            <DetailRow label="Interf. Redes Aéreas" value={item.riesgoRedesAereas} isTablet={isTablet} />
+            <DetailRow label="Daño por Raíces" value={item.riesgoDanoRaices} isTablet={isTablet} />
+            <DetailRow label="Otros Riesgos" value={item.riesgoOtros} isTablet={isTablet} />
           </View>
 
           <View style={[expandedStyles.divider, isTablet && expandedStyles.dividerTablet]} />
@@ -450,6 +455,66 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
     }
   };
 
+  const mapToForm = (item: any): RegisterTreeForm => ({
+    familia: item.familia || '',
+    especie: item.especie || '',
+    nombreComun: item.nombreComun || '',
+    sitio: item.sitio || '',
+    sitioLabel: item.sitio || '',
+    estadoActual: item.estadoActual || 'Vivo',
+    estadoRegistro: item.estadoRegistro === 'Verificado' ? 'Verificado' : 'No verificado',
+    colector: item.colector || '',
+    comentario: item.comentario || '',
+    photoUris: item.photoUris || [],
+    referencia_ubicacion: item.referencia_ubicacion || '',
+    prioridadAtencion: item.prioridadAtencion || '',
+    familiaId: undefined,
+    especieId: item.idEspecie !== 0 ? item.idEspecie : undefined,
+    nombreComunId: undefined,
+    altitud: item.altitud || '',
+    lat: item.lat || '',
+    lng: item.lng || '',
+    circunferencia: item.circunferencia || '',
+    diametro: item.diametro || '',
+    alturaTotal: item.alturaTotal || '',
+    alturaComercial: item.alturaComercial || '',
+    copaNS: item.copaNS || '',
+    copaEO: item.copaEO || '',
+    follaje: item.follaje || '',
+    madurez: item.madurez || '',
+    floracion: item.floracion || '',
+    fructificacion: item.fructificacion || '',
+    rectitud: item.rectitud || '',
+    espacioCrec: item.espacioCrec || '',
+    fitosanitario: {
+      raiz: item.fitoRaiz || '',
+      fuste: item.fitoFuste || '',
+      corteza: item.fitoCorteza || '',
+      ramas: item.fitoRamas || '',
+      hojas: item.fitoHojas || '',
+      cima: item.fitoCima || '',
+      copa: item.fitoCopa || '',
+    },
+    enfermedades: item.enfermedades || '',
+    ubicEnfermedades: item.ubicEnfermedades || '',
+    plagas: item.plagas || '',
+    ubicPlagas: item.ubicPlagas || '',
+    problemasFisicos: item.problemasFisicos || '',
+    riesgos: {
+      caida: item.riesgoCaida || '',
+      construcciones: item.riesgoConstrucciones || '',
+      circulacion: item.riesgoCirculacion || '',
+      redesAereas: item.riesgoRedesAereas || '',
+      danoRaices: item.riesgoDanoRaices || '',
+      otros: item.riesgoOtros || '',
+    },
+    acciones: item.acciones || '',
+  });
+
+  const handleEditLocal = useCallback((item: any) => {
+    navigation.navigate('RegisterTree', { localTreeId: item.id, initialData: mapToForm(item) });
+  }, [navigation]);
+
   const handleSync = async (id: number) => {
     setManualSyncingId(id);
     try {
@@ -496,6 +561,7 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
                 item={item}
                 onDelete={handleDelete}
                 onSync={handleSync}
+                onEdit={handleEditLocal}
                 isSyncing={syncingId === item.id || manualSyncingId === item.id}
               />
             )}

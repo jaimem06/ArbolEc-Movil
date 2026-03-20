@@ -390,7 +390,7 @@ export const createSpecie = async (scientificName: string, familyId: number, tok
         'Authorization': `Bearer ${token}`,
       },
       body: JSON.stringify({
-        nombre_cientifico: scientificName,
+        nombreCientifico: scientificName,
         idFamilia: familyId,
       }),
     });
@@ -430,11 +430,11 @@ export const createSpecie = async (scientificName: string, familyId: number, tok
 /**
  * Crea un nuevo nombre común (pseudónimo) en el servidor
  * @param commonName - Nombre común
- * @param specieId - ID de la especie a la que pertenece
- * @param token - Token de autenticación del administrador
+ * @param scientificName - Nombre científico de la especie (requerido por el backend para lookup)
+ * @param token - Token de autenticación
  * @returns Objeto con el resultado de la operación
  */
-export const createCommonName = async (commonName: string, specieId: number, token: string): Promise<CreateResponse> => {
+export const createCommonName = async (commonName: string, scientificName: string, token: string): Promise<CreateResponse> => {
   try {
     const response = await fetch(API_CONFIG.TAXONOMY.PSEUDONYM_REGISTER, {
       method: 'POST',
@@ -443,8 +443,8 @@ export const createCommonName = async (commonName: string, specieId: number, tok
         'Authorization': `Bearer ${token}`,
       },
       body: JSON.stringify({
-        nombre_comun: commonName,
-        idEspecie: specieId,
+        nombreComun: commonName,
+        nombreCientifico: scientificName,
       }),
     });
 
@@ -468,8 +468,8 @@ export const createCommonName = async (commonName: string, specieId: number, tok
 
     return {
       success: true,
-      id: data.res?.id_ps || data.id_ps || data.id,
-      message: 'Nombre común creado exitosamente',
+      id: data.action?.id || data.res?.id_ps || data.id_ps || data.id,
+      message: data.action?.message || 'Nombre común creado exitosamente',
     };
   } catch (error) {
     console.error('Error creating common name:', error);
@@ -483,34 +483,34 @@ export const createCommonName = async (commonName: string, specieId: number, tok
 /**
  * Crea un nuevo sitio en el servidor
  * @param name - Nombre del sitio
- * @param type - Tipo del sitio
- * @param parishId - ID de la parroquia a la que pertenece
- * @param section - Sección del sitio (opcional)
- * @param acronym - Acrónimo del sitio (opcional)
+ * @param acronym - Acrónimo del sitio (e.g. "GPS", "PQ.S1")
+ * @param section - Código de sección (e.g. "S1")
  * @param token - Token de autenticación del usuario
  * @returns Objeto con el resultado de la operación
  */
 export const createSite = async (
   name: string,
-  type: string,
-  parishId: number,
-  section: string = '',
-  acronym: string = '',
-  token: string
+  acronym: string = 'GPS',
+  section: string = 'S1',
+  token: string,
+  tenantId: number = 1,
+  idTipoZona: number = 1,
+  idTipoSitio: number = 5,
 ): Promise<CreateResponse> => {
   try {
-    const response = await fetch(API_CONFIG.GEO.SITE_REGISTER_GEO, {
+    const response = await fetch(API_CONFIG.GEO.SITE_REGISTER, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${token}`,
       },
       body: JSON.stringify({
-        nombre: name,
-        tipo: type,
-        idParroquia: parishId,
-        seccion: section,
+        sitio: name,
         acronimoSitio: acronym,
+        seccion: section,
+        tenantId,
+        idTipoZona,
+        idTipoSitio,
       }),
     });
 
@@ -534,8 +534,8 @@ export const createSite = async (
 
     return {
       success: true,
-      id: data.res?.id_s || data.id_s || data.id,
-      message: 'Sitio creado exitosamente',
+      id: data.action?.idSitio || data.res?.id_s || data.id_s || data.id,
+      message: data.action?.message || 'Sitio creado exitosamente',
     };
   } catch (error) {
     console.error('Error creating site:', error);

@@ -253,7 +253,7 @@ export default function StepAdvanceMeasurement({
                 <Input
                   value={form.alturaTotal}
                   onChangeText={(t: string) => setF('alturaTotal', t)}
-                  placeholder="Ej: 15.5"
+                  placeholder="Ingresar en metros"
                   keyboardType="numeric"
                 />
               </Col>
@@ -262,7 +262,7 @@ export default function StepAdvanceMeasurement({
                 <Input
                   value={form.circunferencia}
                   onChangeText={handleChangeCircunferencia}
-                  placeholder="Ej: 80"
+                  placeholder="Ingresar en centímetros"
                   keyboardType="numeric"
                 />
               </Col>
@@ -273,7 +273,7 @@ export default function StepAdvanceMeasurement({
                 <Input
                   value={form.diametro}
                   onChangeText={handleChangeDiametro}
-                  placeholder="Ej: 25"
+                  placeholder="Ingresar en centímetros"
                   keyboardType="numeric"
                 />
               </Col>
@@ -282,7 +282,7 @@ export default function StepAdvanceMeasurement({
                 <Input
                   value={form.alturaComercial}
                   onChangeText={(t: string) => setF('alturaComercial', t)}
-                  placeholder="Ej: 8.5"
+                  placeholder="Ingresar en metros"
                   keyboardType="numeric"
                 />
               </Col>
@@ -293,7 +293,7 @@ export default function StepAdvanceMeasurement({
                 <Input
                   value={form.copaNS}
                   onChangeText={(t: string) => setF('copaNS', t)}
-                  placeholder="Ej: 4.2"
+                  placeholder="Ingresar en metros"
                   keyboardType="numeric"
                 />
               </Col>
@@ -302,7 +302,7 @@ export default function StepAdvanceMeasurement({
                 <Input
                   value={form.copaEO}
                   onChangeText={(t: string) => setF('copaEO', t)}
-                  placeholder="Ej: 3.8"
+                  placeholder="Ingresar en metros"
                   keyboardType="numeric"
                 />
               </Col>

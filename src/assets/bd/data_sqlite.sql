@@ -1,5 +1,5 @@
 -- SQLite seed generado automáticamente desde bd_desarrollo.sql
--- Generado: 2026-03-20T05:23:22.404Z
+-- Generado: 2026-03-20T07:50:30.706Z
 -- No editar manualmente. Re-generar con: node scripts/convert-mysql-to-sqlite.js
 
 PRAGMA foreign_keys = OFF;

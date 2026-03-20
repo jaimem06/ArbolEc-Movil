@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { View, Text, Image, ScrollView, StyleSheet, ViewStyle, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, ViewStyle, TouchableOpacity, ActivityIndicator } from 'react-native';
+import PhotoCarousel from '@components/PhotoCarousel/PhotoCarousel';
 import { showAlert } from '@components/Alerts';
 import { globalTextStyles, colors, spacing, borderRadius, shadows } from '@styles/theme';
 import { RegisterTreeForm } from '../types';
@@ -38,11 +39,12 @@ const toSafeText = (value: unknown): string => {
 
 const isEmptyValue = (value: string) => value.trim() === '';
 
-const InfoRow = ({ label, value, isTablet, isMissing }: { label: string; value: string | undefined, isTablet?: boolean; isMissing?: boolean }) => {
+const InfoRow = ({ label, value, isTablet, isMissing, isEven }: { label: string; value: string | undefined, isTablet?: boolean; isMissing?: boolean; isEven?: boolean }) => {
   const safeValue = value?.trim() ? value : '—';
   const contentLength = `${label}${safeValue}`.length;
   const dynamicWidth = getDynamicItemWidth(contentLength, isTablet);
   const isLongContent = contentLength > 56;
+  const isDarkBg = isEven;
 
   return (
     <View
@@ -53,10 +55,15 @@ const InfoRow = ({ label, value, isTablet, isMissing }: { label: string; value: 
         isMissing && styles.infoRowMissing,
       ]}
     >
-      <Text style={[styles.label, isTablet && styles.labelTablet]} numberOfLines={1}>
-        {label}
-      </Text>
-      <Text style={[styles.value, isTablet && styles.valueTablet]} numberOfLines={isLongContent ? undefined : 2}>
+      <View style={[styles.labelRow, isMissing && { gap: spacing.xs }]}>
+        {isMissing && (
+          <MaterialIcons name="circle" size={isTablet ? 10 : 7} color={colors.status.error} />
+        )}
+        <Text style={[styles.label, isTablet && styles.labelTablet]} numberOfLines={1}>
+          {label}
+        </Text>
+      </View>
+      <Text style={[styles.value, isTablet && styles.valueTablet, { color: isDarkBg ? '#FFFFFF' : '#1B2E1B' }]} numberOfLines={isLongContent ? undefined : 2}>
         {safeValue}
       </Text>
     </View>
@@ -88,7 +95,6 @@ const SectionHeader = ({
         style={[
           styles.sectionTitle,
           isTablet && { fontSize: 20 },
-          { color: colors.primary.dark },
         ]}
         numberOfLines={1}
       >
@@ -308,39 +314,34 @@ export default function StepReview({ form }: StepReviewProps) {
                           value={displayValue}
                           isTablet={isTablet}
                           isMissing={!!field.required && isEmptyValue(field.value)}
+                          isEven={isEven}
                         />
                       );
                     })}
                   </View>
 
-                  {section.id === 'step-2' && (form.photoUris || []).length > 0 && (
-                    <ScrollView
-                      horizontal
-                      showsHorizontalScrollIndicator={false}
-                      contentContainerStyle={{ gap: spacing.md, paddingVertical: spacing.sm }}
-                    >
-                      {(form.photoUris || []).map((uri, photoIndex) => (
-                        <Image key={`${uri}-${photoIndex}`} source={{ uri }} style={styles.thumbnail} />
-                      ))}
-                    </ScrollView>
+                  {section.id === 'step-2' && (
+                    <PhotoCarousel uris={form.photoUris || []} previewHeight={220} />
                   )}
 
-                  <View style={styles.sectionMissingFooter}>
-                    <MaterialIcons
-                      name={missingCount > 0 ? 'error-outline' : 'check-circle-outline'}
-                      size={isTablet ? 20 : 16}
-                      color={missingCount > 0 ? colors.status.error : colors.status.success}
-                    />
-                    <Text
-                      style={[
-                        styles.sectionMissingFooterText,
-                        isTablet && { fontSize: 14 },
-                        { color: missingCount > 0 ? colors.status.error : colors.text.dark },
-                      ]}
-                    >
-                      Campos faltantes: {missingCount}
-                    </Text>
-                  </View>
+                  {missingCount > 0 && (
+                    <View style={styles.sectionMissingFooter}>
+                      <MaterialIcons
+                        name="info-outline"
+                        size={isTablet ? 16 : 12}
+                        color={isEven ? colors.text.white : colors.text.dark}
+                      />
+                      <Text
+                        style={[
+                          styles.sectionMissingFooterText,
+                          isTablet && { fontSize: 13 },
+                          { color: isEven ? colors.text.white : colors.text.dark },
+                        ]}
+                      >
+                        {missingCount} campo{missingCount > 1 ? 's' : ''} sin completar
+                      </Text>
+                    </View>
+                  )}
                 </View>
               </View>
             );
@@ -398,13 +399,12 @@ const styles = StyleSheet.create({
   sectionBody: {
     paddingHorizontal: spacing.xs,
     paddingBottom: spacing.sm,
-    borderRadius: borderRadius.sm,
   },
   sectionBodyEven: {
-    backgroundColor: colors.primary.light + 'CC',
+    backgroundColor: colors.accent.orange + 'CC',
   },
   sectionBodyOdd: {
-    backgroundColor: colors.primary.medium + 'CC',
+    backgroundColor: colors.primary.green + 'CC',
   },
   iconContainer: {
     justifyContent: 'center',
@@ -416,43 +416,46 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '700',
     flex: 1,
+    color: colors.primary.dark,
   },
   sectionMissingFooter: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
-    marginTop: spacing.sm,
-    paddingTop: spacing.xs,
-    borderTopWidth: 1,
-    borderTopColor: colors.border.medium,
+    marginTop: spacing.xs,
+    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    opacity: 0.85,
   },
   sectionMissingFooterText: {
     ...globalTextStyles.bodySmall,
-    fontWeight: '700',
+    fontWeight: '500',
+    color: colors.text.white,
+    fontSize: 11,
   },
   infoRow: {
-    backgroundColor: colors.secondary.lightOverlay,
-    borderRadius: borderRadius.sm,
+    backgroundColor: 'transparent',
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs + 1,
     gap: spacing.xs,
     minHeight: 50,
   },
-  infoRowMissing: {
-    borderWidth: 1,
-    borderColor: colors.status.error,
-    backgroundColor: colors.status.errorLight,
-  },
+  infoRowMissing: {},
   infoRowTablet: {
     minHeight: 58,
     paddingVertical: spacing.xs + 1,
     gap: spacing.xs,
   },
+  labelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
   label: {
     ...globalTextStyles.bodySmall,
-    color: colors.text.medium,
-    fontWeight: '700',
+    color: colors.primary.dark,
+    fontWeight: '800',
     textTransform: 'uppercase',
+    letterSpacing: 0.5,
   },
   labelTablet: {
     fontSize: 16,
@@ -562,13 +565,6 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: colors.primary.light,
     ...shadows.md,
-  },
-  thumbnail: {
-    width: 80,
-    height: 80,
-    borderRadius: spacing.sm,
-    borderWidth: 1,
-    borderColor: colors.primary.green,
   },
   divider: {
     height: 1,

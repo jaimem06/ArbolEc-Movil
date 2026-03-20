@@ -110,11 +110,11 @@ export default function TrafficLightSelector({
                 fontWeight: isSelected ? '700' : '600',
                 textAlign: 'center',
                 lineHeight: hasFourLevels
-                  ? (isTablet ? 12 : 11)
+                  ? (isTablet ? 14 : 13)
                   : undefined,
                 fontSize: hasFourLevels
-                  ? (isTablet ? (isSelected ? 12 : 11) : (isSelected ? 11 : 10))
-                  : (isTablet ? (isSelected ? 15 : 14) : (isSelected ? 13 : 12)),
+                  ? (isTablet ? (isSelected ? 14 : 13) : (isSelected ? 13 : 12))
+                  : (isTablet ? (isSelected ? 17 : 16) : (isSelected ? 15 : 14)),
               }}
             >
               {level}

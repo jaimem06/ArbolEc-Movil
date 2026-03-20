@@ -7,6 +7,11 @@ import { useNestedSetter } from '../../useNestedSetter';
 import { MaterialIcons } from '@expo/vector-icons';
 import AddNewItemModal from '../AddNewItemModal';
 import { StorageService } from '@utils/storage';
+import {
+  getLocalFamilies, getLocalSpecies,
+  insertLocalFamily, insertLocalSpecie, insertLocalCommonName, insertLocalSite,
+} from '../../data/localSelectService';
+import { createSite } from '../../data/selectService';
 import { useScreenDimensions } from '../../../../hooks/useScreenDimensions';
 import { createSelectModalStyles, getIconSizes } from './SelectModal.styles';
 import MultiSelectModal from './MultiSelectModal';
@@ -16,11 +21,15 @@ export default function SelectModal({
   setPicker,
   setForm,
   form,
+  lookupFamilyBySpecie,
+  lookupSpecieByCommonName,
 }: {
   picker: PickerState;
   setPicker: (p: PickerState) => void;
   setForm: React.Dispatch<any>;
   form?: any;
+  lookupFamilyBySpecie?: (specieId?: number) => any;
+  lookupSpecieByCommonName?: (commonNameId?: number) => any;
 }) {
   const { isTablet } = useScreenDimensions();
   const styles = createSelectModalStyles(isTablet);
@@ -36,10 +45,12 @@ export default function SelectModal({
     return picker.options?.some(opt => opt.value === '__ADD_NEW__');
   }, [picker.options]);
 
+  // Si hay texto en el buscador y existe allOptions, usar allOptions para buscar globalmente
   const filteredOptions = useMemo(() => {
-    if (!picker.options || !Array.isArray(picker.options)) return [];
+    const baseOptions = query && picker.allOptions ? picker.allOptions : picker.options;
+    if (!baseOptions || !Array.isArray(baseOptions)) return [];
 
-    return picker.options
+    return baseOptions
       .filter(
         (option) =>
           option &&
@@ -51,7 +62,7 @@ export default function SelectModal({
       .filter((option) =>
         option.label.toLowerCase().includes(query.toLowerCase())
       );
-  }, [picker.options, query]);
+  }, [picker.options, picker.allOptions, query]);
 
   const isTwoColumnField = useMemo(() => {
     return ['familia', 'especie', 'nombreComun', 'sitio'].includes(picker.field || '');
@@ -68,41 +79,76 @@ export default function SelectModal({
     // Modo single-select
     setField(picker.field, option.label);
 
-    switch (picker.field) {
-      case 'familia':
-        setField('familiaId', option.value);
-        if (picker.relatedFields) {
-          picker.relatedFields.forEach((field: string) => {
-            setField(field, '');
-            if (field === 'especie') setField('especieId', undefined);
-            if (field === 'nombreComun') setField('nombreComunId', undefined);
-          });
+    // Si la selección viene del buscador global (allOptions) y hay funciones de lookup, actualizar dependientes
+    if (picker.field === 'familia') {
+      setField('familiaId', option.value);
+      // Al seleccionar familia desde el buscador, limpiar especie y nombre común
+      setField('especie', '');
+      setField('especieId', undefined);
+      setField('nombreComun', '');
+      setField('nombreComunId', undefined);
+    } else if (picker.field === 'especie' && lookupFamilyBySpecie) {
+      setField('especieId', option.value);
+      // Buscar y setear familia
+      const fam = lookupFamilyBySpecie(option.value);
+      if (fam) {
+        setField('familia', fam.name);
+        setField('familiaId', fam.id);
+      }
+      // Limpiar nombre común
+      setField('nombreComun', '');
+      setField('nombreComunId', undefined);
+    } else if (picker.field === 'nombreComun' && lookupSpecieByCommonName && lookupFamilyBySpecie) {
+      setField('nombreComunId', option.value);
+      // Buscar y setear especie y familia
+      const specie = lookupSpecieByCommonName(option.value);
+      if (specie) {
+        setField('especie', specie.scientificName);
+        setField('especieId', specie.id);
+        const fam = lookupFamilyBySpecie(specie.id);
+        if (fam) {
+          setField('familia', fam.name);
+          setField('familiaId', fam.id);
         }
-        break;
-      case 'especie':
-        setField('especieId', option.value);
-        if (picker.relatedFields) {
-          picker.relatedFields.forEach((field: string) => {
-            setField(field, '');
-            if (field === 'nombreComun') setField('nombreComunId', undefined);
-          });
-        }
-        break;
-      case 'nombreComun':
-        setField('nombreComunId', option.value);
-        break;
-      case 'parroquia':
-        setField('parroquiaId', option.value);
-        if (picker.relatedFields) {
-          picker.relatedFields.forEach((field: string) => setField(field, ''));
-        }
-        break;
-      case 'sitio':
-        setField('sitio', option.value);
-        break;
-      default:
-        setField(picker.field, option.value);
-        break;
+      }
+    } else {
+      switch (picker.field) {
+        case 'familia':
+          setField('familiaId', option.value);
+          if (picker.relatedFields) {
+            picker.relatedFields.forEach((field: string) => {
+              setField(field, '');
+              if (field === 'especie') setField('especieId', undefined);
+              if (field === 'nombreComun') setField('nombreComunId', undefined);
+            });
+          }
+          break;
+        case 'especie':
+          setField('especieId', option.value);
+          if (picker.relatedFields) {
+            picker.relatedFields.forEach((field: string) => {
+              setField(field, '');
+              if (field === 'nombreComun') setField('nombreComunId', undefined);
+            });
+          }
+          break;
+        case 'nombreComun':
+          setField('nombreComunId', option.value);
+          break;
+        case 'parroquia':
+          setField('parroquiaId', option.value);
+          if (picker.relatedFields) {
+            picker.relatedFields.forEach((field: string) => setField(field, ''));
+          }
+          break;
+        case 'sitio':
+          setField('sitio', option.label); // Guarda el nombre para el backend
+          setField('sitioLabel', option.label); // Guarda el nombre para mostrar si se requiere
+          break;
+        default:
+          setField(picker.field, option.value);
+          break;
+      }
     }
 
     handleClose();
@@ -136,10 +182,12 @@ export default function SelectModal({
                 if (field === 'nombreComun') setField('nombreComunId', undefined);
               });
             }
+            // Persist to local catalog so it appears in offline dropdowns next time
+            await insertLocalFamily(value).catch(() => {});
             break;
 
           case 'especie':
-            // Note: parentId may be undefined if family is new - that's OK, 
+            // Note: parentId may be undefined if family is new - that's OK,
             // submitFullRegistration will create the family first
             setField('especie', value);
             setField('especieId', undefined); // Set to undefined so submitFullRegistration can handle it
@@ -150,11 +198,25 @@ export default function SelectModal({
                 if (field === 'nombreComun') setField('nombreComunId', undefined);
               });
             }
+            // Persist to local catalog — look up family by name to get local FK
+            if (form?.familia) {
+              getLocalFamilies().then(families => {
+                const fam = families.find(f => f.name.trim().toLowerCase() === String(form.familia).trim().toLowerCase());
+                if (fam) insertLocalSpecie(value, fam.id).catch(() => {});
+              }).catch(() => {});
+            }
             break;
 
           case 'nombreComun':
             setField('nombreComun', value);
             setField('nombreComunId', undefined);
+            // Persist to local catalog — look up species by scientific name to get local FK
+            if (form?.especie) {
+              getLocalSpecies().then(species => {
+                const sp = species.find(s => s.scientificName.trim().toLowerCase() === String(form.especie).trim().toLowerCase());
+                if (sp) insertLocalCommonName(value, sp.id).catch(() => {});
+              }).catch(() => {});
+            }
             break;
 
           // Campos para todos los usuarios (parroquia, sitio, sección)
@@ -169,10 +231,25 @@ export default function SelectModal({
             }
             break;
 
-          case 'sitio':
+          case 'sitio': {
+            // Intentar registrar en el servidor para obtener el ID inmediatamente
+            // Si falla (offline), el sitio se creará durante la sincronización del árbol
+            try {
+              const siteResult = await createSite(value, 'GPS', 'S1', token);
+              if (siteResult.success && siteResult.id) {
+                setField('sitioId', siteResult.id);
+              } else {
+                setField('sitioId', undefined);
+              }
+            } catch {
+              setField('sitioId', undefined);
+            }
             setField('sitio', value);
-            setField('sitioId', undefined); // Set to undefined so submitFullRegistration can handle it
+            setField('sitioLabel', value);
+            // Persistir localmente para que aparezca en el dropdown offline
+            insertLocalSite(value).catch(() => {});
             break;
+          }
 
           case 'seccion':
             // Para sección, solo se guarda localmente ya que es un campo de texto

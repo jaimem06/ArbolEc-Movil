@@ -21,7 +21,7 @@ export const tb_arbol_local = sqliteTable("tb_arbol_local", {
   idSitio: integer("idSitio").notNull(),
   comentario: text("comentario"),
   foto: text("foto"),
-  idUsuarioHabilito: text("idUsuarioHabilito").notNull(),
+  idUsuarioHabilito: text("idUsuarioHabilito").notNull().default('local-user'),
   fechaRegistro: text("fechaRegistro").default(sql`(datetime('now', 'localtime'))`),
   habilitado: integer("habilitado", { mode: 'boolean' }).default(true),
   vivo: integer("vivo", { mode: 'boolean' }).default(true),

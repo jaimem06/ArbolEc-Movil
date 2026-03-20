@@ -11,6 +11,7 @@ import MapModal from './components/MapModal';
 import FooterActions from './components/FooterActions';
 import Loader from '@components/Loader/Loader';
 import StepGeneral from './steps/StepGeneral';
+import { useStep1Selects } from './hooks/useStep1Selects';
 import StepLocation from './steps/1_StepLocation/StepLocation';
 import StepAdvanceMeasurement from './steps/StepAdvanceMeasurement';
 import StepPhytosanitary from './steps/StepPhytosanitary';
@@ -22,14 +23,23 @@ import { useNestedSetter } from './useNestedSetter';
 
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
-import { saveLocalTree, saveSyncedLocalTree } from './data/localTreeService';
+import { saveLocalTree, saveSyncedLocalTree, updateLocalTree } from './data/localTreeService';
 import { submitFullRegistration } from './data/registerService';
 import { hasInternetConnection } from '../../../../../utils/networkService';
 import { useScreenDimensions } from '../../hooks/useScreenDimensions';
 
 const backgroundImage = require('@assets/backgrounds/screen_register.png');
 
-export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) {
+export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }: any) {
+  const localTreeId: number | undefined = route?.params?.localTreeId;
+  const initialData = route?.params?.initialData;
+  const isEditMode = !!localTreeId;
+
+  // Para pasar funciones de lookup al modal
+  const {
+    lookupFamilyBySpecie,
+    lookupSpecieByCommonName
+  } = useStep1Selects({}, true); // true: usar online para asegurar catálogo completo
   const { isTablet } = useScreenDimensions();
   const [step, setStep] = useState(0);
   const stepItems = useMemo(
@@ -63,21 +73,31 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
   );
   const total = stepItems.length;
 
-  const [form, setForm] = useState<RegisterTreeForm>({
+  const defaultForm: RegisterTreeForm = {
     familia: '', especie: '', nombreComun: '', sitio: '',
     estadoActual: 'Vivo', estadoRegistro: 'No verificado', colector: '', comentario: '',
     photoUris: [],
     referencia_ubicacion: '', prioridadAtencion: '',
-    // IDs internos para cascadas
     familiaId: undefined, especieId: undefined, nombreComunId: undefined,
     altitud: '', lat: '', lng: '', circunferencia: '', diametro: '', alturaTotal: '',
     alturaComercial: '', copaNS: '', copaEO: '', follaje: '', madurez: '', floracion: '', fructificacion: '',
     rectitud: '', espacioCrec: '',
     fitosanitario: { raiz: '', fuste: '', corteza: '', ramas: '', hojas: '', cima: '', copa: '' },
-    tipoEnfermedad: '', enfermedades: '', ubicEnfermedades: '', plagas: '', ubicPlagas: '', problemasFisicos: '',
+    enfermedades: '', ubicEnfermedades: '', plagas: '', ubicPlagas: '', problemasFisicos: '',
     riesgos: { caida: '', construcciones: '', circulacion: '', redesAereas: '', danoRaices: '', otros: '' },
     acciones: '',
-  });
+  };
+
+  const [form, setForm] = useState<RegisterTreeForm>(
+    isEditMode && initialData ? { ...defaultForm, ...initialData } : defaultForm
+  );
+
+  useEffect(() => {
+    if (localTreeId && initialData) {
+      setForm({ ...defaultForm, ...initialData });
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [localTreeId]);
 
   const setF = useNestedSetter(setForm);
 
@@ -92,8 +112,6 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
   const [picker, setPicker] = useState<PickerState>({ open: false });
 
   const [selectedLocation, setSelectedLocation] = useState<[number, number] | null>(null);
-  // Estados para alertas personalizadas
-  // (ya declarados, eliminar duplicados)
   // Estados para alertas personalizadas
   const [errorAlert, setErrorAlert] = useState<string | null>(null);
   const [successAlert, setSuccessAlert] = useState<{ title: string; message: string } | null>(null);
@@ -125,6 +143,23 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
     setConfirmRegister(false);
     setIsSubmitting(true);
     try {
+      if (isEditMode && localTreeId) {
+        // Local edit mode: update existing record
+        const isOnline = await hasInternetConnection();
+        await updateLocalTree(localTreeId, form);
+        if (isOnline) {
+          try {
+            await submitFullRegistration(form);
+            setSuccessAlert({ title: 'Éxito', message: 'Los cambios se guardaron y sincronizaron con el servidor.' });
+          } catch {
+            setSuccessAlert({ title: 'Cambios Guardados', message: 'Los cambios se guardaron localmente. Se sincronizarán cuando haya conexión.' });
+          }
+        } else {
+          setSuccessAlert({ title: 'Cambios Guardados', message: 'Los cambios se guardaron localmente. Se sincronizarán cuando haya conexión.' });
+        }
+        return;
+      }
+
       const isOnline = await hasInternetConnection();
       if (isOnline) {
         try {
@@ -253,11 +288,16 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
 
   const handleSaveDraft = async () => {
     try {
-      await saveLocalTree(form);
-      setSuccessAlert({ title: 'Borrador Guardado', message: 'Los datos se han guardado localmente.' });
+      if (isEditMode && localTreeId) {
+        await updateLocalTree(localTreeId, form);
+        setSuccessAlert({ title: 'Cambios Guardados', message: 'Los cambios se han guardado localmente.' });
+      } else {
+        await saveLocalTree(form);
+        setSuccessAlert({ title: 'Borrador Guardado', message: 'Los datos se han guardado localmente.' });
+      }
     } catch (error) {
       console.error('Error saving draft:', error);
-      setErrorAlert('No se pudo guardar el borrador.');
+      setErrorAlert('No se pudo guardar los cambios.');
     }
   };
 
@@ -318,7 +358,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
 
   return (
     <ImageBackground source={backgroundImage} style={globalComponentStyles.container} resizeMode="cover">
-      <HeaderBar onMenu={onToggleDrawer} onBack={() => navigation.goBack()} title="Registro de Árbol" />
+      <HeaderBar onMenu={onToggleDrawer} onBack={() => navigation.goBack()} title={isEditMode ? 'Editar Árbol Local' : 'Registro de Árbol'} />
       <Stepper
         step={step}
         total={total}
@@ -382,6 +422,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
             setMapVisible={setMapVisible}
             getCurrentLocation={getCurrentLocation}
             useOnlineCatalogs={useOnlineCatalogs === true}
+            isEditMode={isEditMode}
           />
         )}
         {step === 1 && <StepGeneral form={form} setPicker={setPicker} setF={setF} onTakePhoto={handleTakePhoto} onPickImage={handlePickImage} onDeletePhoto={handleDeletePhoto} useOnlineCatalogs={useOnlineCatalogs === true} />}
@@ -411,7 +452,14 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
       />
 
       {/* Modales reutilizables */}
-      <SelectModal picker={picker} setPicker={setPicker} setForm={setForm} form={form} />
+      <SelectModal
+        picker={picker}
+        setPicker={setPicker}
+        setForm={setForm}
+        form={form}
+        lookupFamilyBySpecie={lookupFamilyBySpecie}
+        lookupSpecieByCommonName={lookupSpecieByCommonName}
+      />
       <MapModal
         visible={mapVisible}
         onClose={() => setMapVisible(false)}
@@ -443,8 +491,11 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
           title={successAlert.title}
           message={successAlert.message}
           onClose={() => {
+            const title = successAlert.title;
             setSuccessAlert(null);
-            if (successAlert.title === 'Éxito' || successAlert.title === 'Guardado Localmente') {
+            if (isEditMode && (title === 'Éxito' || title === 'Cambios Guardados')) {
+              navigation.navigate('MyRecords');
+            } else if (!isEditMode && (title === 'Éxito' || title === 'Guardado Localmente')) {
               navigation.navigate('MyRecords');
             }
           }}
@@ -454,12 +505,12 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
       {confirmRegister && (
         <ConfirmationAlert
           visible={confirmRegister}
-          title="Confirmar Registro"
-          message="¿Estás seguro de que deseas registrar este árbol con los datos proporcionados?"
+          title={isEditMode ? 'Confirmar Cambios' : 'Confirmar Registro'}
+          message={isEditMode ? '¿Deseas guardar los cambios en este árbol?' : '¿Estás seguro de que deseas registrar este árbol con los datos proporcionados?'}
           onCancel={() => setConfirmRegister(false)}
           onConfirm={handleRegister}
           cancelText="Cancelar"
-          confirmText="Sí, Registrar"
+          confirmText={isEditMode ? 'Sí, Guardar' : 'Sí, Registrar'}
           variant="warning"
         />
       )}
