@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   fetchAllSelectData,
   Family, Specie, Parish, CommonName, Site,
-  getSpeciesByFamily, getCommonNamesBySpecie, getSitesByParishAndType,
+  getSpeciesByFamily, getCommonNamesBySpecie,
   uniqueSiteTypes, uniqueSiteNames, uniqueSectionsBySites, uniqueAcronymsBySites,
   getFamilyBySpecie, getSpecieByCommonName
 } from '../data/selectService';

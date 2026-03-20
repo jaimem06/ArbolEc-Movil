@@ -8,7 +8,6 @@ import {
 import {
   tb_especie,
   tb_familia,
-  tb_parroquia,
 } from '../../../../../../db/schema';
 import { RegisterTreeForm } from '../types';
 import { submitFullRegistration } from './registerService';
@@ -235,26 +234,6 @@ const saveLocalTreeWithSyncStatus = async (
   synced: boolean
 ): Promise<void> => {
   try {
-    const lastTrees = await db.select()
-      .from(tb_arbol_local)
-      .where(eq(tb_arbol_local.codigo, form.acronimo))
-      .orderBy(desc(tb_arbol_local.idInterno))
-      .limit(1);
-
-    if (lastTrees.length > 0) {
-      const lastTree = lastTrees[0];
-      if (lastTree.idEspecie === (form.especieId || 0)) {
-        const lastTimeMs = lastTree.fechaRegistro
-          ? new Date(lastTree.fechaRegistro).getTime()
-          : 0;
-        const nowTime = new Date().getTime();
-
-        if (!isNaN(lastTimeMs) && Math.abs(nowTime - lastTimeMs) < 5000) {
-          return;
-        }
-      }
-    }
-
     await db.transaction(async (tx) => {
       const treeUUID = generateUUID();
       const mappedFeatures = mapFormToFeatures(form);
@@ -267,16 +246,16 @@ const saveLocalTreeWithSyncStatus = async (
       const [site] = await tx.insert(tb_sitio_local).values({
         idArbol: treeUUID,
         nombre: form.sitio,
-        tipo: form.tipoSitio,
-        acronimoSitio: form.acronimo,
-        seccion: form.seccion,
-        idParroquia: form.parroquiaId || 0,
+        tipo: null,
+        acronimoSitio: 'GPS',
+        seccion: null,
+        idParroquia: null,
         habilitado: true,
       }).returning({ id: tb_sitio_local.id_s });
 
       await tx.insert(tb_arbol_local).values({
         id_a: treeUUID,
-        codigo: form.acronimo,
+        codigo: treeUUID,
         colectorRegistro: form.colector,
         idEspecie: form.especieId || 0,
         idSitio: site.id,
@@ -291,6 +270,9 @@ const saveLocalTreeWithSyncStatus = async (
         fechaSincronizacion: synced ? sql`(datetime('now', 'localtime'))` : null,
         familia_nombre: !form.familiaId ? form.familia : null,
         especie_nombre: !form.especieId ? form.especie : null,
+        referencia_ubicacion: form.referencia_ubicacion || null,
+        prioridadAtencion: form.prioridadAtencion || null,
+        modoCodigoPlusCode: true,
       });
 
       await tx.insert(tb_caracteristica_local).values({
@@ -327,10 +309,6 @@ export const getLocalTrees = async () => {
       acronimo: tb_arbol_local.codigo,
       fechaRegistro: tb_arbol_local.fechaRegistro,
       sitio: tb_sitio_local.nombre,
-      tipoSitio: tb_sitio_local.tipo,
-      seccion: tb_sitio_local.seccion,
-      parroquiaId: tb_sitio_local.idParroquia,
-      parroquiaNombre: tb_parroquia.nombre,
       idEspecie: tb_arbol_local.idEspecie,
       colector: tb_arbol_local.colectorRegistro,
       comentario: tb_arbol_local.comentario,
@@ -342,6 +320,8 @@ export const getLocalTrees = async () => {
       especieNombreLocal: tb_arbol_local.especie_nombre,
       sincronizado: tb_arbol_local.sincronizado,
       fechaSincronizacion: tb_arbol_local.fechaSincronizacion,
+      referencia_ubicacion: tb_arbol_local.referencia_ubicacion,
+      prioridadAtencion: tb_arbol_local.prioridadAtencion,
       especie: tb_especie.nombre_cientifico,
       familia: tb_familia.nombre,
       featuresJson: tb_caracteristica_local.contenido,
@@ -349,7 +329,6 @@ export const getLocalTrees = async () => {
     })
       .from(tb_arbol_local)
       .leftJoin(tb_sitio_local, eq(tb_arbol_local.idSitio, tb_sitio_local.id_s))
-      .leftJoin(tb_parroquia, eq(tb_sitio_local.idParroquia, tb_parroquia.id_pa))
       .leftJoin(tb_especie, eq(tb_arbol_local.idEspecie, tb_especie.id_e))
       .leftJoin(tb_familia, eq(tb_especie.idFamilia, tb_familia.id_f))
       .leftJoin(tb_caracteristica_local, eq(tb_arbol_local.id_a, tb_caracteristica_local.idArbol))
@@ -417,10 +396,11 @@ export const getLocalTrees = async () => {
         ...uiFeatures,
         foto: photoUris[0] || undefined,
         photoUris,
-        parroquia: t.parroquiaNombre || undefined,
         especie: t.especie || t.especieNombreLocal || undefined,
         familia: t.familia || t.familiaNombreLocal || undefined,
         nombreComun: t.nombreComunLocal || 'Sin nombre común',
+        referencia_ubicacion: t.referencia_ubicacion || undefined,
+        prioridadAtencion: t.prioridadAtencion || undefined,
         featuresJson: undefined,
         inconveniencesJson: undefined,
         nombreComunLocal: undefined,
@@ -476,11 +456,9 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       nombreComunLocal: tb_arbol_local.nombre_comun,
       familiaNombreLocal: tb_arbol_local.familia_nombre,
       especieNombreLocal: tb_arbol_local.especie_nombre,
+      referencia_ubicacion: tb_arbol_local.referencia_ubicacion,
+      prioridadAtencion: tb_arbol_local.prioridadAtencion,
       sitioNombre: tb_sitio_local.nombre,
-      sitioTipo: tb_sitio_local.tipo,
-      sitioSeccion: tb_sitio_local.seccion,
-      sitioParroquia: tb_sitio_local.idParroquia,
-      sitioAcronimo: tb_sitio_local.acronimoSitio,
       especieNombre: tb_especie.nombre_cientifico,
       familiaNombre: tb_familia.nombre,
       familiaId: tb_especie.idFamilia,
@@ -512,18 +490,15 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       familiaId: isNewTaxonomy ? undefined : (tree.familiaId || undefined),
       especie: specieName || '',
       nombreComun: tree.nombreComunLocal || '',
-      parroquia: '',
-      tipoSitio: tree.sitioTipo || '',
       sitio: tree.sitioNombre || '',
-      seccion: tree.sitioSeccion || '',
-      acronimo: tree.codigo,
       estadoActual: tree.vivo ? 'Vivo' : 'Muerto',
       estadoRegistro: tree.arbolVerificado ? 'Verificado' : 'Por verificar',
       colector: tree.colector,
       comentario: tree.comentario || '',
       photoUris,
       especieId: isNewTaxonomy ? undefined : tree.idEspecie,
-      parroquiaId: tree.sitioParroquia || undefined,
+      referencia_ubicacion: tree.referencia_ubicacion || '',
+      prioridadAtencion: tree.prioridadAtencion || '',
 
       altitud: features.altitud || '',
       lat: features.lat || '',

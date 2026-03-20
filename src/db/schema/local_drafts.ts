@@ -33,6 +33,11 @@ export const tb_arbol_local = sqliteTable("tb_arbol_local", {
   // Columnas para soportar familia/especie nuevas (agregadas por runtime migration)
   familia_nombre: text("familia_nombre"),
   especie_nombre: text("especie_nombre"),
+  // Columnas v2 backend (PLUS_CODE, register-complete)
+  referencia_ubicacion: text("referencia_ubicacion"),
+  prioridadAtencion: text("prioridadAtencion"),
+  modoCodigoPlusCode: integer("modoCodigoPlusCode", { mode: "boolean" }).default(true),
+  tenantId: integer("tenantId"),
 });
 
 export const tb_caracteristica_local = sqliteTable("tb_caracteristica_local", {

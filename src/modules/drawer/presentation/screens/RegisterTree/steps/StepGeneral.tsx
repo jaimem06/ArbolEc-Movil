@@ -290,11 +290,11 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
           })}
         />
 
-        <Label text="Referencia del Árbol" />
+        <Label text="Observaciones" />
         <Input
           value={form.comentario}
           onChangeText={(t: string) => setF('comentario', t)}
-          placeholder="Dato adicional para Identificar el Árbol"
+          placeholder="Observaciones adicionales sobre el Árbol"
           multiline={true}
         />
 

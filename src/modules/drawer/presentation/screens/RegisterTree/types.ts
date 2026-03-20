@@ -9,13 +9,15 @@ export type Riesgos = {
 export type RegisterTreeForm = {
   // Paso 1 - Valores mostrados al usuario
   familia: string; especie: string; nombreComun: string;
-  parroquia: string; tipoSitio: string; sitio: string; seccion: string; acronimo: string;
+  sitio: string;
   estadoActual: string; estadoRegistro: string;
   colector: string; comentario: string;
   photoUris?: string[];
+  referencia_ubicacion?: string;
+  prioridadAtencion?: string;
 
   // IDs internos para cascadas
-  familiaId?: number; especieId?: number; nombreComunId?: number; parroquiaId?: number;
+  familiaId?: number; especieId?: number; nombreComunId?: number;
 
   // Paso 2
   altitud: string; lat: string; lng: string;

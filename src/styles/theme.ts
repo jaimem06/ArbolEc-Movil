@@ -44,6 +44,7 @@ export const colors = {
     error: '#F44336',        // Rojo Material Design
     errorLight: '#ffdddd',
     errorDark: '#D32F2F',    // Rojo oscuro
+    extended: '#8E24AA',     // Morado para 4to estado de semáforo
     info: '#2196F3',         // Azul Material Design
     infoDark: '#1976D2',     // Azul oscuro
   },

@@ -130,9 +130,9 @@ const buildHeaders = async (): Promise<HeadersInit> => {
  */
 const transformFormToApi = (form: RegisterTreeForm): Record<string, any> => {
   return {
-    codigo: `${form.acronimo || 'ARB'}-${Date.now()}`,
+    codigo: `ARB-${Date.now()}`,
     especieId: form.especieId,
-    sitioId: form.parroquiaId,
+    sitioId: undefined,
     ubicacion: {
       latitud: parseFloat(form.lat) || 0,
       longitud: parseFloat(form.lng) || 0,
@@ -366,13 +366,7 @@ export const transformServerToForm = (data: TreeServerData): RegisterTreeForm =>
     familiaId: data.especie?.familia?.id,
     especieId: data.especie?.id,
     nombreComunId: undefined,
-    parroquiaId: data.sitio?.id,
-
-    parroquia: data.sitio?.parroquia || '',
-    tipoSitio: data.sitio?.tipo || '',
     sitio: data.sitio?.nombre || '',
-    seccion: data.sitio?.seccion || '',
-    acronimo: data.codigo?.split('.')[0] || data.codigo?.split('-')[0] || '',
 
     estadoActual: data.estado || 'Vivo',
     estadoRegistro: data.verificado ? 'Verificado' : 'No verificado',
@@ -610,11 +604,7 @@ const transformFormToTreeTable = (form: RegisterTreeForm): Record<string, any> =
  */
 const transformFormToSite = (form: RegisterTreeForm): Record<string, any> => {
   return {
-    sitioId: form.parroquiaId,
     nombre: form.sitio,
-    tipo: form.tipoSitio,
-    seccion: form.seccion,
-    parroquiaId: form.parroquiaId,
   };
 };
 

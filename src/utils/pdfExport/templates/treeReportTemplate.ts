@@ -16,11 +16,9 @@ export const buildTreeReportConfig = (form: RegisterTreeForm): PdfExportConfig =
     {
       title: 'Ubicación',
       rows: [
-        { label: 'Parroquia', value: form.parroquia },
-        { label: 'Tipo de Sitio', value: form.tipoSitio },
-        { label: 'Sector/Sitio', value: form.sitio },
-        { label: 'Sección', value: form.seccion },
-        { label: 'Código de Árbol', value: form.acronimo },
+        { label: 'Sitio', value: form.sitio },
+        { label: 'Referencia', value: form.referencia_ubicacion },
+        { label: 'Prioridad', value: form.prioridadAtencion },
         { label: 'Latitud', value: form.lat },
         { label: 'Longitud', value: form.lng },
         { label: 'Altitud', value: form.altitud ? `${form.altitud} msnm` : undefined },

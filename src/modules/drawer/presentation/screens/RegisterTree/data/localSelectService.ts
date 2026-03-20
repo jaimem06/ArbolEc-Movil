@@ -68,10 +68,10 @@ export const getLocalSites = async (): Promise<Site[]> => {
     return rows.map(r => ({
       id: r.id_s,
       name: r.nombre,
-      type: r.tipo || '',
-      acronym: r.acronimoSitio,
-      section: r.seccion || '',
-      parishId: r.idParroquia || 0,
+      type: '',
+      acronym: '',
+      section: '',
+      parishId: 0,
     }));
   } catch (e) {
     console.error('Error fetching local sites:', e);

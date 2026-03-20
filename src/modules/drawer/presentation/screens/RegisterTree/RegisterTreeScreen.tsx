@@ -64,11 +64,12 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
   const total = stepItems.length;
 
   const [form, setForm] = useState<RegisterTreeForm>({
-    familia: '', especie: '', nombreComun: '', parroquia: '', tipoSitio: '', sitio: '', seccion: '', acronimo: '',
+    familia: '', especie: '', nombreComun: '', sitio: '',
     estadoActual: 'Vivo', estadoRegistro: 'No verificado', colector: '', comentario: '',
     photoUris: [],
+    referencia_ubicacion: '', prioridadAtencion: '',
     // IDs internos para cascadas
-    familiaId: undefined, especieId: undefined, nombreComunId: undefined, parroquiaId: undefined,
+    familiaId: undefined, especieId: undefined, nombreComunId: undefined,
     altitud: '', lat: '', lng: '', circunferencia: '', diametro: '', alturaTotal: '',
     alturaComercial: '', copaNS: '', copaEO: '', follaje: '', madurez: '', floracion: '', fructificacion: '',
     rectitud: '', espacioCrec: '',
@@ -261,37 +262,39 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer }: any) 
   };
 
   const handleSubmit = () => {
-    const requiredFields: { key: string; label: string }[] = [
-      { key: 'familia', label: 'Familia' },
-      { key: 'especie', label: 'Especie' },
-      { key: 'nombreComun', label: 'Nombre común' },
-      { key: 'colector', label: 'Colector' },
-      { key: 'lat', label: 'Latitud' },
-      { key: 'lng', label: 'Longitud' },
-      { key: 'parroquia', label: 'Parroquia' },
-      { key: 'tipoSitio', label: 'Tipo de sitio' },
-      { key: 'sitio', label: 'Sitio' },
-      { key: 'alturaTotal', label: 'Altura total' },
-      { key: 'circunferencia', label: 'Circunferencia' },
-      { key: 'diametro', label: 'Diámetro' },
-      { key: 'alturaComercial', label: 'Altura comercial' },
-      { key: 'copaNS', label: 'Copa N-S' },
-      { key: 'copaEO', label: 'Copa E-O' },
-      { key: 'follaje', label: 'Follaje' },
-      { key: 'madurez', label: 'Madurez' },
-      { key: 'floracion', label: 'Floración' },
-      { key: 'fructificacion', label: 'Fructificación' },
-      { key: 'rectitud', label: 'Rectitud' },
-      { key: 'espacioCrec', label: 'Espacio de crecimiento' },
+    const requiredFields: { keyPath: string; label: string }[] = [
+      { keyPath: 'familia', label: 'Familia' },
+      { keyPath: 'especie', label: 'Especie' },
+      { keyPath: 'nombreComun', label: 'Nombre común' },
+      { keyPath: 'colector', label: 'Colector' },
+      { keyPath: 'lat', label: 'Latitud' },
+      { keyPath: 'lng', label: 'Longitud' },
+      { keyPath: 'sitio', label: 'Sitio' },
+      { keyPath: 'alturaTotal', label: 'Altura total' },
+      { keyPath: 'circunferencia', label: 'Circunferencia' },
+      { keyPath: 'diametro', label: 'Diámetro' },
+      { keyPath: 'alturaComercial', label: 'Altura comercial' },
+      { keyPath: 'copaNS', label: 'Copa N-S' },
+      { keyPath: 'copaEO', label: 'Copa E-O' },
+      { keyPath: 'follaje', label: 'Follaje' },
+      { keyPath: 'fitosanitario.copa', label: 'Estado de copa' },
+      { keyPath: 'madurez', label: 'Madurez' },
+      { keyPath: 'floracion', label: 'Floración' },
+      { keyPath: 'fructificacion', label: 'Fructificación' },
+      { keyPath: 'rectitud', label: 'Rectitud' },
+      { keyPath: 'espacioCrec', label: 'Espacio de crecimiento' },
     ];
 
-    const missing = requiredFields.filter(({ key }) => {
-      const v = (form as any)[key];
+    const getValueByPath = (source: any, path: string) =>
+      path.split('.').reduce((current, key) => (current == null ? undefined : current[key]), source);
+
+    const missing = requiredFields.filter(({ keyPath }) => {
+      const v = getValueByPath(form, keyPath);
       if (v === null || v === undefined) return true;
       if (typeof v === 'string') return v.toString().trim() === '';
       if (Array.isArray(v)) return v.length === 0;
       return false;
-    }).map(f => f.label);
+    }).map((field) => field.label);
 
     if (missing.length > 0) {
       showAlert({

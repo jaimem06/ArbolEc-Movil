@@ -36,7 +36,6 @@ export const API_CONFIG = {
 
   // Geography
   GEO: {
-    PARISH: `${BASE_URL}/parish`,
     SITE: `${BASE_URL}/site`,
     // Used in selectService.ts createSite, verify if different from normal register
     SITE_REGISTER_GEO: `${BASE_URL}/geo/site/register-site`,
@@ -64,6 +63,9 @@ export const API_CONFIG = {
 
     // Locations
     LOCATIONS: `${BASE_URL}/feature/locations`,
+
+    // New v2 unified registration endpoint
+    REGISTER_COMPLETE: `${BASE_URL}/tree/register-complete`,
   },
 
   // Public Reports

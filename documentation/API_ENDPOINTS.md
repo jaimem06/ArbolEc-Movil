@@ -42,7 +42,6 @@ const userUrl = API_CONFIG.AUTH.USER(123);
 - `PSEUDONYM_REGISTER_BATCH`: Registro masivo de pseudónimos.
 
 ### Geography (GEO)
-- `PARISH`: Parroquias.
 - `SITE`: Sitios.
 - `SITE_REGISTER`: Registro de sitios.
 - `SITE_UPDATE(id)`: Actualización de sitios (sección).

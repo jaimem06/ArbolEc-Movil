@@ -1,19 +1,14 @@
 import React, { useMemo, useEffect, useState, useCallback, useRef } from 'react';
-import { View, Text, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { View, Text, TouchableOpacity } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import SectionCard from '../../components/SectionCard';
 import { Row, Col, Label, Input, Select } from '../../components/FormPrimitives';
 import MapComponent from '@components/MapComponent';
 import { colors, spacing } from '@styles/theme';
-import { useStep1Selects } from '../../hooks/useStep1Selects';
-import { generateTreeCode, getLastSectionForSite } from '../../data/treeCodeService';
 import { OFFLINE_MAP_CONFIG, OfflineMapService } from '@utils/offlineMapService';
-import { findParroquiaByCoordinates } from '@utils/geoUtils';
-import { showAlert } from '@components/Alerts';
-import { StorageService } from '@utils/storage';
-import { isAdmin } from '@modules/auth/data/authService';
 import { RegisterTreeForm } from '../../types';
 import SliderInput from '../../components/SliderInput';
+import { useStepLocationSelects } from '../../hooks/useStepLocationSelects';
 
 import { useScreenDimensions } from '../../../../hooks/useScreenDimensions';
 import { styles } from './StepLocation.styles';
@@ -42,23 +37,11 @@ function useDebouncedValue<T>(value: T, delay: number): T {
 export default function StepLocation({
   form, setF, setPicker, setMapVisible, getCurrentLocation, useOnlineCatalogs = false
 }: StepLocationProps) {
-  const { parishOptions, siteTypeOptions, siteOptions, sectionOptions } = useStep1Selects({
-    parishId: form.parroquiaId,
-    siteName: form.sitio,
-    siteType: form.tipoSitio
-  }, useOnlineCatalogs);
   const { isTablet } = useScreenDimensions();
-
-  // Estado para loading del código
-  const [isGeneratingCode, setIsGeneratingCode] = useState(false);
-
-  // Estado para verificar si el usuario es administrador
-  const [isUserAdmin, setIsUserAdmin] = useState(false);
+  const { loading: loadingSites, error: errorSites, siteOptions } = useStepLocationSelects(useOnlineCatalogs);
 
   // Ref para cancelar operaciones async cuando el componente se desmonta
   const isMountedRef = useRef(true);
-  // Ref para cancelar generación de código (race condition)
-  const codeGenerationRef = useRef(0);
 
   useEffect(() => {
     return () => {
@@ -66,109 +49,12 @@ export default function StepLocation({
     };
   }, []);
 
-  // Verificar si el usuario es administrador al montar el componente
-  useEffect(() => {
-    const checkAdminStatus = async () => {
-      try {
-        const token = await StorageService.getToken();
-        if (token && isMountedRef.current) {
-          setIsUserAdmin(isAdmin(token));
-        }
-      } catch (error) {
-        console.error('Error checking admin status:', error);
-        if (isMountedRef.current) setIsUserAdmin(false);
-      }
-    };
-    checkAdminStatus();
-  }, []);
-
-  // Auto-detectar parroquia basándose en coordenadas GPS y polígonos GeoJSON
-  const lastDetectedCoordsRef = useRef<string>('');
-
-  useEffect(() => {
-    const lat = parseFloat(form.lat);
-    const lng = parseFloat(form.lng);
-    if (isNaN(lat) || isNaN(lng) || lat === 0 || lng === 0) return;
-    if (parishOptions.length === 0) return;
-
-    // Evitar recalcular si las coordenadas no cambiaron
-    const coordsKey = `${lat.toFixed(6)},${lng.toFixed(6)}`;
-    if (coordsKey === lastDetectedCoordsRef.current) return;
-    lastDetectedCoordsRef.current = coordsKey;
-
-    const parroquiaName = findParroquiaByCoordinates(lat, lng);
-
-    if (!parroquiaName) {
-      showAlert({
-        title: 'Ubicación fuera del área',
-        message: 'Las coordenadas actuales no se encuentran dentro de ninguna parroquia en el mapa. Seleccionar parroquia manualmente.',
-        variant: 'warning',
-        buttonText: 'Entendido',
-      });
-      return;
-    }
-
-    const match = parishOptions.find(
-      (opt) => opt.label.toLowerCase() === parroquiaName.toLowerCase()
-    );
-    if (match) {
-      // Solo actualizar si la parroquia cambió
-      if (form.parroquia !== match.label) {
-        setF('parroquiaId', match.value);
-        setF('parroquia', match.label);
-      }
-    }
-  }, [form.lat, form.lng, parishOptions, setF, form.parroquia]);
-
   // Obtener ubicación automáticamente al montar el componente
   useEffect(() => {
-    // Obtener ubicación si no hay coordenadas establecidas
     if (!form.lat || !form.lng || form.lat === '' || form.lng === '') {
       getCurrentLocation();
     }
   }, []);
-
-  // Función para generar el código automáticamente
-  const handleGenerateCode = useCallback(async () => {
-    if (!form.sitio) return;
-
-    const currentGeneration = ++codeGenerationRef.current;
-    setIsGeneratingCode(true);
-    try {
-      const code = await generateTreeCode(form.sitio, form.seccion || '');
-      // Solo actualizar si esta es la generación más reciente y el componente sigue montado
-      if (currentGeneration === codeGenerationRef.current && isMountedRef.current) {
-        setF('acronimo', code);
-      }
-    } catch (error) {
-      console.error('Error generating tree code:', error);
-    } finally {
-      if (currentGeneration === codeGenerationRef.current && isMountedRef.current) {
-        setIsGeneratingCode(false);
-      }
-    }
-  }, [form.sitio, form.seccion, setF]);
-
-  // Auto-generar código cuando cambia el sitio o la sección
-  useEffect(() => {
-    if (form.sitio && form.sitio.trim() !== '') {
-      handleGenerateCode();
-    }
-  }, [form.sitio, form.seccion, handleGenerateCode]);
-
-  // Cargar última sección usada cuando se selecciona un sitio
-  useEffect(() => {
-    const loadLastSection = async () => {
-      if (form.sitio && !form.seccion) {
-        const lastSection = await getLastSectionForSite(form.sitio);
-        if (lastSection && isMountedRef.current) {
-          setF('seccion', lastSection);
-        }
-      }
-    };
-    loadLastSection();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [form.sitio]); // Intencional: solo cuando cambia sitio
 
   // Estado para descarga de mapa
   const [downloadProgress, setDownloadProgress] = useState<number | null>(null);
@@ -184,7 +70,7 @@ export default function StepLocation({
   }, []);
 
   const handleDownloadMap = useCallback(async () => {
-    if (downloadProgress !== null) return; // Ya descargando
+    if (downloadProgress !== null) return;
 
     setDownloadStatus('Iniciando...');
     setDownloadProgress(0);
@@ -193,7 +79,7 @@ export default function StepLocation({
       await OfflineMapService.downloadMap(
         OFFLINE_PACK_NAME,
         (percentage: number, status: string) => {
-          if (!isMountedRef.current) return; // Guard contra setState en componente desmontado
+          if (!isMountedRef.current) return;
 
           setDownloadProgress(percentage);
           setDownloadStatus(status);
@@ -228,7 +114,6 @@ export default function StepLocation({
   // Key estable para el mapa: solo cambia cuando el centro debounced cambia
   const mapKey = useMemo(() => {
     if (!previewCenter) return 'no-location';
-    // Redondear a 7 decimales (~1.1 centímetros precisión) para evitar re-mount por micro cambios
     const roundedLng = previewCenter[0].toFixed(7);
     const roundedLat = previewCenter[1].toFixed(7);
     return `${roundedLng}-${roundedLat}`;
@@ -381,68 +266,9 @@ export default function StepLocation({
             />
           </Col>
         </Row>
-        <Label text="Código de Árbol:" />
-        <View style={styles.codeRow}>
-          <View style={styles.codeInputWrapper}>
-            <Input
-              value={form.acronimo || ''}
-              onChangeText={(t: string) => setF('acronimo', t)}
-              placeholder={isGeneratingCode ? 'Generando...' : 'Código del árbol'}
-              editable={!isGeneratingCode}
-            />
-          </View>
-          <TouchableOpacity
-            onPress={handleGenerateCode}
-            disabled={isGeneratingCode || !form.sitio}
-            activeOpacity={0.7}
-            style={[
-              styles.refreshButton,
-              {
-                backgroundColor: form.sitio ? colors.primary.green : colors.text.medium,
-                opacity: isGeneratingCode ? 0.7 : 1,
-              },
-            ]}
-          >
-            {isGeneratingCode ? (
-              <ActivityIndicator size="small" color={colors.primary.dark} />
-            ) : (
-              <MaterialIcons name="refresh" size={20} color={colors.primary.dark} />
-            )}
-          </TouchableOpacity>
-        </View>
-        <Row title="Datos del Sitio">
-          <Col>
-            <Label text="Parroquia" required={true} />
-            <Select
-              value={form.parroquia}
-              placeholder="Seleccionar parroquia"
-              onPress={() => setPicker({
-                open: true,
-                field: 'parroquia',
-                options: isUserAdmin
-                  ? [...parishOptions, { label: '+ Agregar nueva parroquia', value: '__ADD_NEW__' }]
-                  : parishOptions,
-                relatedFields: ['tipoSitio', 'sitio', 'seccion', 'acronimo'],
-                isAdminField: isUserAdmin,
-              })}
-            />
-          </Col>
-          <Col>
-            <Label text="Tipo de sitio" required={true} />
-            <Select
-              value={form.tipoSitio}
-              placeholder="Seleccionar tipo"
-              onPress={() => setPicker({
-                open: true,
-                field: 'tipoSitio',
-                options: siteTypeOptions,
-                relatedFields: ['sitio', 'seccion', 'acronimo']
-              })}
-            />
-          </Col>
-        </Row>
 
-        <Row>
+        {/* --- DATOS DEL SITIO --- */}
+        <Row title="Datos del Sitio">
           <Col>
             <Label text="Sitio" required={true} />
             <Select
@@ -451,30 +277,40 @@ export default function StepLocation({
               onPress={() => setPicker({
                 open: true,
                 field: 'sitio',
-                options: [
-                  ...siteOptions,
-                  { label: '+ Agregar nuevo sitio', value: '__ADD_NEW__' }
-                ],
-                relatedFields: ['seccion', 'acronimo'],
-                allowAddNew: true,
-                parentId: form.parroquiaId,
-                extraData: { tipoSitio: form.tipoSitio },
+                options: siteOptions,
               })}
             />
           </Col>
+        </Row>
+
+        <Row>
           <Col>
-            <Label text="Sección" />
+            <Label text="Referencia de ubicación" />
+            <Input
+              value={form.referencia_ubicacion || ''}
+              onChangeText={(t: string) => setF('referencia_ubicacion', t)}
+              placeholder="Ej: Frente al parque central, lado norte"
+              multiline
+              numberOfLines={2}
+            />
+          </Col>
+        </Row>
+
+        <Row>
+          <Col>
+            <Label text="Prioridad de atención" />
             <Select
-              value={form.seccion}
-              placeholder="Seleccionar sección"
+              value={form.prioridadAtencion || ''}
+              placeholder="Seleccionar prioridad"
               onPress={() => setPicker({
                 open: true,
-                field: 'seccion',
+                field: 'prioridadAtencion',
                 options: [
-                  ...sectionOptions,
-                  { label: '+ Agregar nueva sección', value: '__ADD_NEW__' }
+                  { label: 'Baja', value: 'baja' },
+                  { label: 'Media', value: 'media' },
+                  { label: 'Alta', value: 'alta' },
+                  { label: 'Urgente', value: 'urgente' },
                 ],
-                allowAddNew: true,
               })}
             />
           </Col>

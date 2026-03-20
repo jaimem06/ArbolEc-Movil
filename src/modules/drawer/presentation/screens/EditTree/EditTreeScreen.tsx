@@ -61,9 +61,6 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
       especie: treeData.specieName || '',
       nombreComun: treeData.pseudonym || '',
       sitio: treeData.siteName || '',
-      tipoSitio: treeData.siteType || '',
-      seccion: treeData.siteSection || '',
-      parroquia: treeData.siteParish || '',
       diametro: String(treeData.dap || ''),
       alturaTotal: String(treeData.ht || ''),
       alturaComercial: String(treeData.hc || ''),
@@ -110,7 +107,7 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
   } = useTreeForm({
     initialData: initialFormData,
     isEditMode: true,
-    treeId: treeId || treeData?.code,
+    treeId: treeId || (treeData?.code ?? undefined),
     originalVersion,
     onSuccess: () => navigation.navigate('TreeList'),
   });

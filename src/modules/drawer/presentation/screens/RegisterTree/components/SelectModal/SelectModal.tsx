@@ -54,7 +54,7 @@ export default function SelectModal({
   }, [picker.options, query]);
 
   const isTwoColumnField = useMemo(() => {
-    return ['familia', 'especie', 'nombreComun'].includes(picker.field || '');
+    return ['familia', 'especie', 'nombreComun', 'sitio'].includes(picker.field || '');
   }, [picker.field]);
 
   const handleSelect = (option: { label: string; value: any }) => {
@@ -96,6 +96,9 @@ export default function SelectModal({
         if (picker.relatedFields) {
           picker.relatedFields.forEach((field: string) => setField(field, ''));
         }
+        break;
+      case 'sitio':
+        setField('sitio', option.value);
         break;
       default:
         setField(picker.field, option.value);

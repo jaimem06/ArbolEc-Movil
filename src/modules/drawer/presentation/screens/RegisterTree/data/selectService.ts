@@ -3,45 +3,11 @@ import { API_CONFIG } from '../../../../../../config/apiConfig';
 // --- API responses (campos reales de la API)
 interface FamilyResponse { id_f: number; nombre: string; habilitado?: any; }
 interface SpecieResponse { id_e: number; nombre_cientifico: string; idFamilia: number; habilitado?: any; }
-interface ParishResponse { id_pa: number; nombre: string; idCanton?: number; tipo?: string; habilitado?: any; }
-interface CategoryResponse {
-  id_ctg: number;
-  nombre: string;
-  habilitado?: any;
-}
-interface CategoryTypeResponse {
-  id_ctgT: number;
-  key: string;
-  descripcion: string;
-  enum: string;
-  habilitado?: any;
-}
-
-interface PseudonymApiItem {
-  id_ps: number;
-  nombre_comun: string;
-  idEspecie: number;
-  habilitado?: { type?: string; data?: number[] } | number | boolean | null;
-}
-
-interface SiteResponse {
-  id_s: number;
-  nombre: string;
-  tipo: string;
-  acronimoSitio: string;
-  seccion: string;
-  idParroquia: number;
-}
-
-interface MetaFeatureResponse {
-  id_mc: number;
-  key: string;
-  nombre: string;
-  tipo_dato: string;
-  u_medida: string;
-  habilitado?: { type?: string; data?: number[] } | number | boolean | null;
-}
-
+interface PseudonymApiItem { id_ps: number; nombre_comun: string; idEspecie: number; habilitado?: { type?: string; data?: number[] } | number | boolean | null; }
+interface SiteResponse { id_s: number; nombre: string; tipo: string; acronimoSitio: string; seccion: string; idParroquia: number; }
+interface CategoryResponse { id_ctg: number; nombre: string; habilitado?: any; }
+interface CategoryTypeResponse { id_ctgT: number; key: string; descripcion: string; enum: string; habilitado?: any; }
+interface MetaFeatureResponse { id_mc: number; key: string; nombre: string; tipo_dato: string; u_medida: string; habilitado?: any; }
 // --- App models
 export interface Family { id: number; name: string; }
 export interface Specie { id: number; scientificName: string; familyId: number; }
@@ -120,14 +86,6 @@ export const fetchSpecies = async (): Promise<Specie[]> => {
       familyId: s.idFamilia,
     }));
   } catch (e) { return handleFetchError('especies')(e); }
-};
-
-export const fetchParishes = async (): Promise<Parish[]> => {
-  try {
-    const data = await validateResponse(await fetch(API_CONFIG.GEO.PARISH), 'parroquias');
-    if (!data.res || !Array.isArray(data.res)) throw new Error('Formato de respuesta inválido para parroquias');
-    return data.res.map((p: ParishResponse) => ({ id: p.id_pa, name: p.nombre }));
-  } catch (e) { return handleFetchError('parroquias')(e); }
 };
 
 export const fetchCommonNames = async (): Promise<CommonName[]> => {
@@ -349,10 +307,10 @@ export const uniqueAcronymsBySites = (sites: Site[]) => Array.from(new Set(sites
 
 export const fetchAllSelectData = async () => {
   try {
-    const [families, species, parishes, commonNames, sites, categories, metaFeatures] = await Promise.all([
-      fetchFamilies(), fetchSpecies(), fetchParishes(), fetchCommonNames(), fetchSites(), fetchCategories(), fetchMetaFeatures(),
+    const [families, species, commonNames, sites, categories, metaFeatures] = await Promise.all([
+      fetchFamilies(), fetchSpecies(), fetchCommonNames(), fetchSites(), fetchCategories(), fetchMetaFeatures(),
     ]);
-    return { families, species, parishes, commonNames, sites, categories, metaFeatures };
+    return { families, species, commonNames, sites, categories, metaFeatures };
   } catch (e) {
     console.error('Error fetching all select data:', e);
     throw new Error('Error al cargar los datos del formulario');
@@ -518,83 +476,6 @@ export const createCommonName = async (commonName: string, specieId: number, tok
     return {
       success: false,
       message: 'Error de conexión al crear el nombre común',
-    };
-  }
-};
-
-// ───────── Create functions (All users) ─────────
-
-/**
- * Crea una nueva parroquia en el servidor
- * Endpoint: POST /parish
- * Body: { nombre: "NombreParroquia" }
- * Solo administradores pueden usar este endpoint
- * 
- * @param name - Nombre de la parroquia
- * @param token - Token de autenticación del usuario (debe ser admin)
- * @returns Objeto con el resultado de la operación
- */
-export const createParish = async (name: string, token: string): Promise<CreateResponse> => {
-  try {
-    console.log(`[API Request] Method: POST URL: ${API_CONFIG.GEO.PARISH}`);
-    const response = await fetch(API_CONFIG.GEO.PARISH, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`,
-      },
-      body: JSON.stringify({ nombre: name }),
-    });
-
-    const textData = await response.text();
-    console.log('[Parish] Response:', response.status, textData);
-
-    let data;
-    try {
-      data = JSON.parse(textData);
-    } catch (e) {
-      if (!response.ok) {
-        return { success: false, message: `Error ${response.status}: ${textData.slice(0, 100)}` };
-      }
-      throw new Error('Respuesta inválida del servidor (no es JSON)');
-    }
-
-    // Manejar parroquia duplicada (400)
-    if (response.status === 400 && data.warning?.includes('ya existente')) {
-      // Buscar la parroquia existente para obtener su ID
-      const parishes = await fetchParishes();
-      const existing = parishes.find(p => p.name.toLowerCase() === name.toLowerCase());
-      if (existing) {
-        return {
-          success: true,
-          id: existing.id,
-          message: 'Parroquia ya existente, usando la existente',
-        };
-      }
-      return { success: false, message: data.warning || 'Parroquia ya existe' };
-    }
-
-    if (!response.ok) {
-      return {
-        success: false,
-        message: data.message || data.warning || 'Error al crear la parroquia',
-      };
-    }
-
-    // Éxito - la API no devuelve ID, buscar la parroquia creada
-    const parishes = await fetchParishes();
-    const created = parishes.find(p => p.name.toLowerCase() === name.toLowerCase());
-
-    return {
-      success: true,
-      id: created?.id,
-      message: data.message || 'Parroquia creada exitosamente',
-    };
-  } catch (error) {
-    console.error('Error creating parish:', error);
-    return {
-      success: false,
-      message: 'Error de conexión al crear la parroquia',
     };
   }
 };

@@ -4,6 +4,7 @@ import * as FileSystem from 'expo-file-system';
 import { Asset } from 'expo-asset';
 
 import * as schema from '../../db/schema';
+import { seedDatabase } from './services/SeedService';
 
 const DATABASE_NAME = "arbolec.db";
 
@@ -45,6 +46,33 @@ export const initializeDatabase = async () => {
   try {
     expoDb.execSync("PRAGMA foreign_keys = ON;");
 
+    // Migration: detectar esquema antiguo (idSitio sin idSitioSeccion) y forzar re-seed
+    try {
+      const arbolCols = expoDb.getAllSync('PRAGMA table_info(tb_arbol)') as any[];
+      const colNames = new Set(arbolCols.map((c: any) => c.name));
+      const needsReseed = colNames.size > 0 && colNames.has('idSitio') && !colNames.has('idSitioSeccion');
+      if (needsReseed) {
+        const mainTables = [
+          'tb_servicio_ecosistemico', 'tb_inconveniente', 'tb_caracteristica', 'tb_tree_photos',
+          'tb_arbol', 'tb_sitio_seccion', 'tb_sitio_tenant', 'tb_canton_tenant',
+          'tb_sitio', 'tb_tipo_sitio', 'tb_tipo_zona', 'tb_tenant',
+          'tb_descripcion_especie', 'tb_formula', 'tb_pseudonimo', 'tb_especie', 'tb_familia',
+          'tb_tipo_categoria', 'tb_categoria', 'tb_meta_caracteristica', 'tb_grupo_medicion',
+          'tb_conservacion_uicn', 'tb_procedencia', 'tb_habito_crecimiento',
+          'tb_parroquia', 'tb_canton', 'tb_provincia',
+          'tb_rol', 'tb_tipo_solicitado',
+        ];
+        expoDb.execSync('PRAGMA foreign_keys = OFF;');
+        for (const t of mainTables) {
+          expoDb.execSync(`DROP TABLE IF EXISTS ${t};`);
+        }
+        expoDb.execSync('PRAGMA foreign_keys = ON;');
+      }
+    } catch (_e) { }
+
+    // Seed de datos iniciales (se ejecuta si tb_arbol no existe o está vacía)
+    await seedDatabase(expoDb);
+
     // 1. tb_sitio_local
     expoDb.execSync(`
       CREATE TABLE IF NOT EXISTS tb_sitio_local (
@@ -78,21 +106,35 @@ export const initializeDatabase = async () => {
         nombre_comun TEXT,
         sincronizado INTEGER DEFAULT 0,
         fechaSincronizacion TEXT,
-        
+        referencia_ubicacion TEXT,
+        prioridadAtencion TEXT,
+        modoCodigoPlusCode INTEGER DEFAULT 1,
+        tenantId INTEGER,
+
         FOREIGN KEY (idSitio) REFERENCES tb_sitio_local (id_s)
       );
     `);
 
-    // Migration: Add fechaSincronizacion if it doesn't exist
+    // Migration: Add any missing columns to tb_arbol_local
     try {
-      const columns = expoDb.getAllSync('PRAGMA table_info(tb_arbol_local)');
-      const hasFechaSync = (columns as any[]).some(col => col.name === 'fechaSincronizacion');
-      if (!hasFechaSync) {
-        expoDb.execSync(`ALTER TABLE tb_arbol_local ADD COLUMN fechaSincronizacion TEXT;`);
+      const existingCols = new Set(
+        (expoDb.getAllSync('PRAGMA table_info(tb_arbol_local)') as any[]).map(c => c.name)
+      );
+      const missingColumns = [
+        { name: 'fechaSincronizacion', def: 'TEXT' },
+        { name: 'familia_nombre', def: 'TEXT' },
+        { name: 'especie_nombre', def: 'TEXT' },
+        { name: 'referencia_ubicacion', def: 'TEXT' },
+        { name: 'prioridadAtencion', def: 'TEXT' },
+        { name: 'modoCodigoPlusCode', def: 'INTEGER DEFAULT 1' },
+        { name: 'tenantId', def: 'INTEGER' },
+      ];
+      for (const col of missingColumns) {
+        if (!existingCols.has(col.name)) {
+          expoDb.execSync(`ALTER TABLE tb_arbol_local ADD COLUMN ${col.name} ${col.def};`);
+        }
       }
-    } catch (e) {
-      console.warn("Error checking/migrating tb_arbol_local:", e);
-    }
+    } catch (_e) { }
 
     // Always ensure indexes exist
     expoDb.execSync(`
@@ -119,7 +161,6 @@ export const initializeDatabase = async () => {
       const cColumns = expoDb.getAllSync('PRAGMA table_info(tb_caracteristica_local)') as any[];
       const hasContenidoC = cColumns.some(col => col.name === 'contenido');
       if (!hasContenidoC) {
-        console.warn('Legacy schema detected in tb_caracteristica_local. Recreating table to JSON format.');
         expoDb.execSync(`DROP TABLE IF EXISTS tb_caracteristica_local;`);
         expoDb.execSync(`
           CREATE TABLE IF NOT EXISTS tb_caracteristica_local (
@@ -131,9 +172,7 @@ export const initializeDatabase = async () => {
           );
         `);
       }
-    } catch (e) {
-      console.warn('Error checking/migrating tb_caracteristica_local:', e);
-    }
+    } catch (_e) { }
 
     // 4. tb_inconveniente_local (JSON Storage)
     try {
@@ -150,7 +189,6 @@ export const initializeDatabase = async () => {
       const iColumns = expoDb.getAllSync('PRAGMA table_info(tb_inconveniente_local)') as any[];
       const hasContenidoI = iColumns.some(col => col.name === 'contenido');
       if (!hasContenidoI) {
-        console.warn('Legacy schema detected in tb_inconveniente_local. Recreating table to JSON format.');
         expoDb.execSync(`DROP TABLE IF EXISTS tb_inconveniente_local;`);
         expoDb.execSync(`
           CREATE TABLE IF NOT EXISTS tb_inconveniente_local (
@@ -162,10 +200,6 @@ export const initializeDatabase = async () => {
           );
         `);
       }
-    } catch (e) {
-      console.warn('Error checking/migrating tb_inconveniente_local:', e);
-    }
-  } catch (e) {
-    console.error("Error creating local tables:", e);
-  }
+    } catch (_e) { }
+  } catch (_e) { }
 };

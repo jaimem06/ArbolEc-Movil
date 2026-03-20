@@ -1,17 +1,23 @@
-import { sqliteTable, integer, text, uniqueIndex, index } from "drizzle-orm/sqlite-core";
+import { sqliteTable, integer, text, real, uniqueIndex, index } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 import { tb_especie } from "./especie";
-import { tb_sitio } from "./sitio";
+import { tb_sitio_seccion } from "./sitio";
 import { tb_usuario } from "./usuario";
 
 export const tb_arbol = sqliteTable("tb_arbol", {
   idInterno: integer("idInterno").primaryKey({ autoIncrement: true }),
   id_a: text("id_a", { length: 36 }).notNull(),
-  codigo: text("codigo", { length: 20 }).notNull(),
+  codigo: text("codigo", { length: 30 }),
+  verificacionCodigo: text("verificacionCodigo", { length: 40 }),
+  codigoCorregido: text("codigoCorregido", { length: 25 }),
   colectorRegistro: text("colectorRegistro", { length: 75 }).notNull(),
   idEspecie: integer("idEspecie").notNull().references(() => tb_especie.id_e),
-  idSitio: integer("idSitio").notNull().references(() => tb_sitio.id_s),
+  idSitioSeccion: integer("idSitioSeccion").notNull().references(() => tb_sitio_seccion.id_ss),
   comentario: text("comentario"),
+  referencia_ubicacion: text("referencia_ubicacion"),
+  biomasaCalculada: real("biomasaCalculada"),
+  biomasaActualizadaEn: text("biomasaActualizadaEn"),
+  biomasaValida: integer("biomasaValida", { mode: "boolean" }).default(false),
   foto: text("foto"),
   idUsuarioHabilito: text("idUsuarioHabilito", { length: 36 }).notNull().references(() => tb_usuario.id_u),
   fechaRegistro: integer("fechaRegistro", { mode: "timestamp" }).default(sql`(strftime('%s', 'now'))`),
@@ -22,11 +28,17 @@ export const tb_arbol = sqliteTable("tb_arbol", {
   reason_deleted: text("reason_deleted", { length: 300 }),
   deleted_at: text("deleted_at"),
   idAdminDeshabilito: text("idAdminDeshabilito", { length: 36 }).references(() => tb_usuario.id_u),
+  tenantId: integer("tenantId"),
+  idParroquia: integer("idParroquia"),
+  googleCode: text("googleCode", { length: 30 }),
+  googleCodeSuffix: text("googleCodeSuffix", { length: 5 }),
+  codeMode: text("codeMode", { length: 20 }).default("PLUS_CODE"),
+  prioridadAtencion: text("prioridadAtencion", { length: 10 }),
 }, (table) => ([
   uniqueIndex("id_a_UNIQUE").on(table.id_a),
   uniqueIndex("codigo_UNIQUE").on(table.codigo),
   index("idEspecie").on(table.idEspecie),
-  index("idSitio").on(table.idSitio),
+  index("idSitioSeccion").on(table.idSitioSeccion),
   index("idUsuarioHabilito").on(table.idUsuarioHabilito),
   index("idAdminDeshabilito").on(table.idAdminDeshabilito),
 ]));
