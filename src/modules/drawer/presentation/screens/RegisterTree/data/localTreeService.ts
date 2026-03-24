@@ -314,6 +314,8 @@ export const getLocalTrees = async () => {
       especieNombreLocal: tb_arbol_local.especie_nombre,
       sincronizado: tb_arbol_local.sincronizado,
       fechaSincronizacion: tb_arbol_local.fechaSincronizacion,
+      fechaActualizacion: tb_arbol_local.fechaActualizacion,
+      totalSincronizaciones: tb_arbol_local.totalSincronizaciones,
       referencia_ubicacion: tb_arbol_local.referencia_ubicacion,
       prioridadAtencion: tb_arbol_local.prioridadAtencion,
       especie: tb_especie.nombre_cientifico,
@@ -521,7 +523,9 @@ export const syncLocalTree = async (id: number): Promise<void> => {
     await db.update(tb_arbol_local)
       .set({
         sincronizado: true,
-        fechaSincronizacion: sql`(datetime('now', 'localtime'))`
+        fechaSincronizacion: sql`(datetime('now', 'localtime'))`,
+        fechaActualizacion: sql`(datetime('now', 'localtime'))`,
+        totalSincronizaciones: sql`COALESCE(${tb_arbol_local.totalSincronizaciones}, 0) + 1`
       })
       .where(eq(tb_arbol_local.idInterno, id));
 };
@@ -568,6 +572,7 @@ export const updateLocalTree = async (id: number, form: RegisterTreeForm): Promi
           nombre_comun: form.nombreComun || null,
           sincronizado: false,
           fechaSincronizacion: null,
+          fechaActualizacion: sql`(datetime('now', 'localtime'))`,
           familia_nombre: !form.familiaId ? form.familia : null,
           especie_nombre: !form.especieId ? form.especie : null,
           referencia_ubicacion: form.referencia_ubicacion || null,
@@ -597,32 +602,6 @@ export const getPendingLocalTreeIds = async (): Promise<number[]> => {
 };
 
 export const cleanOldSyncedTrees = async (): Promise<void> => {
-  try {
-    const cutoffDate = sql`datetime('now', '-3 days', 'localtime')`;
-
-    const treesToDelete = await db.select({
-      idInterno: tb_arbol_local.idInterno,
-      id_a: tb_arbol_local.id_a
-    })
-      .from(tb_arbol_local)
-      .where(
-        and(
-          eq(tb_arbol_local.sincronizado, true),
-          lt(tb_arbol_local.fechaSincronizacion, cutoffDate)
-        )
-      );
-
-    if (treesToDelete.length === 0) return;
-
-    await db.transaction(async tx => {
-      for (const tree of treesToDelete) {
-        await tx.delete(tb_caracteristica_local).where(eq(tb_caracteristica_local.idArbol, tree.id_a));
-        await tx.delete(tb_inconveniente_local).where(eq(tb_inconveniente_local.idArbol, tree.id_a));
-        await tx.delete(tb_arbol_local).where(eq(tb_arbol_local.idInterno, tree.idInterno));
-        await tx.delete(tb_sitio_local).where(eq(tb_sitio_local.idArbol, tree.id_a));
-      }
-    });
-
-  } catch {
-  }
+  // Función neutralizada: los árboles sincronizados ahora persisten localmente por solicitud del usuario
+  return;
 };

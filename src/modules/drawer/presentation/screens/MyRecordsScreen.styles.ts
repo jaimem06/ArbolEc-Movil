@@ -11,7 +11,6 @@ export const styles = StyleSheet.create({
   },
   listContent: {
     padding: spacing.lg,
-    paddingBottom: 100,
   },
   listContentTablet: {
     paddingHorizontal: spacing.xl,
@@ -22,107 +21,170 @@ export const styles = StyleSheet.create({
 export const cardStyles = StyleSheet.create({
   card: {
     backgroundColor: colors.primary.white,
-    borderRadius: borderRadius.md,
-    marginBottom: spacing.md,
+    borderRadius: borderRadius.lg,
+    padding: spacing.md,
+    marginBottom: spacing.lg,
     ...shadows.sm,
-    overflow: 'hidden',
     borderWidth: 1,
-    borderColor: 'rgba(0,0,0,0.05)',
+    borderColor: 'rgba(0,0,0,0.03)',
   },
   cardTablet: {
     width: '100%',
     maxWidth: '95%',
     alignSelf: 'center',
-    marginBottom: spacing.lg,
-    borderRadius: borderRadius.lg,
+    marginBottom: spacing.xl,
+    padding: spacing.lg,
   },
   cardHeader: {
+    width: '100%',
+  },
+  cardImageContainer: {
+    position: 'relative',
+    width: '100%',
+    height: 170,
+    borderRadius: borderRadius.sm,
+    overflow: 'hidden',
+    backgroundColor: colors.secondary.lightOverlay,
+  },
+  cardImageContainerTablet: {
+    height: 240,
+  },
+  cardImage: {
+    width: '100%',
+    height: '100%',
+  },
+  badgeContainer: {
+    position: 'absolute',
+    top: spacing.base,
+    right: spacing.base,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 12,
+    gap: 4,
+  },
+  badgeSincronizado: {
+    backgroundColor: colors.primary.white,
+    borderWidth: 1,
+    borderColor: colors.status.success,
+  },
+  badgePendiente: {
+    backgroundColor: colors.primary.white,
+    borderWidth: 1,
+    borderColor: colors.status.warning,
+  },
+  badgeSincronizadoText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.status.successDark,
+  },
+  badgePendienteText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.status.warningDark,
+  },
+  contentContainer: {
+    paddingTop: spacing.md,
+  },
+  contentContainerTablet: {
+    paddingTop: spacing.lg,
+  },
+  eyebrowText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: colors.status.success,
+    letterSpacing: 1.2,
+    textTransform: 'uppercase',
+  },
+  eyebrowTextTablet: {
+    fontSize: 12,
+  },
+  mainTitleText: {
+    fontSize: 18,
+    fontStyle: 'italic',
+    fontWeight: '700',
+    color: colors.primary.dark,
+    marginTop: 2,
+  },
+  mainTitleTextTablet: {
+    fontSize: 22,
+  },
+  minimalDivider: {
+    height: 1,
+    backgroundColor: 'rgba(0,0,0,0.05)',
+    marginVertical: spacing.md,
+  },
+  minimalDividerTablet: {
+    marginVertical: spacing.lg,
+  },
+  infoRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    padding: spacing.md,
   },
-  cardHeaderTablet: {
-    padding: spacing.md,
+  infoColumn: {
+    flex: 1,
   },
-  speciesText: {
-    fontSize: typography.fontSize.lg,
-    fontWeight: '700' as const,
-    color: colors.primary.dark,
-    marginBottom: 2,
-  },
-  speciesTextTablet: {
-    fontSize: typography.fontSize.sm,
+  infoLabel: {
+    fontSize: 9,
+    fontWeight: '700',
+    color: colors.text.medium,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
     marginBottom: 4,
   },
-  commonNameText: {
-    fontSize: typography.fontSize.base,
-    color: colors.text.dark,
-    fontWeight: '500' as const,
-    marginBottom: 4,
+  infoLabelTablet: {
+    fontSize: 11,
   },
-  commonNameTextTablet: {
-    fontSize: typography.fontSize.sm,
-    marginBottom: 6,
-  },
-  locationContainer: {
+  infoValueContainer: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    marginTop: 4,
   },
-  locationText: {
-    fontSize: typography.fontSize.sm,
-    color: colors.text.medium,
+  infoValue: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.primary.dark,
   },
-  locationTextTablet: {
-    fontSize: typography.fontSize.sm,
+  infoValueTablet: {
+    fontSize: 15,
   },
-  deleteButton: {
-    padding: 4,
-    marginBottom: 4,
-  },
-  deleteButtonTablet: {
-    padding: 8,
-  },
-  footerSummary: {
+  actionBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: spacing.md,
-    paddingBottom: spacing.md,
-    paddingTop: 0,
+    paddingTop: spacing.md,
+    marginTop: spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(0,0,0,0.04)',
   },
-  footerSummaryTablet: {
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.lg,
+  actionsLeft: {
+    flexDirection: 'row',
+    gap: spacing.sm,
   },
-  dateText: {
-    fontSize: typography.fontSize.xs,
-    color: colors.text.medium,
+  actionIconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
-  dateTextTablet: {
-    fontSize: typography.fontSize.xs,
+  actionDelete: {
+    backgroundColor: colors.status.errorLight,
   },
-  statusBadge: {
-    backgroundColor: 'rgba(255, 152, 0, 0.1)',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 4,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 152, 0, 0.3)',
+  actionSync: {
+    backgroundColor: 'rgba(160, 230, 126, 0.25)',
   },
-  statusBadgeTablet: {
+  actionEdit: {
+    backgroundColor: 'rgba(33, 150, 243, 0.15)',
+  },
+  actionExpand: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.primary.green + '5A',
     paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: 6,
-  },
-  statusText: {
-    fontSize: typography.fontSize.xs,
-    color: '#E65100',
-    fontWeight: '700' as const,
-  },
-  statusTextTablet: {
-    fontSize: typography.fontSize.xs,
+    paddingVertical: 6,
+    borderRadius: 16,
   },
 });
 
@@ -233,6 +295,34 @@ export const expandedStyles = StyleSheet.create({
   footerExpandedTablet: {
     marginTop: spacing.xl,
     gap: spacing.sm,
+  },
+  dateText: {
+    fontSize: typography.fontSize.xs,
+    color: colors.text.medium,
+  },
+  dateTextTablet: {
+    fontSize: typography.fontSize.xs,
+  },
+  statusBadge: {
+    backgroundColor: 'rgba(255, 152, 0, 0.1)',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 152, 0, 0.3)',
+  },
+  statusBadgeTablet: {
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  statusText: {
+    fontSize: typography.fontSize.xs,
+    color: '#E65100',
+    fontWeight: '700' as const,
+  },
+  statusTextTablet: {
+    fontSize: typography.fontSize.xs,
   },
 });
 

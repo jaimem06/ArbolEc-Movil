@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { syncLocalTree, cleanOldSyncedTrees, getPendingLocalTreeIds } from '../modules/drawer/presentation/screens/RegisterTree/data/localTreeService';
+import { syncLocalTree, getPendingLocalTreeIds } from '../modules/drawer/presentation/screens/RegisterTree/data/localTreeService';
 import { hasInternetConnection } from '@utils/networkService';
 
 const SYNC_SETTINGS_KEY = 'autoSyncEnabled';
@@ -119,12 +119,6 @@ class SyncManagerClass {
    */
   async runFullSyncCycle(): Promise<number> {
     if (!this._autoSync) return 0;
-
-    try {
-      await cleanOldSyncedTrees();
-    } catch {
-      // Non-critical, continue with sync
-    }
 
     return this.syncPendingTrees();
   }

@@ -9,7 +9,10 @@ import {
   Dimensions,
   StatusBar,
   Platform,
+  FlatList,
+  ScrollView,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors, spacing, borderRadius } from '@styles/theme';
 
@@ -24,42 +27,75 @@ const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get('window');
 export default function PhotoCarousel({ uris, previewHeight = 200 }: PhotoCarouselProps) {
   const [index, setIndex] = useState(0);
   const [fullscreen, setFullscreen] = useState(false);
+  const [containerWidth, setContainerWidth] = useState(SCREEN_W);
+  const insets = useSafeAreaInsets();
 
   if (!uris.length) return null;
 
   const total = uris.length;
   const currentUri = uris[index];
 
-  const prev = () => setIndex((i) => (i - 1 + total) % total);
-  const next = () => setIndex((i) => (i + 1) % total);
+  const prev = React.useCallback(() => setIndex((i) => (i - 1 + total) % total), [total]);
+  const next = React.useCallback(() => setIndex((i) => (i + 1) % total), [total]);
+
+  const handleScroll = React.useCallback((e: any) => {
+    if (containerWidth > 0) {
+      const newIndex = Math.round(e.nativeEvent.contentOffset.x / containerWidth);
+      if (newIndex !== index && newIndex >= 0 && newIndex < total) {
+        setIndex(newIndex);
+      }
+    }
+  }, [containerWidth, index, total]);
+
+  const renderItem = React.useCallback(({ item }: { item: string }) => {
+    const ImageComponent = (
+      <Image
+        source={{ uri: item }}
+        style={[styles.preview, { width: containerWidth, height: previewHeight }]}
+        resizeMode="cover"
+      />
+    );
+
+    return (
+      <View style={{ width: containerWidth, height: previewHeight }}>
+        <TouchableOpacity activeOpacity={0.9} onPress={() => setFullscreen(true)}>
+          {ImageComponent}
+        </TouchableOpacity>
+      </View>
+    );
+  }, [containerWidth, previewHeight]);
 
   return (
     <>
-      <View style={styles.container}>
-        {/* Photo preview — tap to open fullscreen */}
-        <TouchableOpacity activeOpacity={0.9} onPress={() => setFullscreen(true)}>
-          <Image
-            source={{ uri: currentUri }}
-            style={[styles.preview, { height: previewHeight }]}
-            resizeMode="cover"
-          />
-          <View style={styles.expandBadge}>
-            <MaterialIcons name="open-in-full" size={14} color="#fff" />
-          </View>
-        </TouchableOpacity>
+      <View 
+        style={styles.container} 
+        onLayout={(e) => setContainerWidth(e.nativeEvent.layout.width)}
+      >
+        <FlatList
+          data={uris}
+          keyExtractor={(uri, i) => `${uri}-${i}`}
+          horizontal
+          pagingEnabled
+          showsHorizontalScrollIndicator={false}
+          onMomentumScrollEnd={handleScroll}
+          renderItem={renderItem}
+        />
 
-        {/* Prev / Counter / Next — only when multiple photos */}
+        {/* Pagination Dots */}
         {total > 1 && (
-          <View style={styles.navRow}>
-            <TouchableOpacity onPress={prev} style={styles.navBtn} activeOpacity={0.7}>
-              <MaterialIcons name="chevron-left" size={28} color={colors.primary.dark} />
-            </TouchableOpacity>
-            <Text style={styles.counter}>{index + 1} / {total}</Text>
-            <TouchableOpacity onPress={next} style={styles.navBtn} activeOpacity={0.7}>
-              <MaterialIcons name="chevron-right" size={28} color={colors.primary.dark} />
-            </TouchableOpacity>
+          <View style={styles.paginationContainer} pointerEvents="none">
+            {uris.map((_, i) => (
+              <View key={i} style={[styles.dot, i === index && styles.dotActive]} />
+            ))}
           </View>
         )}
+
+        {/* Minimalist Expand Hint */}
+        <View style={styles.expandHintContainer} pointerEvents="none">
+          <View style={styles.expandTextBadge}>
+            <Text style={styles.expandText}>Toca para ver completa</Text>
+          </View>
+        </View>
       </View>
 
       {/* Fullscreen modal */}
@@ -72,22 +108,33 @@ export default function PhotoCarousel({ uris, previewHeight = 200 }: PhotoCarous
       >
         <View style={styles.overlay}>
           {/* Close button */}
-          <TouchableOpacity
-            style={styles.closeBtn}
-            onPress={() => setFullscreen(false)}
-            activeOpacity={0.8}
+          <View style={[styles.headerModal, { top: Math.max(insets.top, 16) }]}>
+            <TouchableOpacity
+              style={styles.closeBtn}
+              onPress={() => setFullscreen(false)}
+              activeOpacity={0.8}
+            >
+              <MaterialIcons name="close" size={26} color="#fff" />
+            </TouchableOpacity>
+          </View>
+
+          {/* Full image with basic zoom support (iOS native, Android basic) */}
+          <ScrollView
+            maximumZoomScale={4}
+            minimumZoomScale={1}
+            centerContent
+            showsHorizontalScrollIndicator={false}
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.scrollContent}
           >
-            <MaterialIcons name="close" size={26} color="#fff" />
-          </TouchableOpacity>
+            <Image
+              source={{ uri: currentUri }}
+              style={styles.fullImage}
+              resizeMode="contain"
+            />
+          </ScrollView>
 
-          {/* Full image */}
-          <Image
-            source={{ uri: currentUri }}
-            style={styles.fullImage}
-            resizeMode="contain"
-          />
-
-          {/* Navigation and counter inside modal */}
+          {/* Navigation inside modal */}
           {total > 1 && (
             <>
               <TouchableOpacity style={[styles.modalNav, styles.modalNavLeft]} onPress={prev} activeOpacity={0.7}>
@@ -99,50 +146,61 @@ export default function PhotoCarousel({ uris, previewHeight = 200 }: PhotoCarous
             </>
           )}
 
-          <Text style={styles.modalCounter}>{index + 1} / {total}</Text>
+          {/* Counter inside modal */}
+          {total > 1 && (
+            <Text style={[styles.modalCounter, { bottom: Math.max(insets.bottom, 16) + spacing.md }]}>
+              {index + 1} / {total}
+            </Text>
+          )}
         </View>
       </Modal>
     </>
   );
 }
 
-const TOP_OFFSET = Platform.OS === 'ios' ? 54 : (StatusBar.currentHeight ?? 0) + 12;
-
 const styles = StyleSheet.create({
   container: {
-    marginTop: spacing.sm,
-    borderRadius: borderRadius.sm,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: colors.primary.light,
-  },
-  preview: {
     width: '100%',
+    overflow: 'hidden',
     backgroundColor: colors.background.input,
   },
-  expandBadge: {
+  preview: {
+    backgroundColor: colors.background.input,
+  },
+  expandHintContainer: {
     position: 'absolute',
-    bottom: spacing.xs,
-    right: spacing.xs,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-    borderRadius: 4,
-    padding: 4,
+    bottom: spacing.sm,
+    left: spacing.sm,
   },
-  navRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: colors.primary.white,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
+  expandTextBadge: {
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    borderRadius: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
   },
-  navBtn: {
-    padding: spacing.xs,
-  },
-  counter: {
-    fontSize: 13,
+  expandText: {
+    color: '#fff',
+    fontSize: 10,
     fontWeight: '700',
-    color: colors.text.dark,
+    letterSpacing: 0.5,
+  },
+  paginationContainer: {
+    position: 'absolute',
+    top: spacing.sm,
+    width: '100%',
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  dot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: 'rgba(255,255,255,0.4)',
+  },
+  dotActive: {
+    backgroundColor: '#fff',
+    width: 16,
   },
   // Fullscreen modal
   overlay: {
@@ -151,18 +209,24 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  closeBtn: {
+  headerModal: {
     position: 'absolute',
-    top: TOP_OFFSET,
     right: spacing.md,
     zIndex: 10,
-    backgroundColor: 'rgba(0,0,0,0.5)',
+  },
+  closeBtn: {
+    backgroundColor: 'rgba(255,255,255,0.15)',
     borderRadius: 20,
     padding: 6,
   },
+  scrollContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
   fullImage: {
     width: SCREEN_W,
-    height: SCREEN_H * 0.78,
+    height: SCREEN_H * 0.8,
   },
   modalNav: {
     position: 'absolute',
@@ -185,8 +249,8 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
     backgroundColor: 'rgba(0,0,0,0.45)',
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 4,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
     borderRadius: borderRadius.sm,
   },
 });

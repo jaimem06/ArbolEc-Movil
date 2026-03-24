@@ -106,6 +106,8 @@ export const initializeDatabase = async () => {
         nombre_comun TEXT,
         sincronizado INTEGER DEFAULT 0,
         fechaSincronizacion TEXT,
+        fechaActualizacion TEXT DEFAULT (datetime('now', 'localtime')),
+        totalSincronizaciones INTEGER DEFAULT 0,
         referencia_ubicacion TEXT,
         prioridadAtencion TEXT,
         modoCodigoPlusCode INTEGER DEFAULT 1,
@@ -122,6 +124,8 @@ export const initializeDatabase = async () => {
       );
       const missingColumns = [
         { name: 'fechaSincronizacion', def: 'TEXT' },
+        { name: 'fechaActualizacion', def: `TEXT DEFAULT (datetime('now', 'localtime'))` },
+        { name: 'totalSincronizaciones', def: 'INTEGER DEFAULT 0' },
         { name: 'familia_nombre', def: 'TEXT' },
         { name: 'especie_nombre', def: 'TEXT' },
         { name: 'referencia_ubicacion', def: 'TEXT' },
