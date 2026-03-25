@@ -68,13 +68,13 @@ export default function StepLocation({
     getLocalTrees().then((trees) => {
       if (!isMountedRef.current) return;
       const locations: TreeLocation[] = trees
-        .filter((t) => t.lat && t.lng && parseFloat(t.lat) !== 0 && parseFloat(t.lng) !== 0)
+        .filter((t) => t.lat && t.lng && parseFloat(t.lat ?? '0') !== 0 && parseFloat(t.lng ?? '0') !== 0)
         .map((t) => ({
           id: String(t.id),
           code: t.acronimo || String(t.id),
           treeVerified: t.estadoRegistro === 'Verificado',
-          lat: parseFloat(t.lat),
-          lng: parseFloat(t.lng),
+          lat: parseFloat(t.lat ?? '0'),
+          lng: parseFloat(t.lng ?? '0'),
         }));
       setLocalTreeData(locations);
     }).catch(() => {});
