@@ -166,7 +166,7 @@ export default function SliderInput({
   }));
 
   const valueTextStyle = useAnimatedStyle(() => {
-    const mid = effectiveTrack() / 4;
+    const mid = effectiveTrack() / 6; // Adjust text position based on thumb location
     const thumbOnRight = position.value > mid;
     const color = thumbOnRight ? colors.primary.medium : colors.primary.green;
 
@@ -314,7 +314,7 @@ const styles = StyleSheet.create({
     height: TRACK_HEIGHT,
   },
   inputTablet: {
-    fontSize: typography.fontSize.lg,
+    fontSize: typography.fontSize.sm,
     lineHeight: typography.fontSize.xl,
     borderRadius: borderRadius.lg,
     paddingHorizontal: spacing.lg,

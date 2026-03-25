@@ -18,29 +18,12 @@ export interface CategoryType {
   enum: { id: number; value: string;[key: string]: any }[] | null;
 }
 
-// Category IDs processed as free text (inforExtra) by backend
-const idOthersfield = [86, 87, 88, 89, 90, 91, 92];
-
 // --- API Response Interfaces ---
 
 interface ApiHeaders {
   'Content-Type': 'application/json';
   Authorization: string;
   [key: string]: string;
-}
-
-interface SiteApiResponse {
-  message: string;
-  action: {
-    typeAction: 'creation' | 'warning';
-    message: string;
-    id: number;
-  };
-}
-
-interface TreeApiResponse {
-  action: 'created';
-  tree: string;
 }
 
 interface FamilyApiResponse {
@@ -61,11 +44,9 @@ interface SpecieApiResponse {
   };
 }
 
-interface InconvenienceApiResponse {
-  actions: {
-    state: 'created' | 'updated' | 'error';
-    [key: string]: any;
-  }[];
+interface RegisterCompleteApiResponse {
+  action: string;
+  tree: { id: string; codigo?: string; googleCode?: string | null } | string;
 }
 
 interface UploadedPhoto {
@@ -85,7 +66,10 @@ interface TreePhotosUploadResponse {
   photos: UploadedPhoto[];
 }
 
-const DEFAULT_TENANT_ID = 'default';
+const DEFAULT_TENANT_ID = 'loja';
+const DEFAULT_TENANT_ID_NUMERIC = 1;  // Loja municipality tenant ID
+const DEFAULT_ZONE_TYPE_ID = 1;       // idTipoZona (from web payload reference)
+const DEFAULT_SITE_TYPE_ID = 5;       // idTipoSitio (from web payload reference)
 const MAX_PHOTOS_PER_REQUEST = 6;
 
 const getMimeTypeFromUri = (uri: string): string => {
@@ -104,6 +88,11 @@ const getFileNameFromUri = (uri: string, index: number): string => {
   const extension = mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg';
   return `photo_${index + 1}.${extension}`;
 };
+
+const getPhotoMetadata = (uri: string): { uri: string; mimeType: string } => ({
+  uri,
+  mimeType: getMimeTypeFromUri(uri),
+});
 
 // --- Auth & Fetch Helper ---
 
@@ -124,7 +113,6 @@ const apiFetch = async <T>(
   headers: ApiHeaders
 ): Promise<T> => {
   const fullUrl = endpoint.startsWith('http') ? endpoint : `${API_CONFIG.BASE_URL}${endpoint}`;
-  console.log(`[API Request] Method: ${options.method || 'GET'} URL: ${fullUrl}`);
 
   const response = await fetch(fullUrl, {
     ...options,
@@ -144,21 +132,6 @@ const apiFetch = async <T>(
 
 // --- Metadata Functions ---
 
-export const fetchMetaFeatures = async (
-  headers: ApiHeaders
-): Promise<{ res: MetaFeature[] }> => {
-  try {
-    return await apiFetch<{ res: MetaFeature[] }>(
-      API_CONFIG.METADATA.FEATURES,
-      { method: 'GET' },
-      headers
-    );
-  } catch (error) {
-    console.warn('Warning: Failed to fetch meta-features:', error);
-    return { res: [] };
-  }
-};
-
 export const fetchCategoryTypes = async (
   headers: ApiHeaders
 ): Promise<{ res: CategoryType[] }> => {
@@ -168,8 +141,7 @@ export const fetchCategoryTypes = async (
       { method: 'GET' },
       headers
     );
-  } catch (error) {
-    console.warn('Warning: Failed to fetch category types:', error);
+  } catch {
     return { res: [] };
   }
 };
@@ -181,10 +153,7 @@ export const registerFamily = async (
   headers: ApiHeaders
 ): Promise<FamilyApiResponse> => {
   const body = { nombre: familyName };
-  const fullUrl = API_CONFIG.TAXONOMY.FAMILY_REGISTER;
-  console.log(`[API Request] Method: POST URL: ${fullUrl}`);
-
-  const response = await fetch(fullUrl, {
+  const response = await fetch(API_CONFIG.TAXONOMY.FAMILY_REGISTER, {
     method: 'POST',
     headers,
     body: JSON.stringify(body),
@@ -252,10 +221,7 @@ export const registerSpecie = async (
     habilitado: true,
   };
 
-  const fullUrl = API_CONFIG.TAXONOMY.SPECIE_REGISTER;
-  console.log(`[API Request] Method: POST URL: ${fullUrl}`);
-
-  const response = await fetch(fullUrl, {
+  const response = await fetch(API_CONFIG.TAXONOMY.SPECIE_REGISTER, {
     method: 'POST',
     headers,
     body: JSON.stringify(body),
@@ -312,57 +278,6 @@ export const registerSpecie = async (
   throw new Error(`Error de API (${response.status}): ${responseText}`);
 };
 
-// --- Registration Steps (1-5) ---
-
-export const registerSite = (
-  formData: RegisterTreeForm,
-  headers: ApiHeaders
-): Promise<SiteApiResponse> => {
-  const body = {
-    sitio: formData.sitio,
-    seccion: formData.seccion,
-    tipoSitio: formData.tipoSitio,
-    idParroquia: formData.parroquiaId,
-    acronimoSitio: formData.acronimo,
-  };
-
-  return apiFetch<SiteApiResponse>(
-    API_CONFIG.GEO.SITE_REGISTER,
-    {
-      method: 'POST',
-      body: JSON.stringify(body),
-    },
-    headers
-  );
-};
-
-export const registerTree = (
-  formData: RegisterTreeForm,
-  siteId: number,
-  specieId: number | undefined,
-  headers: ApiHeaders
-): Promise<TreeApiResponse> => {
-  const body = {
-    acronym: formData.acronimo,
-    recorded: formData.colector,
-    specieId: specieId,
-    siteId: siteId,
-    commit: formData.comentario,
-    photo: null,
-    treeVerified: formData.estadoRegistro === 'Verificado',
-    alive: formData.estadoActual === 'Vivo',
-  };
-
-  return apiFetch<TreeApiResponse>(
-    API_CONFIG.TREE.REGISTER,
-    {
-      method: 'POST',
-      body: JSON.stringify(body),
-    },
-    headers
-  );
-};
-
 export const registerPseudonyms = (
   pseudonyms: { nombreComun: string; nombreCientifico: string }[],
   headers: ApiHeaders
@@ -397,13 +312,15 @@ export const registerTreePhotos = async (
 
   if (photosToUpload.length === 0) return null;
 
+  const preparedPhotos = photosToUpload.map(getPhotoMetadata);
+
   const multipartBody = new FormData();
 
-  photosToUpload.forEach((uri, index) => {
+  preparedPhotos.forEach((photo, index) => {
     multipartBody.append('photos', {
-      uri,
-      name: getFileNameFromUri(uri, index),
-      type: getMimeTypeFromUri(uri),
+      uri: photo.uri,
+      name: getFileNameFromUri(photo.uri, index),
+      type: photo.mimeType,
     } as any);
   });
 
@@ -422,68 +339,22 @@ export const registerTreePhotos = async (
     throw new Error(`Error de API (${response.status}): ${errorBody || response.statusText}`);
   }
 
-  return (await response.json()) as TreePhotosUploadResponse;
-};
-
-export const registerFeatures = async (
-  treeId: string,
-  formData: RegisterTreeForm,
-  metaFeatures: MetaFeature[],
-  headers: ApiHeaders
-): Promise<unknown[]> => {
-  const featureMap: { [key: string]: string | undefined } = {
-    altitud: formData.altitud,
-    longX: formData.lng,
-    latY: formData.lat,
-    cap: formData.circunferencia,
-    dap: formData.diametro,
-    ht: formData.alturaTotal,
-    hc: formData.alturaComercial,
-    copaNS: formData.copaNS,
-    copaEW: formData.copaEO,
-    follaje: formData.follaje,
-    madurez: formData.madurez,
-    floracion: formData.floracion,
-    fructificacion: formData.fructificacion,
-    fusteRectitud: formData.rectitud,
-    espaciamiento: formData.espacioCrec,
-  };
-
-  const results: unknown[] = [];
-
-  for (const mf of metaFeatures) {
-    const formValue = featureMap[mf.key];
-    if (!formValue || formValue.trim() === '') continue;
-
-    const body = { id: mf.id_mc, value: formValue };
-    const url = API_CONFIG.TREE.FEATURE_CREATE(treeId);
-    try {
-      const response = await apiFetch(
-        url,
-        {
-          method: 'POST',
-          body: JSON.stringify(body),
-        },
-        headers
-      );
-      results.push(response);
-    } catch (err) {
-      console.warn(`[Features] Error creating ${mf.key}:`, err);
-      results.push(null);
-    }
+  const payload = (await response.json()) as TreePhotosUploadResponse;
+  const savedPhotosCount = Array.isArray(payload?.photos) ? payload.photos.length : 0;
+  if (photosToUpload.length > 0 && savedPhotosCount === 0) {
+    throw new Error('El servidor no confirmó el guardado de imágenes del árbol.');
   }
-  return results;
+
+  return payload;
 };
 
-export const registerInconveniences = async (
-  treeId: string,
+// --- Inconveniences Body Builder (pure function, reusable for offline sync) ---
+
+export const buildInconveniencesBody = (
   formData: RegisterTreeForm,
-  categoryTypes: CategoryType[],
-  headers: ApiHeaders
-): Promise<InconvenienceApiResponse> => {
-  const body: {
-    [key: string]: { categorytype: number; value: string; beforeValue: null };
-  } = {};
+  categoryTypes: CategoryType[]
+): Record<string, { categorytype: number; value: string; beforeValue: null }> => {
+  const body: Record<string, { categorytype: number; value: string; beforeValue: null }> = {};
 
   // 1. Enum Fields (Fitosanitario & Risks)
   const enumFieldsMap: { [key: string]: string } = {
@@ -586,35 +457,23 @@ export const registerInconveniences = async (
     }
   }
 
-  if (Object.keys(body).length === 0) {
-    return { actions: [] } as InconvenienceApiResponse;
-  }
-
-  return apiFetch<InconvenienceApiResponse>(
-    API_CONFIG.TREE.INCONVENIENCE_UPDATE(treeId),
-    {
-      method: 'POST',
-      body: JSON.stringify(body),
-    },
-    headers
-  );
+  return body;
 };
 
+// --- Main Registration (single register-complete call) ---
+
 export const submitFullRegistration = async (
-  formData: RegisterTreeForm
+  formData: RegisterTreeForm,
+  options?: { requirePhotoUpload?: boolean }
 ): Promise<string> => {
   try {
     const headers = await getAuthHeaders();
 
-    // 1. Get metadata
-    const [metaFeaturesRes, categoryTypesRes] = await Promise.all([
-      fetchMetaFeatures(headers),
-      fetchCategoryTypes(headers),
-    ]);
-    const metaFeatures = metaFeaturesRes.res;
+    // 1. Get category types (needed to build inconveniences body)
+    const categoryTypesRes = await fetchCategoryTypes(headers);
     const categoryTypes = categoryTypesRes.res;
 
-    // 2. Register Family
+    // 2. Register Family if new
     let familyId = formData.familiaId;
     if (!familyId && formData.familia) {
       const familyResponse = await registerFamily(formData.familia, headers);
@@ -622,7 +481,7 @@ export const submitFullRegistration = async (
       if (!familyId) throw new Error('No se pudo crear la familia.');
     }
 
-    // 3. Register Species
+    // 3. Register Species if new
     let specieId = formData.especieId;
     if (!specieId && formData.especie) {
       if (!familyId) throw new Error('No se puede crear la especie sin una familia válida.');
@@ -631,14 +490,50 @@ export const submitFullRegistration = async (
       if (!specieId) throw new Error('No se pudo crear la especie.');
     }
 
-    // 4. Register Site
-    const siteResponse = await registerSite(formData, headers);
-    const siteId = siteResponse.action?.id;
-    if (!siteId) throw new Error('No se pudo obtener el ID del sitio.');
+    // 4. Build inconveniences body
+    const inconveniencesBody = buildInconveniencesBody(formData, categoryTypes);
 
-    // 5. Register Tree
-    const treeResponse = await registerTree(formData, siteId, specieId, headers);
-    const treeId = treeResponse.tree;
+    // 5. Single call to register-complete
+    const completeBody = {
+      lat: formData.lat,
+      lng: formData.lng,
+      specieId,
+      sitio: formData.sitio,
+      acronimoSitio: 'GPS',
+      seccion: 'S1',
+      idTipoZona: DEFAULT_ZONE_TYPE_ID,
+      idTipoSitio: DEFAULT_SITE_TYPE_ID,
+      tenantId: DEFAULT_TENANT_ID_NUMERIC,
+      modoCodigoPlusCode: true,
+      colector: formData.colector,
+      comentario: formData.comentario,
+      referencia_ubicacion: formData.referencia_ubicacion || null,
+      arbolVerificado: formData.estadoRegistro === 'Verificado',
+      vivo: formData.estadoActual === 'Vivo',
+      prioridadAtencion: formData.prioridadAtencion || null,
+      inconveniences: Object.keys(inconveniencesBody).length > 0 ? inconveniencesBody : undefined,
+      altitud: formData.altitud,
+      dap: formData.diametro,
+      ht: formData.alturaTotal,
+      cap: formData.circunferencia,
+      hc: formData.alturaComercial,
+      copaNS: formData.copaNS,
+      copaEW: formData.copaEO,
+      follaje: formData.follaje,
+      madurez: formData.madurez,
+      floracion: formData.floracion,
+      fructificacion: formData.fructificacion,
+      fusteRectitud: formData.rectitud,
+      espaciamiento: formData.espacioCrec,
+    };
+
+    const completeResponse = await apiFetch<RegisterCompleteApiResponse>(
+      API_CONFIG.TREE.REGISTER_COMPLETE,
+      { method: 'POST', body: JSON.stringify(completeBody) },
+      headers
+    );
+    const rawTree = completeResponse.tree;
+    const treeId = typeof rawTree === 'object' ? String(rawTree.id) : rawTree;
     if (!treeId) throw new Error('No se pudo obtener el ID del árbol.');
 
     // 6. Register Pseudonym (Optional)
@@ -651,24 +546,11 @@ export const submitFullRegistration = async (
       } catch (e) { }
     }
 
-    // 7. Register Features & Inconveniences
-    const featurePromise = registerFeatures(treeId, formData, metaFeatures, headers);
+    // 7. Upload photos
+    const photoUpload = registerTreePhotos(treeId, formData.photoUris || []);
+    const requirePhotoUpload = options?.requirePhotoUpload === true && (formData.photoUris || []).length > 0;
+    await (requirePhotoUpload ? photoUpload : photoUpload.catch(() => null));
 
-    const inconveniencePromise = registerInconveniences(treeId, formData, categoryTypes, headers)
-      .catch(err => {
-        console.warn('Warning: Failed to register inconveniences:', err.message);
-        return null;
-      });
-
-    const photoPromise = registerTreePhotos(treeId, formData.photoUris || [])
-      .catch(err => {
-        console.warn('Warning: Failed to upload tree photos:', err.message);
-        return null;
-      });
-
-    await Promise.all([featurePromise, inconveniencePromise, photoPromise]);
-
-    console.log('[Server Registration] Success! Tree ID:', treeId);
     return `Árbol ${treeId} registrado exitosamente.`;
   } catch (error: any) {
     console.error('Error en registro de árbol:', error.message);

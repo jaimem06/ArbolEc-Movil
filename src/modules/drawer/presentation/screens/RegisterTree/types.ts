@@ -9,13 +9,17 @@ export type Riesgos = {
 export type RegisterTreeForm = {
   // Paso 1 - Valores mostrados al usuario
   familia: string; especie: string; nombreComun: string;
-  parroquia: string; tipoSitio: string; sitio: string; seccion: string; acronimo: string;
+  sitio: string;
+  sitioLabel?: string;
+  sitioId?: number;
   estadoActual: string; estadoRegistro: string;
   colector: string; comentario: string;
   photoUris?: string[];
+  referencia_ubicacion?: string;
+  prioridadAtencion?: string;
 
   // IDs internos para cascadas
-  familiaId?: number; especieId?: number; nombreComunId?: number; parroquiaId?: number;
+  familiaId?: number; especieId?: number; nombreComunId?: number;
 
   // Paso 2
   altitud: string; lat: string; lng: string;
@@ -26,7 +30,6 @@ export type RegisterTreeForm = {
 
   // Paso 3
   fitosanitario: Fitosanitario;
-  tipoEnfermedad: string;
   enfermedades: string; ubicEnfermedades: string;
   plagas: string; ubicPlagas: string;
   problemasFisicos: string;
@@ -39,6 +42,7 @@ export type PickerState = {
   field?: string; 
   displayName?: string;
   options?: { label: string; value: any }[]; 
+  allOptions?: { label: string; value: any }[]; // Opciones globales para búsqueda sin filtro
   relatedFields?: string[]; // Campos que deben resetearse cuando este campo cambia
   multiSelect?: boolean; // Permite selección múltiple (valores separados por coma)
   isAdminField?: boolean; // Indica si el usuario es admin y puede agregar nuevos elementos

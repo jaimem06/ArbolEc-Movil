@@ -1,11 +1,11 @@
 import { API_CONFIG } from '../../../../../../config/apiConfig';
 import { db } from '../../../../../database/config';
-import { tb_arbol, tb_especie, tb_familia, tb_sitio, tb_caracteristica, tb_parroquia } from '../../../../../../db/schema';
+import { tb_arbol, tb_especie, tb_familia, tb_sitio, tb_sitio_seccion, tb_sitio_tenant, tb_caracteristica, tb_parroquia } from '../../../../../../db/schema';
 import { eq, like, and, sql, inArray, desc } from 'drizzle-orm';
 
 export interface TreeDataItem {
   id: string; // UUID (id_a)
-  code: string;
+  code: string | null;
   specieName: string;
   familyName: string;
   pseudonym: string;
@@ -76,7 +76,7 @@ const fetchLocalTreeData = async (
       whereConditions.push(like(tb_sitio.nombre, `%${filters.sitio}%`));
     }
     if (filters?.section) {
-      whereConditions.push(like(tb_sitio.seccion, `%${filters.section}%`));
+      whereConditions.push(like(tb_sitio_seccion.nombre, `%${filters.section}%`));
     }
 
     // Count total
@@ -84,7 +84,9 @@ const fetchLocalTreeData = async (
       .select({ count: sql<number>`count(*)` })
       .from(tb_arbol)
       .leftJoin(tb_especie, eq(tb_arbol.idEspecie, tb_especie.id_e))
-      .leftJoin(tb_sitio, eq(tb_arbol.idSitio, tb_sitio.id_s))
+      .leftJoin(tb_sitio_seccion, eq(tb_arbol.idSitioSeccion, tb_sitio_seccion.id_ss))
+      .leftJoin(tb_sitio_tenant, eq(tb_sitio_seccion.idSitioTenant, tb_sitio_tenant.id_st))
+      .leftJoin(tb_sitio, eq(tb_sitio_tenant.idSitio, tb_sitio.id_s))
       .where(and(...whereConditions));
 
     const total = totalResult[0]?.count || 0;
@@ -100,8 +102,8 @@ const fetchLocalTreeData = async (
         familyName: tb_familia.nombre,
         pseudonym: tb_especie.nombre_cientifico, // Fallback or fetch pseudonym
         siteName: tb_sitio.nombre,
-        siteType: tb_sitio.tipo,
-        siteSection: tb_sitio.seccion,
+        siteType: tb_sitio_seccion.acronimoSeccion,
+        siteSection: tb_sitio_seccion.nombre,
         siteParish: tb_parroquia.nombre,
         commit: tb_arbol.comentario,
         // Get raw integer value instead of Drizzle's auto-conversion
@@ -110,8 +112,10 @@ const fetchLocalTreeData = async (
       .from(tb_arbol)
       .leftJoin(tb_especie, eq(tb_arbol.idEspecie, tb_especie.id_e))
       .leftJoin(tb_familia, eq(tb_especie.idFamilia, tb_familia.id_f))
-      .leftJoin(tb_sitio, eq(tb_arbol.idSitio, tb_sitio.id_s))
-      .leftJoin(tb_parroquia, eq(tb_sitio.idParroquia, tb_parroquia.id_pa))
+      .leftJoin(tb_sitio_seccion, eq(tb_arbol.idSitioSeccion, tb_sitio_seccion.id_ss))
+      .leftJoin(tb_sitio_tenant, eq(tb_sitio_seccion.idSitioTenant, tb_sitio_tenant.id_st))
+      .leftJoin(tb_sitio, eq(tb_sitio_tenant.idSitio, tb_sitio.id_s))
+      .leftJoin(tb_parroquia, eq(tb_arbol.idParroquia, tb_parroquia.id_pa))
       .where(and(...whereConditions))
       .limit(limit)
       .offset(offset)

@@ -1,4 +1,4 @@
-import { sqliteTable, integer, text, uniqueIndex, index } from "drizzle-orm/sqlite-core";
+import { sqliteTable, integer, text, real, uniqueIndex, index } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 
 export const tb_tipo_solicitado = sqliteTable("tb_tipo_solicitado", {
@@ -11,6 +11,27 @@ export const tb_rol = sqliteTable("tb_rol", {
   id_r: text("id_r", { length: 36 }).primaryKey(),
   tipo: text("tipo", { length: 20 }).notNull(),
   habilitado: integer("habilitado", { mode: "boolean" }).default(true),
+});
+
+// Tenant (ciudad/organización que usa el sistema)
+export const tb_tenant = sqliteTable("tb_tenant", {
+  id_t: integer("id_t").primaryKey({ autoIncrement: true }),
+  slug: text("slug", { length: 50 }).notNull(),
+  nombre: text("nombre", { length: 100 }).notNull(),
+  nombre_completo: text("nombre_completo", { length: 150 }),
+  codigo: text("codigo", { length: 50 }),
+  center_lng: real("center_lng").notNull(),
+  center_lat: real("center_lat").notNull(),
+  zoom: integer("zoom").default(12),
+  bounds_sw_lng: real("bounds_sw_lng").notNull(),
+  bounds_sw_lat: real("bounds_sw_lat").notNull(),
+  bounds_ne_lng: real("bounds_ne_lng").notNull(),
+  bounds_ne_lat: real("bounds_ne_lat").notNull(),
+  boundary_geojson: text("boundary_geojson"),
+  orden: integer("orden").default(0),
+  habilitado: integer("habilitado", { mode: "boolean" }).default(true),
+  fecha_registro: text("fecha_registro"),
+  fecha_actualizo: text("fecha_actualizo"),
 });
 
 export const tb_usuario = sqliteTable("tb_usuario", {
@@ -27,6 +48,8 @@ export const tb_usuario = sqliteTable("tb_usuario", {
   foto: text("foto"),
   idTipoSolicitado: text("idTipoSolicitado", { length: 36 }).references(() => tb_tipo_solicitado.id_ts),
   idRol: text("idRol", { length: 36 }).notNull().references(() => tb_rol.id_r),
+  tenantId: integer("tenantId"),
+  aprobado_por: text("aprobado_por", { length: 36 }),
 }, (table) => ([
   uniqueIndex("email").on(table.email),
   index("idRol").on(table.idRol),

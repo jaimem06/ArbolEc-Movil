@@ -50,7 +50,7 @@ export const findTreeByCode = async (code: string): Promise<TreeData | null> => 
     
     return {
       id: tree.id,
-      code: tree.code,
+      code: tree.code ?? undefined,
     };
   } catch (error) {
     console.error('Error buscando árbol en base de datos local:', error);

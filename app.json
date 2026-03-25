@@ -11,7 +11,8 @@
       "supportsTablet": true,
       "bundleIdentifier": "y",
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "UIBackgroundModes": ["fetch"]
       }
     },
     "android": {
@@ -34,7 +35,8 @@
       ],
       "expo-font",
       "expo-sqlite",
-      "expo-asset"
+      "expo-asset",
+      "expo-task-manager"
     ],
     "extra": {
       "eas": {

@@ -1,4 +1,4 @@
-const lojaGeoJson = require('@assets/geo/loja.geojson');
+import { LOJA_GEOJSON } from '@utils/lojaGeoConfig';
 
 /**
  * Ray casting algorithm para determinar si un punto está dentro de un polígono
@@ -39,7 +39,7 @@ export function findParroquiaByCoordinates(
   lat: number,
   lng: number
 ): string | null {
-  for (const feature of lojaGeoJson.features) {
+  for (const feature of LOJA_GEOJSON.features) {
     if (pointInGeometry(lng, lat, feature.geometry)) {
       return feature.properties.NOMBRE;
     }

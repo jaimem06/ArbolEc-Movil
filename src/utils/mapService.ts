@@ -1,7 +1,7 @@
 import { BASE_URL } from '@env';
 import { API_CONFIG } from '../config/apiConfig';
 import { db } from '../modules/database/config';
-import { vw_location, tb_arbol, tb_especie, tb_sitio, tb_caracteristica, tb_inconveniente, tb_tipo_categoria, tb_familia, tb_pseudonimo } from '../db/schema';
+import { vw_location, tb_arbol, tb_especie, tb_sitio, tb_sitio_seccion, tb_sitio_tenant, tb_caracteristica, tb_inconveniente, tb_tipo_categoria, tb_familia, tb_pseudonimo } from '../db/schema';
 import { eq, and } from 'drizzle-orm';
 import NetInfo from '@react-native-community/netinfo';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -258,13 +258,15 @@ export async function fetchLocalTreeDetailById(id: string): Promise<TransformedT
         specieName: tb_especie.nombre_cientifico,
         familyName: tb_familia.nombre,
         siteName: tb_sitio.nombre,
-        siteSection: tb_sitio.seccion,
+        siteSection: tb_sitio_seccion.nombre,
         commonName: tb_pseudonimo.nombre_comun,
       })
       .from(tb_arbol)
       .leftJoin(tb_especie, eq(tb_arbol.idEspecie, tb_especie.id_e))
       .leftJoin(tb_familia, eq(tb_especie.idFamilia, tb_familia.id_f))
-      .leftJoin(tb_sitio, eq(tb_arbol.idSitio, tb_sitio.id_s))
+      .leftJoin(tb_sitio_seccion, eq(tb_arbol.idSitioSeccion, tb_sitio_seccion.id_ss))
+      .leftJoin(tb_sitio_tenant, eq(tb_sitio_seccion.idSitioTenant, tb_sitio_tenant.id_st))
+      .leftJoin(tb_sitio, eq(tb_sitio_tenant.idSitio, tb_sitio.id_s))
       .leftJoin(tb_pseudonimo, eq(tb_especie.id_e, tb_pseudonimo.idEspecie))
       .where(eq(tb_arbol.id_a, id));
 

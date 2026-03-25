@@ -160,14 +160,17 @@ export const createSelectModalStyles = (isTablet: boolean) => StyleSheet.create(
   },
   optionItem: {
     flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: isTablet ? spacing.md : spacing.md,
-    paddingHorizontal: spacing.md,
+    alignItems: 'stretch', // que el contenido ocupe todo el alto
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.sm, // menos padding horizontal
     borderRadius: borderRadius.md,
     marginBottom: spacing.xs,
     backgroundColor: colors.primary.white,
     borderWidth: 2,
     borderColor: colors.primary.green,
+    minHeight: 0, // Permite que la altura se ajuste al contenido
+    height: 'auto', // permite altura dinámica
+    justifyContent: 'center', // centra el texto verticalmente
   },
   twoColumnOptionsContainer: {
     flexDirection: 'row',
@@ -183,11 +186,14 @@ export const createSelectModalStyles = (isTablet: boolean) => StyleSheet.create(
     marginRight: spacing.md,
   },
   optionText: {
-    fontSize: isTablet ? 20 : 16,
-    lineHeight: isTablet ? 22 : 18,
+    fontSize: isTablet ? 16 : 14,
+    lineHeight: isTablet ? 18 : 16,
     color: colors.text.dark,
     flex: 1,
     letterSpacing: 0.3,
+    textAlign: 'center', // centra el texto
+    textAlignVertical: 'center', // centra verticalmente el texto multilinea
+    includeFontPadding: false, // elimina padding extra en Android
   },
 
   confirmButton: {

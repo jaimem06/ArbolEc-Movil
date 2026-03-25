@@ -67,3 +67,15 @@ export const tb_servicio_ecosistemico = sqliteTable("tb_servicio_ecosistemico", 
 }, (table) => ([
   index("idArbol").on(table.idArbol),
 ]));
+
+// Fotos múltiples por árbol (hasta 4, indexadas por order 0-3)
+export const tb_tree_photos = sqliteTable("tb_tree_photos", {
+  id_tp: integer("id_tp").primaryKey({ autoIncrement: true }),
+  idArbol: text("idArbol", { length: 36 }).notNull(),
+  filename: text("filename", { length: 255 }).notNull(),
+  url: text("url", { length: 512 }),
+  originalName: text("originalName", { length: 255 }),
+  size: integer("size"),
+  order: integer("order").default(0),
+  createdAt: text("createdAt"),
+});

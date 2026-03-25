@@ -30,13 +30,12 @@ export const API_CONFIG = {
     SPECIE_REGISTER: `${BASE_URL}/specie/register-specie`,
     SPECIE_BY_FAMILY: (familyId: number) => `${BASE_URL}/specie/filter-family/${familyId}`,
     PSEUDONYM: `${BASE_URL}/pseudonym`,
-    PSEUDONYM_REGISTER: `${BASE_URL}/taxonomy/pseudonym/register-pseudonym`,
+    PSEUDONYM_REGISTER: `${BASE_URL}/pseudonym/register-pseudonym`,
     PSEUDONYM_REGISTER_BATCH: `${BASE_URL}/pseudonym/register-pseudonym-batch`,
   },
 
   // Geography
   GEO: {
-    PARISH: `${BASE_URL}/parish`,
     SITE: `${BASE_URL}/site`,
     // Used in selectService.ts createSite, verify if different from normal register
     SITE_REGISTER_GEO: `${BASE_URL}/geo/site/register-site`,
@@ -64,6 +63,9 @@ export const API_CONFIG = {
 
     // Locations
     LOCATIONS: `${BASE_URL}/feature/locations`,
+
+    // New v2 unified registration endpoint
+    REGISTER_COMPLETE: `${BASE_URL}/tree/register-complete`,
   },
 
   // Public Reports

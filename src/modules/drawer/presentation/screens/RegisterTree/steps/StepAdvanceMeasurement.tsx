@@ -10,7 +10,7 @@ import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
 
 // Paso 3: Registro de árbol para Mediciones avanzadas
 export default function StepAdvanceMeasurement({
-  form, setF, setPicker
+  form, setF, setPicker, useOnlineCatalogs = false
 }: any) {
   const {
     loading,
@@ -19,8 +19,10 @@ export default function StepAdvanceMeasurement({
     floracionOptions,
     fructificacionOptions,
     rectitudOptions,
-    espacioCrecOptions
-  } = useStep3Selects();
+    espacioCrecOptions,
+    estadoCopaLabel,
+    estadoCopaOptions
+  } = useStep3Selects(useOnlineCatalogs);
 
   const { isTablet } = useScreenDimensions();
 
@@ -81,82 +83,63 @@ export default function StepAdvanceMeasurement({
         {isTablet ? (
           <>
             <Row style={styles.row}>
-              <Col style={styles.colFull}>
+              <Col style={styles.col}>
                 <Label text="Altura total (m)" required={true} />
-                <SliderInput
+                <Input
                   value={form.alturaTotal}
-                  onChange={(t: string) => setF('alturaTotal', t)}
+                  onChangeText={(t: string) => setF('alturaTotal', t)}
                   placeholder="Ingresar Altura Total"
-                  min={0}
-                  max={90}
-                  step={0.1}
+                  keyboardType="numeric"
                 />
               </Col>
-            </Row>
-
-            <Row style={styles.row}>
-              <Col style={styles.colFull}>
+              <Col style={styles.col}>
                 <Label text="Circ. fuste (cm)" required={true} />
-                <SliderInput
+                <Input
                   value={form.circunferencia}
-                  onChange={handleChangeCircunferencia}
+                  onChangeText={handleChangeCircunferencia}
                   placeholder="Ingresar Circunferencia"
-                  min={0}
-                  max={1600}
-                  step={1}
+                  keyboardType="numeric"
                 />
               </Col>
             </Row>
             <Row style={styles.row}>
-              <Col style={styles.colFull}>
+              <Col style={styles.col}>
                 <Label text="Diámetro (cm)" required={true} />
-                <SliderInput
+                <Input
                   value={form.diametro}
-                  onChange={handleChangeDiametro}
+                  onChangeText={handleChangeDiametro}
                   placeholder="Ingresar Diámetro"
-                  min={0}
-                  max={509}
-                  step={0.1}
+                  keyboardType="numeric"
                 />
               </Col>
-            </Row>
-            <Row style={styles.row}>
-              <Col style={styles.colFull}>
+              <Col style={styles.col}>
                 <Label text="Alt. comercial (m)" required={true} />
-                <SliderInput
+                <Input
                   value={form.alturaComercial}
-                  onChange={(t: string) => setF('alturaComercial', t)}
+                  onChangeText={(t: string) => setF('alturaComercial', t)}
                   placeholder="Ingresar Altura Comercial"
-                  min={0}
-                  max={50}
-                  step={0.1}
+                  keyboardType="numeric"
                 />
               </Col>
             </Row>
 
             <Row style={styles.row}>
-              <Col style={styles.colFull}>
+              <Col style={styles.col}>
                 <Label text="Copa N-S (m)" required={true} />
-                <SliderInput
+                <Input
                   value={form.copaNS}
-                  onChange={(t: string) => setF('copaNS', t)}
+                  onChangeText={(t: string) => setF('copaNS', t)}
                   placeholder="Ingresar Copa N-S"
-                  min={0}
-                  max={60}
-                  step={0.1}
+                  keyboardType="numeric"
                 />
               </Col>
-            </Row>
-            <Row style={styles.row}>
-              <Col style={styles.colFull}>
+              <Col style={styles.col}>
                 <Label text="Copa E-O (m)" required={true} />
-                <SliderInput
+                <Input
                   value={form.copaEO}
-                  onChange={(t: string) => setF('copaEO', t)}
+                  onChangeText={(t: string) => setF('copaEO', t)}
                   placeholder="Ingresar Copa E-O"
-                  min={0}
-                  max={60}
-                  step={0.1}
+                  keyboardType="numeric"
                 />
               </Col>
             </Row>
@@ -169,7 +152,36 @@ export default function StepAdvanceMeasurement({
                   placeholder="Ingresar % Follaje"
                   min={0}
                   max={100}
-                  step={1}
+                  step={5}
+                />
+              </Col>
+            </Row>
+
+            <Row style={styles.row}>
+              <Col style={styles.col}>
+                <Label text={estadoCopaLabel || 'Estado de Copa'} required={true} />
+                <Select
+                  value={form.fitosanitario?.copa}
+                  placeholder="Seleccione"
+                  onPress={() => setPicker({
+                    open: true,
+                    field: 'fitosanitario.copa',
+                    displayName: 'Estado de Copa',
+                    options: estadoCopaOptions
+                  })}
+                />
+              </Col>
+              <Col style={styles.col}>
+                <Label text="Rectitud fuste" required={true} />
+                <Select
+                  value={form.rectitud}
+                  placeholder="Seleccione"
+                  onPress={() => setPicker({
+                    open: true,
+                    field: 'rectitud',
+                    displayName: 'Rectitud de Fuste',
+                    options: rectitudOptions
+                  })}
                 />
               </Col>
             </Row>
@@ -204,7 +216,7 @@ export default function StepAdvanceMeasurement({
             </Row>
 
             <Row style={styles.row}>
-              <Col style={styles.colFull}>
+              <Col style={styles.col}>
                 <Label text="Fructificación" required={true} />
                 <Select
                   value={form.fructificacion}
@@ -214,6 +226,19 @@ export default function StepAdvanceMeasurement({
                     field: 'fructificacion',
                     displayName: 'Fructificación',
                     options: fructificacionOptions
+                  })}
+                />
+              </Col>
+              <Col style={styles.col}>
+                <Label text="Espacio de crecimiento" required={true} />
+                <Select
+                  value={form.espacioCrec}
+                  placeholder="Seleccione"
+                  onPress={() => setPicker({
+                    open: true,
+                    field: 'espacioCrec',
+                    displayName: 'Espacio de Crecimiento',
+                    options: espacioCrecOptions
                   })}
                 />
               </Col>
@@ -223,85 +248,66 @@ export default function StepAdvanceMeasurement({
           // Mobile Layout (Existing)
           <>
             <Row style={styles.row}>
-              <Col style={styles.colFull}>
+              <Col style={styles.col}>
                 <Label text="Altura total (m)" required={true} />
-                <SliderInput
+                <Input
                   value={form.alturaTotal}
-                  onChange={(t: string) => setF('alturaTotal', t)}
-                  placeholder="Ej: 15.5"
-                  min={0}
-                  max={90}
-                  step={0.1}
+                  onChangeText={(t: string) => setF('alturaTotal', t)}
+                  placeholder="Ingresar en metros"
+                  keyboardType="numeric"
                 />
               </Col>
-            </Row>
-            {/* ... other mobile rows ... */}
-            <Row style={styles.row}>
-              <Col style={styles.colFull}>
+              <Col style={styles.col}>
                 <Label text="Circ. fuste (cm)" required={true} />
-                <SliderInput
+                <Input
                   value={form.circunferencia}
-                  onChange={handleChangeCircunferencia}
-                  placeholder="Ej: 80"
-                  min={0}
-                  max={1600}
-                  step={1}
+                  onChangeText={handleChangeCircunferencia}
+                  placeholder="Ingresar en centímetros"
+                  keyboardType="numeric"
                 />
               </Col>
             </Row>
             <Row style={styles.row}>
-              <Col style={styles.colFull}>
+              <Col style={styles.col}>
                 <Label text="Diámetro (cm)" required={true} />
-                <SliderInput
+                <Input
                   value={form.diametro}
-                  onChange={handleChangeDiametro}
-                  placeholder="Ej: 25"
-                  min={0}
-                  max={500}
-                  step={0.1}
+                  onChangeText={handleChangeDiametro}
+                  placeholder="Ingresar en centímetros"
+                  keyboardType="numeric"
                 />
               </Col>
-            </Row>
-            <Row style={styles.row}>
-              <Col style={styles.colFull}>
+              <Col style={styles.col}>
                 <Label text="Alt. comercial (m)" required={true} />
-                <SliderInput
+                <Input
                   value={form.alturaComercial}
-                  onChange={(t: string) => setF('alturaComercial', t)}
-                  placeholder="Ej: 8.5"
-                  min={0}
-                  max={50}
-                  step={0.1}
+                  onChangeText={(t: string) => setF('alturaComercial', t)}
+                  placeholder="Ingresar en metros"
+                  keyboardType="numeric"
                 />
               </Col>
             </Row>
             <Row style={styles.row}>
-              <Col style={styles.colFull}>
+              <Col style={styles.col}>
                 <Label text="Copa N-S (m)" required={true} />
-                <SliderInput
+                <Input
                   value={form.copaNS}
-                  onChange={(t: string) => setF('copaNS', t)}
-                  placeholder="Ej: 4.2"
-                  min={0}
-                  max={60}
-                  step={0.1}
+                  onChangeText={(t: string) => setF('copaNS', t)}
+                  placeholder="Ingresar en metros"
+                  keyboardType="numeric"
+                />
+              </Col>
+              <Col style={styles.col}>
+                <Label text="Copa E-O (m)" required={true} />
+                <Input
+                  value={form.copaEO}
+                  onChangeText={(t: string) => setF('copaEO', t)}
+                  placeholder="Ingresar en metros"
+                  keyboardType="numeric"
                 />
               </Col>
             </Row>
 
-            <Row style={styles.row}>
-              <Col style={styles.colFull}>
-                <Label text="Copa E-O (m)" required={true} />
-                <SliderInput
-                  value={form.copaEO}
-                  onChange={(t: string) => setF('copaEO', t)}
-                  placeholder="Ej: 3.8"
-                  min={0}
-                  max={60}
-                  step={0.1}
-                />
-              </Col>
-            </Row>
             <Row style={styles.row}>
               <Col style={styles.colFull}>
                 <Label text="% Follaje" required={true} />
@@ -311,7 +317,36 @@ export default function StepAdvanceMeasurement({
                   placeholder="Ej: 75"
                   min={0}
                   max={100}
-                  step={1}
+                  step={5}
+                />
+              </Col>
+            </Row>
+
+            <Row style={styles.row}>
+              <Col style={styles.col}>
+                <Label text={estadoCopaLabel || 'Estado de Copa'} required={true} />
+                <Select
+                  value={form.fitosanitario?.copa}
+                  placeholder="Seleccione"
+                  onPress={() => setPicker({
+                    open: true,
+                    field: 'fitosanitario.copa',
+                    displayName: 'Estado de Copa',
+                    options: estadoCopaOptions
+                  })}
+                />
+              </Col>
+              <Col style={styles.col}>
+                <Label text="Rectitud fuste" required={true} />
+                <Select
+                  value={form.rectitud}
+                  placeholder="Seleccione"
+                  onPress={() => setPicker({
+                    open: true,
+                    field: 'rectitud',
+                    displayName: 'Rectitud de Fuste',
+                    options: rectitudOptions
+                  })}
                 />
               </Col>
             </Row>
@@ -359,39 +394,22 @@ export default function StepAdvanceMeasurement({
                   })}
                 />
               </Col>
-              {/* Added placeholder col to maintain grid if needed or leave as is */}
+              <Col style={styles.col}>
+                <Label text="Espacio de crecimiento" required={true} />
+                <Select
+                  value={form.espacioCrec}
+                  placeholder="Seleccione"
+                  onPress={() => setPicker({
+                    open: true,
+                    field: 'espacioCrec',
+                    displayName: 'Espacio de Crecimiento',
+                    options: espacioCrecOptions
+                  })}
+                />
+              </Col>
             </Row>
           </>
         )}
-
-        <Row style={styles.row}>
-          <Col style={styles.col}>
-            <Label text="Rectitud fuste" required={true} />
-            <Select
-              value={form.rectitud}
-              placeholder="Seleccione"
-              onPress={() => setPicker({
-                open: true,
-                field: 'rectitud',
-                displayName: 'Rectitud de Fuste',
-                options: rectitudOptions
-              })}
-            />
-          </Col>
-          <Col style={styles.col}>
-            <Label text="Espacio de crecimiento" required={true} />
-            <Select
-              value={form.espacioCrec}
-              placeholder="Seleccione"
-              onPress={() => setPicker({
-                open: true,
-                field: 'espacioCrec',
-                displayName: 'Espacio de Crecimiento',
-                options: espacioCrecOptions
-              })}
-            />
-          </Col>
-        </Row>
       </View>
     </SectionCard>
   );

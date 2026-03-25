@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, ScrollView } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, ScrollView, Keyboard } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors, spacing, globalTextStyles, globalComponentStyles, borderRadius, shadows } from '@styles/theme';
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
@@ -50,9 +50,15 @@ export const Input = (props: any) => {
 
 export const Select = ({ value, placeholder, onPress, disabled }: any) => {
   const { isTablet } = useScreenDimensions();
+
+  const handlePress = () => {
+    Keyboard.dismiss();
+    onPress?.();
+  };
+
   return (
     <TouchableOpacity
-      onPress={onPress}
+      onPress={handlePress}
       disabled={disabled}
       activeOpacity={0.7}
       style={[

@@ -1,11 +1,15 @@
 import React, { useRef, useState, useEffect } from 'react';
+import type { FeatureCollection } from 'geojson';
 import { Modal, View, TouchableOpacity, Text, StyleSheet, Platform, StatusBar } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import MapboxGL from '@rnmapbox/maps';
 import { colors, spacing, globalTextStyles, shadows, borderRadius } from '@styles/theme';
 import { INITIAL_LNG, INITIAL_LAT } from '@env';
 import GeolocationButton from '@components/GeolocationButton/GeolocationButton';
+import { OFFLINE_MAP_CONFIG } from '@utils/offlineMapService';
+import { LOJA_BOUNDARY_LAYER_STYLES, LOJA_GEOJSON } from '@utils/lojaGeoConfig';
+import { getLocalTrees } from '../data/localTreeService';
 
 interface MapModalProps {
   visible: boolean;
@@ -18,9 +22,10 @@ interface MapModalProps {
 export default function MapModal({
   visible, onClose, selectedLocation, onConfirm
 }: MapModalProps) {
+  const insets = useSafeAreaInsets();
   const cameraRef = useRef<MapboxGL.Camera>(null);
   const [currentCenter, setCurrentCenter] = useState<[number, number] | undefined>(selectedLocation || undefined);
-  const [isMapLoaded, setIsMapLoaded] = useState(false);
+  const [localTreesGeoJSON, setLocalTreesGeoJSON] = useState<FeatureCollection | null>(null);
 
   const defaultCenter: [number, number] = [
     parseFloat(INITIAL_LNG || '-79.20422'),
@@ -32,6 +37,26 @@ export default function MapModal({
       setCurrentCenter(selectedLocation);
     }
   }, [selectedLocation]);
+
+  useEffect(() => {
+    if (!visible) return;
+    getLocalTrees().then((trees) => {
+      const features: GeoJSON.Feature[] = trees
+        .filter((t) => t.lat && t.lng && parseFloat(t.lat) !== 0 && parseFloat(t.lng) !== 0)
+        .map((t) => ({
+          type: 'Feature' as const,
+          geometry: {
+            type: 'Point' as const,
+            coordinates: [parseFloat(t.lng), parseFloat(t.lat)],
+          },
+          properties: {
+            id: String(t.id),
+            verified: t.estadoRegistro === 'Verificado',
+          },
+        }));
+      setLocalTreesGeoJSON({ type: 'FeatureCollection' as const, features });
+    }).catch(() => {});
+  }, [visible]);
 
   const handleConfirm = () => {
     if (currentCenter) {
@@ -48,6 +73,18 @@ export default function MapModal({
   const handleMapIdle = (event: any) => {
     if (event?.properties?.center) {
       setCurrentCenter(event.properties.center);
+    }
+
+    const zoom = event?.properties?.zoom;
+    if (
+      typeof zoom === 'number' &&
+      zoom > OFFLINE_MAP_CONFIG.MAX_ZOOM &&
+      cameraRef.current
+    ) {
+      cameraRef.current.setCamera({
+        zoomLevel: OFFLINE_MAP_CONFIG.MAX_ZOOM,
+        animationDuration: 0,
+      });
     }
   };
 
@@ -76,9 +113,10 @@ export default function MapModal({
         {/* Full Screen Map */}
         <MapboxGL.MapView
           style={styles.map}
-          styleURL={MapboxGL.StyleURL.SatelliteStreet}
+          styleURL={OFFLINE_MAP_CONFIG.STYLE_URL}
+          minZoomLevel={OFFLINE_MAP_CONFIG.MIN_ZOOM}
+          maxZoomLevel={OFFLINE_MAP_CONFIG.MAX_ZOOM}
           onMapIdle={handleMapIdle}
-          onDidFinishLoadingMap={() => setIsMapLoaded(true)}
           logoEnabled={false}
           attributionEnabled={false}
           scaleBarEnabled={false}
@@ -90,6 +128,41 @@ export default function MapModal({
             animationMode="flyTo"
             animationDuration={800}
           />
+
+          <MapboxGL.ShapeSource id="loja-boundary-modal" shape={LOJA_GEOJSON}>
+            <MapboxGL.FillLayer
+              id="lojaFillModal"
+              style={LOJA_BOUNDARY_LAYER_STYLES.fill}
+            />
+            <MapboxGL.LineLayer
+              id="lojaLineModal"
+              style={LOJA_BOUNDARY_LAYER_STYLES.line}
+            />
+            <MapboxGL.SymbolLayer
+              id="lojaLabelsModal"
+              style={LOJA_BOUNDARY_LAYER_STYLES.label}
+            />
+          </MapboxGL.ShapeSource>
+
+          {localTreesGeoJSON && localTreesGeoJSON.features.length > 0 && (
+            <MapboxGL.ShapeSource id="local-trees-modal" shape={localTreesGeoJSON}>
+              <MapboxGL.CircleLayer
+                id="localTreesCircleModal"
+                style={{
+                  circleRadius: 7,
+                  circleColor: [
+                    'case',
+                    ['==', ['get', 'verified'], true],
+                    '#4CAF50',
+                    '#A0E67E',
+                  ],
+                  circleStrokeWidth: 2,
+                  circleStrokeColor: '#fff',
+                  circleOpacity: 0.9,
+                }}
+              />
+            </MapboxGL.ShapeSource>
+          )}
         </MapboxGL.MapView>
 
         {/* --- Floating Back Button --- */}
@@ -115,7 +188,7 @@ export default function MapModal({
         <View style={styles.bottomSheetContainer} pointerEvents="box-none">
 
           {/* Coordinate Info & Confirm Button */}
-          <View style={styles.panelContent}>
+          <View style={[styles.panelContent, { paddingBottom: Math.max(spacing.lg, insets.bottom) }]}>
             <View style={styles.dragHandle} />
 
             {/* Instruction message */}
@@ -256,7 +329,6 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 24,
     paddingTop: 10,
     paddingHorizontal: spacing.md,
-    paddingBottom: Platform.OS === 'ios' ? 36 : spacing.lg,
     ...shadows.lg,
     borderTopWidth: 1,
     borderColor: 'rgba(160, 230, 126, 0.15)',

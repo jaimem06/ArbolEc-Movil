@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, ActivityIndicator } from 'react-native';
+import { View, Text, ActivityIndicator, TouchableOpacity } from 'react-native';
 import SectionCard from '../components/SectionCard';
 import { Row, Col, Label, Input, Select } from '../components/FormPrimitives';
 import { globalTextStyles, spacing, colors } from '@styles/theme';
@@ -7,6 +7,8 @@ import { fetchCategoryTypes, groupCategoryTypesByKey, getCategoryOptionsFromDesc
 import { getLocalCategoryTypes } from '../data/localSelectService';
 import { MultiSelectModal } from '../components/SelectModal';
 import { PickerState } from '../types';
+import TrafficLightSelector from '../components/TrafficLightSelector';
+import { getTrafficTone } from '../components/trafficLightUtils';
 
 // Configuración de categorías del paso 5
 const CATEGORIES = [
@@ -17,7 +19,57 @@ const CATEGORIES = [
 
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
 
-export default function StepRisks({ form, setF, setPicker, setForm }: any) {
+const RISK_FIELDS = [
+  {
+    formField: 'danoRaices',
+    catalogKey: 'rsgoInfraestructura',
+    displayName: 'Daño por Raíces',
+    fallbackDescription: 'Daño por raíces',
+  },
+  {
+    formField: 'construcciones',
+    catalogKey: 'rsgoAfeccionConstr',
+    displayName: 'Afectación a Construcciones',
+    fallbackDescription: 'Afectación a construcciones',
+  },
+  {
+    formField: 'circulacion',
+    catalogKey: 'rsgoInterfCirculacion',
+    displayName: 'Interferencia en Circulación',
+    fallbackDescription: 'Interferencia circulación',
+  },
+  {
+    formField: 'redesAereas',
+    catalogKey: 'rsgoRedesElectricas',
+    displayName: 'Interferencia en Redes Aéreas',
+    fallbackDescription: 'Interferencia redes aéreas',
+  },
+  {
+    formField: 'caida',
+    catalogKey: 'rsgoCaida',
+    displayName: 'Riesgo de Caída',
+    fallbackDescription: 'Caída',
+  },
+] as const;
+
+const RISK_FIELD_MAP = RISK_FIELDS.reduce((acc, field) => {
+  acc[field.formField] = field;
+  return acc;
+}, {} as Record<(typeof RISK_FIELDS)[number]['formField'], (typeof RISK_FIELDS)[number]>);
+
+const TABLET_RISK_LAYOUT = [
+  ['danoRaices', 'construcciones', 'circulacion'],
+  ['redesAereas', 'caida', 'otros'],
+] as const;
+
+const MOBILE_RISK_LAYOUT = [
+  ['danoRaices', 'construcciones'],
+  ['circulacion', 'redesAereas'],
+  ['caida', 'otros'],
+] as const;
+
+
+export default function StepRisks({ form, setF, setPicker, setForm, useOnlineCatalogs = false }: any) {
   const [categoryData, setCategoryData] = useState<Record<number, { isMultiField: boolean; data: any }>>({});
   const [loading, setLoading] = useState(true);
   const { isTablet } = useScreenDimensions();
@@ -27,20 +79,20 @@ export default function StepRisks({ form, setF, setPicker, setForm }: any) {
     const loadCategoryTypes = async () => {
       setLoading(true);
       try {
-        const results = await Promise.all(
-          CATEGORIES.map(async (cat) => {
+        const loadCategoryById = async (categoryId: number) => {
+          if (useOnlineCatalogs) {
             try {
-              return await fetchCategoryTypes(cat.id);
-            } catch (err: any) {
-              console.warn(`Online fetch failed for cat ${cat.id}, trying local DB`, err);
-              try {
-                return await getLocalCategoryTypes(cat.id);
-              } catch (localErr) {
-                console.error(`Local fetch failed for cat ${cat.id}`, localErr);
-                return [];
-              }
+              return await fetchCategoryTypes(categoryId);
+            } catch {
+              return await getLocalCategoryTypes(categoryId);
             }
-          })
+          }
+
+          return await getLocalCategoryTypes(categoryId);
+        };
+
+        const results = await Promise.all(
+          CATEGORIES.map((cat) => loadCategoryById(cat.id))
         );
 
         const data = results.reduce((acc, result, index) => {
@@ -58,14 +110,14 @@ export default function StepRisks({ form, setF, setPicker, setForm }: any) {
 
         setCategoryData(data);
       } catch (error) {
-        console.error('Error loading category types:', error);
+        setCategoryData({});
       } finally {
         setLoading(false);
       }
     };
 
     loadCategoryTypes();
-  }, []);
+  }, [useOnlineCatalogs]);
 
   const createOptions = (options: string[]) =>
     (options || []).map(opt => ({ label: opt, value: opt }));
@@ -75,6 +127,69 @@ export default function StepRisks({ form, setF, setPicker, setForm }: any) {
 
   const getMultiFieldData = (categoryId: number) =>
     categoryData[categoryId]?.isMultiField ? categoryData[categoryId].data : {};
+
+  const markAllAsLow = () => {
+    const lowValues = RISK_FIELDS.reduce((acc, field) => {
+      const catalogData = riesgos?.[field.catalogKey] || {};
+      const options: string[] = catalogData.options || [];
+      const lowOption = options.find(
+        (opt, idx) => getTrafficTone(opt, idx, options.length) === 'success'
+      );
+      acc[field.formField] = lowOption ?? (options.length > 0 ? options[0] : 'Bajo');
+      return acc;
+    }, {} as Record<string, string>);
+    setForm((prev: any) => ({
+      ...prev,
+      riesgos: { ...prev.riesgos, ...lowValues },
+    }));
+  };
+
+  const renderRiskLabel = (text: string, compact: boolean = false) => (
+    <View style={{ minHeight: compact ? (isTablet ? 40 : 36) : (isTablet ? 54 : 50), justifyContent: 'flex-end' }}>
+      <Label text={text} />
+    </View>
+  );
+
+  const renderRiskOptionCell = (fieldName: string, riesgos: any) => {
+    if (fieldName === 'otros') {
+      return (
+        <Col key="otros">
+          {renderRiskLabel(riesgos.riesgoOtros?.description || 'Otros riesgos', true)}
+          <Input
+            value={form.riesgos?.otros}
+            onChangeText={(t: string) => setF('riesgos.otros', t)}
+            placeholder="Opcional"
+          />
+        </Col>
+      );
+    }
+
+    const fieldConfig = RISK_FIELD_MAP[fieldName as keyof typeof RISK_FIELD_MAP];
+    if (!fieldConfig) return null;
+
+    const catalogData = riesgos?.[fieldConfig.catalogKey] || {};
+    const fieldValue = form.riesgos?.[fieldConfig.formField] || '';
+
+    return (
+      <Col key={fieldConfig.formField}>
+        {renderRiskLabel(catalogData.description || fieldConfig.fallbackDescription, fieldConfig.formField === 'caida')}
+        <TrafficLightSelector
+          value={fieldValue}
+          onChange={(selected) => setF(`riesgos.${fieldConfig.formField}`, selected)}
+          options={catalogData.options || []}
+          fallbackLevels={['Bajo', 'Medio', 'Alto']}
+        />
+      </Col>
+    );
+  };
+
+  const renderRiskRows = (layout: readonly (readonly string[])[], riesgos: any) => {
+    return layout.map((row, rowIndex) => (
+      <Row key={`risk-row-${rowIndex}`}>
+        {row.map((fieldName) => renderRiskOptionCell(fieldName, riesgos))}
+      </Row>
+    ));
+  };
 
   if (loading) {
     return (
@@ -91,6 +206,28 @@ export default function StepRisks({ form, setF, setPicker, setForm }: any) {
 
   return (
     <View style={{ flex: 1, gap: spacing.lg }}>
+      {/* Riesgos Potenciales */}
+      <SectionCard
+        title="Riesgos Potenciales"
+        icon="warning"
+        subtitle="Evaluación de riesgos y amenazas"
+        right={
+          <TouchableOpacity
+            onPress={markAllAsLow}
+            style={{
+              paddingHorizontal: 8,
+              paddingVertical: 3,
+              borderRadius: 10,
+              backgroundColor: colors.primary.light,
+            }}
+          >
+            <Text style={{ fontSize: 11, color: colors.text.white, fontWeight: '700' }}>✓ Todo Bajo</Text>
+          </TouchableOpacity>
+        }
+      >
+        {renderRiskRows(isTablet ? TABLET_RISK_LAYOUT : MOBILE_RISK_LAYOUT, riesgos)}
+      </SectionCard>
+
       {/* Problemas Físicos */}
       <SectionCard title="Problemas Físicos" icon="report-problem" subtitle="Daños y defectos estructurales">
         <Label text="Tipo de problema físico" />
@@ -105,175 +242,12 @@ export default function StepRisks({ form, setF, setPicker, setForm }: any) {
             multiSelect: true
           })}
         />
-      </SectionCard>
-
-      {/* Riesgos Potenciales */}
-      <SectionCard title="Riesgos Potenciales" icon="warning" subtitle="Evaluación de riesgos y amenazas">
-        {isTablet ? (
-          // Tablet Grid (3 columns where possible)
-          <>
-            <Row>
-              <Col>
-                <Label text={riesgos.rsgoCaida?.description || "Caída"} />
-                <Select
-                  value={form.riesgos?.caida}
-                  placeholder="Riesgo"
-                  onPress={() => setPicker({
-                    open: true,
-                    field: 'riesgos.caida',
-                    displayName: 'Riesgo de Caída',
-                    options: createOptions(riesgos.rsgoCaida?.options || [])
-                  })}
-                />
-              </Col>
-              <Col>
-                <Label text={riesgos.rsgoAfeccionConstr?.description || "Afectación a construcciones"} />
-                <Select
-                  value={form.riesgos?.construcciones}
-                  placeholder="Riesgo"
-                  onPress={() => setPicker({
-                    open: true,
-                    field: 'riesgos.construcciones',
-                    displayName: 'Afectación a Construcciones',
-                    options: createOptions(riesgos.rsgoAfeccionConstr?.options || [])
-                  })}
-                />
-              </Col>
-              <Col>
-                <Label text={riesgos.rsgoInterfCirculacion?.description || "Interferencia circulación"} />
-                <Select
-                  value={form.riesgos?.circulacion}
-                  placeholder="Riesgo"
-                  onPress={() => setPicker({
-                    open: true,
-                    field: 'riesgos.circulacion',
-                    displayName: 'Interferencia en Circulación',
-                    options: createOptions(riesgos.rsgoInterfCirculacion?.options || [])
-                  })}
-                />
-              </Col>
-            </Row>
-            <Row>
-              <Col>
-                <Label text={riesgos.rsgoRedesElectricas?.description || "Interferencia redes aéreas"} />
-                <Select
-                  value={form.riesgos?.redesAereas}
-                  placeholder="Riesgo"
-                  onPress={() => setPicker({
-                    open: true,
-                    field: 'riesgos.redesAereas',
-                    displayName: 'Interferencia en Redes Aéreas',
-                    options: createOptions(riesgos.rsgoRedesElectricas?.options || [])
-                  })}
-                />
-              </Col>
-              <Col>
-                <Label text={riesgos.rsgoInfraestructura?.description || "Daño por raíces"} />
-                <Select
-                  value={form.riesgos?.danoRaices}
-                  placeholder="Riesgo"
-                  onPress={() => setPicker({
-                    open: true,
-                    field: 'riesgos.danoRaices',
-                    displayName: 'Daño por Raíces',
-                    options: createOptions(riesgos.rsgoInfraestructura?.options || [])
-                  })}
-                />
-              </Col>
-              <Col>
-                <Label text={riesgos.riesgoOtros?.description || "Otros riesgos"} />
-                <Input
-                  value={form.riesgos?.otros}
-                  onChangeText={(t: string) => setF('riesgos.otros', t)}
-                  placeholder="Opcional"
-                />
-              </Col>
-            </Row>
-          </>
-        ) : (
-          // Mobile Layout (2 columns)
-          <>
-            <Row>
-              <Col>
-                <Label text={riesgos.rsgoCaida?.description || "Caída"} />
-                <Select
-                  value={form.riesgos?.caida}
-                  placeholder="Riesgo"
-                  onPress={() => setPicker({
-                    open: true,
-                    field: 'riesgos.caida',
-                    displayName: 'Riesgo de Caída',
-                    options: createOptions(riesgos.rsgoCaida?.options || [])
-                  })}
-                />
-              </Col>
-              <Col>
-                <Label text={riesgos.rsgoAfeccionConstr?.description || "Afectación a construcciones"} />
-                <Select
-                  value={form.riesgos?.construcciones}
-                  placeholder="Riesgo"
-                  onPress={() => setPicker({
-                    open: true,
-                    field: 'riesgos.construcciones',
-                    displayName: 'Afectación a Construcciones',
-                    options: createOptions(riesgos.rsgoAfeccionConstr?.options || [])
-                  })}
-                />
-              </Col>
-            </Row>
-            <Row>
-              <Col>
-                <Label text={riesgos.rsgoInterfCirculacion?.description || "Interferencia circulación"} />
-                <Select
-                  value={form.riesgos?.circulacion}
-                  placeholder="Riesgo"
-                  onPress={() => setPicker({
-                    open: true,
-                    field: 'riesgos.circulacion',
-                    displayName: 'Interferencia en Circulación',
-                    options: createOptions(riesgos.rsgoInterfCirculacion?.options || [])
-                  })}
-                />
-              </Col>
-              <Col>
-                <Label text={riesgos.rsgoRedesElectricas?.description || "Interferencia redes aéreas"} />
-                <Select
-                  value={form.riesgos?.redesAereas}
-                  placeholder="Riesgo"
-                  onPress={() => setPicker({
-                    open: true,
-                    field: 'riesgos.redesAereas',
-                    displayName: 'Interferencia en Redes Aéreas',
-                    options: createOptions(riesgos.rsgoRedesElectricas?.options || [])
-                  })}
-                />
-              </Col>
-            </Row>
-            <Row>
-              <Col>
-                <Label text={riesgos.rsgoInfraestructura?.description || "Daño por raíces"} />
-                <Select
-                  value={form.riesgos?.danoRaices}
-                  placeholder="Riesgo"
-                  onPress={() => setPicker({
-                    open: true,
-                    field: 'riesgos.danoRaices',
-                    displayName: 'Daño por Raíces',
-                    options: createOptions(riesgos.rsgoInfraestructura?.options || [])
-                  })}
-                />
-              </Col>
-              <Col>
-                <Label text={riesgos.riesgoOtros?.description || "Otros riesgos"} />
-                <Input
-                  value={form.riesgos?.otros}
-                  onChangeText={(t: string) => setF('riesgos.otros', t)}
-                  placeholder="Opcional"
-                />
-              </Col>
-            </Row>
-          </>
-        )}
+        <Label text="Prioridad de atención" />
+        <TrafficLightSelector
+          value={form.prioridadAtencion || ''}
+          onChange={val => setF('prioridadAtencion', val)}
+          fallbackLevels={['Baja', 'Media', 'Alta', 'Urgente']}
+        />
       </SectionCard>
 
       {/* Acciones Recomendadas */}

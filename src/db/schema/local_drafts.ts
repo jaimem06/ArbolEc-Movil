@@ -21,7 +21,7 @@ export const tb_arbol_local = sqliteTable("tb_arbol_local", {
   idSitio: integer("idSitio").notNull(),
   comentario: text("comentario"),
   foto: text("foto"),
-  idUsuarioHabilito: text("idUsuarioHabilito").notNull(),
+  idUsuarioHabilito: text("idUsuarioHabilito").notNull().default('local-user'),
   fechaRegistro: text("fechaRegistro").default(sql`(datetime('now', 'localtime'))`),
   habilitado: integer("habilitado", { mode: 'boolean' }).default(true),
   vivo: integer("vivo", { mode: 'boolean' }).default(true),
@@ -30,9 +30,16 @@ export const tb_arbol_local = sqliteTable("tb_arbol_local", {
   nombre_comun: text("nombre_comun"),
   sincronizado: integer("sincronizado", { mode: 'boolean' }).default(false),
   fechaSincronizacion: text("fechaSincronizacion"),
+  fechaActualizacion: text("fechaActualizacion").default(sql`(datetime('now', 'localtime'))`),
+  totalSincronizaciones: integer("totalSincronizaciones").default(0),
   // Columnas para soportar familia/especie nuevas (agregadas por runtime migration)
   familia_nombre: text("familia_nombre"),
   especie_nombre: text("especie_nombre"),
+  // Columnas v2 backend (PLUS_CODE, register-complete)
+  referencia_ubicacion: text("referencia_ubicacion"),
+  prioridadAtencion: text("prioridadAtencion"),
+  modoCodigoPlusCode: integer("modoCodigoPlusCode", { mode: "boolean" }).default(true),
+  tenantId: integer("tenantId"),
 });
 
 export const tb_caracteristica_local = sqliteTable("tb_caracteristica_local", {

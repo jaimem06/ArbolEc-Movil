@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { View, Text, Image, ScrollView, StyleSheet, ViewStyle, TouchableOpacity, ActivityIndicator } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { View, Text, StyleSheet, ViewStyle, TouchableOpacity, ActivityIndicator } from 'react-native';
+import PhotoCarousel from '@components/PhotoCarousel/PhotoCarousel';
 import { showAlert } from '@components/Alerts';
 import { globalTextStyles, colors, spacing, borderRadius, shadows } from '@styles/theme';
 import { RegisterTreeForm } from '../types';
@@ -11,36 +12,95 @@ interface StepReviewProps {
   form: RegisterTreeForm;
 }
 
+type ReviewField = {
+  key: string;
+  label: string;
+  value: string;
+  required?: boolean;
+};
+
+type ReviewSection = {
+  id: string;
+  title: string;
+  icon: keyof typeof MaterialIcons.glyphMap;
+  fields: ReviewField[];
+};
+
 const getDynamicItemWidth = (contentLength: number, isTablet?: boolean) => {
   if (contentLength > 56) return '100%';
   if (contentLength > 30) return isTablet ? '48%' : '100%';
   return isTablet ? '31.8%' : '48.5%';
 };
 
-const InfoRow = ({ label, value, isTablet }: { label: string; value: string | undefined, isTablet?: boolean }) => {
+const toSafeText = (value: unknown): string => {
+  if (value === null || value === undefined) return '';
+  return String(value).trim();
+};
+
+const isEmptyValue = (value: string) => value.trim() === '';
+
+const InfoRow = ({ label, value, isTablet, isMissing, isEven }: { label: string; value: string | undefined, isTablet?: boolean; isMissing?: boolean; isEven?: boolean }) => {
   const safeValue = value?.trim() ? value : '—';
   const contentLength = `${label}${safeValue}`.length;
   const dynamicWidth = getDynamicItemWidth(contentLength, isTablet);
   const isLongContent = contentLength > 56;
+  const isDarkBg = isEven;
 
   return (
-    <View style={[styles.infoRow, { width: dynamicWidth }, isTablet && styles.infoRowTablet]}>
-      <Text style={[styles.label, isTablet && styles.labelTablet]} numberOfLines={1}>
-        {label}
-      </Text>
-      <Text style={[styles.value, isTablet && styles.valueTablet]} numberOfLines={isLongContent ? undefined : 2}>
+    <View
+      style={[
+        styles.infoRow,
+        { width: dynamicWidth },
+        isTablet && styles.infoRowTablet,
+        isMissing && styles.infoRowMissing,
+      ]}
+    >
+      <View style={[styles.labelRow, isMissing && { gap: spacing.xs }]}>
+        {isMissing && (
+          <MaterialIcons name="circle" size={isTablet ? 10 : 7} color={colors.status.error} />
+        )}
+        <Text style={[styles.label, isTablet && styles.labelTablet]} numberOfLines={1}>
+          {label}
+        </Text>
+      </View>
+      <Text style={[styles.value, isTablet && styles.valueTablet, { color: isDarkBg ? '#FFFFFF' : '#1B2E1B' }]} numberOfLines={isLongContent ? undefined : 2}>
         {safeValue}
       </Text>
     </View>
   );
 };
 
-const SectionHeader = ({ title, icon, isTablet }: { title: string; icon: keyof typeof MaterialIcons.glyphMap; isTablet?: boolean }) => (
-  <View style={styles.sectionHeader}>
+const SectionHeader = ({
+  title,
+  icon,
+  isTablet,
+  isEven,
+}: {
+  title: string;
+  icon: keyof typeof MaterialIcons.glyphMap;
+  isTablet?: boolean;
+  isEven: boolean;
+}) => (
+  <View
+    style={[
+      styles.sectionHeader,
+      isEven ? styles.sectionHeaderEven : styles.sectionHeaderOdd,
+    ]}
+  >
     <View style={[styles.iconContainer, isTablet && { width: 50, height: 50 }]}>
-      <MaterialIcons name={icon} size={isTablet ? 30 : 18} color={colors.text.dark} />
+      <MaterialIcons name={icon} size={isTablet ? 26 : 18} color={colors.primary.dark} />
     </View>
-    <Text style={[styles.sectionTitle, isTablet && { fontSize: 22 }]} numberOfLines={1}>{title}</Text>
+    <View style={{ flex: 1 }}>
+      <Text
+        style={[
+          styles.sectionTitle,
+          isTablet && { fontSize: 20 },
+        ]}
+        numberOfLines={1}
+      >
+        {title}
+      </Text>
+    </View>
   </View>
 );
 
@@ -54,6 +114,109 @@ export default function StepReview({ form }: StepReviewProps) {
     gap: spacing.sm,
     alignItems: 'flex-start',
   };
+
+  const sections = useMemo<ReviewSection[]>(() => ([
+    {
+      id: 'step-1',
+      title: 'Paso 1 · Ubicación Geográfica',
+      icon: 'location-on',
+      fields: [
+        { key: 'lat', label: 'Latitud', value: toSafeText(form.lat), required: true },
+        { key: 'lng', label: 'Longitud', value: toSafeText(form.lng), required: true },
+        { key: 'altitud', label: 'Altitud', value: toSafeText(form.altitud), required: false },
+        { key: 'sitio', label: 'Sitio', value: toSafeText(form.sitio), required: true },
+        { key: 'referencia_ubicacion', label: 'Referencia', value: toSafeText(form.referencia_ubicacion), required: false },
+        { key: 'prioridadAtencion', label: 'Prioridad', value: toSafeText(form.prioridadAtencion), required: false },
+      ],
+    },
+    {
+      id: 'step-2',
+      title: 'Paso 2 · Información General',
+      icon: 'nature',
+      fields: [
+        { key: 'familia', label: 'Familia', value: toSafeText(form.familia), required: true },
+        { key: 'especie', label: 'Especie', value: toSafeText(form.especie), required: true },
+        { key: 'nombreComun', label: 'Nombre Común', value: toSafeText(form.nombreComun), required: true },
+        { key: 'estadoActual', label: 'Estado Actual', value: toSafeText(form.estadoActual), required: false },
+        { key: 'estadoRegistro', label: 'Estado Registro', value: toSafeText(form.estadoRegistro), required: false },
+        { key: 'colector', label: 'Colector', value: toSafeText(form.colector), required: true },
+        { key: 'comentario', label: 'Comentarios', value: toSafeText(form.comentario), required: false },
+        { key: 'photoCount', label: 'Fotos Cargadas', value: String((form.photoUris || []).length), required: false },
+      ],
+    },
+    {
+      id: 'step-3',
+      title: 'Paso 3 · Mediciones Avanzadas',
+      icon: 'straighten',
+      fields: [
+        { key: 'alturaTotal', label: 'Altura Total', value: toSafeText(form.alturaTotal), required: true },
+        { key: 'alturaComercial', label: 'Altura Comercial', value: toSafeText(form.alturaComercial), required: true },
+        { key: 'circunferencia', label: 'Circunferencia', value: toSafeText(form.circunferencia), required: true },
+        { key: 'diametro', label: 'Diámetro', value: toSafeText(form.diametro), required: true },
+        { key: 'copaNS', label: 'Copa N-S', value: toSafeText(form.copaNS), required: true },
+        { key: 'copaEO', label: 'Copa E-O', value: toSafeText(form.copaEO), required: true },
+        { key: 'follaje', label: 'Follaje', value: toSafeText(form.follaje), required: true },
+        { key: 'fitosanitario.copa', label: 'Estado de Copa', value: toSafeText(form.fitosanitario?.copa), required: true },
+        { key: 'madurez', label: 'Madurez', value: toSafeText(form.madurez), required: true },
+        { key: 'floracion', label: 'Floración', value: toSafeText(form.floracion), required: true },
+        { key: 'fructificacion', label: 'Fructificación', value: toSafeText(form.fructificacion), required: true },
+        { key: 'rectitud', label: 'Rectitud', value: toSafeText(form.rectitud), required: true },
+        { key: 'espacioCrec', label: 'Espacio de Crecimiento', value: toSafeText(form.espacioCrec), required: true },
+      ],
+    },
+    {
+      id: 'step-4',
+      title: 'Paso 4 · Estado Fitosanitario',
+      icon: 'health-and-safety',
+      fields: [
+        { key: 'fito.raiz', label: 'Raíz', value: toSafeText(form.fitosanitario?.raiz), required: false },
+        { key: 'fito.fuste', label: 'Fuste', value: toSafeText(form.fitosanitario?.fuste), required: false },
+        { key: 'fito.corteza', label: 'Corteza', value: toSafeText(form.fitosanitario?.corteza), required: false },
+        { key: 'fito.ramas', label: 'Ramas', value: toSafeText(form.fitosanitario?.ramas), required: false },
+        { key: 'fito.hojas', label: 'Hojas', value: toSafeText(form.fitosanitario?.hojas), required: false },
+        { key: 'fito.cima', label: 'Cima', value: toSafeText(form.fitosanitario?.cima), required: false },
+        { key: 'fito.copa', label: 'Copa', value: toSafeText(form.fitosanitario?.copa), required: false },
+        { key: 'enfermedades', label: 'Enfermedades', value: toSafeText(form.enfermedades), required: false },
+        { key: 'ubicEnfermedades', label: 'Ubicación Enfermedades', value: toSafeText(form.ubicEnfermedades), required: false },
+        { key: 'plagas', label: 'Plagas', value: toSafeText(form.plagas), required: false },
+        { key: 'ubicPlagas', label: 'Ubicación Plagas', value: toSafeText(form.ubicPlagas), required: false },
+      ],
+    },
+    {
+      id: 'step-5',
+      title: 'Paso 5 · Riesgos del Árbol',
+      icon: 'warning',
+      fields: [
+        { key: 'problemasFisicos', label: 'Problemas Físicos', value: toSafeText(form.problemasFisicos), required: false },
+        { key: 'riesgos.caida', label: 'Riesgo de Caída', value: toSafeText(form.riesgos?.caida), required: false },
+        { key: 'riesgos.construcciones', label: 'Afectación Construcciones', value: toSafeText(form.riesgos?.construcciones), required: false },
+        { key: 'riesgos.circulacion', label: 'Interf. Circulación', value: toSafeText(form.riesgos?.circulacion), required: false },
+        { key: 'riesgos.redesAereas', label: 'Interf. Redes Aéreas', value: toSafeText(form.riesgos?.redesAereas), required: false },
+        { key: 'riesgos.danoRaices', label: 'Daño por Raíces', value: toSafeText(form.riesgos?.danoRaices), required: false },
+        { key: 'riesgos.otros', label: 'Otros Riesgos', value: toSafeText(form.riesgos?.otros), required: false },
+        { key: 'acciones', label: 'Acciones Recomendadas', value: toSafeText(form.acciones), required: false },
+      ],
+    },
+  ]), [form]);
+
+  const analysis = useMemo(() => {
+    const sectionMissingCount: Record<string, number> = {};
+    let totalMissingRequired = 0;
+
+    sections.forEach((section) => {
+      const missingRequired = section.fields.filter((field) => field.required && isEmptyValue(field.value));
+      if (missingRequired.length > 0) {
+        totalMissingRequired += missingRequired.length;
+      }
+
+      sectionMissingCount[section.id] = missingRequired.length;
+    });
+
+    return {
+      totalMissingRequired,
+      sectionMissingCount,
+    };
+  }, [sections]);
 
   const handleExportPdf = async () => {
     try {
@@ -82,6 +245,17 @@ export default function StepReview({ form }: StepReviewProps) {
             <Text style={[styles.reviewSubtitle, isTablet && styles.reviewSubtitleTablet]}>
               Verifica la información antes de guardar o exportar
             </Text>
+          </View>
+
+          <View style={styles.warningDivider} />
+
+          <View style={styles.validationRow}>
+            <View style={styles.validationItem}>
+              <MaterialIcons name="error-outline" size={isTablet ? 22 : 18} color={colors.status.error} />
+              <Text style={[styles.validationText, isTablet && styles.validationTextTablet]}>
+                Faltantes obligatorios: {analysis.totalMissingRequired}
+              </Text>
+            </View>
           </View>
 
           <View style={styles.warningDivider} />
@@ -116,111 +290,62 @@ export default function StepReview({ form }: StepReviewProps) {
       <View style={styles.cardContainer}>
         <View style={styles.glassBackground} />
         <View style={styles.cardContent}>
-          {(form.photoUris && form.photoUris.length > 0) && (
-            <View style={styles.sectionContainer}>
-              <SectionHeader title="Fotografías" icon="camera-alt" isTablet={isTablet} />
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.md, paddingVertical: spacing.sm }}>
-                {form.photoUris.map((uri, index) => (
-                  <Image key={index} source={{ uri }} style={styles.thumbnail} />
-                ))}
-              </ScrollView>
-              <View style={styles.divider} />
-            </View>
-          )}
-          <View style={styles.sectionContainer}>
-            <SectionHeader title="Ubicación" icon="location-on" isTablet={isTablet} />
-            <View style={gridStyle}>
-              <InfoRow label="Parroquia" value={form.parroquia} isTablet={isTablet} />
-              <InfoRow label="Tipo de Sitio" value={form.tipoSitio} isTablet={isTablet} />
-              <InfoRow label="Sector/Sitio" value={form.sitio} isTablet={isTablet} />
-              <InfoRow label="Sección" value={form.seccion} isTablet={isTablet} />
-              <InfoRow label="Código de Árbol" value={form.acronimo} isTablet={isTablet} />
-              <InfoRow label="Latitud" value={form.lat} isTablet={isTablet} />
-              <InfoRow label="Longitud" value={form.lng} isTablet={isTablet} />
-              <InfoRow label="Altitud" value={form.altitud ? `${form.altitud} msnm` : ''} isTablet={isTablet} />
-            </View>
-            <View style={styles.divider} />
-          </View>
-          <View style={styles.sectionContainer}>
-            <SectionHeader title="Información General" icon="nature" isTablet={isTablet} />
-            <View style={gridStyle}>
-              <InfoRow label="Familia" value={form.familia} isTablet={isTablet} />
-              <InfoRow label="Especie" value={form.especie} isTablet={isTablet} />
-              <InfoRow label="Nombre Común" value={form.nombreComun} isTablet={isTablet} />
-              <InfoRow label="Estado Actual" value={form.estadoActual} isTablet={isTablet} />
-              <InfoRow label="Estado Registro" value={form.estadoRegistro} isTablet={isTablet} />
-              <InfoRow label="Colector" value={form.colector} isTablet={isTablet} />
-              <InfoRow label="Comentarios" value={form.comentario} isTablet={isTablet} />
-            </View>
-            <View style={styles.divider} />
-          </View>
-          <View style={styles.sectionContainer}>
-            <SectionHeader title="Medidas" icon="straighten" isTablet={isTablet} />
-            <View style={gridStyle}>
-              <InfoRow label="Altura Total" value={form.alturaTotal ? `${form.alturaTotal} m` : ''} isTablet={isTablet} />
-              <InfoRow label="Altura Comercial" value={form.alturaComercial ? `${form.alturaComercial} m` : ''} isTablet={isTablet} />
-              <InfoRow label="Circunferencia Fuste" value={form.circunferencia ? `${form.circunferencia} cm` : ''} isTablet={isTablet} />
-              <InfoRow label="Diámetro" value={form.diametro ? `${form.diametro} cm` : ''} isTablet={isTablet} />
-              <InfoRow label="Copa N-S" value={form.copaNS ? `${form.copaNS} m` : ''} isTablet={isTablet} />
-              <InfoRow label="Copa E-O" value={form.copaEO ? `${form.copaEO} m` : ''} isTablet={isTablet} />
-              <InfoRow label="Follaje" value={form.follaje ? `${form.follaje}%` : ''} isTablet={isTablet} />
-              <InfoRow label="Madurez" value={form.madurez} isTablet={isTablet} />
-              <InfoRow label="Floración" value={form.floracion} isTablet={isTablet} />
-              <InfoRow label="Fructificación" value={form.fructificacion} isTablet={isTablet} />
-              <InfoRow label="Rectitud" value={form.rectitud} isTablet={isTablet} />
-              <InfoRow label="Espacio Crecimiento" value={form.espacioCrec} isTablet={isTablet} />
-            </View>
-            <View style={styles.divider} />
-          </View>
-          <View style={styles.sectionContainer}>
-            <SectionHeader title="Estado Fitosanitario" icon="health-and-safety" isTablet={isTablet} />
-            <View style={gridStyle}>
-              <InfoRow label="Raíz" value={form.fitosanitario?.raiz} isTablet={isTablet} />
-              <InfoRow label="Fuste" value={form.fitosanitario?.fuste} isTablet={isTablet} />
-              <InfoRow label="Corteza" value={form.fitosanitario?.corteza} isTablet={isTablet} />
-              <InfoRow label="Ramas" value={form.fitosanitario?.ramas} isTablet={isTablet} />
-              <InfoRow label="Hojas" value={form.fitosanitario?.hojas} isTablet={isTablet} />
-              <InfoRow label="Copa" value={form.fitosanitario?.copa} isTablet={isTablet} />
-              <InfoRow label="Cima" value={form.fitosanitario?.cima} isTablet={isTablet} />
-            </View>
-            <View style={styles.divider} />
-          </View>
-          <View style={styles.sectionContainer}>
-            <SectionHeader title="Enfermedades y Plagas" icon="bug-report" isTablet={isTablet} />
-            <View style={gridStyle}>
-              <InfoRow label="Enfermedades" value={form.enfermedades} isTablet={isTablet} />
-              <InfoRow label="Tipo Enfermedad" value={form.tipoEnfermedad} isTablet={isTablet} />
-              <InfoRow label="Ubicación Enfermedades" value={form.ubicEnfermedades} isTablet={isTablet} />
-              <InfoRow label="Plagas" value={form.plagas} isTablet={isTablet} />
-              <InfoRow label="Ubicación Plagas" value={form.ubicPlagas} isTablet={isTablet} />
-            </View>
-            <View style={styles.divider} />
-          </View>
-          <View style={styles.sectionContainer}>
-            <SectionHeader title="Problemas Físicos" icon="report-problem" isTablet={isTablet} />
-            <View style={gridStyle}>
-              <InfoRow label="Problemas Físicos" value={form.problemasFisicos} isTablet={isTablet} />
-            </View>
-            <View style={styles.divider} />
-          </View>
-          <View style={styles.sectionContainer}>
-            <SectionHeader title="Riesgos Potenciales" icon="warning" isTablet={isTablet} />
-            <View style={gridStyle}>
-              <InfoRow label="Caída de ramas" value={form.riesgos?.caida} isTablet={isTablet} />
-              <InfoRow label="Afect. Construcciones" value={form.riesgos?.construcciones} isTablet={isTablet} />
-              <InfoRow label="Interf. Circulación" value={form.riesgos?.circulacion} isTablet={isTablet} />
-              <InfoRow label="Interf. Redes Aéreas" value={form.riesgos?.redesAereas} isTablet={isTablet} />
-              <InfoRow label="Daño por Raíces" value={form.riesgos?.danoRaices} isTablet={isTablet} />
-              <InfoRow label="Otros Riesgos" value={form.riesgos?.otros} isTablet={isTablet} />
-            </View>
-            <View style={styles.divider} />
-          </View>
-          <View style={styles.sectionContainer}>
-            <SectionHeader title="Acciones Recomendadas" icon="build" isTablet={isTablet} />
-            <View style={gridStyle}>
-              <InfoRow label="Acciones" value={form.acciones} isTablet={isTablet} />
-            </View>
-          </View>
+          {sections.map((section, index) => {
+            const missingCount = analysis.sectionMissingCount[section.id] || 0;
+            const isEven = index % 2 === 0;
+
+            return (
+              <View key={section.id} style={styles.sectionContainer}>
+                <SectionHeader
+                  title={section.title}
+                  icon={section.icon}
+                  isTablet={isTablet}
+                  isEven={isEven}
+                />
+
+                <View style={[styles.sectionBody, isEven ? styles.sectionBodyEven : styles.sectionBodyOdd]}>
+                  <View style={gridStyle}>
+                    {section.fields.map((field) => {
+                      const displayValue = field.key === 'altitud' && field.value ? `${field.value} msnm` : field.value;
+                      return (
+                        <InfoRow
+                          key={field.key}
+                          label={field.label}
+                          value={displayValue}
+                          isTablet={isTablet}
+                          isMissing={!!field.required && isEmptyValue(field.value)}
+                          isEven={isEven}
+                        />
+                      );
+                    })}
+                  </View>
+
+                  {section.id === 'step-2' && (
+                    <PhotoCarousel uris={form.photoUris || []} previewHeight={220} />
+                  )}
+
+                  {missingCount > 0 && (
+                    <View style={styles.sectionMissingFooter}>
+                      <MaterialIcons
+                        name="info-outline"
+                        size={isTablet ? 16 : 12}
+                        color={isEven ? colors.text.white : colors.text.dark}
+                      />
+                      <Text
+                        style={[
+                          styles.sectionMissingFooterText,
+                          isTablet && { fontSize: 13 },
+                          { color: isEven ? colors.text.white : colors.text.dark },
+                        ]}
+                      >
+                        {missingCount} campo{missingCount > 1 ? 's' : ''} sin completar
+                      </Text>
+                    </View>
+                  )}
+                </View>
+              </View>
+            );
+          })}
         </View>
       </View>
     </View >
@@ -259,12 +384,27 @@ const styles = StyleSheet.create({
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: spacing.sm,
+    marginBottom: spacing.xs,
     width: '100%',
-    backgroundColor: colors.primary.green,
     paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
+    paddingVertical: spacing.sm,
     borderRadius: borderRadius.sm,
+  },
+  sectionHeaderEven: {
+    backgroundColor: colors.primary.green,
+  },
+  sectionHeaderOdd: {
+    backgroundColor: colors.primary.green,
+  },
+  sectionBody: {
+    paddingHorizontal: spacing.xs,
+    paddingBottom: spacing.sm,
+  },
+  sectionBodyEven: {
+    backgroundColor: colors.accent.orange + 'CC',
+  },
+  sectionBodyOdd: {
+    backgroundColor: colors.primary.green + 'CC',
   },
   iconContainer: {
     justifyContent: 'center',
@@ -273,29 +413,49 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     ...globalTextStyles.heading3,
-    color: colors.text.dark,
     fontSize: 16,
     fontWeight: '700',
     flex: 1,
+    color: colors.primary.dark,
+  },
+  sectionMissingFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    marginTop: spacing.xs,
+    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    opacity: 0.85,
+  },
+  sectionMissingFooterText: {
+    ...globalTextStyles.bodySmall,
+    fontWeight: '500',
+    color: colors.text.white,
+    fontSize: 11,
   },
   infoRow: {
-    backgroundColor: colors.secondary.lightOverlay,
-    borderRadius: borderRadius.sm,
+    backgroundColor: 'transparent',
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs + 1,
     gap: spacing.xs,
     minHeight: 50,
   },
+  infoRowMissing: {},
   infoRowTablet: {
     minHeight: 58,
     paddingVertical: spacing.xs + 1,
     gap: spacing.xs,
   },
+  labelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
   label: {
     ...globalTextStyles.bodySmall,
-    color: colors.text.medium,
-    fontWeight: '700',
+    color: colors.primary.dark,
+    fontWeight: '800',
     textTransform: 'uppercase',
+    letterSpacing: 0.5,
   },
   labelTablet: {
     fontSize: 16,
@@ -360,6 +520,26 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary.light,
     marginVertical: spacing.xs,
   },
+  validationRow: {
+    flexDirection: 'row',
+    gap: spacing.md,
+    flexWrap: 'wrap',
+    alignItems: 'center',
+  },
+  validationItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    paddingVertical: spacing.xs,
+  },
+  validationText: {
+    ...globalTextStyles.bodySmall,
+    color: colors.text.dark,
+    fontWeight: '700',
+  },
+  validationTextTablet: {
+    fontSize: 18,
+  },
   exportSection: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -385,13 +565,6 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: colors.primary.light,
     ...shadows.md,
-  },
-  thumbnail: {
-    width: 80,
-    height: 80,
-    borderRadius: spacing.sm,
-    borderWidth: 1,
-    borderColor: colors.primary.green,
   },
   divider: {
     height: 1,

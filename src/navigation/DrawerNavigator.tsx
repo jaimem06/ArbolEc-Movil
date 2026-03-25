@@ -7,11 +7,12 @@ import TreeListScreen from '@modules/drawer/presentation/screens/TreeList/TreeLi
 import MyRecordsScreen from '@modules/drawer/presentation/screens/MyRecordsScreen';
 import CustomDrawer from '@modules/drawer/presentation/components/Drawer';
 import { TreeDataItem } from '@modules/drawer/presentation/screens/TreeList/data/treeListService';
+import { RegisterTreeForm } from '@modules/drawer/presentation/screens/RegisterTree/types';
 
 export type DrawerParamList = {
   Inicio: undefined;
   MyRecords: undefined;
-  RegisterTree: undefined;
+  RegisterTree: { localTreeId?: number; initialData?: RegisterTreeForm } | undefined;
   EditTree: { treeData: TreeDataItem; treeId?: string };
   TreeList: undefined;
   Map3D: undefined;
@@ -32,6 +33,7 @@ function DrawerScreenWrapper({ ScreenComponent, route, navigation }: any) {
     <>
       <ScreenComponent
         navigation={navigation}
+        route={route}
         onToggleDrawer={() => setDrawerVisible(true)}
       />
       <CustomDrawer

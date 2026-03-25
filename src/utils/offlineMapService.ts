@@ -1,48 +1,12 @@
 import MapboxGL from '@rnmapbox/maps';
-const lojaGeoJson = require('@assets/geo/loja.geojson');
+import { LOJA_GEOJSON, getGeoJsonBounds } from '@utils/lojaGeoConfig';
 
-type GeoJsonFeatureCollection = {
-  features: Array<{
-    geometry: {
-      type: string;
-      coordinates: number[][][][];
-    };
-  }>;
-};
-
-/**
- * Calcula el bounding box [minLng, minLat, maxLng, maxLat] de un GeoJSON
- */
-function getBoundsFromGeoJson(
-  geojson: GeoJsonFeatureCollection
-): [[number, number], [number, number]] {
-  let minLng = Infinity;
-  let minLat = Infinity;
-  let maxLng = -Infinity;
-  let maxLat = -Infinity;
-
-  for (const feature of geojson.features) {
-    const { coordinates, type } = feature.geometry;
-    const rings =
-      type === 'MultiPolygon'
-        ? coordinates.flat()
-        : (coordinates as unknown as number[][][]);
-
-    for (const ring of rings) {
-      for (const [lng, lat] of ring) {
-        if (lng < minLng) minLng = lng;
-        if (lng > maxLng) maxLng = lng;
-        if (lat < minLat) minLat = lat;
-        if (lat > maxLat) maxLat = lat;
-      }
-    }
-  }
-
-  return [
-    [maxLng, maxLat], // NE
-    [minLng, minLat], // SW
-  ];
-}
+export const OFFLINE_MAP_CONFIG = {
+  STYLE_URL: MapboxGL.StyleURL.SatelliteStreet,
+  MIN_ZOOM: 8,
+  MAX_ZOOM: 20,
+  VERSION: 5,
+} as const;
 
 /**
  * Servicio para gestionar descargas de mapas offline
@@ -50,7 +14,7 @@ function getBoundsFromGeoJson(
 export const OfflineMapService = {
   /**
    * Descarga el mapa offline basado en los bounds del GeoJSON de Loja
-   * @param name Nombre único del pack (ej: "Loja_Offline")
+   * @param name Nombre único del pack.
    * @param progressListener Callback para progreso
    */
   downloadMap: async (
@@ -58,16 +22,23 @@ export const OfflineMapService = {
     progressListener: (percentage: number, status: string) => void
   ) => {
     try {
-      const bounds = getBoundsFromGeoJson(lojaGeoJson as unknown as GeoJsonFeatureCollection);
+      const bounds = getGeoJsonBounds(LOJA_GEOJSON);
 
       const options = {
         name,
-        styleURL: MapboxGL.StyleURL.SatelliteStreet,
+        styleURL: OFFLINE_MAP_CONFIG.STYLE_URL,
         bounds: bounds as any,
-        minZoom: 10,
-        maxZoom: 16,
+        minZoom: OFFLINE_MAP_CONFIG.MIN_ZOOM,
+        maxZoom: OFFLINE_MAP_CONFIG.MAX_ZOOM,
         metadata: {
           name,
+          styleURL: OFFLINE_MAP_CONFIG.STYLE_URL,
+          minZoom: OFFLINE_MAP_CONFIG.MIN_ZOOM,
+          maxZoom: OFFLINE_MAP_CONFIG.MAX_ZOOM,
+          version: OFFLINE_MAP_CONFIG.VERSION,
+          bounds,
+          source: 'loja.geojson',
+          totalFeatures: LOJA_GEOJSON?.features?.length ?? 0,
         },
       };
 
@@ -80,7 +51,6 @@ export const OfflineMapService = {
 
           if (isComplete) {
             progressListener(100, 'Completado');
-            console.log('Offline pack completed');
           } else {
             progressListener(percentage, `Descargando: ${percentage.toFixed(1)}%`);
           }

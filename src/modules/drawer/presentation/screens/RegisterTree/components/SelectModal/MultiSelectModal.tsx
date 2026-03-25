@@ -1,5 +1,5 @@
 import React, { useMemo, useState, useEffect } from 'react';
-import { Modal, ScrollView, TouchableOpacity, View, Text, TextInput } from 'react-native';
+import { Keyboard, Modal, ScrollView, TouchableOpacity, View, Text, TextInput } from 'react-native';
 import { globalComponentStyles, colors, spacing } from '@styles/theme';
 import { PickerState } from '../../types';
 import { useNestedSetter } from '../../useNestedSetter';
@@ -136,6 +136,7 @@ export default function MultiSelectModal({
   };
 
   const handleClose = () => {
+    Keyboard.dismiss();
     setPicker({ open: false });
     setQuery('');
     setShowAddNew(false);

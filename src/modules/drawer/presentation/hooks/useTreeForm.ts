@@ -50,10 +50,11 @@ export interface UseTreeFormReturn {
 }
 
 const defaultForm: RegisterTreeForm = {
-  familia: '', especie: '', nombreComun: '', parroquia: '', tipoSitio: '', sitio: '', seccion: '', acronimo: '',
+  familia: '', especie: '', nombreComun: '', sitio: '',
   estadoActual: 'Vivo', estadoRegistro: 'No verificado', colector: '', comentario: '',
   photoUris: [],
-  familiaId: undefined, especieId: undefined, nombreComunId: undefined, parroquiaId: undefined,
+  referencia_ubicacion: '', prioridadAtencion: '',
+  familiaId: undefined, especieId: undefined, nombreComunId: undefined,
   altitud: '', lat: '', lng: '', circunferencia: '', diametro: '', alturaTotal: '',
   alturaComercial: '', copaNS: '', copaEO: '', follaje: '', madurez: '', floracion: '', fructificacion: '',
   rectitud: '', espacioCrec: '',
