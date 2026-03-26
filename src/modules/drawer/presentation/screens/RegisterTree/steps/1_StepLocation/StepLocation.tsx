@@ -1,5 +1,5 @@
 import React, { useMemo, useEffect, useState, useRef } from 'react';
-import { View, Text, TouchableOpacity } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import SectionCard from '../../components/SectionCard';
 import { Row, Col, Label, Input, Select } from '../../components/FormPrimitives';
@@ -20,6 +20,7 @@ interface StepLocationProps {
   setPicker: (config: any) => void;
   selectedLocation: any;
   setMapVisible: (visible: boolean) => void;
+  mapVisible?: boolean;
   getCurrentLocation: () => void;
   useOnlineCatalogs?: boolean;
   isEditMode?: boolean;
@@ -37,7 +38,7 @@ function useDebouncedValue<T>(value: T, delay: number): T {
 }
 
 export default function StepLocation({
-  form, setF, setPicker, setMapVisible, getCurrentLocation, useOnlineCatalogs = false, isEditMode = false
+  form, setF, setPicker, setMapVisible, mapVisible = false, getCurrentLocation, useOnlineCatalogs = false, isEditMode = false
 }: StepLocationProps) {
   const { isTablet } = useScreenDimensions();
   const { loading: loadingSites, error: errorSites, siteOptions } = useStepLocationSelects(useOnlineCatalogs);
@@ -99,14 +100,6 @@ export default function StepLocation({
     return undefined;
   }, [debouncedLat, debouncedLng]);
 
-  // Key estable para el mapa: solo cambia cuando el centro debounced cambia
-  const mapKey = useMemo(() => {
-    if (!previewCenter) return 'no-location';
-    const roundedLng = previewCenter[0].toFixed(7);
-    const roundedLat = previewCenter[1].toFixed(7);
-    return `${roundedLng}-${roundedLat}`;
-  }, [previewCenter]);
-
   const miniMapHeight = isTablet ? 550 : 200;
 
   const miniMapBorderColor = previewCenter
@@ -135,17 +128,14 @@ export default function StepLocation({
             </TouchableOpacity>
           </View>
           {/* --- MINI MAPA --- */}
-          <TouchableOpacity
-            onPress={() => setMapVisible(true)}
-            activeOpacity={0.9}
+          <View
             style={[
               styles.miniMapContainer,
               { height: miniMapHeight, borderColor: miniMapBorderColor },
             ]}>
-            {previewCenter ? (
+            {previewCenter && !mapVisible ? (
               <>
                 <MapComponent
-                  key={mapKey}
                   mapStyle={OFFLINE_MAP_CONFIG.STYLE_URL}
                   initialCenter={previewCenter}
                   initialZoom={18}
@@ -159,6 +149,7 @@ export default function StepLocation({
                   zoomEnabled={false}
                   pitchEnabled={false}
                   rotateEnabled={false}
+                  animationMode="flyTo"
                 />
                 <View
                   style={styles.mapMarkerOuter}
@@ -166,7 +157,7 @@ export default function StepLocation({
                   <View style={styles.mapMarkerInner}>
                   </View>
                 </View>
-                <View style={styles.mapInfoBar}>
+                <View style={styles.mapInfoBar} pointerEvents="none">
                   <MaterialIcons name="info-outline" size={16} color={colors.primary.green} />
                   <Text style={styles.mapInfoText}>
                     Toca para ajustar la ubicación.
@@ -178,9 +169,18 @@ export default function StepLocation({
                     </View>
                   )}
                 </View>
+                {/* Overlay transparente para capturar el toque sin conflicto con el mapa */}
+                <TouchableOpacity
+                  onPress={() => setMapVisible(true)}
+                  activeOpacity={0.9}
+                  style={StyleSheet.absoluteFillObject}
+                />
               </>
             ) : (
-              <View style={styles.emptyMapContainer}>
+              <TouchableOpacity
+                onPress={() => setMapVisible(true)}
+                activeOpacity={0.9}
+                style={styles.emptyMapContainer}>
                 <View style={styles.emptyMapIcon}>
                   <MaterialIcons name="map" size={40} color={colors.primary.green} />
                 </View>
@@ -190,9 +190,9 @@ export default function StepLocation({
                 <Text style={styles.emptyMapSubtitle}>
                   Toca aquí o usa el botón GPS
                 </Text>
-              </View>
+              </TouchableOpacity>
             )}
-          </TouchableOpacity>
+          </View>
         </View>
         <Row>
           <Col>

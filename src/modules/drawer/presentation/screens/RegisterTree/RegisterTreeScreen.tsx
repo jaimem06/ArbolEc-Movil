@@ -420,6 +420,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
             setPicker={setPicker}
             selectedLocation={selectedLocation}
             setMapVisible={setMapVisible}
+            mapVisible={mapVisible}
             getCurrentLocation={getCurrentLocation}
             useOnlineCatalogs={useOnlineCatalogs === true}
             isEditMode={isEditMode}

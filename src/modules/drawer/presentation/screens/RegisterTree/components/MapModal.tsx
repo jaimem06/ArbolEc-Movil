@@ -1,6 +1,6 @@
 import React, { useRef, useState, useEffect } from 'react';
 import type { FeatureCollection } from 'geojson';
-import { Modal, View, TouchableOpacity, Text, StyleSheet, Platform, StatusBar } from 'react-native';
+import { View, TouchableOpacity, Text, StyleSheet, Platform } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import MapboxGL from '@rnmapbox/maps';
@@ -26,6 +26,13 @@ export default function MapModal({
   const cameraRef = useRef<MapboxGL.Camera>(null);
   const [currentCenter, setCurrentCenter] = useState<[number, number] | undefined>(selectedLocation || undefined);
   const [localTreesGeoJSON, setLocalTreesGeoJSON] = useState<FeatureCollection | null>(null);
+  const isMapReadyRef = useRef(false);
+  const initialCenterRef = useRef<[number, number] | undefined>(selectedLocation || undefined);
+  const [everOpened, setEverOpened] = useState(false);
+
+  useEffect(() => {
+    if (visible && !everOpened) setEverOpened(true);
+  }, [visible, everOpened]);
 
   const defaultCenter: [number, number] = [
     parseFloat(INITIAL_LNG || '-79.20422'),
@@ -33,13 +40,19 @@ export default function MapModal({
   ];
 
   useEffect(() => {
-    if (selectedLocation) {
-      setCurrentCenter(selectedLocation);
+    if (!selectedLocation) return;
+    setCurrentCenter(selectedLocation);
+    if (isMapReadyRef.current && cameraRef.current) {
+      cameraRef.current.setCamera({
+        centerCoordinate: selectedLocation,
+        zoomLevel: 18,
+        animationMode: 'easeTo',
+        animationDuration: 600,
+      });
     }
   }, [selectedLocation]);
 
   useEffect(() => {
-    if (!visible) return;
     getLocalTrees().then((trees) => {
       const features: GeoJSON.Feature[] = trees
         .filter((t) => t.lat && t.lng && parseFloat(t.lat) !== 0 && parseFloat(t.lng) !== 0)
@@ -56,7 +69,7 @@ export default function MapModal({
         }));
       setLocalTreesGeoJSON({ type: 'FeatureCollection' as const, features });
     }).catch(() => {});
-  }, [visible]);
+  }, []);
 
   const handleConfirm = () => {
     if (currentCenter) {
@@ -71,6 +84,7 @@ export default function MapModal({
   };
 
   const handleMapIdle = (event: any) => {
+    isMapReadyRef.current = true;
     if (event?.properties?.center) {
       setCurrentCenter(event.properties.center);
     }
@@ -93,25 +107,18 @@ export default function MapModal({
     cameraRef.current?.setCamera({
       centerCoordinate: userLocation,
       zoomLevel: 18,
+      animationMode: 'flyTo',
       animationDuration: 1000,
     });
   };
 
   const formatCoordinate = (coord: number) => coord.toFixed(6);
 
-  if (!visible) return null;
-
   return (
-    <Modal
-      visible={visible}
-      animationType="slide"
-      onRequestClose={onClose}
-      presentationStyle="fullScreen"
-      statusBarTranslucent
-    >
+    <View style={[styles.wrapper, { display: visible ? 'flex' : 'none' }]}>
       <View style={styles.container}>
-        {/* Full Screen Map */}
-        <MapboxGL.MapView
+        {/* Full Screen Map — solo se monta tras la primera apertura */}
+        {everOpened && <MapboxGL.MapView
           style={styles.map}
           styleURL={OFFLINE_MAP_CONFIG.STYLE_URL}
           minZoomLevel={OFFLINE_MAP_CONFIG.MIN_ZOOM}
@@ -123,13 +130,13 @@ export default function MapModal({
         >
           <MapboxGL.Camera
             ref={cameraRef}
-            zoomLevel={selectedLocation ? 18 : 14}
-            centerCoordinate={selectedLocation || defaultCenter}
-            animationMode="flyTo"
-            animationDuration={800}
+            zoomLevel={initialCenterRef.current ? 18 : 14}
+            centerCoordinate={initialCenterRef.current || defaultCenter}
+            animationMode="moveTo"
+            animationDuration={0}
           />
 
-          <MapboxGL.ShapeSource id="loja-boundary-modal" shape={LOJA_GEOJSON}>
+          <MapboxGL.ShapeSource id="loja-boundary-modal" shape={LOJA_GEOJSON as any}>
             <MapboxGL.FillLayer
               id="lojaFillModal"
               style={LOJA_BOUNDARY_LAYER_STYLES.fill}
@@ -163,7 +170,7 @@ export default function MapModal({
               />
             </MapboxGL.ShapeSource>
           )}
-        </MapboxGL.MapView>
+        </MapboxGL.MapView>}
 
         {/* --- Floating Back Button --- */}
         <SafeAreaView style={styles.headerContainer} pointerEvents="box-none">
@@ -240,11 +247,15 @@ export default function MapModal({
           </View>
         </View>
       </View>
-    </Modal>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  wrapper: {
+    ...StyleSheet.absoluteFillObject,
+    zIndex: 100,
+  },
   container: {
     flex: 1,
     backgroundColor: '#000',
