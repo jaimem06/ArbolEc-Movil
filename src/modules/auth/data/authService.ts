@@ -142,7 +142,7 @@ export const verifyToken = async (token: string): Promise<VerifyResponse> => {
 
     return { ...data, isOffline: false };
   } catch (error) {
-    console.error('Error al verificar token (intentando offline):', error);
+    console.warn('Error al verificar token (intentando offline):', error);
     // Si falla la verificación online, intentar validación offline
     return validateTokenOffline(token);
   }

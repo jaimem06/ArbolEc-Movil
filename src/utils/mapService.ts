@@ -5,6 +5,7 @@ import { vw_location, tb_arbol, tb_especie, tb_sitio, tb_sitio_seccion, tb_sitio
 import { eq, and } from 'drizzle-orm';
 import NetInfo from '@react-native-community/netinfo';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { StorageService } from './storage';
 
 // Keys for AsyncStorage
 const STORAGE_KEYS = {
@@ -176,7 +177,10 @@ export async function fetchDashboardData(): Promise<DashboardData> {
 
   if (netState.isConnected) {
     try {
-      const response = await fetch(API_CONFIG.TREE.LOCATIONS);
+      const token = await StorageService.getToken();
+      const response = await fetch(API_CONFIG.TREE.LOCATIONS, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
 
       if (response.ok) {
         const data = await response.json();
@@ -195,7 +199,7 @@ export async function fetchDashboardData(): Promise<DashboardData> {
         return dashboardData;
       }
     } catch (error) {
-      console.error('Dashboard API Error:', error);
+      console.warn('Dashboard API Error:', error);
     }
   }
 
