@@ -44,6 +44,7 @@ interface MapComponentProps {
   loadTrees?: boolean;
   data?: TreeLocation[];
   flyToLocation?: boolean;
+  animationMode?: 'flyTo' | 'easeTo' | 'moveTo' | 'none';
   loadingEnabled?: boolean;
   scrollEnabled?: boolean;
   zoomEnabled?: boolean;
@@ -93,6 +94,7 @@ export default function MapComponent({
   showTreeDetails = true,
   loadTrees = true,
   flyToLocation = false,
+  animationMode = 'flyTo',
   data,
   loadingEnabled = true,
   scrollEnabled = true,
@@ -113,6 +115,24 @@ export default function MapComponent({
 
   const cameraRef = useRef<MapboxGL.Camera>(null);
   const mapReadyOnceRef = useRef(false);
+  const initialCenterSetRef = useRef(false);
+
+  // Animar la cámara cuando initialCenter cambia, pero solo después del primer render
+  useEffect(() => {
+    if (!initialCenter) return;
+    if (!initialCenterSetRef.current) {
+      initialCenterSetRef.current = true;
+      return; // primer valor: la Camera declarativa ya lo posiciona sin animación
+    }
+    if (isMapReady && cameraRef.current && animationMode === 'none') {
+      cameraRef.current.setCamera({
+        centerCoordinate: initialCenter,
+        zoomLevel: initialZoom,
+        animationMode: 'easeTo',
+        animationDuration: 700,
+      });
+    }
+  }, [initialCenter, isMapReady, animationMode, initialZoom]);
 
   // ---- Validación de datos
   const validateTrees = (data: any[]): TreeLocation[] => {
@@ -339,8 +359,8 @@ export default function MapComponent({
               zoomLevel={is3DStyle ? 16 : initialZoom}
               centerCoordinate={initialCenter || INITIAL_COORDINATE}
               pitch={is3DStyle ? 60 : 0}
-              animationMode="flyTo"
-              animationDuration={2000}
+              animationMode={animationMode === 'none' ? 'moveTo' : animationMode}
+              animationDuration={animationMode === 'none' ? 0 : 2000}
             />
 
             <MapboxGL.ShapeSource
