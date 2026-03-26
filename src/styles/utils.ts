@@ -1,5 +1,7 @@
 import { theme } from './theme';
-import { Dimensions, PixelRatio } from 'react-native';
+import { scale, verticalScale, moderateScale } from './scaling';
+
+export { scale, verticalScale, moderateScale };
 
 /**
  * Funciones utilitarias para trabajar con el tema global
@@ -139,18 +141,6 @@ export const createCardStyle = (elevation: 'sm' | 'md' | 'lg' = 'md') => ({
   padding: theme.spacing.lg,
   ...theme.shadows[elevation],
 });
-
-/**
- * Utilidades de escalado responsivo
- */
-const { width, height } = Dimensions.get('window');
-const guidelineBaseWidth = 375; // Ancho base (iPhone 11 Pro)
-const guidelineBaseHeight = 812; // Alto base (iPhone 11 Pro)
-
-export const scale = (size: number) => width / guidelineBaseWidth * size;
-export const verticalScale = (size: number) => height / guidelineBaseHeight * size;
-export const moderateScale = (size: number, factor = 0.5) =>
-  size + (scale(size) - size) * factor;
 
 export default {
   getColor,

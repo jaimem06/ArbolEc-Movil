@@ -1,5 +1,5 @@
 import { Platform, StyleSheet } from 'react-native';
-import { scale } from './utils';
+import { scale } from './scaling';
 
 // Paleta de colores:
 export const colors = {
