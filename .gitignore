@@ -81,3 +81,9 @@ yarn-error.*
 
 # @end expo-cli
 .claude/settings.local.json
+
+# android
+/android
+
+# iOS
+/ios
