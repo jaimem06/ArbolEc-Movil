@@ -1,5 +1,6 @@
 import { API_CONFIG } from '../../../../../../config/apiConfig';
 import SecureStorage from '@modules/auth/data/secureStorage';
+import { StorageService } from '@utils/storage';
 import { RegisterTreeForm } from '../types';
 
 export interface MetaFeature {
@@ -66,8 +67,6 @@ interface TreePhotosUploadResponse {
   photos: UploadedPhoto[];
 }
 
-const DEFAULT_TENANT_ID = 'loja';
-const DEFAULT_TENANT_ID_NUMERIC = 1;  // Loja municipality tenant ID
 const DEFAULT_ZONE_TYPE_ID = 1;       // idTipoZona (from web payload reference)
 const DEFAULT_SITE_TYPE_ID = 5;       // idTipoSitio (from web payload reference)
 const MAX_PHOTOS_PER_REQUEST = 6;
@@ -297,7 +296,6 @@ export const registerPseudonyms = (
 export const registerTreePhotos = async (
   treeId: string,
   photoUris: string[],
-  tenantId: string = DEFAULT_TENANT_ID,
 ): Promise<TreePhotosUploadResponse | null> => {
   if (!treeId || !photoUris?.length) return null;
 
@@ -324,12 +322,14 @@ export const registerTreePhotos = async (
     } as any);
   });
 
+  const tenantId = await StorageService.getSelectedTenantId();
+
   const response = await fetch(API_CONFIG.TREE.PHOTO_UPLOAD(treeId), {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${token}`,
       'Content-Type': 'multipart/form-data',
-      'x-tenant-id': tenantId || DEFAULT_TENANT_ID,
+      ...(tenantId ? { 'x-tenant-id': String(tenantId) } : {}),
     },
     body: multipartBody,
   });
@@ -503,7 +503,6 @@ export const submitFullRegistration = async (
       seccion: 'S1',
       idTipoZona: DEFAULT_ZONE_TYPE_ID,
       idTipoSitio: DEFAULT_SITE_TYPE_ID,
-      tenantId: DEFAULT_TENANT_ID_NUMERIC,
       modoCodigoPlusCode: true,
       colector: formData.colector,
       comentario: formData.comentario,

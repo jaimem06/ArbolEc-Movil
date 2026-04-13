@@ -493,11 +493,16 @@ export const createSite = async (
   acronym: string = 'GPS',
   section: string = 'S1',
   token: string,
-  tenantId: number = 1,
+  tenantId?: number,
   idTipoZona: number = 1,
   idTipoSitio: number = 5,
 ): Promise<CreateResponse> => {
   try {
+    const resolvedTenantId =
+      typeof tenantId === 'number' && Number.isFinite(tenantId) && tenantId > 0
+        ? tenantId
+        : undefined;
+
     const response = await fetch(API_CONFIG.GEO.SITE_REGISTER, {
       method: 'POST',
       headers: {
@@ -508,7 +513,7 @@ export const createSite = async (
         sitio: name,
         acronimoSitio: acronym,
         seccion: section,
-        tenantId,
+        ...(resolvedTenantId ? { tenantId: resolvedTenantId } : {}),
         idTipoZona,
         idTipoSitio,
       }),

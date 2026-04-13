@@ -235,7 +235,14 @@ export default function SelectModal({
             // Intentar registrar en el servidor para obtener el ID inmediatamente
             // Si falla (offline), el sitio se creará durante la sincronización del árbol
             try {
-              const siteResult = await createSite(value, 'GPS', 'S1', token);
+              const selectedTenantId = await StorageService.getSelectedTenantId();
+              const siteResult = await createSite(
+                value,
+                'GPS',
+                'S1',
+                token,
+                selectedTenantId ?? undefined,
+              );
               if (siteResult.success && siteResult.id) {
                 setField('sitioId', siteResult.id);
               } else {

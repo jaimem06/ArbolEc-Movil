@@ -1,18 +1,35 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { syncLocalTree, getPendingLocalTreeIds } from '../modules/drawer/presentation/screens/RegisterTree/data/localTreeService';
+import {
+  syncLocalTree,
+  getPendingLocalTreeIdsByTenant,
+  getPendingOtherTenantCount,
+} from '../modules/drawer/presentation/screens/RegisterTree/data/localTreeService';
 import { hasInternetConnection } from '@utils/networkService';
+import { getTenantIdFromToken } from '../modules/auth/data/authService';
+import { StorageService } from '@utils/storage';
 
 const SYNC_SETTINGS_KEY = 'autoSyncEnabled';
 
-export type SyncEventType = 'syncStart' | 'syncEnd' | 'syncItemStart' | 'syncItemEnd' | 'syncError' | 'autoSyncChanged';
+export type SyncEventType =
+  | 'syncStart'
+  | 'syncEnd'
+  | 'syncItemStart'
+  | 'syncItemEnd'
+  | 'syncError'
+  | 'syncInfo'
+  | 'autoSyncChanged';
 
 export interface SyncEvent {
   type: SyncEventType;
   treeId?: number;
   error?: string;
+  info?: string;
   autoSync?: boolean;
   syncedCount?: number;
   totalPending?: number;
+  pendingOtherTenants?: number;
+  activeTenantId?: number;
+  selectedTenantId?: number | null;
 }
 
 type SyncEventListener = (event: SyncEvent) => void;
@@ -79,7 +96,34 @@ class SyncManagerClass {
     const isOnline = await hasInternetConnection();
     if (!isOnline) return 0;
 
-    const pendingIds = await getPendingLocalTreeIds();
+    // Verificar que el JWT tenga tenantId antes de sincronizar
+    const tenantId = await getTenantIdFromToken();
+    if (!tenantId) {
+      this.emit({ type: 'syncError', error: 'tenantRequired' });
+      return 0;
+    }
+
+    // Evita cruces de contexto cuando el tenant seleccionado local difiere del tenant activo en JWT.
+    const selectedTenantId = await StorageService.getSelectedTenantId();
+    if (selectedTenantId && selectedTenantId !== tenantId) {
+      this.emit({
+        type: 'syncInfo',
+        info: 'tenantContextMismatch',
+        activeTenantId: tenantId,
+        selectedTenantId,
+      });
+      return 0;
+    }
+
+    const pendingIds = await getPendingLocalTreeIdsByTenant(tenantId);
+    const pendingOtherTenants = await getPendingOtherTenantCount(tenantId);
+    if (pendingOtherTenants > 0) {
+      this.emit({
+        type: 'syncInfo',
+        info: 'pendingOtherTenants',
+        pendingOtherTenants,
+      });
+    }
     if (pendingIds.length === 0) return 0;
 
     this._isSyncing = true;

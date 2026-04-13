@@ -1,5 +1,7 @@
 import { API_CONFIG } from '../../../config/apiConfig';
-import { UserData } from '@utils/storage';
+import { UserData, StorageService } from '@utils/storage';
+import SecureStorage from './secureStorage';
+import { Platform } from 'react-native';
 
 interface LoginResponse {
   auth: boolean;
@@ -112,11 +114,38 @@ export const login = async ({ email, password }: { email: string; password: stri
 
     return data;
   } catch (error) {
-    console.error('Error en login:', error);
+    const buildNetworkGuidance = (url: string): string => {
+      let protocol = '';
+      let host = '';
+      try {
+        const parsed = new URL(url);
+        protocol = parsed.protocol;
+        host = parsed.hostname;
+      } catch {
+        // No-op: si la URL es inválida, mostramos mensaje genérico.
+      }
+
+      const privateIpRegex = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[0-1])\.)/;
+      const looksPrivateHost = privateIpRegex.test(host);
+      const cleartextTip = protocol === 'http:'
+        ? ' Si usa Android, habilite tráfico HTTP (cleartext) o migre a HTTPS.'
+        : '';
+      const networkTip = looksPrivateHost
+        ? ' Verifique que el celular/emulador y el backend estén en la misma red, y que el servidor escuche en 0.0.0.0.'
+        : '';
+      const emulatorTip = Platform.OS === 'android'
+        ? ' En emulador Android con backend local de su PC, use 10.0.2.2.'
+        : '';
+
+      return `${cleartextTip}${networkTip}${emulatorTip}`.trim();
+    };
+
+    const guidance = buildNetworkGuidance(API_CONFIG.AUTH.LOGIN);
+    console.error('Error en login:', error, 'URL:', API_CONFIG.AUTH.LOGIN, guidance ? `Tips: ${guidance}` : '');
     return {
       auth: false,
       accountLogin: 'rejected',
-      message: 'Error de conexión. Verifique su conexión a internet.',
+      message: `Error de conexión con el servidor.${guidance ? ` ${guidance}` : ''}`,
     };
   }
 };
@@ -233,5 +262,100 @@ export const getUserRoles = (token: string): string[] => {
   } catch (error) {
     console.error('Error getting user roles:', error);
     return [];
+  }
+};
+
+export interface Tenant {
+  tenantId: number;
+  tenantSlug: string;
+  tenantName: string;
+  cantonName: string | null;
+  cantonSlug?: string | null;
+  countryId?: number | null;
+  countryIso2?: string | null;
+  isPrimary: boolean;
+  center?: [number | null, number | null] | null;
+  zoom?: number | null;
+  bounds?: [[number | null, number | null], [number | null, number | null]] | null;
+  boundaryGeoJson?: string | Record<string, any> | null;
+  mapVersion?: string | null;
+}
+
+/**
+ * Activa un tenant para el usuario autenticado.
+ * Llama a /auth/activate-tenant y guarda el nuevo JWT (con tenantId embebido) en storage.
+ */
+export const activateTenant = async (tenantId: number): Promise<{ token: string } | null> => {
+  try {
+    const token = await SecureStorage.getToken();
+    if (!token) return null;
+
+    const response = await fetch(API_CONFIG.AUTH.ACTIVATE_TENANT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ tenantId }),
+    });
+
+    if (!response.ok) return null;
+    const data = await response.json();
+
+    if (data.token) {
+      await SecureStorage.setToken(data.token);
+      await StorageService.saveToken(data.token);
+      await StorageService.saveSelectedTenantId(tenantId);
+    }
+    return data;
+  } catch (error) {
+    console.error('Error activating tenant:', error);
+    return null;
+  }
+};
+
+/**
+ * Obtiene los tenants accesibles al usuario autenticado desde el backend.
+ */
+export const fetchMyTenants = async (): Promise<Tenant[]> => {
+  try {
+    const token = await SecureStorage.getToken();
+    if (!token) return [];
+
+    const response = await fetch(API_CONFIG.AUTH.MY_TENANTS, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!response.ok) return [];
+    const data = await response.json();
+    return data.tenants ?? [];
+  } catch (error) {
+    console.error('Error fetching tenants:', error);
+    return [];
+  }
+};
+
+/**
+ * Lee el tenantId embebido en el JWT actual desde SecureStorage.
+ * Retorna null si el token no existe o no tiene tenantId.
+ */
+export const getTenantIdFromToken = async (): Promise<number | null> => {
+  try {
+    const token = await SecureStorage.getToken();
+    if (!token) return null;
+    const decoded = decodeJWT(token);
+    return decoded?.user?.tenantId ?? null;
+  } catch (error) {
+    console.error('Error reading tenantId from token:', error);
+    return null;
+  }
+};
+
+export const getTenantIdFromRawToken = (token: string): number | null => {
+  try {
+    const decoded = decodeJWT(token);
+    const tenantId = Number(decoded?.user?.tenantId);
+    return Number.isFinite(tenantId) && tenantId > 0 ? tenantId : null;
+  } catch {
+    return null;
   }
 };

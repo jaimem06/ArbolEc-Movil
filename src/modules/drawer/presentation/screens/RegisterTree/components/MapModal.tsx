@@ -1,14 +1,17 @@
-import React, { useRef, useState, useEffect } from 'react';
+import React, { useRef, useState, useEffect, useMemo } from 'react';
 import type { FeatureCollection } from 'geojson';
 import { View, TouchableOpacity, Text, StyleSheet, Platform } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import MapboxGL from '@rnmapbox/maps';
 import { colors, spacing, globalTextStyles, shadows, borderRadius } from '@styles/theme';
-import { INITIAL_LNG, INITIAL_LAT } from '@env';
 import GeolocationButton from '@components/GeolocationButton/GeolocationButton';
 import { OFFLINE_MAP_CONFIG } from '@utils/offlineMapService';
-import { LOJA_BOUNDARY_LAYER_STYLES, LOJA_GEOJSON } from '@utils/lojaGeoConfig';
+import {
+  getCurrentTenantMapConfig,
+  getDefaultTenantMapConfig,
+  TENANT_BOUNDARY_LAYER_STYLES,
+} from '@utils/tenantMapConfig';
 import { getLocalTrees } from '../data/localTreeService';
 
 interface MapModalProps {
@@ -26,6 +29,7 @@ export default function MapModal({
   const cameraRef = useRef<MapboxGL.Camera>(null);
   const [currentCenter, setCurrentCenter] = useState<[number, number] | undefined>(selectedLocation || undefined);
   const [localTreesGeoJSON, setLocalTreesGeoJSON] = useState<FeatureCollection | null>(null);
+  const [tenantMapConfig, setTenantMapConfig] = useState(getDefaultTenantMapConfig());
   const isMapReadyRef = useRef(false);
   const initialCenterRef = useRef<[number, number] | undefined>(selectedLocation || undefined);
   const [everOpened, setEverOpened] = useState(false);
@@ -34,10 +38,28 @@ export default function MapModal({
     if (visible && !everOpened) setEverOpened(true);
   }, [visible, everOpened]);
 
-  const defaultCenter: [number, number] = [
-    parseFloat(INITIAL_LNG || '-79.20422'),
-    parseFloat(INITIAL_LAT || '-3.99313')
-  ];
+  const defaultCenter: [number, number] = tenantMapConfig.center;
+
+  useEffect(() => {
+    let mounted = true;
+
+    (async () => {
+      const config = await getCurrentTenantMapConfig();
+      if (!mounted) return;
+      setTenantMapConfig(config);
+
+      if (!selectedLocation) {
+        setCurrentCenter(config.center);
+        initialCenterRef.current = config.center;
+      }
+    })().catch((error) => {
+      console.warn('[MapModal] Failed to load tenant map config:', error);
+    });
+
+    return () => {
+      mounted = false;
+    };
+  }, [selectedLocation]);
 
   useEffect(() => {
     if (!selectedLocation) return;
@@ -53,14 +75,15 @@ export default function MapModal({
   }, [selectedLocation]);
 
   useEffect(() => {
-    getLocalTrees().then((trees) => {
+    const tenantId = tenantMapConfig.tenantId ?? undefined;
+    getLocalTrees(tenantId).then((trees) => {
       const features: GeoJSON.Feature[] = trees
-        .filter((t) => t.lat && t.lng && parseFloat(t.lat) !== 0 && parseFloat(t.lng) !== 0)
+        .filter((t) => t.lat && t.lng && Number(t.lat) !== 0 && Number(t.lng) !== 0)
         .map((t) => ({
           type: 'Feature' as const,
           geometry: {
             type: 'Point' as const,
-            coordinates: [parseFloat(t.lng), parseFloat(t.lat)],
+            coordinates: [Number(t.lng), Number(t.lat)],
           },
           properties: {
             id: String(t.id),
@@ -69,7 +92,33 @@ export default function MapModal({
         }));
       setLocalTreesGeoJSON({ type: 'FeatureCollection' as const, features });
     }).catch(() => {});
-  }, []);
+  }, [tenantMapConfig.tenantId]);
+
+  // DEBUG TEMPORAL: verificar bounds efectivos aplicados al modal.
+  useEffect(() => {
+    if (!visible) return;
+    const bounds = tenantMapConfig.bounds;
+    const sw = bounds?.[0];
+    const ne = bounds?.[1];
+    const spanLng =
+      sw && ne ? Math.abs(Number(ne[0]) - Number(sw[0])) : null;
+    const spanLat =
+      sw && ne ? Math.abs(Number(ne[1]) - Number(sw[1])) : null;
+
+    console.log(
+      '[MapModal][BoundsDebug]',
+      JSON.stringify({
+        tenantId: tenantMapConfig.tenantId,
+        tenantSlug: tenantMapConfig.tenantSlug,
+        center: tenantMapConfig.center,
+        bounds,
+        sw,
+        ne,
+        spanLng,
+        spanLat,
+      })
+    );
+  }, [visible, tenantMapConfig]);
 
   const handleConfirm = () => {
     if (currentCenter) {
@@ -85,21 +134,8 @@ export default function MapModal({
 
   const handleMapIdle = (event: any) => {
     isMapReadyRef.current = true;
-    if (event?.properties?.center) {
-      setCurrentCenter(event.properties.center);
-    }
-
-    const zoom = event?.properties?.zoom;
-    if (
-      typeof zoom === 'number' &&
-      zoom > OFFLINE_MAP_CONFIG.MAX_ZOOM &&
-      cameraRef.current
-    ) {
-      cameraRef.current.setCamera({
-        zoomLevel: OFFLINE_MAP_CONFIG.MAX_ZOOM,
-        animationDuration: 0,
-      });
-    }
+    const center: [number, number] | undefined = event?.properties?.center;
+    if (center) setCurrentCenter(center);
   };
 
   const handleGeolocation = (userLocation: [number, number]) => {
@@ -114,6 +150,31 @@ export default function MapModal({
 
   const formatCoordinate = (coord: number) => coord.toFixed(6);
 
+  // DEBUG TEMPORAL: polígono visible del bbox aplicado por maxBounds.
+  const tenantBoundsDebugGeoJSON = useMemo(() => {
+    const bounds = tenantMapConfig.bounds;
+    if (!bounds?.[0] || !bounds?.[1]) return null;
+
+    const sw = bounds[0];
+    const ne = bounds[1];
+    const nw: [number, number] = [sw[0], ne[1]];
+    const se: [number, number] = [ne[0], sw[1]];
+
+    return {
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          properties: {},
+          geometry: {
+            type: 'Polygon',
+            coordinates: [[sw, se, ne, nw, sw]],
+          },
+        },
+      ],
+    } as const;
+  }, [tenantMapConfig.bounds]);
+
   return (
     <View style={[styles.wrapper, { display: visible ? 'flex' : 'none' }]}>
       <View style={styles.container}>
@@ -121,8 +182,6 @@ export default function MapModal({
         {everOpened && <MapboxGL.MapView
           style={styles.map}
           styleURL={OFFLINE_MAP_CONFIG.STYLE_URL}
-          minZoomLevel={OFFLINE_MAP_CONFIG.MIN_ZOOM}
-          maxZoomLevel={OFFLINE_MAP_CONFIG.MAX_ZOOM}
           onMapIdle={handleMapIdle}
           logoEnabled={false}
           attributionEnabled={false}
@@ -134,22 +193,54 @@ export default function MapModal({
             centerCoordinate={initialCenterRef.current || defaultCenter}
             animationMode="moveTo"
             animationDuration={0}
+            minZoomLevel={OFFLINE_MAP_CONFIG.MIN_ZOOM}
+            maxZoomLevel={OFFLINE_MAP_CONFIG.MAX_ZOOM}
+            maxBounds={
+              tenantMapConfig.bounds
+                ? {
+                    sw: tenantMapConfig.bounds[0],
+                    ne: tenantMapConfig.bounds[1],
+                  }
+                : undefined
+            }
           />
 
-          <MapboxGL.ShapeSource id="loja-boundary-modal" shape={LOJA_GEOJSON as any}>
-            <MapboxGL.FillLayer
-              id="lojaFillModal"
-              style={LOJA_BOUNDARY_LAYER_STYLES.fill}
-            />
-            <MapboxGL.LineLayer
-              id="lojaLineModal"
-              style={LOJA_BOUNDARY_LAYER_STYLES.line}
-            />
-            <MapboxGL.SymbolLayer
-              id="lojaLabelsModal"
-              style={LOJA_BOUNDARY_LAYER_STYLES.label}
-            />
-          </MapboxGL.ShapeSource>
+          {tenantMapConfig.boundaryGeoJson && (
+            <MapboxGL.ShapeSource id="tenant-boundary-modal" shape={tenantMapConfig.boundaryGeoJson as any}>
+              <MapboxGL.FillLayer
+                id="tenantBoundaryFillModal"
+                style={TENANT_BOUNDARY_LAYER_STYLES.fill}
+              />
+              <MapboxGL.LineLayer
+                id="tenantBoundaryLineModal"
+                style={TENANT_BOUNDARY_LAYER_STYLES.line}
+              />
+              <MapboxGL.SymbolLayer
+                id="tenantBoundaryLabelsModal"
+                style={TENANT_BOUNDARY_LAYER_STYLES.label}
+              />
+            </MapboxGL.ShapeSource>
+          )}
+
+          {tenantBoundsDebugGeoJSON && (
+            <MapboxGL.ShapeSource id="tenant-bounds-debug-modal" shape={tenantBoundsDebugGeoJSON as any}>
+              <MapboxGL.FillLayer
+                id="tenantBoundsDebugFillModal"
+                style={{
+                  fillColor: '#FF3B30',
+                  fillOpacity: 0.08,
+                }}
+              />
+              <MapboxGL.LineLayer
+                id="tenantBoundsDebugLineModal"
+                style={{
+                  lineColor: '#FF3B30',
+                  lineWidth: 3,
+                  lineOpacity: 0.95,
+                }}
+              />
+            </MapboxGL.ShapeSource>
+          )}
 
           {localTreesGeoJSON && localTreesGeoJSON.features.length > 0 && (
             <MapboxGL.ShapeSource id="local-trees-modal" shape={localTreesGeoJSON}>

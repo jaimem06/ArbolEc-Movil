@@ -13,6 +13,7 @@ import { RegisterTreeForm } from '../types';
 import { submitFullRegistration } from './registerService';
 import { desc, eq, sql, lt, and } from 'drizzle-orm';
 import * as FileSystem from 'expo-file-system';
+import { StorageService } from '@utils/storage';
 
 interface LocalFeatures {
   altitud?: string;
@@ -231,7 +232,10 @@ const saveLocalTreeWithSyncStatus = async (
   form: RegisterTreeForm,
   synced: boolean
 ): Promise<void> => {
-  const persistedPhotoUris = await persistLocalPhotoUris(form.photoUris);
+  const [persistedPhotoUris, tenantId] = await Promise.all([
+    persistLocalPhotoUris(form.photoUris),
+    StorageService.getSelectedTenantId(),
+  ]);
   const storedPhotoValue = persistedPhotoUris.length > 0
     ? JSON.stringify(persistedPhotoUris)
     : null;
@@ -271,6 +275,7 @@ const saveLocalTreeWithSyncStatus = async (
         referencia_ubicacion: form.referencia_ubicacion || null,
         prioridadAtencion: form.prioridadAtencion || null,
         modoCodigoPlusCode: true,
+        tenantId: tenantId ?? null,
       });
 
       await tx.insert(tb_caracteristica_local).values({
@@ -295,8 +300,18 @@ export const saveSyncedLocalTree = async (form: RegisterTreeForm): Promise<void>
   await saveLocalTreeWithSyncStatus(form, true);
 };
 
-export const getLocalTrees = async () => {
+const resolveTenantId = async (tenantId?: number | null): Promise<number | null> => {
+  if (typeof tenantId === 'number' && Number.isFinite(tenantId) && tenantId > 0) {
+    return tenantId;
+  }
+  return StorageService.getSelectedTenantId();
+};
+
+export const getLocalTrees = async (tenantId?: number | null) => {
   try {
+    const resolvedTenantId = await resolveTenantId(tenantId);
+    if (!resolvedTenantId) return [];
+
     const trees = await db.select({
       id: tb_arbol_local.idInterno,
       id_a: tb_arbol_local.id_a,
@@ -329,6 +344,7 @@ export const getLocalTrees = async () => {
       .leftJoin(tb_familia, eq(tb_especie.idFamilia, tb_familia.id_f))
       .leftJoin(tb_caracteristica_local, eq(tb_arbol_local.id_a, tb_caracteristica_local.idArbol))
       .leftJoin(tb_inconveniente_local, eq(tb_arbol_local.id_a, tb_inconveniente_local.idArbol))
+      .where(eq(tb_arbol_local.tenantId, resolvedTenantId))
       .orderBy(desc(tb_arbol_local.fechaRegistro));
 
     return trees.map((t) => {
@@ -395,9 +411,14 @@ export const getLocalTrees = async () => {
   }
 };
 
-export const getLocalTreeCount = async (): Promise<number> => {
+export const getLocalTreeCount = async (tenantId?: number | null): Promise<number> => {
   try {
-    const result = await db.select({ count: sql<number>`count(*)` }).from(tb_arbol_local);
+    const resolvedTenantId = await resolveTenantId(tenantId);
+    if (!resolvedTenantId) return 0;
+
+    const result = await db.select({ count: sql<number>`count(*)` })
+      .from(tb_arbol_local)
+      .where(eq(tb_arbol_local.tenantId, resolvedTenantId));
     return result[0]?.count || 0;
   } catch {
     return 0;
@@ -598,6 +619,31 @@ export const getPendingLocalTreeIds = async (): Promise<number[]> => {
     return rows.map((r) => r.id);
   } catch {
     return [];
+  }
+};
+
+export const getPendingLocalTreeIdsByTenant = async (tenantId: number): Promise<number[]> => {
+  try {
+    const rows = await db.select({ id: tb_arbol_local.idInterno })
+      .from(tb_arbol_local)
+      .where(and(
+        eq(tb_arbol_local.sincronizado, false),
+        eq(tb_arbol_local.tenantId, tenantId),
+      ));
+    return rows.map((row) => row.id);
+  } catch {
+    return [];
+  }
+};
+
+export const getPendingOtherTenantCount = async (activeTenantId: number): Promise<number> => {
+  try {
+    const rows = await db.select({ tenantId: tb_arbol_local.tenantId })
+      .from(tb_arbol_local)
+      .where(eq(tb_arbol_local.sincronizado, false));
+    return rows.filter((row) => Number(row.tenantId) !== activeTenantId).length;
+  } catch {
+    return 0;
   }
 };
 

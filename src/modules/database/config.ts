@@ -36,10 +36,10 @@ export const initializeDatabase = async () => {
       });
 
       expoDb = openDatabaseSync(DATABASE_NAME);
-      db = drizzle(expoDb);
+      db = drizzle(expoDb, { schema });
     } catch (error) {
       console.error("Error copying database:", error);
-      try { expoDb = openDatabaseSync(DATABASE_NAME); db = drizzle(expoDb); } catch (e) { }
+      try { expoDb = openDatabaseSync(DATABASE_NAME); db = drizzle(expoDb, { schema }); } catch (e) { }
     }
   }
 
@@ -72,6 +72,54 @@ export const initializeDatabase = async () => {
 
     // Seed de datos iniciales (se ejecuta si tb_arbol no existe o está vacía)
     await seedDatabase(expoDb);
+
+    // 0. Alinear esquema de geografía/tenant local con seed actualizado
+    try {
+      expoDb.execSync(`
+        CREATE TABLE IF NOT EXISTS tb_canton_tenant (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          id_canton INTEGER NOT NULL,
+          id_tenant INTEGER NOT NULL,
+          orden INTEGER NOT NULL DEFAULT 0,
+          es_principal INTEGER NOT NULL DEFAULT 0,
+          habilitado INTEGER NOT NULL DEFAULT 1,
+          fecha_registro TEXT DEFAULT CURRENT_TIMESTAMP
+        );
+      `);
+
+      const provinciaCols = new Set(
+        (expoDb.getAllSync('PRAGMA table_info(tb_provincia)') as any[]).map((c) => c.name)
+      );
+      if (provinciaCols.size > 0 && !provinciaCols.has('idPais')) {
+        expoDb.execSync(`ALTER TABLE tb_provincia ADD COLUMN idPais INTEGER NOT NULL DEFAULT 1;`);
+      }
+
+      const cantonCols = new Set(
+        (expoDb.getAllSync('PRAGMA table_info(tb_canton)') as any[]).map((c) => c.name)
+      );
+      const missingCantonCols = [
+        { name: 'slug', def: 'TEXT' },
+        { name: 'center_lng', def: 'REAL' },
+        { name: 'center_lat', def: 'REAL' },
+        { name: 'zoom', def: 'INTEGER DEFAULT 12' },
+        { name: 'bounds_sw_lng', def: 'REAL' },
+        { name: 'bounds_sw_lat', def: 'REAL' },
+        { name: 'bounds_ne_lng', def: 'REAL' },
+        { name: 'bounds_ne_lat', def: 'REAL' },
+        { name: 'boundary_geojson', def: 'TEXT' },
+      ];
+      for (const col of missingCantonCols) {
+        if (cantonCols.size > 0 && !cantonCols.has(col.name)) {
+          expoDb.execSync(`ALTER TABLE tb_canton ADD COLUMN ${col.name} ${col.def};`);
+        }
+      }
+
+      expoDb.execSync(`
+        CREATE INDEX IF NOT EXISTS idx_canton_slug ON tb_canton (slug);
+        CREATE INDEX IF NOT EXISTS idx_canton_tenant_canton ON tb_canton_tenant (id_canton);
+        CREATE INDEX IF NOT EXISTS idx_canton_tenant_tenant ON tb_canton_tenant (id_tenant);
+      `);
+    } catch (_e) { }
 
     // 1. tb_sitio_local
     expoDb.execSync(`
@@ -204,6 +252,69 @@ export const initializeDatabase = async () => {
           );
         `);
       }
+    } catch (_e) { }
+
+    // 5. Snapshot local de tenants asignados al usuario autenticado
+    try {
+      expoDb.execSync(`
+        CREATE TABLE IF NOT EXISTS tb_user_tenant_local (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          userId TEXT NOT NULL,
+          tenantId INTEGER NOT NULL,
+          tenantSlug TEXT NOT NULL,
+          tenantName TEXT NOT NULL,
+          cantonId INTEGER,
+          cantonSlug TEXT,
+          cantonName TEXT,
+          countryId INTEGER,
+          isPrimary INTEGER NOT NULL DEFAULT 0,
+          center_lng REAL,
+          center_lat REAL,
+          zoom INTEGER,
+          bounds_sw_lng REAL,
+          bounds_sw_lat REAL,
+          bounds_ne_lng REAL,
+          bounds_ne_lat REAL,
+          boundary_geojson TEXT,
+          mapVersion TEXT,
+          lastSyncedAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );
+      `);
+
+      const assignmentCols = new Set(
+        (expoDb.getAllSync('PRAGMA table_info(tb_user_tenant_local)') as any[]).map((c) => c.name)
+      );
+      const missingAssignmentCols = [
+        { name: 'cantonId', def: 'INTEGER' },
+        { name: 'cantonSlug', def: 'TEXT' },
+        { name: 'cantonName', def: 'TEXT' },
+        { name: 'countryId', def: 'INTEGER' },
+        { name: 'isPrimary', def: 'INTEGER NOT NULL DEFAULT 0' },
+        { name: 'center_lng', def: 'REAL' },
+        { name: 'center_lat', def: 'REAL' },
+        { name: 'zoom', def: 'INTEGER' },
+        { name: 'bounds_sw_lng', def: 'REAL' },
+        { name: 'bounds_sw_lat', def: 'REAL' },
+        { name: 'bounds_ne_lng', def: 'REAL' },
+        { name: 'bounds_ne_lat', def: 'REAL' },
+        { name: 'boundary_geojson', def: 'TEXT' },
+        { name: 'mapVersion', def: 'TEXT' },
+        { name: 'lastSyncedAt', def: `TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))` },
+      ];
+      for (const col of missingAssignmentCols) {
+        if (assignmentCols.size > 0 && !assignmentCols.has(col.name)) {
+          expoDb.execSync(`ALTER TABLE tb_user_tenant_local ADD COLUMN ${col.name} ${col.def};`);
+        }
+      }
+
+      expoDb.execSync(`
+        CREATE UNIQUE INDEX IF NOT EXISTS uk_user_tenant_local_user_tenant
+          ON tb_user_tenant_local (userId, tenantId);
+        CREATE INDEX IF NOT EXISTS idx_user_tenant_local_user
+          ON tb_user_tenant_local (userId);
+        CREATE INDEX IF NOT EXISTS idx_user_tenant_local_canton
+          ON tb_user_tenant_local (cantonSlug);
+      `);
     } catch (_e) { }
   } catch (_e) { }
 };

@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, Image, Animated, PanResponder } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, Image, Animated, PanResponder, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors } from '@styles/theme';
 import { useScreenDimensions } from '../hooks/useScreenDimensions';
 import { ErrorAlert, ConfirmationAlert } from '@components/Alerts';
 import { StorageService, UserData } from '@utils/storage';
-import { verifyToken } from '@modules/auth/data/authService';
+import { getTenantIdFromRawToken, verifyToken } from '@modules/auth/data/authService';
 import { drawerStyles } from './DrawerStyles';
 import { getLocalTreeCount } from '../screens/RegisterTree/data/localTreeService';
 
@@ -23,6 +23,7 @@ export default function CustomDrawer({ navigation, isOpen, onClose, currentRoute
   const [recordsCount, setRecordsCount] = useState(0);
   const [slideAnim] = useState(new Animated.Value(-400)); // Increased offset for wider drawer
   const [fadeAnim] = useState(new Animated.Value(0));
+  const [hasActiveTenant, setHasActiveTenant] = useState(true);
 
   // Estados para alertas personalizadas
   const [sessionExpiredAlert, setSessionExpiredAlert] = useState(false);
@@ -67,11 +68,19 @@ export default function CustomDrawer({ navigation, isOpen, onClose, currentRoute
         // Verificar token cuando se abre el drawer
         const token = await StorageService.getToken();
         if (token) {
+          const tokenTenantId = getTenantIdFromRawToken(token);
+          setHasActiveTenant(Boolean(tokenTenantId));
+          if (tokenTenantId) {
+            await StorageService.saveSelectedTenantId(tokenTenantId);
+          }
+
           const verifyResponse = await verifyToken(token);
           if (!verifyResponse.auth) {
             // Token expirado o inválido, cerrar sesión automáticamente
             setSessionExpiredAlert(true);
           }
+        } else {
+          setHasActiveTenant(false);
         }
       } catch (error) {
         console.error('Error loading user data in drawer:', error);
@@ -79,7 +88,8 @@ export default function CustomDrawer({ navigation, isOpen, onClose, currentRoute
     };
 
     const loadRecordsCount = async () => {
-      const count = await getLocalTreeCount();
+      const selectedTenantId = await StorageService.getSelectedTenantId();
+      const count = await getLocalTreeCount(selectedTenantId ?? undefined);
       setRecordsCount(count);
     };
 
@@ -111,8 +121,9 @@ export default function CustomDrawer({ navigation, isOpen, onClose, currentRoute
     { name: 'Registro de Árbol', icon: 'nature', route: 'RegisterTree', badge: null },
     { name: 'Mis Registros', icon: 'list-alt', route: 'MyRecords', badge: recordsCount > 0 ? String(recordsCount) : null },
     { name: 'Edicion de Árbol', icon: 'edit', route: 'EditTree', badge: null },
-    { name: 'Configuración', icon: 'settings', route: 'Inicio', badge: null },
+    { name: 'Configuración', icon: 'settings', route: 'Settings', badge: null },
   ];
+  const shouldBlockRouteWithoutTenant = (route: string) => !hasActiveTenant && route !== 'Settings';
 
   const getInitials = (nombre?: string, apellido?: string): string => {
     if (!nombre && !apellido) return 'U';
@@ -190,17 +201,52 @@ export default function CustomDrawer({ navigation, isOpen, onClose, currentRoute
             <View style={drawerStyles.navigationSection}>
               <Text style={[drawerStyles.sectionLabel, isTablet && { fontSize: 13, marginLeft: 20 }]}>NAVEGACIÓN</Text>
 
+              {!hasActiveTenant && (
+                <View
+                  style={{
+                    marginHorizontal: 12,
+                    marginBottom: 8,
+                    paddingHorizontal: 10,
+                    paddingVertical: 8,
+                    borderRadius: 10,
+                    backgroundColor: `${colors.status.warning}22`,
+                    borderWidth: 1,
+                    borderColor: `${colors.status.warning}44`,
+                    flexDirection: 'row',
+                    gap: 8,
+                    alignItems: 'center',
+                  }}
+                >
+                  <MaterialIcons name="warning-amber" size={16} color={colors.status.warning} />
+                  <Text style={{ flex: 1, color: colors.status.warning, fontSize: 12 }}>
+                    Debes activar un tenant en Configuración para habilitar el resto de módulos.
+                  </Text>
+                </View>
+              )}
+
               {drawerItems.map((item, index) => {
                 const isActive = currentRoute === item.route;
+                const isDisabledByTenant = shouldBlockRouteWithoutTenant(item.route);
                 return (
                   <TouchableOpacity
                     key={index}
                     style={[
                       drawerStyles.menuItem,
                       isActive ? drawerStyles.menuItemActive : drawerStyles.menuItemInactive,
-                      { paddingVertical: itemPadding }
+                      { paddingVertical: itemPadding },
+                      isDisabledByTenant && { opacity: 0.45 },
                     ]}
-                    onPress={() => { navigation.navigate(item.route); closeDrawer(); }}
+                    onPress={() => {
+                      if (isDisabledByTenant) {
+                        Alert.alert(
+                          'Tenant requerido',
+                          'Primero activa un tenant en Configuración para continuar.'
+                        );
+                        return;
+                      }
+                      navigation.navigate(item.route);
+                      closeDrawer();
+                    }}
                     activeOpacity={0.7}
                   >
                     <View style={[

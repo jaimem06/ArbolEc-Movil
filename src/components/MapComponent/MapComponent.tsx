@@ -4,24 +4,22 @@ import MapboxGL from '@rnmapbox/maps';
 import { fetchTrees, fetchTreeDetailById } from '@utils/mapService';
 import TreeDetailBottomSheet from '@components/TreeDetailBottomSheet/TreeDetailBottomSheet';
 import type { FeatureCollection, Point } from 'geojson';
-import { RNMAPBOX_MAPS_DOWNLOAD_TOKEN } from '@env';
 import { colors } from '@styles/theme';
 import Loader from '@components/Loader/Loader';
 import type { TreeDetailData } from '@components/TreeDetailBottomSheet/TreeDetailBottomSheet';
 import {
-  LOJA_BOUNDARY_LAYER_STYLES,
-  LOJA_GEOJSON,
-  getGeoJsonCenter,
-} from '@utils/lojaGeoConfig';
+  getCurrentTenantMapConfig,
+  getDefaultTenantMapConfig,
+  TENANT_BOUNDARY_LAYER_STYLES,
+} from '@utils/tenantMapConfig';
 import { MapComponentStyles as styles } from './MapComponentStyles';
 
 const TREE_MODEL = require('../../assets/models/tree.glb');
 
-MapboxGL.setAccessToken(RNMAPBOX_MAPS_DOWNLOAD_TOKEN);
-
 type LightingPreset = 'day' | 'night' | 'dawn' | 'dusk';
 
-const INITIAL_COORDINATE: [number, number] = getGeoJsonCenter(LOJA_GEOJSON);
+const DEFAULT_TENANT_MAP_CONFIG = getDefaultTenantMapConfig();
+const INITIAL_COORDINATE: [number, number] = DEFAULT_TENANT_MAP_CONFIG.center;
 
 type TreeLocation = {
   id: string;
@@ -112,6 +110,10 @@ export default function MapComponent({
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [isMapReady, setIsMapReady] = useState(false);
   const [layoutReady, setLayoutReady] = useState(false);
+  const [tenantCenter, setTenantCenter] = useState<[number, number]>(INITIAL_COORDINATE);
+  const [tenantBoundaryGeoJson, setTenantBoundaryGeoJson] = useState<any>(
+    DEFAULT_TENANT_MAP_CONFIG.boundaryGeoJson
+  );
 
   const cameraRef = useRef<MapboxGL.Camera>(null);
   const mapReadyOnceRef = useRef(false);
@@ -222,6 +224,24 @@ export default function MapComponent({
     loadData();
   }, [onTreeCountChange, loadTrees, data]);
 
+  useEffect(() => {
+    let mounted = true;
+
+    (async () => {
+      const tenantMapConfig = await getCurrentTenantMapConfig();
+      if (!mounted) return;
+
+      setTenantCenter(tenantMapConfig.center);
+      setTenantBoundaryGeoJson(tenantMapConfig.boundaryGeoJson);
+    })().catch((err) => {
+      console.warn('[MapComponent] Failed to load tenant map config:', err);
+    });
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
   // ---- GeoJSON memoizado
   const shapeSourceData: FeatureCollection<Point, any> = useMemo(
     () => ({
@@ -283,6 +303,18 @@ export default function MapComponent({
     const zoom = event?.properties?.zoom;
     if (
       typeof zoom === 'number' &&
+      typeof minZoomLevel === 'number' &&
+      zoom < minZoomLevel &&
+      cameraRef.current
+    ) {
+      cameraRef.current.setCamera({
+        zoomLevel: minZoomLevel,
+        animationDuration: 0,
+      });
+      return;
+    }
+    if (
+      typeof zoom === 'number' &&
       typeof maxZoomLevel === 'number' &&
       zoom > maxZoomLevel &&
       cameraRef.current
@@ -331,8 +363,6 @@ export default function MapComponent({
             zoomEnabled={zoomEnabled}
             rotateEnabled={rotateEnabled}
             pitchEnabled={pitchEnabled ?? is3DStyle}
-            minZoomLevel={minZoomLevel}
-            maxZoomLevel={maxZoomLevel}
             logoEnabled={false}
             attributionEnabled={false}
             onMapIdle={handleMapIdle}
@@ -357,29 +387,31 @@ export default function MapComponent({
             <MapboxGL.Camera
               ref={cameraRef}
               zoomLevel={is3DStyle ? 16 : initialZoom}
-              centerCoordinate={initialCenter || INITIAL_COORDINATE}
+              centerCoordinate={initialCenter || tenantCenter || INITIAL_COORDINATE}
               pitch={is3DStyle ? 60 : 0}
               animationMode={animationMode === 'none' ? 'moveTo' : animationMode}
               animationDuration={animationMode === 'none' ? 0 : 2000}
             />
 
-            <MapboxGL.ShapeSource
-              id="loja-boundary"
-              shape={LOJA_GEOJSON}
-            >
-              <MapboxGL.FillLayer
-                id="lojaFill"
-                style={LOJA_BOUNDARY_LAYER_STYLES.fill}
-              />
-              <MapboxGL.LineLayer
-                id="lojaLine"
-                style={LOJA_BOUNDARY_LAYER_STYLES.line}
-              />
-              <MapboxGL.SymbolLayer
-                id="lojaLabels"
-                style={LOJA_BOUNDARY_LAYER_STYLES.label}
-              />
-            </MapboxGL.ShapeSource>
+            {tenantBoundaryGeoJson && (
+              <MapboxGL.ShapeSource
+                id="tenant-boundary"
+                shape={tenantBoundaryGeoJson as any}
+              >
+                <MapboxGL.FillLayer
+                  id="tenantBoundaryFill"
+                  style={TENANT_BOUNDARY_LAYER_STYLES.fill}
+                />
+                <MapboxGL.LineLayer
+                  id="tenantBoundaryLine"
+                  style={TENANT_BOUNDARY_LAYER_STYLES.line}
+                />
+                <MapboxGL.SymbolLayer
+                  id="tenantBoundaryLabels"
+                  style={TENANT_BOUNDARY_LAYER_STYLES.label}
+                />
+              </MapboxGL.ShapeSource>
+            )}
 
             {loadTrees && is3DStyle && (
               <MapboxGL.ShapeSource

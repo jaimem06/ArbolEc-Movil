@@ -5,7 +5,12 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '@navigation/AppNavigator';
 import { LoginScreenStyles as styles } from '@modules/auth/presentation/styles/LoginScreenStyles';
 import { MaterialIcons } from '@expo/vector-icons';
-import { login, getUserData, verifyToken } from '@modules/auth/data/authService';
+import {
+  login,
+  getUserData,
+  getTenantIdFromRawToken,
+  verifyToken,
+} from '@modules/auth/data/authService';
 import { StorageService } from '@utils/storage';
 import { colors } from '@styles/theme';
 import { SuccessAlert, ErrorAlert } from '@components/Alerts';
@@ -27,6 +32,7 @@ export default function LoginScreen() {
     visible: false,
     message: ''
   });
+  const [requiresTenantSetup, setRequiresTenantSetup] = useState(false);
 
   const handleLogin = async () => {
     // Validación básica
@@ -39,6 +45,7 @@ export default function LoginScreen() {
     }
 
     setLoading(true);
+    setRequiresTenantSetup(false);
 
     try {
       // 1. Intentar login
@@ -68,6 +75,10 @@ export default function LoginScreen() {
 
       // 6. Guardar token
       await StorageService.saveToken(loginResponse.token);
+      const tokenTenantId = getTenantIdFromRawToken(loginResponse.token);
+      if (tokenTenantId) {
+        await StorageService.saveSelectedTenantId(tokenTenantId);
+      }
 
       // 7. Obtener datos del usuario usando el ID del token decodificado
       const userDataResponse = await getUserData(loginResponse.token);
@@ -82,10 +93,15 @@ export default function LoginScreen() {
       // 9. Mostrar mensaje de bienvenida personalizado
       const { nombre, apellido } = userDataResponse.user;
       const offlineMessage = verifyResponse.isOffline ? '\n(Modo offline)' : '';
+      const tenantMessage = tokenTenantId
+        ? ''
+        : '\nDebes activar un tenant en Configuración antes de usar el modo operativo.';
+
+      setRequiresTenantSetup(!tokenTenantId);
 
       setSuccessAlert({
         visible: true,
-        message: `¡Hola ${nombre} ${apellido}! Has iniciado sesión exitosamente.${offlineMessage}`
+        message: `¡Hola ${nombre} ${apellido}! Has iniciado sesión exitosamente.${offlineMessage}${tenantMessage}`
       });
 
     } catch (error: any) {
@@ -100,6 +116,20 @@ export default function LoginScreen() {
 
   const handleSuccessAlertClose = () => {
     setSuccessAlert({ visible: false, message: '' });
+    if (requiresTenantSetup) {
+      nav.reset({
+        index: 0,
+        routes: [{
+          name: 'AppDrawer',
+          params: {
+            screen: 'Settings',
+            params: { requiredTenantSetup: true },
+          },
+        }],
+      });
+      return;
+    }
+
     nav.reset({
       index: 0,
       routes: [{ name: 'AppDrawer', params: { screen: 'Inicio' } }],

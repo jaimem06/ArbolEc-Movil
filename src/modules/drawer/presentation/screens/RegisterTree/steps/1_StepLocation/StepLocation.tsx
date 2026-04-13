@@ -6,6 +6,7 @@ import { Row, Col, Label, Input, Select } from '../../components/FormPrimitives'
 import MapComponent, { TreeLocation } from '@components/MapComponent';
 import { colors, spacing } from '@styles/theme';
 import { OFFLINE_MAP_CONFIG, OfflineMapService } from '@utils/offlineMapService';
+import { getCurrentTenantMapConfig, getDefaultTenantMapConfig } from '@utils/tenantMapConfig';
 import { RegisterTreeForm } from '../../types';
 import SliderInput from '../../components/SliderInput';
 import { useStepLocationSelects } from '../../hooks/useStepLocationSelects';
@@ -25,8 +26,6 @@ interface StepLocationProps {
   useOnlineCatalogs?: boolean;
   isEditMode?: boolean;
 }
-
-const OFFLINE_PACK_NAME = 'Loja_Offline';
 
 function useDebouncedValue<T>(value: T, delay: number): T {
   const [debounced, setDebounced] = useState(value);
@@ -52,21 +51,30 @@ export default function StepLocation({
     };
   }, []);
 
-  // Obtener ubicación automáticamente al montar el componente (no en modo edición)
-  useEffect(() => {
-    if (!isEditMode && (!form.lat || !form.lng || form.lat === '' || form.lng === '')) {
-      getCurrentLocation();
-    }
-  }, []);
-
   // Estado para mapa offline
   const [hasOfflineMap, setHasOfflineMap] = useState(false);
+  const [tenantMapConfig, setTenantMapConfig] = useState(getDefaultTenantMapConfig());
 
   // Árboles locales para mostrar en el minimapa
   const [localTreeData, setLocalTreeData] = useState<TreeLocation[]>([]);
 
   useEffect(() => {
-    getLocalTrees().then((trees) => {
+    let active = true;
+    (async () => {
+      const config = await getCurrentTenantMapConfig();
+      if (!active || !isMountedRef.current) return;
+      setTenantMapConfig(config);
+    })().catch((error) => {
+      console.warn('[StepLocation] Failed to load tenant map config:', error);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    getLocalTrees(tenantMapConfig.tenantId ?? undefined).then((trees) => {
       if (!isMountedRef.current) return;
       const locations: TreeLocation[] = trees
         .filter((t) => t.lat && t.lng && parseFloat(t.lat ?? '0') !== 0 && parseFloat(t.lng ?? '0') !== 0)
@@ -79,15 +87,15 @@ export default function StepLocation({
         }));
       setLocalTreeData(locations);
     }).catch(() => {});
-  }, []);
+  }, [tenantMapConfig.tenantId]);
 
   useEffect(() => {
     const check = async () => {
-      const exists = await OfflineMapService.checkPackExists(OFFLINE_PACK_NAME);
+      const exists = await OfflineMapService.checkPackExists(tenantMapConfig.packName);
       if (isMountedRef.current) setHasOfflineMap(exists);
     };
     check();
-  }, []);
+  }, [tenantMapConfig.packName]);
 
   // Debounce de coordenadas para evitar recrear el mapa en cada keystroke
   const debouncedLat = useDebouncedValue(form.lat, 800);
@@ -136,6 +144,9 @@ export default function StepLocation({
             {previewCenter && !mapVisible ? (
               <>
                 <MapComponent
+                  key={previewCenter
+                    ? `${previewCenter[0].toFixed(4)}_${previewCenter[1].toFixed(4)}`
+                    : 'no-location'}
                   mapStyle={OFFLINE_MAP_CONFIG.STYLE_URL}
                   initialCenter={previewCenter}
                   initialZoom={18}

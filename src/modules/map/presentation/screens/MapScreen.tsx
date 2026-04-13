@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { View } from 'react-native';
 import MapboxGL from '@rnmapbox/maps';
 import NetInfo from '@react-native-community/netinfo';
@@ -10,13 +10,12 @@ import TreeDetailBottomSheet from '@components/TreeDetailBottomSheet/TreeDetailB
 import type { TreeDetailData } from '@components/TreeDetailBottomSheet/TreeDetailBottomSheet';
 import { fetchTreeDetailById } from '@utils/mapService';
 import { OFFLINE_MAP_CONFIG, OfflineMapService } from '@utils/offlineMapService';
+import { getCurrentTenantMapConfig, getDefaultTenantMapConfig } from '@utils/tenantMapConfig';
 import { MapScreenStyles as styles } from '@modules/map/presentation/styles/MapScreenStyles';
-import { useRoute, RouteProp } from '@react-navigation/native';
+import { useFocusEffect, useRoute, RouteProp } from '@react-navigation/native';
 import { MainTabParamList } from '@navigation/AppNavigator';
 
 type LightingPreset = 'day' | 'night' | 'dawn' | 'dusk';
-
-const OFFLINE_PACK_NAME = 'Loja_Offline';
 
 export default function MapScreen() {
   const [mapStyle, setMapStyle] = useState(OFFLINE_MAP_CONFIG.STYLE_URL as any);
@@ -31,13 +30,30 @@ export default function MapScreen() {
   const [isConnected, setIsConnected] = useState<boolean | null>(null);
   const [hasOfflinePack, setHasOfflinePack] = useState(false);
   const [isOfflineStyleForced, setIsOfflineStyleForced] = useState(false);
+  const [tenantMapConfig, setTenantMapConfig] = useState(getDefaultTenantMapConfig());
   const route = useRoute<RouteProp<MainTabParamList, 'Map'>>();
   const preferredMapStyleRef = useRef<any>(OFFLINE_MAP_CONFIG.STYLE_URL);
   const preForcedMapStyleRef = useRef<any>(OFFLINE_MAP_CONFIG.STYLE_URL);
   const currentMapStyleRef = useRef<any>(OFFLINE_MAP_CONFIG.STYLE_URL);
 
+  useFocusEffect(
+    useCallback(() => {
+      let mounted = true;
+      (async () => {
+        const config = await getCurrentTenantMapConfig();
+        if (!mounted) return;
+        setTenantMapConfig(config);
+      })().catch((error) => {
+        console.warn('[MapScreen] Failed to load tenant map config:', error);
+      });
+      return () => {
+        mounted = false;
+      };
+    }, [])
+  );
+
   // Determinar coordenadas iniciales del mapa
-  const initialCenter: [number, number] | undefined = React.useMemo(() => {
+  const initialCenter: [number, number] | undefined = useMemo(() => {
     if (route?.params?.centerLat && route?.params?.centerLng) {
       const lat = Number(route.params.centerLat);
       const lng = Number(route.params.centerLng);
@@ -45,8 +61,8 @@ export default function MapScreen() {
         return [lng, lat];
       }
     }
-    return undefined;
-  }, [route?.params]);
+    return tenantMapConfig.center;
+  }, [route?.params, tenantMapConfig.center]);
 
   useEffect(() => {
     currentMapStyleRef.current = mapStyle;
@@ -57,7 +73,7 @@ export default function MapScreen() {
       try {
         const [state, packExists] = await Promise.all([
           NetInfo.fetch(),
-          OfflineMapService.checkPackExists(OFFLINE_PACK_NAME),
+          OfflineMapService.checkPackExists(tenantMapConfig.packName),
         ]);
 
         setIsConnected(state.isConnected ?? false);
@@ -74,18 +90,18 @@ export default function MapScreen() {
     });
 
     return () => unsubscribe();
-  }, []);
+  }, [tenantMapConfig.packName]);
 
   useEffect(() => {
     if (isConnected === null) return;
 
     const syncPackAvailability = async () => {
-      const packExists = await OfflineMapService.checkPackExists(OFFLINE_PACK_NAME);
+      const packExists = await OfflineMapService.checkPackExists(tenantMapConfig.packName);
       setHasOfflinePack(packExists);
     };
 
     syncPackAvailability();
-  }, [isConnected]);
+  }, [isConnected, tenantMapConfig.packName]);
 
   useEffect(() => {
     const shouldForceOffline = isConnected === false && hasOfflinePack;

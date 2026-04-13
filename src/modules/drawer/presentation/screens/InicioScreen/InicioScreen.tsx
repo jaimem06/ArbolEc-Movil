@@ -1,14 +1,23 @@
-import React, { useEffect, useState } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, RefreshControl, Animated as RNAnimated, Easing, ImageBackground } from 'react-native';
-import { MaterialIcons, FontAwesome5 } from '@expo/vector-icons';
-import { colors, spacing, globalComponentStyles, borderRadius, shadows } from '@styles/theme';
+import React, { useCallback, useMemo, useState } from 'react';
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  ScrollView,
+  RefreshControl,
+  ImageBackground,
+} from 'react-native';
+import { MaterialIcons } from '@expo/vector-icons';
+import { colors, globalComponentStyles } from '@styles/theme';
+import { useFocusEffect } from '@react-navigation/native';
 import { useScreenDimensions } from '../../hooks/useScreenDimensions';
 import ScreenHeader from '@components/ScreenHeader';
-import { fetchDashboardData, DashboardData } from '@utils/mapService';
+import { DashboardData, DashboardFilters, fetchDashboardData } from '@utils/mapService';
+import { StorageService } from '@utils/storage';
 import MapComponent from '@components/MapComponent/MapComponent';
 import Loader from '@components/Loader/Loader';
 import MapboxGL from '@rnmapbox/maps';
-import { createStyles, lightStyles, createLightStyles } from './InicioScreen.styles';
+import { createStyles, lightStyles } from './InicioScreen.styles';
 import StatsDonutSection from '@components/StatsDonutSection';
 import Animated, {
   useAnimatedStyle,
@@ -29,6 +38,7 @@ const MAP_STYLES = [
   { id: 'satellite', name: 'Satelite', url: MapboxGL.StyleURL.SatelliteStreet },
   { id: 'street', name: 'Calle', url: MapboxGL.StyleURL.Street },
 ];
+
 
 function AccordionItem({
   isExpanded,
@@ -64,37 +74,49 @@ function AccordionItem({
   );
 }
 
-
-export default function InicioScreen({ navigation, onToggleDrawer }: InicioScreenProps) {
-  const { width: screenWidth, isTablet } = useScreenDimensions();
+export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
+  const { isTablet } = useScreenDimensions();
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [tenantName, setTenantName] = useState<string | null>(null);
 
   const [currentMapStyle, setCurrentMapStyle] = useState(MAP_STYLES[0].url);
   const [mapInteractive, setMapInteractive] = useState(false);
 
   // Accordion state
   const isMapOpen = useSharedValue(false);
+  const styles = useMemo(() => createStyles(isTablet), [isTablet]);
 
-  const styles = React.useMemo(() => createStyles(isTablet), [isTablet]);
-  const responsiveLightStyles = React.useMemo(() => createLightStyles(isTablet), [isTablet]);
-
-  const loadData = async () => {
+  const loadData = useCallback(async (showLoader: boolean = true) => {
     try {
-      setLoading(true);
-      const dashboardData = await fetchDashboardData();
+      if (showLoader) setLoading(true);
+      const selectedTenant = await StorageService.getSelectedTenant();
+      setTenantName(selectedTenant?.tenantName ?? null);
+      const filters: DashboardFilters = {
+        countryId: null,
+        cantonSlug: null,
+        tenantSlug: selectedTenant?.tenantSlug ?? null,
+        tenantId: selectedTenant?.tenantId ?? null,
+      };
+      const dashboardData = await fetchDashboardData(filters);
       setData(dashboardData);
     } catch (error) {
       console.error('Error loading dashboard:', error);
     } finally {
-      setLoading(false);
+      if (showLoader) setLoading(false);
     }
-  };
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadData();
+    }, [loadData])
+  );
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await loadData();
+    await loadData(false);
     setRefreshing(false);
   };
 
@@ -102,34 +124,7 @@ export default function InicioScreen({ navigation, onToggleDrawer }: InicioScree
     isMapOpen.value = !isMapOpen.value;
   };
 
-  useEffect(() => {
-    loadData();
-  }, []);
-
-  const fadeAnim = React.useRef(new RNAnimated.Value(0)).current;
-  const slideAnim = React.useRef(new RNAnimated.Value(20)).current;
-
-  useEffect(() => {
-    if (!loading && data) {
-      RNAnimated.parallel([
-        RNAnimated.timing(fadeAnim, {
-          toValue: 1,
-          duration: 600,
-          useNativeDriver: true,
-          easing: Easing.out(Easing.cubic),
-        }),
-        RNAnimated.timing(slideAnim, {
-          toValue: 0,
-          duration: 600,
-          useNativeDriver: true,
-          easing: Easing.out(Easing.cubic),
-        })
-      ]).start();
-    }
-  }, [loading, data]);
-
-  // Memoize data for StatsDonutSection to prevent unnecessary re-renders
-  const statsData = React.useMemo(() => {
+  const statsData = useMemo(() => {
     if (!data?.meta) return null;
     return {
       verifiedTrees: data.meta.verifiedTrees || 0,
@@ -141,7 +136,7 @@ export default function InicioScreen({ navigation, onToggleDrawer }: InicioScree
     };
   }, [data?.meta]);
 
-  const topSpeciesData = React.useMemo(() => {
+  const topSpeciesData = useMemo(() => {
     if (!data?.meta?.speciesCounts) return undefined;
 
     return Object.entries(data.meta.speciesCounts)
@@ -163,12 +158,11 @@ export default function InicioScreen({ navigation, onToggleDrawer }: InicioScree
       });
   }, [data?.meta?.speciesCounts]);
 
-
   return (
     <ImageBackground source={backgroundImage} style={{ flex: 1 }} resizeMode="cover">
       <View style={[globalComponentStyles.container, { backgroundColor: 'transparent' }]}>
         <ScreenHeader
-          title="Bienvenido a Arbol EC"
+          title={tenantName ? `Bienvenido a Árbol EC - ${tenantName}` : 'Bienvenido a Árbol EC'}
           onToggleDrawer={onToggleDrawer}
           icon="park"
         />
@@ -182,7 +176,7 @@ export default function InicioScreen({ navigation, onToggleDrawer }: InicioScree
           {loading && !refreshing && !data ? (
             <View style={lightStyles.loadingContainer}>
               <Loader />
-              <Text style={[lightStyles.loadingText]}>Cargando datos...</Text>
+              <Text style={lightStyles.loadingText}>Cargando datos...</Text>
             </View>
           ) : (
             <>
@@ -193,13 +187,12 @@ export default function InicioScreen({ navigation, onToggleDrawer }: InicioScree
               />
 
               <View style={styles.mapSection}>
-                {/* Header Toggle */}
                 <TouchableOpacity onPress={toggleMap} activeOpacity={0.7}>
                   <View style={lightStyles.sectionTitleContainer}>
                     <View>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                         <MaterialIcons name="map" size={22} color="#fff" />
-                        <Text style={[lightStyles.sectionTitle]}>Mapa del Inventario:</Text>
+                        <Text style={lightStyles.sectionTitle}>Mapa del Inventario:</Text>
                       </View>
                       <Text style={lightStyles.sectionSubtitle}>Toca aquí para ver el mapa</Text>
                     </View>
@@ -286,6 +279,7 @@ export default function InicioScreen({ navigation, onToggleDrawer }: InicioScree
           )}
         </ScrollView>
       </View>
+
     </ImageBackground>
   );
 }

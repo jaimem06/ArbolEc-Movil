@@ -1,95 +1,136 @@
-import MapboxGL from '@rnmapbox/maps';
-import { LOJA_GEOJSON, getGeoJsonBounds } from '@utils/lojaGeoConfig';
+import MapboxGL from '@rnmapbox/maps'
+import { getGeoJsonBounds } from '@utils/lojaGeoConfig'
+import { getTenantOfflinePackName } from '@utils/tenantMapConfig'
 
 export const OFFLINE_MAP_CONFIG = {
   STYLE_URL: MapboxGL.StyleURL.SatelliteStreet,
-  MIN_ZOOM: 8,
-  MAX_ZOOM: 20,
+  MIN_ZOOM: 5,
+  MAX_ZOOM: 22,
   VERSION: 5,
-} as const;
+} as const
+
+interface TenantOfflineInput {
+  tenantId: number
+  slug: string
+  center: [number, number]
+  bounds: [[number, number], [number, number]] // [sw, ne]
+  boundaryGeoJson?: any
+  version?: string | number | null
+}
+
+const getPackBounds = (
+  input: TenantOfflineInput,
+): [[number, number], [number, number]] => {
+  if (input.boundaryGeoJson) {
+    try {
+      const [ne, sw] = getGeoJsonBounds(input.boundaryGeoJson, 0)
+      return [ne, sw]
+    } catch {}
+  }
+  const [sw, ne] = input.bounds
+  return [ne, sw]
+}
+
+const getExistingPackNames = async (): Promise<string[]> => {
+  try {
+    const packs = await MapboxGL.offlineManager.getPacks()
+    return packs
+      .map(pack => pack?.metadata?.name)
+      .filter(
+        (name): name is string => typeof name === 'string' && name.trim().length > 0,
+      )
+  } catch {
+    return []
+  }
+}
+
+const deleteAllPacksExcept = async (keepName: string): Promise<void> => {
+  const names = await getExistingPackNames()
+  await Promise.all(
+    names
+      .filter(name => name !== keepName)
+      .map(name => MapboxGL.offlineManager.deletePack(name).catch(() => {})),
+  )
+}
 
 /**
- * Servicio para gestionar descargas de mapas offline
+ * Servicio para gestionar descargas de mapas offline por tenant activo.
  */
 export const OfflineMapService = {
-  /**
-   * Descarga el mapa offline basado en los bounds del GeoJSON de Loja
-   * @param name Nombre único del pack.
-   * @param progressListener Callback para progreso
-   */
-  downloadMap: async (
-    name: string,
-    progressListener: (percentage: number, status: string) => void
-  ) => {
-    try {
-      const bounds = getGeoJsonBounds(LOJA_GEOJSON);
+  getTenantPackName: (slug: string, tenantId: number): string =>
+    getTenantOfflinePackName(slug, tenantId),
 
-      const options = {
-        name,
-        styleURL: OFFLINE_MAP_CONFIG.STYLE_URL,
-        bounds: bounds as any,
-        minZoom: OFFLINE_MAP_CONFIG.MIN_ZOOM,
-        maxZoom: OFFLINE_MAP_CONFIG.MAX_ZOOM,
-        metadata: {
-          name,
-          styleURL: OFFLINE_MAP_CONFIG.STYLE_URL,
-          minZoom: OFFLINE_MAP_CONFIG.MIN_ZOOM,
-          maxZoom: OFFLINE_MAP_CONFIG.MAX_ZOOM,
-          version: OFFLINE_MAP_CONFIG.VERSION,
-          bounds,
-          source: 'loja.geojson',
-          totalFeatures: LOJA_GEOJSON?.features?.length ?? 0,
-        },
-      };
+  prepareTenantOffline: async (
+    input: TenantOfflineInput,
+    progressListener?: (percentage: number, status: string) => void,
+  ): Promise<{ packName: string }> => {
+    const listener = progressListener || (() => {})
+    const packName = getTenantOfflinePackName(input.slug, input.tenantId)
+    const bounds = getPackBounds(input)
 
-      // Iniciar descarga
+    await deleteAllPacksExcept(packName)
+
+    const alreadyExists = await OfflineMapService.checkPackExists(packName)
+    if (alreadyExists) {
+      await OfflineMapService.deletePack(packName)
+    }
+
+    const options = {
+      name: packName,
+      styleURL: OFFLINE_MAP_CONFIG.STYLE_URL,
+      bounds: bounds as any,
+      minZoom: OFFLINE_MAP_CONFIG.MIN_ZOOM,
+      maxZoom: OFFLINE_MAP_CONFIG.MAX_ZOOM,
+      metadata: {
+        name: packName,
+        tenantId: input.tenantId,
+        tenantSlug: input.slug,
+        center: input.center,
+        bounds: input.bounds,
+        version: input.version ?? OFFLINE_MAP_CONFIG.VERSION,
+      },
+    }
+
+    await new Promise<void>((resolve, reject) => {
       MapboxGL.offlineManager.createPack(
         options,
-        (region, status) => {
-          const percentage = status.percentage;
-          const isComplete = status.state === MapboxGL.OfflinePackDownloadState.Complete;
-
+        (_region, status) => {
+          const percentage = status.percentage
+          const isComplete = status.state === MapboxGL.OfflinePackDownloadState.Complete
           if (isComplete) {
-            progressListener(100, 'Completado');
+            listener(100, 'Completado')
+            resolve()
           } else {
-            progressListener(percentage, `Descargando: ${percentage.toFixed(1)}%`);
+            listener(percentage, `Descargando: ${percentage.toFixed(1)}%`)
           }
         },
-        (region, err) => {
-          console.error('Offline pack error:', err);
-          progressListener(0, 'Error');
-        }
-      );
-    } catch (error) {
-      console.error('Error starting offline download:', error);
-      throw error;
-    }
+        (_region, err) => {
+          listener(0, 'Error')
+          reject(err || new Error('Offline pack error'))
+        },
+      )
+    })
+
+    return { packName }
   },
 
-  /**
-   * Verifica si ya existe un pack descargado
-   */
   checkPackExists: async (name: string): Promise<boolean> => {
     try {
-      const packs = await MapboxGL.offlineManager.getPacks();
-      return packs.some(p => p.metadata && p.metadata.name === name);
-    } catch (e) {
-      return false;
+      const names = await getExistingPackNames()
+      return names.includes(name)
+    } catch {
+      return false
     }
   },
 
-  /**
-   * Elimina un pack offline
-   */
   deletePack: async (name: string) => {
     try {
-      const packs = await MapboxGL.offlineManager.getPacks();
-      const pack = packs.find(p => p.metadata && p.metadata.name === name);
-      if (pack) {
-        await MapboxGL.offlineManager.deletePack(name);
+      const exists = await OfflineMapService.checkPackExists(name)
+      if (exists) {
+        await MapboxGL.offlineManager.deletePack(name)
       }
     } catch (e) {
-      console.error('Error deleting pack:', e);
+      console.error('Error deleting pack:', e)
     }
-  }
-};
+  },
+}

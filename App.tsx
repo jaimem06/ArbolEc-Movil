@@ -8,6 +8,7 @@ import { AlertProvider } from './src/components/Alerts/AlertProvider';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SyncProvider } from './src/services/SyncProvider';
+import './src/config/mapbox';
 
 // Register background sync task at module level (expo-task-manager requirement)
 import './src/services/backgroundSyncTask';
@@ -44,4 +45,4 @@ export default function App() {
       </KeyboardProvider>
     </GestureHandlerRootView>
   );
-}
+}

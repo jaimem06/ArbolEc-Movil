@@ -1,8 +1,9 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
-import { AppState, AppStateStatus } from 'react-native';
+import { Alert, AppState, AppStateStatus } from 'react-native';
 import NetInfo, { NetInfoState } from '@react-native-community/netinfo';
 import { SyncManager, SyncEvent } from './SyncManager';
 import { registerBackgroundSync, unregisterBackgroundSync } from './backgroundSyncTask';
+import { navigationRef } from '../navigation/navigationRef';
 
 interface SyncContextValue {
   /** Whether auto-sync is enabled */
@@ -83,6 +84,41 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
           break;
         case 'autoSyncChanged':
           setAutoSync(event.autoSync ?? false);
+          break;
+        case 'syncError':
+          if (event.error === 'tenantRequired') {
+            Alert.alert(
+              'Tenant requerido',
+              'Debes seleccionar un tenant en Configuraciones antes de sincronizar.',
+              [
+                {
+                  text: 'Ir a Configuraciones',
+                  onPress: () => {
+                    if (navigationRef.isReady()) {
+                      navigationRef.navigate('AppDrawer', {
+                        screen: 'Settings',
+                        params: { requiredTenantSetup: true },
+                      } as any);
+                    }
+                  },
+                },
+                { text: 'Cancelar', style: 'cancel' },
+              ]
+            );
+          }
+          break;
+        case 'syncInfo':
+          if (event.info === 'pendingOtherTenants' && (event.pendingOtherTenants || 0) > 0) {
+            Alert.alert(
+              'Pendientes en otro tenant',
+              `Hay ${event.pendingOtherTenants} registro(s) pendientes de otro tenant. Se sincronizarán cuando vuelvas a ese tenant.`,
+            );
+          } else if (event.info === 'tenantContextMismatch') {
+            Alert.alert(
+              'Sync pausado por tenant',
+              'El tenant activo del token no coincide con el tenant seleccionado localmente. Activa el tenant correcto antes de sincronizar.',
+            );
+          }
           break;
       }
     });

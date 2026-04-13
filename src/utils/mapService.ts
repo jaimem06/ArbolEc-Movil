@@ -1,8 +1,7 @@
-import { BASE_URL } from '@env';
 import { API_CONFIG } from '../config/apiConfig';
 import { db } from '../modules/database/config';
-import { vw_location, tb_arbol, tb_especie, tb_sitio, tb_sitio_seccion, tb_sitio_tenant, tb_caracteristica, tb_inconveniente, tb_tipo_categoria, tb_familia, tb_pseudonimo } from '../db/schema';
-import { eq, and } from 'drizzle-orm';
+import { tb_arbol, tb_especie, tb_sitio, tb_sitio_seccion, tb_sitio_tenant, tb_caracteristica, tb_inconveniente, tb_tipo_categoria, tb_familia, tb_pseudonimo } from '../db/schema';
+import { eq, and, sql } from 'drizzle-orm';
 import NetInfo from '@react-native-community/netinfo';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StorageService } from './storage';
@@ -11,6 +10,56 @@ import { StorageService } from './storage';
 const STORAGE_KEYS = {
   DASHBOARD_DATA: 'dashboard_data_cache',
   LOCATIONS_DATA: 'locations_data_cache',
+};
+
+const getLocationsCacheKey = (scope: string) =>
+  `${STORAGE_KEYS.LOCATIONS_DATA}_${scope}`;
+
+const getDashboardCacheKey = (scope: string) =>
+  `${STORAGE_KEYS.DASHBOARD_DATA}_${scope}`;
+
+const resolveActiveTenantId = async (): Promise<number | null> => {
+  const selectedTenant = await StorageService.getSelectedTenant();
+  if (selectedTenant?.tenantId) return selectedTenant.tenantId;
+  return StorageService.getSelectedTenantId();
+};
+
+export interface DashboardFilters {
+  countryId?: number | null;
+  cantonSlug?: string | null;
+  tenantSlug?: string | null;
+  tenantId?: number | null;
+}
+
+const hasOwn = (obj: object, key: string): boolean =>
+  Object.prototype.hasOwnProperty.call(obj, key);
+
+const resolveTenantIdForCache = async (filters?: DashboardFilters): Promise<number | null> => {
+  if (filters && hasOwn(filters, 'tenantId')) {
+    const explicitTenantId = Number(filters.tenantId);
+    return Number.isFinite(explicitTenantId) && explicitTenantId > 0 ? explicitTenantId : null;
+  }
+
+  const selectedTenant = await StorageService.getSelectedTenant();
+  if (selectedTenant?.tenantId) return selectedTenant.tenantId;
+  return StorageService.getSelectedTenantId();
+};
+
+const buildLocationsUrl = async (filters?: DashboardFilters): Promise<string> => {
+  const selectedTenant = await StorageService.getSelectedTenant();
+  const url = new URL(API_CONFIG.TREE.LOCATIONS);
+
+  const hasExplicitTenantFilter = Boolean(filters && hasOwn(filters, 'tenantSlug'));
+  const tenantSlug = hasExplicitTenantFilter ? filters?.tenantSlug : selectedTenant?.tenantSlug;
+  if (tenantSlug) {
+    url.searchParams.set('tenant', tenantSlug);
+  }
+
+  if (filters?.cantonSlug) {
+    url.searchParams.set('canton', filters.cantonSlug);
+  }
+
+  return url.toString();
 };
 
 // Interface para la ubicación de un árbol
@@ -131,12 +180,24 @@ const META_IDS = {
  * Obtiene todas las ubicaciones de árboles.
  * Prioriza SERVER si hay internet, sino LOCAL.
  */
-export async function fetchTrees(): Promise<TreeLocation[]> {
-  const netState = await NetInfo.fetch();
+export async function fetchTrees(filters?: DashboardFilters): Promise<TreeLocation[]> {
+  const [netState, token, tenantIdForCache] = await Promise.all([
+    NetInfo.fetch(),
+    StorageService.getToken(),
+    resolveTenantIdForCache(filters),
+  ]);
+  const cacheKey = getLocationsCacheKey(`tenant_${tenantIdForCache ?? 'none'}`);
 
   if (netState.isConnected) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 10000);
     try {
-      const response = await fetch(API_CONFIG.TREE.LOCATIONS);
+      const endpoint = await buildLocationsUrl(filters);
+      const response = await fetch(endpoint, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
 
       if (!response.ok) {
         throw new Error(`Error al obtener ubicaciones: ${response.statusText}`);
@@ -148,20 +209,21 @@ export async function fetchTrees(): Promise<TreeLocation[]> {
       if (Array.isArray(features)) {
         const mappedData = mapFeaturesToLocations(features);
         // Cache for offline use
-        await AsyncStorage.setItem(STORAGE_KEYS.LOCATIONS_DATA, JSON.stringify(mappedData));
+        await AsyncStorage.setItem(cacheKey, JSON.stringify(mappedData));
         return mappedData;
       }
     } catch (error) {
-      console.error('Error fetching trees from API:', error);
+      clearTimeout(timeoutId);
+      console.warn('No se pudo obtener árboles desde API, usando fallback local/cache:', error);
     }
   }
 
   // Fallback: Local DB
-  const localTrees = await fetchLocalTreeLocations();
+  const localTrees = await fetchLocalTreeLocations(tenantIdForCache);
   if (localTrees.length > 0) return localTrees;
 
   // Fallback: Cache
-  const cached = await AsyncStorage.getItem(STORAGE_KEYS.LOCATIONS_DATA);
+  const cached = await AsyncStorage.getItem(cacheKey);
   if (cached) return JSON.parse(cached);
 
   return [];
@@ -171,16 +233,25 @@ export async function fetchTrees(): Promise<TreeLocation[]> {
  * Obtiene datos completos para el Dashboard (Home).
  * Incluye Meta + Locations.
  */
-export async function fetchDashboardData(): Promise<DashboardData> {
-  const netState = await NetInfo.fetch();
+export async function fetchDashboardData(filters?: DashboardFilters): Promise<DashboardData> {
+  const [netState, token, tenantIdForCache] = await Promise.all([
+    NetInfo.fetch(),
+    StorageService.getToken(),
+    resolveTenantIdForCache(filters),
+  ]);
+  const cacheKey = getDashboardCacheKey(`tenant_${tenantIdForCache ?? 'none'}`);
   let dashboardData: DashboardData = { locations: [], meta: null };
 
   if (netState.isConnected) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 10000);
     try {
-      const token = await StorageService.getToken();
-      const response = await fetch(API_CONFIG.TREE.LOCATIONS, {
+      const endpoint = await buildLocationsUrl(filters);
+      const response = await fetch(endpoint, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
+        signal: controller.signal,
       });
+      clearTimeout(timeoutId);
 
       if (response.ok) {
         const data = await response.json();
@@ -195,22 +266,23 @@ export async function fetchDashboardData(): Promise<DashboardData> {
         };
 
         // Update Cache
-        await AsyncStorage.setItem(STORAGE_KEYS.DASHBOARD_DATA, JSON.stringify(dashboardData));
+        await AsyncStorage.setItem(cacheKey, JSON.stringify(dashboardData));
         return dashboardData;
       }
     } catch (error) {
+      clearTimeout(timeoutId);
       console.warn('Dashboard API Error:', error);
     }
   }
 
   // Fallback: Load from Cache
-  const cached = await AsyncStorage.getItem(STORAGE_KEYS.DASHBOARD_DATA);
+  const cached = await AsyncStorage.getItem(cacheKey);
   if (cached) {
     return JSON.parse(cached);
   }
 
   // If no cache, try at least getting locations from DB
-  const localLocations = await fetchLocalTreeLocations();
+  const localLocations = await fetchLocalTreeLocations(tenantIdForCache);
   return {
     locations: localLocations,
     meta: null // Cannot generate meta from local DB easily without heavy query
@@ -233,9 +305,27 @@ function mapFeaturesToLocations(features: any[]): TreeLocation[] {
 /**
  * Obtiene ubicaciones de árboles desde la base de datos local.
  */
-export async function fetchLocalTreeLocations(): Promise<TreeLocation[]> {
+export async function fetchLocalTreeLocations(tenantId: number | null): Promise<TreeLocation[]> {
   try {
-    const locations = await db.select().from(vw_location);
+    const whereClause = tenantId
+      ? and(
+          eq(tb_arbol.habilitado, true),
+          eq(tb_arbol.tenantId, tenantId),
+        )
+      : eq(tb_arbol.habilitado, true);
+
+    const locations = await db
+      .select({
+        id_a: tb_arbol.id_a,
+        codigo: tb_arbol.codigo,
+        arbolVerificado: tb_arbol.arbolVerificado,
+        lng: sql<number>`MAX(CASE WHEN ${tb_caracteristica.idMetaCaracteristica} = 2 THEN CAST(${tb_caracteristica.valor} AS REAL) ELSE NULL END)`,
+        lat: sql<number>`MAX(CASE WHEN ${tb_caracteristica.idMetaCaracteristica} = 3 THEN CAST(${tb_caracteristica.valor} AS REAL) ELSE NULL END)`,
+      })
+      .from(tb_arbol)
+      .leftJoin(tb_caracteristica, eq(tb_arbol.id_a, tb_caracteristica.idArbol))
+      .where(whereClause)
+      .groupBy(tb_arbol.id_a, tb_arbol.codigo, tb_arbol.arbolVerificado);
 
     return locations.map(loc => ({
       id: loc.id_a,
@@ -248,6 +338,60 @@ export async function fetchLocalTreeLocations(): Promise<TreeLocation[]> {
     console.error('Error fetching local tree locations:', error);
     return [];
   }
+}
+
+export async function preloadTenantLocationsForOffline(tenantId: number): Promise<number> {
+  const [token, selectedTenant] = await Promise.all([
+    StorageService.getToken(),
+    StorageService.getSelectedTenant(),
+  ]);
+
+  if (!token) {
+    throw new Error('No se encontró token de autenticación para precarga offline.');
+  }
+
+  const url = new URL(API_CONFIG.TREE.LOCATIONS);
+  if (selectedTenant?.tenantSlug) {
+    url.searchParams.set('tenant', selectedTenant.tenantSlug);
+  }
+
+  const response = await fetch(url.toString(), {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) {
+    const errorBody = await response.text();
+    let detailMessage = '';
+
+    if (errorBody) {
+      try {
+        const parsed = JSON.parse(errorBody);
+        detailMessage = parsed?.message || parsed?.error || errorBody;
+      } catch {
+        detailMessage = errorBody;
+      }
+    }
+
+    const message = detailMessage
+      ? `No se pudo precargar ubicaciones (${response.status}): ${detailMessage}`
+      : `No se pudo precargar ubicaciones (${response.status}).`;
+    throw new Error(message);
+  }
+
+  const data = await response.json();
+  const features = data?.locations?.features;
+  const mapped = Array.isArray(features) ? mapFeaturesToLocations(features) : [];
+  try {
+    await AsyncStorage.setItem(getLocationsCacheKey(`tenant_${tenantId}`), JSON.stringify(mapped));
+    await AsyncStorage.setItem(
+      getDashboardCacheKey(`tenant_${tenantId}`),
+      JSON.stringify({ locations: mapped, meta: data?.locations?.meta ?? null })
+    );
+  } catch (cacheError) {
+    // No bloquea la activación/preparación del tenant si el caché local se saturó.
+    console.warn('No se pudo guardar caché offline de ubicaciones:', cacheError);
+  }
+
+  return mapped.length;
 }
 
 /**
@@ -394,7 +538,7 @@ export async function fetchTreeDetailById(id: string): Promise<TransformedTreeDe
         };
       }
     } catch (error) {
-      console.error('Error fetching tree detail from API:', error);
+      console.warn('No se pudo obtener detalle desde API, usando fallback local:', error);
     }
   }
 

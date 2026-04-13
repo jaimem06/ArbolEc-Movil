@@ -5,6 +5,7 @@ import RegisterTreeScreen from "@modules/drawer/presentation/screens/RegisterTre
 import EditTreeScreen from '@modules/drawer/presentation/screens/EditTree/EditTreeScreen';
 import TreeListScreen from '@modules/drawer/presentation/screens/TreeList/TreeListScreen';
 import MyRecordsScreen from '@modules/drawer/presentation/screens/MyRecordsScreen';
+import SettingsScreen from '@modules/drawer/presentation/screens/SettingsScreen';
 import CustomDrawer from '@modules/drawer/presentation/components/Drawer';
 import { TreeDataItem } from '@modules/drawer/presentation/screens/TreeList/data/treeListService';
 import { RegisterTreeForm } from '@modules/drawer/presentation/screens/RegisterTree/types';
@@ -16,6 +17,7 @@ export type DrawerParamList = {
   EditTree: { treeData: TreeDataItem; treeId?: string };
   TreeList: undefined;
   Map3D: undefined;
+  Settings: { requiredTenantSetup?: boolean } | undefined;
 };
 
 const Stack = createNativeStackNavigator<DrawerParamList>();
@@ -91,6 +93,15 @@ export default function DrawerNavigator() {
           <DrawerScreenWrapper
             {...props}
             ScreenComponent={TreeListScreen}
+          />
+        )}
+      />
+      <Stack.Screen
+        name="Settings"
+        children={(props) => (
+          <DrawerScreenWrapper
+            {...props}
+            ScreenComponent={SettingsScreen}
           />
         )}
       />

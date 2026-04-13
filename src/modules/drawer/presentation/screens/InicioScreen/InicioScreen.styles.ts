@@ -144,6 +144,9 @@ export const createStyles = (isTablet: boolean) => StyleSheet.create({
   mapSection: {
     marginBottom: spacing.xl,
   },
+  tenantSelectorSection: {
+    marginBottom: spacing.lg,
+  },
   mapHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -384,6 +387,117 @@ export const lightStyles = StyleSheet.create({
     paddingVertical: spacing.sm,
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 4 }
+  },
+  tenantFilterCard: {
+    backgroundColor: `${colors.primary.dark}CC`,
+    borderRadius: borderRadius.lg,
+    padding: spacing.md,
+    marginBottom: spacing.lg,
+    ...shadows.md,
+  },
+  tenantFilterHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: spacing.sm,
+  },
+  tenantFilterTitle: {
+    color: colors.primary.white,
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  tenantFilterSubtitle: {
+    color: colors.text.secondary,
+    fontSize: 12,
+  },
+  tenantBadge: {
+    backgroundColor: `${colors.primary.green}33`,
+    borderColor: `${colors.primary.green}66`,
+    borderWidth: 1,
+    borderRadius: borderRadius.full,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 4,
+  },
+  tenantBadgeText: {
+    color: colors.primary.white,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  selectorRow: {
+    gap: spacing.xs,
+  },
+  selectorChip: {
+    backgroundColor: `${colors.primary.white}E6`,
+    borderRadius: borderRadius.base,
+    borderWidth: 1,
+    borderColor: `${colors.primary.dark}55`,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+  },
+  selectorChipDisabled: {
+    opacity: 0.55,
+  },
+  selectorChipLabel: {
+    color: colors.primary.dark,
+    fontSize: 11,
+    fontWeight: '700',
+    marginBottom: 2,
+  },
+  selectorChipValue: {
+    color: colors.primary.dark,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  offlineHint: {
+    marginTop: spacing.xs,
+    color: colors.status.warning,
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  selectorModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.lg,
+  },
+  selectorModalCard: {
+    backgroundColor: colors.background.card,
+    borderRadius: borderRadius.lg,
+    maxHeight: '70%',
+    overflow: 'hidden',
+    ...shadows.lg,
+  },
+  selectorModalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: `${colors.text.secondary}33`,
+  },
+  selectorModalTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: colors.primary.dark,
+  },
+  selectorOption: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+    borderBottomWidth: 1,
+    borderBottomColor: `${colors.text.secondary}22`,
+  },
+  selectorOptionActive: {
+    backgroundColor: `${colors.primary.green}1F`,
+  },
+  selectorOptionText: {
+    fontSize: 14,
+    color: colors.primary.dark,
+    fontWeight: '500',
+  },
+  selectorOptionTextActive: {
+    color: colors.primary.dark,
+    fontWeight: '700',
   },
 
   styleSelector: {
