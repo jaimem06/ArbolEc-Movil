@@ -11,13 +11,13 @@ interface PhotoGalleryProps {
   maxPhotos?: number;
 }
 
-export default function PhotoGallery({
+const PhotoGallery = React.memo(({
   photos,
   onTakePhoto,
   onPickImage,
   onDeletePhoto,
   maxPhotos = 10,
-}: PhotoGalleryProps) {
+}: PhotoGalleryProps) => {
   const canAddMore = photos.length < maxPhotos;
 
   const isServerPhoto = (uri: string) => {
@@ -82,7 +82,9 @@ export default function PhotoGallery({
       </ScrollView>
     </View>
   );
-}
+});
+
+export default PhotoGallery;
 
 const styles = StyleSheet.create({
   container: {

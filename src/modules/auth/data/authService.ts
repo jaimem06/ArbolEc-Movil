@@ -134,7 +134,7 @@ export const login = async ({ email, password }: { email: string; password: stri
         ? ' Verifique que el celular/emulador y el backend estén en la misma red, y que el servidor escuche en 0.0.0.0.'
         : '';
       const emulatorTip = Platform.OS === 'android'
-        ? ' En emulador Android con backend local de su PC, use 10.0.2.2.'
+        ? ' Backend en producción no accesible desde el emulador Android. Use backend local.'
         : '';
 
       return `${cleartextTip}${networkTip}${emulatorTip}`.trim();

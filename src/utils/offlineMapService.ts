@@ -1,9 +1,9 @@
-import MapboxGL from '@rnmapbox/maps'
+import Mapbox from '@rnmapbox/maps'
 import { getGeoJsonBounds } from '@utils/lojaGeoConfig'
 import { getTenantOfflinePackName } from '@utils/tenantMapConfig'
 
 export const OFFLINE_MAP_CONFIG = {
-  STYLE_URL: MapboxGL.StyleURL.SatelliteStreet,
+  STYLE_URL: Mapbox.StyleURL.SatelliteStreet,
   MIN_ZOOM: 5,
   MAX_ZOOM: 22,
   VERSION: 5,
@@ -33,7 +33,7 @@ const getPackBounds = (
 
 const getExistingPackNames = async (): Promise<string[]> => {
   try {
-    const packs = await MapboxGL.offlineManager.getPacks()
+    const packs = await Mapbox.offlineManager.getPacks()
     return packs
       .map(pack => pack?.metadata?.name)
       .filter(
@@ -49,7 +49,7 @@ const deleteAllPacksExcept = async (keepName: string): Promise<void> => {
   await Promise.all(
     names
       .filter(name => name !== keepName)
-      .map(name => MapboxGL.offlineManager.deletePack(name).catch(() => {})),
+      .map(name => Mapbox.offlineManager.deletePack(name).catch(() => {})),
   )
 }
 
@@ -92,23 +92,37 @@ export const OfflineMapService = {
     }
 
     await new Promise<void>((resolve, reject) => {
-      MapboxGL.offlineManager.createPack(
-        options,
-        (_region, status) => {
-          const percentage = status.percentage
-          const isComplete = status.state === MapboxGL.OfflinePackDownloadState.Complete
-          if (isComplete) {
-            listener(100, 'Completado')
-            resolve()
-          } else {
-            listener(percentage, `Descargando: ${percentage.toFixed(1)}%`)
+      let done = false
+
+      Mapbox.offlineManager
+        .createPack(
+          options,
+          (_region: any, status: any) => {
+            const percentage = status.percentage
+            const isComplete = status.state === Mapbox.OfflinePackDownloadState.Complete
+            if (isComplete && !done) {
+              done = true
+              listener(100, 'Completado')
+              resolve()
+            } else if (!done) {
+              listener(percentage, `Descargando: ${percentage.toFixed(1)}%`)
+            }
+          },
+          (err: any) => {
+            if (!done) {
+              done = true
+              listener(0, 'Error')
+              reject(err || new Error('Offline pack error'))
+            }
+          },
+        )
+        .catch((err: any) => {
+          if (!done) {
+            done = true
+            listener(0, 'Error')
+            reject(err || new Error('Offline pack error'))
           }
-        },
-        (_region, err) => {
-          listener(0, 'Error')
-          reject(err || new Error('Offline pack error'))
-        },
-      )
+        })
     })
 
     return { packName }
@@ -127,7 +141,7 @@ export const OfflineMapService = {
     try {
       const exists = await OfflineMapService.checkPackExists(name)
       if (exists) {
-        await MapboxGL.offlineManager.deletePack(name)
+        await Mapbox.offlineManager.deletePack(name)
       }
     } catch (e) {
       console.error('Error deleting pack:', e)

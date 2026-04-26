@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, memo } from 'react';
 import {
   View,
   TouchableOpacity,
@@ -32,7 +32,7 @@ type LightingSelectorProps = {
   onSelectPreset: (preset: LightingPreset) => void;
 };
 
-export default function LightingSelector({ preset, onSelectPreset }: LightingSelectorProps) {
+const LightingSelector = memo(function LightingSelector({ preset, onSelectPreset }: LightingSelectorProps) {
   const [modalVisible, setModalVisible] = useState(false);
 
   const handleSelectPreset = (key: LightingPreset) => {
@@ -80,7 +80,9 @@ export default function LightingSelector({ preset, onSelectPreset }: LightingSel
       </Modal>
     </>
   );
-};
+});
+
+export default LightingSelector;
 
 const styles = StyleSheet.create({
   container: {

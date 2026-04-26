@@ -1,5 +1,5 @@
-import React, { useMemo, useState, useEffect } from 'react';
-import { Keyboard, Modal, ScrollView, TouchableOpacity, View, Text, TextInput } from 'react-native';
+import React, { useMemo, useState, useEffect, memo, useCallback } from 'react';
+import { Keyboard, Modal, FlatList, TouchableOpacity, View, Text, TextInput, ScrollView } from 'react-native';
 import { globalComponentStyles, colors, spacing } from '@styles/theme';
 import { PickerState } from '../../types';
 import { useNestedSetter } from '../../useNestedSetter';
@@ -28,6 +28,18 @@ const isCustomInputOption = (label: string): boolean => {
   if (normalizedLabel.includes(':')) return false;
   return CUSTOM_INPUT_PATTERNS.some(pattern => normalizedLabel === pattern);
 };
+
+const MultiOptionItem = memo(({ option, isSelected, onPress, styles }: any) => (
+  <TouchableOpacity
+    onPress={() => onPress(option)}
+    style={isSelected ? styles.selectedItemChip : styles.unselectedItemChip}
+    activeOpacity={0.7}
+  >
+    <Text style={isSelected ? styles.selectedItemText : styles.unselectedItemText}>
+      {option.label}
+    </Text>
+  </TouchableOpacity>
+));
 
 export default function MultiSelectModal({
   picker,
@@ -69,18 +81,12 @@ export default function MultiSelectModal({
   const filteredOptions = useMemo(() => {
     if (!picker.options || !Array.isArray(picker.options)) return [];
 
-    return picker.options
-      .filter(
-        (option) =>
-          option &&
-          typeof option === 'object' &&
-          option.label &&
-          option.value !== undefined &&
-          option.label.trim() !== ''
-      )
-      .filter((option) =>
-        option.label.toLowerCase().includes(query.toLowerCase())
-      );
+    const lowerQuery = query.toLowerCase().trim();
+    if (!lowerQuery) return picker.options;
+
+    return picker.options.filter(option => 
+      option?.label && option.label.toLowerCase().includes(lowerQuery)
+    );
   }, [picker.options, query]);
 
   // Combinar opciones filtradas con items custom agregados
@@ -92,7 +98,7 @@ export default function MultiSelectModal({
     return [...filteredOptions, ...customOptions];
   }, [filteredOptions, selectedItems]);
 
-  const handleSelect = (option: { label: string; value: any }) => {
+  const handleSelect = useCallback((option: { label: string; value: any }) => {
     if (isCustomInputOption(option.label)) {
       setCustomInputBaseOption(option.label);
       setShowAddNew(true);
@@ -107,7 +113,22 @@ export default function MultiSelectModal({
         return [...prev, option.label];
       }
     });
-  };
+  }, []);
+
+  const renderItem = useCallback(({ item }: any) => {
+    const isSelected = selectedItems.includes(item.label);
+    return (
+      <MultiOptionItem
+        option={item}
+        isSelected={isSelected}
+        onPress={handleSelect}
+        styles={styles}
+      />
+    );
+  }, [selectedItems, handleSelect, styles]);
+
+  const keyExtractor = useCallback((item: any, index: number) => 
+    `${item.value}-${index}`, []);
 
   const handleAddNew = (value: string) => {
     const finalValue = value.trim();
@@ -210,36 +231,24 @@ export default function MultiSelectModal({
                     </Text>
                   </View>
                 ) : (
-                  <>
-                    <ScrollView
-                      style={styles.optionsListMultiSelect}
-                      showsVerticalScrollIndicator={true}
-                      keyboardShouldPersistTaps="handled"
-                      contentContainerStyle={{ paddingBottom: spacing.md }}
-                    >
-                      <View style={styles.selectedItemsContainer}>
-                        {combinedOptions.map((option, index) => {
-                          const uniqueKey = `${option.label}-${option.value}-${index}`;
-                          const isSelected = selectedItems.includes(option.label);
-
-                          return (
-                            <TouchableOpacity
-                              key={uniqueKey}
-                              onPress={() => handleSelect(option)}
-                              style={isSelected ? styles.selectedItemChip : styles.unselectedItemChip}
-                              activeOpacity={0.7}
-                            >
-                              <Text
-                                style={isSelected ? styles.selectedItemText : styles.unselectedItemText}
-                              >
-                                {option.label}
-                              </Text>
-                            </TouchableOpacity>
-                          );
-                        })}
-                      </View>
-                    </ScrollView>
-                  </>
+                  <ScrollView
+                    style={styles.optionsListMultiSelect}
+                    showsVerticalScrollIndicator={true}
+                    keyboardShouldPersistTaps="handled"
+                    contentContainerStyle={{ paddingBottom: spacing.md }}
+                  >
+                    <View style={styles.selectedItemsContainer}>
+                      {combinedOptions.map((option, index) => (
+                        <MultiOptionItem
+                          key={`${option.value}-${index}`}
+                          option={option}
+                          isSelected={selectedItems.includes(option.label)}
+                          onPress={handleSelect}
+                          styles={styles}
+                        />
+                      ))}
+                    </View>
+                  </ScrollView>
                 )}
 
                 {/* Botón confirmar */}

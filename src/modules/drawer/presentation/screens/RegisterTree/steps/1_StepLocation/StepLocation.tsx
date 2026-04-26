@@ -23,9 +23,11 @@ interface StepLocationProps {
   setMapVisible: (visible: boolean) => void;
   mapVisible?: boolean;
   getCurrentLocation: () => void;
-  useOnlineCatalogs?: boolean;
+  useOnlineCatalogs: boolean;
   isEditMode?: boolean;
-}
+  section?: string;
+  }
+
 
 function useDebouncedValue<T>(value: T, delay: number): T {
   const [debounced, setDebounced] = useState(value);
@@ -37,7 +39,7 @@ function useDebouncedValue<T>(value: T, delay: number): T {
 }
 
 export default function StepLocation({
-  form, setF, setPicker, setMapVisible, mapVisible = false, getCurrentLocation, useOnlineCatalogs = false, isEditMode = false
+  form, setF, setPicker, setMapVisible, mapVisible = false, getCurrentLocation, useOnlineCatalogs = false, isEditMode = false, section
 }: StepLocationProps) {
   const { isTablet } = useScreenDimensions();
   const { loading: loadingSites, error: errorSites, siteOptions } = useStepLocationSelects(useOnlineCatalogs);
@@ -56,38 +58,28 @@ export default function StepLocation({
   const [tenantMapConfig, setTenantMapConfig] = useState(getDefaultTenantMapConfig());
 
   // Árboles locales para mostrar en el minimapa
-  const [localTreeData, setLocalTreeData] = useState<TreeLocation[]>([]);
+  const [rawTrees, setRawTrees] = useState<any[]>([]);
 
   useEffect(() => {
-    let active = true;
-    (async () => {
-      const config = await getCurrentTenantMapConfig();
-      if (!active || !isMountedRef.current) return;
-      setTenantMapConfig(config);
-    })().catch((error) => {
-      console.warn('[StepLocation] Failed to load tenant map config:', error);
-    });
-
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    getLocalTrees(tenantMapConfig.tenantId ?? undefined).then((trees) => {
-      if (!isMountedRef.current) return;
-      const locations: TreeLocation[] = trees
-        .filter((t) => t.lat && t.lng && parseFloat(t.lat ?? '0') !== 0 && parseFloat(t.lng ?? '0') !== 0)
-        .map((t) => ({
-          id: String(t.id),
-          code: t.acronimo || String(t.id),
-          treeVerified: t.estadoRegistro === 'Verificado',
-          lat: parseFloat(t.lat ?? '0'),
-          lng: parseFloat(t.lng ?? '0'),
-        }));
-      setLocalTreeData(locations);
-    }).catch(() => {});
+    getLocalTrees(tenantMapConfig.tenantId ?? undefined)
+      .then((trees) => {
+        if (!isMountedRef.current) return;
+        setRawTrees(trees);
+      })
+      .catch(() => {});
   }, [tenantMapConfig.tenantId]);
+
+  const localTreeData = useMemo((): TreeLocation[] => {
+    return rawTrees
+      .filter((t) => t.lat && t.lng && parseFloat(t.lat) !== 0 && parseFloat(t.lng) !== 0)
+      .map((t) => ({
+        id: String(t.id),
+        code: t.acronimo || String(t.id),
+        treeVerified: t.estadoRegistro === 'Verificado',
+        lat: parseFloat(t.lat),
+        lng: parseFloat(t.lng),
+      }));
+  }, [rawTrees]);
 
   useEffect(() => {
     const check = async () => {
@@ -116,7 +108,7 @@ export default function StepLocation({
 
   return (
     <View style={styles.container}>
-      <SectionCard title="Ubicación Geográfica" icon="location-on" subtitle="Coordenadas y datos del sitio">
+      <SectionCard title="Ubicación Geográfica" icon="location-on" subtitle="Coordenadas y datos del sitio" section={section}>
         {/* --- LABEL Y BOTÓN GPS --- */}
         <View style={styles.locationSection}>
           <View style={styles.headerRow}>
@@ -144,9 +136,6 @@ export default function StepLocation({
             {previewCenter && !mapVisible ? (
               <>
                 <MapComponent
-                  key={previewCenter
-                    ? `${previewCenter[0].toFixed(4)}_${previewCenter[1].toFixed(4)}`
-                    : 'no-location'}
                   mapStyle={OFFLINE_MAP_CONFIG.STYLE_URL}
                   initialCenter={previewCenter}
                   initialZoom={18}
@@ -160,7 +149,7 @@ export default function StepLocation({
                   zoomEnabled={false}
                   pitchEnabled={false}
                   rotateEnabled={false}
-                  animationMode="flyTo"
+                  animationMode="none"
                 />
                 <View
                   style={styles.mapMarkerOuter}

@@ -10,7 +10,7 @@ interface TreeCardProps {
   onEdit?: (item: TreeDataItem) => void;
 }
 
-export default function TreeCard({ item, onPress, onEdit }: TreeCardProps) {
+const TreeCard = React.memo(({ item, onPress, onEdit }: TreeCardProps) => {
   const [expanded, setExpanded] = useState(false);
 
   const getRiskColor = (risk: string) => {
@@ -210,7 +210,9 @@ export default function TreeCard({ item, onPress, onEdit }: TreeCardProps) {
       </TouchableOpacity>
     </TouchableOpacity>
   );
-}
+});
+
+export default TreeCard;
 
 const styles = StyleSheet.create({
   card: {

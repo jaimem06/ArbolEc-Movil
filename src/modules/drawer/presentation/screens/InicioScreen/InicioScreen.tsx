@@ -16,7 +16,7 @@ import { DashboardData, DashboardFilters, fetchDashboardData } from '@utils/mapS
 import { StorageService } from '@utils/storage';
 import MapComponent from '@components/MapComponent/MapComponent';
 import Loader from '@components/Loader/Loader';
-import MapboxGL from '@rnmapbox/maps';
+import Mapbox from '@rnmapbox/maps';
 import { createStyles, lightStyles } from './InicioScreen.styles';
 import StatsDonutSection from '@components/StatsDonutSection';
 import Animated, {
@@ -35,8 +35,8 @@ interface InicioScreenProps {
 
 const MAP_STYLES = [
   { id: '3d', name: 'Mapa 3D', url: 'mapbox://styles/j4ime06/cmhyammdp00gi01schuoo5t3f' },
-  { id: 'satellite', name: 'Satelite', url: MapboxGL.StyleURL.SatelliteStreet },
-  { id: 'street', name: 'Calle', url: MapboxGL.StyleURL.Street },
+  { id: 'satellite', name: 'Satelite', url: Mapbox.StyleURL.SatelliteStreet },
+  { id: 'street', name: 'Calle', url: Mapbox.StyleURL.Street },
 ];
 
 
@@ -83,6 +83,9 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
 
   const [currentMapStyle, setCurrentMapStyle] = useState(MAP_STYLES[0].url);
   const [mapInteractive, setMapInteractive] = useState(false);
+  
+  // OPTIMIZACIÓN: Solo montar el mapa cuando el acordeón se abra por primera vez
+  const [mapWasOpened, setMapWasOpened] = useState(false);
 
   // Accordion state
   const isMapOpen = useSharedValue(false);
@@ -90,23 +93,27 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
 
   const loadData = useCallback(async (showLoader: boolean = true) => {
     try {
-      if (showLoader) setLoading(true);
+      // Solo mostrar loader si no tenemos datos previos (Instant-load feel)
+      if (showLoader && !data) setLoading(true);
+      
       const selectedTenant = await StorageService.getSelectedTenant();
       setTenantName(selectedTenant?.tenantName ?? null);
+      
       const filters: DashboardFilters = {
         countryId: null,
         cantonSlug: null,
         tenantSlug: selectedTenant?.tenantSlug ?? null,
         tenantId: selectedTenant?.tenantId ?? null,
       };
+      
       const dashboardData = await fetchDashboardData(filters);
       setData(dashboardData);
     } catch (error) {
       console.error('Error loading dashboard:', error);
     } finally {
-      if (showLoader) setLoading(false);
+      setLoading(false);
     }
-  }, []);
+  }, [data]);
 
   useFocusEffect(
     useCallback(() => {
@@ -121,7 +128,11 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
   };
 
   const toggleMap = () => {
-    isMapOpen.value = !isMapOpen.value;
+    const nextState = !isMapOpen.value;
+    isMapOpen.value = nextState;
+    if (nextState && !mapWasOpened) {
+      setMapWasOpened(true);
+    }
   };
 
   const statsData = useMemo(() => {
@@ -158,6 +169,29 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
       });
   }, [data?.meta?.speciesCounts]);
 
+  // Secciones memoizadas para evitar re-renders del árbol de componentes
+  const renderStats = useMemo(() => (
+    <StatsDonutSection
+      data={statsData}
+      isTablet={isTablet}
+      icon="bar-chart"
+    />
+  ), [statsData, isTablet]);
+
+  const renderTopSpecies = useMemo(() => topSpeciesData && (
+    <StatsDonutSection
+      isTablet={isTablet}
+      title="Top 5 Especies:"
+      icon="tree"
+      iconType="community"
+      layout="column"
+      centerLabel="En el Top5"
+      cols={1}
+      showTotalBadge={false}
+      genericData={topSpeciesData}
+    />
+  ), [topSpeciesData, isTablet]);
+
   return (
     <ImageBackground source={backgroundImage} style={{ flex: 1 }} resizeMode="cover">
       <View style={[globalComponentStyles.container, { backgroundColor: 'transparent' }]}>
@@ -173,18 +207,14 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
           showsVerticalScrollIndicator={false}
           scrollEnabled={!mapInteractive}
         >
-          {loading && !refreshing && !data ? (
+          {loading && !data ? (
             <View style={lightStyles.loadingContainer}>
               <Loader />
               <Text style={lightStyles.loadingText}>Cargando datos...</Text>
             </View>
           ) : (
             <>
-              <StatsDonutSection
-                data={statsData}
-                isTablet={isTablet}
-                icon="bar-chart"
-              />
+              {renderStats}
 
               <View style={styles.mapSection}>
                 <TouchableOpacity onPress={toggleMap} activeOpacity={0.7}>
@@ -225,14 +255,21 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
                     </View>
 
                     <View style={[styles.mapContainer, lightStyles.mapContainerShadow]}>
-                      <MapComponent
-                        loadTrees={true}
-                        showTreeDetails={true}
-                        data={data?.locations}
-                        mapStyle={currentMapStyle}
-                        initialZoom={15}
-                        loadingEnabled={false}
-                      />
+                      {/* OPTIMIZACIÓN: Solo se monta si el usuario abrió el mapa al menos una vez */}
+                      {mapWasOpened ? (
+                         <MapComponent
+                            loadTrees={true}
+                            showTreeDetails={true}
+                            data={data?.locations}
+                            mapStyle={currentMapStyle}
+                            initialZoom={15}
+                            loadingEnabled={false}
+                        />
+                      ) : (
+                        <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.2)' }}>
+                            <Text style={{ color: '#fff' }}>Cargando motor de mapas...</Text>
+                        </View>
+                      )}
 
                       {!mapInteractive && (
                         <TouchableOpacity
@@ -262,24 +299,11 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
                 </AccordionItem>
               </View>
 
-              {topSpeciesData && (
-                <StatsDonutSection
-                  isTablet={isTablet}
-                  title="Top 5 Especies:"
-                  icon="tree"
-                  iconType="community"
-                  layout="column"
-                  centerLabel="En el Top5"
-                  cols={1}
-                  showTotalBadge={false}
-                  genericData={topSpeciesData}
-                />
-              )}
+              {renderTopSpecies}
             </>
           )}
         </ScrollView>
       </View>
-
     </ImageBackground>
   );
 }

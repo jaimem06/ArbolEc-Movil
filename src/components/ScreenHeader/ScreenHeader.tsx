@@ -1,4 +1,4 @@
-import React, { ReactNode } from 'react';
+import React, { ReactNode, memo } from 'react';
 import { View, Text, TouchableOpacity, ViewStyle, TextStyle } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
@@ -31,7 +31,7 @@ interface ScreenHeaderProps {
   containerStyle?: ViewStyle;
 }
 
-export default function ScreenHeader({
+const ScreenHeader = memo(function ScreenHeader({
   title,
   onToggleDrawer,
   icon,
@@ -101,4 +101,6 @@ export default function ScreenHeader({
       {children}
     </SafeAreaView>
   );
-}
+});
+
+export default ScreenHeader;

@@ -20,7 +20,6 @@
         "foregroundImage": "./assets/logo-arbol-ec.png",
         "backgroundColor": "#ffffff"
       },
-      "usesCleartextTraffic": true,
       "edgeToEdgeEnabled": true,
       "package": "com.j41m306.app"
     },
@@ -28,12 +27,8 @@
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
-      [
-        "@rnmapbox/maps",
-        {
-          "RNMapboxMapsVersion": "11.16.2"
-        }
-      ],
+      "expo-build-properties",
+      "@rnmapbox/maps",
       "expo-font",
       "expo-sqlite",
       "expo-asset",

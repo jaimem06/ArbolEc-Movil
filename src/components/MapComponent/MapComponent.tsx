@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { View, Text } from 'react-native';
-import MapboxGL from '@rnmapbox/maps';
+import Mapbox from '@rnmapbox/maps';
 import { fetchTrees, fetchTreeDetailById } from '@utils/mapService';
 import TreeDetailBottomSheet from '@components/TreeDetailBottomSheet/TreeDetailBottomSheet';
 import type { FeatureCollection, Point } from 'geojson';
@@ -80,8 +80,8 @@ const useUserLocationStyle = () =>
     []
   );
 
-export default function MapComponent({
-  mapStyle = MapboxGL.StyleURL.SatelliteStreet,
+const MapComponent = React.memo(({
+  mapStyle = Mapbox.StyleURL.SatelliteStreet,
   lightingPreset = 'day',
   initialCenter,
   initialZoom = 12,
@@ -101,7 +101,7 @@ export default function MapComponent({
   rotateEnabled = true,
   minZoomLevel,
   maxZoomLevel,
-}: MapComponentProps) {
+}: MapComponentProps) => {
   const [trees, setTrees] = useState<TreeLocation[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -115,7 +115,7 @@ export default function MapComponent({
     DEFAULT_TENANT_MAP_CONFIG.boundaryGeoJson
   );
 
-  const cameraRef = useRef<MapboxGL.Camera>(null);
+  const cameraRef = useRef<Mapbox.Camera>(null);
   const mapReadyOnceRef = useRef(false);
   const initialCenterSetRef = useRef(false);
 
@@ -356,7 +356,7 @@ export default function MapComponent({
         }}
       >
         {layoutReady && (
-          <MapboxGL.MapView
+          <Mapbox.MapView
             style={styles.map}
             styleURL={mapStyle}
             scrollEnabled={scrollEnabled}
@@ -374,7 +374,7 @@ export default function MapComponent({
             }}
           >
             {is3DStyle && (
-              <MapboxGL.StyleImport
+              <Mapbox.StyleImport
                 id="basemap"
                 existing
                 config={{
@@ -384,7 +384,7 @@ export default function MapComponent({
               />
             )}
 
-            <MapboxGL.Camera
+            <Mapbox.Camera
               ref={cameraRef}
               zoomLevel={is3DStyle ? 16 : initialZoom}
               centerCoordinate={initialCenter || tenantCenter || INITIAL_COORDINATE}
@@ -394,73 +394,75 @@ export default function MapComponent({
             />
 
             {tenantBoundaryGeoJson && (
-              <MapboxGL.ShapeSource
+              <Mapbox.ShapeSource
                 id="tenant-boundary"
                 shape={tenantBoundaryGeoJson as any}
               >
-                <MapboxGL.FillLayer
+                <Mapbox.FillLayer
                   id="tenantBoundaryFill"
                   style={TENANT_BOUNDARY_LAYER_STYLES.fill}
                 />
-                <MapboxGL.LineLayer
+                <Mapbox.LineLayer
                   id="tenantBoundaryLine"
                   style={TENANT_BOUNDARY_LAYER_STYLES.line}
                 />
-                <MapboxGL.SymbolLayer
+                <Mapbox.SymbolLayer
                   id="tenantBoundaryLabels"
                   style={TENANT_BOUNDARY_LAYER_STYLES.label}
                 />
-              </MapboxGL.ShapeSource>
+              </Mapbox.ShapeSource>
             )}
 
             {loadTrees && is3DStyle && (
-              <MapboxGL.ShapeSource
+              <Mapbox.ShapeSource
                 id="trees-3d"
                 key="trees-3d"
                 shape={shapeSourceData}
                 onPress={handleTreePress}
-                {...({ models: { tree: TREE_MODEL } } as any)}
+                models={{ tree: TREE_MODEL }}
               >
-                <MapboxGL.ModelLayer
+                <Mapbox.ModelLayer
                   id="treeModels"
                   style={{
                     modelId: 'tree',
                     modelScale: [1.5, 1.5, 1.5],
                     modelTranslation: [0, 0, 0],
+                    modelRotation: [0, 0, 0],
+                    modelOpacity: 1,
                   }}
                 />
-              </MapboxGL.ShapeSource>
+              </Mapbox.ShapeSource>
             )}
 
             {loadTrees && (
-              <MapboxGL.ShapeSource
+              <Mapbox.ShapeSource
                 id="trees-2d"
                 key="trees-2d"
                 shape={shapeSourceData}
                 onPress={handleTreePress}
               >
-                <MapboxGL.CircleLayer
+                <Mapbox.CircleLayer
                   id="treePoints"
                   key="treePoints"
                   style={treePointStyle}
                 />
-              </MapboxGL.ShapeSource>
+              </Mapbox.ShapeSource>
             )}
 
             {userLocationFeature && (
-              <MapboxGL.ShapeSource
+              <Mapbox.ShapeSource
                 id="userLocation"
                 key="userLocation"
                 shape={userLocationFeature}
               >
-                <MapboxGL.CircleLayer
+                <Mapbox.CircleLayer
                   id="userLocationPoint"
                   key="userLocationPoint"
                   style={userPointStyle}
                 />
-              </MapboxGL.ShapeSource>
+              </Mapbox.ShapeSource>
             )}
-          </MapboxGL.MapView>
+          </Mapbox.MapView>
         )}
       </View>
 
@@ -477,7 +479,9 @@ export default function MapComponent({
       )}
     </View>
   );
-}
+});
+
+export default MapComponent;
 
 export { TreeLocation };
 export type { MapComponentProps };

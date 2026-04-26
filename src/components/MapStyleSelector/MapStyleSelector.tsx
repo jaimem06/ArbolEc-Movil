@@ -1,4 +1,4 @@
-import React, { useState, Dispatch, SetStateAction, useEffect } from 'react';
+import React, { useState, Dispatch, SetStateAction, useEffect, memo } from 'react';
 import { View, TouchableOpacity, Text, Modal, Pressable, Animated, Easing, Dimensions } from 'react-native';
 import Mapbox, { StyleURL } from '@rnmapbox/maps';
 import { MaterialIcons } from '@expo/vector-icons';
@@ -37,7 +37,7 @@ const mapStyles = [
   },
 ];
 
-export default function MapStyleSelector({
+const MapStyleSelector = memo(function MapStyleSelector({
   mapStyle,
   setMapStyle,
   lightingPreset,
@@ -223,4 +223,6 @@ export default function MapStyleSelector({
       </Modal>
     </>
   );
-}
+});
+
+export default MapStyleSelector;

@@ -27,9 +27,9 @@ const THUMB_HIT_SLOP = 12;
 const DEAD_ZONE = 6;
 const TEXT_PADDING = 14;
 
-const springConfig = { damping: 20, stiffness: 200, mass: 0.6 };
+const springConfig = { damping: 30, stiffness: 300, mass: 0.5 };
 
-export default function SliderInput({
+const SliderInput = React.memo(({
   value,
   onChange,
   placeholder,
@@ -37,159 +37,148 @@ export default function SliderInput({
   max,
   step = 1,
   sensitivity = 1,
-}: SliderInputProps) {
+}: SliderInputProps) => {
   const [isEditing, setIsEditing] = useState(false);
-  const [measuredTrackWidth, setMeasuredTrackWidth] = useState(0);
   const { isTablet } = useScreenDimensions();
+
+  // Local state para respuesta visual inmediata del texto durante el arrastre
+  const [localValue, setLocalValue] = useState(value);
+  const [trackWidthState, setTrackWidthState] = useState(0);
 
   const sliderHeight = isTablet ? 46 : TRACK_HEIGHT;
   const thumbSize = sliderHeight;
   const textPadding = isTablet ? 18 : TEXT_PADDING;
   const thumbHitSlop = isTablet ? 16 : THUMB_HIT_SLOP;
 
-  useEffect(() => {
-    if (!isEditing) return;
-
-    const keyboardHideSubscription = Keyboard.addListener('keyboardDidHide', () => {
-      requestAnimationFrame(() => {
-        setIsEditing((prev) => (prev ? false : prev));
-      });
-    });
-
-    return () => {
-      keyboardHideSubscription.remove();
-    };
-  }, [isEditing]);
-
+  // Reanimated Shared Values para movimiento a 60FPS en la GPU
   const trackWidth = useSharedValue(0);
   const position = useSharedValue(0);
-  const isActive = useSharedValue(false);
-  const startX = useSharedValue(0);
-  const lastStep = useSharedValue(0);
+  const isDragging = useSharedValue(false);
+  const startPosition = useSharedValue(0);
 
-  const parseNumericValue = useCallback(
-    (rawValue: string) => {
-      const normalized = rawValue.replace(',', '.');
-      const parsed = parseFloat(normalized);
-      return Number.isNaN(parsed) ? min : parsed;
-    },
-    [min],
-  );
+  // Sincronizar valor externo al estado local cuando NO estamos arrastrando
+  useEffect(() => {
+    if (!isDragging.value) {
+      setLocalValue(value);
+    }
+  }, [value]);
 
-  const valueToPosition = useCallback(
-    (val: number, width: number) => {
-      if (width <= 0 || max === min) return 0;
-      const clamped = Math.max(min, Math.min(max, val));
-      const effectiveWidth = Math.max(0, width - thumbSize);
-      if (effectiveWidth === 0) return 0;
-      return ((clamped - min) / (max - min)) * effectiveWidth;
-    },
-    [min, max, thumbSize],
-  );
+  // Manejo de teclado
+  useEffect(() => {
+    if (!isEditing) return;
+    const keyboardHideSubscription = Keyboard.addListener('keyboardDidHide', () => {
+      requestAnimationFrame(() => setIsEditing(false));
+    });
+    return () => keyboardHideSubscription.remove();
+  }, [isEditing]);
 
-  const effectiveTrack = () => {
-    'worklet';
-    return trackWidth.value - thumbSize;
-  };
+  // --- Lógica de Conversión Matemática ---
+  const parseNumericValue = useCallback((rawValue: string) => {
+    const normalized = rawValue.replace(',', '.');
+    const parsed = parseFloat(normalized);
+    return Number.isNaN(parsed) ? min : parsed;
+  }, [min]);
 
-  const valueToPos = (val: number) => {
-    'worklet';
-    if (trackWidth.value === 0) return 0;
+  const valueToPos = useCallback((val: number, currentWidth: number) => {
+    const effectiveW = Math.max(0, currentWidth - thumbSize);
+    if (effectiveW <= 0 || max === min) return 0;
     const clamped = Math.max(min, Math.min(max, val));
-    return ((clamped - min) / (max - min)) * effectiveTrack();
-  };
+    return ((clamped - min) / (max - min)) * effectiveW;
+  }, [min, max, thumbSize]);
 
-  const posToValue = (pos: number) => {
-    'worklet';
-    if (trackWidth.value === 0) return min;
-    const pct = Math.max(0, Math.min(1, pos / effectiveTrack()));
+  const posToValue = useCallback((pos: number, currentWidth: number) => {
+    const effectiveW = Math.max(0, currentWidth - thumbSize);
+    if (effectiveW <= 0) return min;
+    const pct = Math.max(0, Math.min(1, pos / effectiveW));
     const raw = min + pct * (max - min);
     const stepped = Math.round(raw / step) * step;
     const clamped = Math.max(min, Math.min(max, stepped));
     const decimals = step.toString().split('.')[1]?.length ?? 0;
     return parseFloat(clamped.toFixed(decimals));
-  };
+  }, [min, max, step, thumbSize]);
 
-  const triggerHaptic = useCallback(() => {
+  // Sincronizar posición del pulgar cuando cambia el valor externo
+  useEffect(() => {
+    if (trackWidthState <= 0 || isDragging.value) return;
+    const numericValue = parseNumericValue(value);
+    const targetPos = valueToPos(numericValue, trackWidthState);
+    position.value = targetPos; // Snap directo sin lag
+  }, [value, trackWidthState, parseNumericValue, valueToPos]);
+
+  // --- Callbacks para el hilo de JS ---
+  const updateLocalUI = useCallback((newPos: number) => {
+    const newVal = posToValue(newPos, trackWidthState);
+    setLocalValue(String(newVal));
+  }, [posToValue, trackWidthState]);
+
+  const finalizeDrag = useCallback((newPos: number) => {
+    const finalVal = posToValue(newPos, trackWidthState);
+    const strVal = String(finalVal);
+    setLocalValue(strVal);
+    
+    // NOTIFICACIÓN PESADA: Solo aquí actualizamos el formulario global de registro
+    onChange(strVal);
     Haptics.selectionAsync();
+    
+    // Ajuste final al punto exacto (Snap)
+    position.value = valueToPos(finalVal, trackWidthState);
+  }, [posToValue, trackWidthState, onChange, valueToPos]);
+
+  const handleLayout = useCallback((e: LayoutChangeEvent) => {
+    const w = e.nativeEvent.layout.width;
+    setTrackWidthState(w);
+    trackWidth.value = w;
   }, []);
 
-  useEffect(() => {
-    if (measuredTrackWidth <= 0 || isActive.value) return;
-    const numericValue = parseNumericValue(value);
-    position.value = withSpring(
-      valueToPosition(numericValue, measuredTrackWidth),
-      springConfig,
-    );
-  }, [value, measuredTrackWidth, parseNumericValue, valueToPosition]);
-
+  // --- Gesto de Arrastre ---
   const panGesture = Gesture.Pan()
     .activeOffsetX([-DEAD_ZONE, DEAD_ZONE])
     .failOffsetY([-10, 10])
     .onStart(() => {
       'worklet';
-      startX.value = position.value;
-      isActive.value = true;
-      lastStep.value = posToValue(position.value);
+      isDragging.value = true;
+      startPosition.value = position.value;
+      runOnJS(Haptics.selectionAsync)();
     })
     .onUpdate((e) => {
       'worklet';
-      const newPos = Math.max(
-        0,
-        Math.min(effectiveTrack(), startX.value + e.translationX * sensitivity),
-      );
+      const effectiveW = Math.max(0, trackWidth.value - thumbSize);
+      const newPos = Math.max(0, Math.min(effectiveW, startPosition.value + e.translationX * sensitivity));
       position.value = newPos;
-      const current = posToValue(newPos);
-      if (current !== lastStep.value) {
-        lastStep.value = current;
-        runOnJS(triggerHaptic)();
-        runOnJS(onChange)(String(current));
-      }
+      
+      // Actualizamos el texto local de forma asíncrona pero rápida
+      runOnJS(updateLocalUI)(newPos);
     })
     .onEnd(() => {
       'worklet';
-      const final = posToValue(position.value);
-      runOnJS(onChange)(String(final));
-      isActive.value = false;
+      isDragging.value = false;
+      runOnJS(finalizeDrag)(position.value);
     });
 
+  // --- Estilos Animados ---
   const thumbStyle = useAnimatedStyle(() => ({
     transform: [
       { translateX: position.value },
-      { scale: withSpring(isActive.value ? 1.12 : 1, springConfig) },
+      { scale: withSpring(isDragging.value ? 1.15 : 1, springConfig) },
     ],
-    shadowOpacity: withSpring(isActive.value ? 0.3 : 0, springConfig),
+    shadowOpacity: withSpring(isDragging.value ? 0.3 : 0, springConfig),
   }));
 
   const fillStyle = useAnimatedStyle(() => ({
     width: position.value + thumbSize,
   }));
 
-  const valueTextStyle = useAnimatedStyle(() => {
-    const mid = effectiveTrack() / 6; // Adjust text position based on thumb location
+  const textStyle = useAnimatedStyle(() => {
+    const effectiveW = Math.max(0, trackWidth.value - thumbSize);
+    const mid = effectiveW / 6;
     const thumbOnRight = position.value > mid;
-    const color = thumbOnRight ? colors.primary.medium : colors.primary.green;
-
     return {
       left: thumbOnRight ? textPadding : position.value + thumbSize + textPadding,
-      right: thumbOnRight
-        ? effectiveTrack() - position.value + textPadding
-        : textPadding,
+      right: thumbOnRight ? effectiveW - position.value + textPadding : textPadding,
       textAlign: thumbOnRight ? 'left' : 'right',
-      color,
-    };
+      color: thumbOnRight ? colors.primary.medium : colors.primary.green,
+    } as any;
   });
-
-  const handleLayout = useCallback(
-    (e: LayoutChangeEvent) => {
-      const w = e.nativeEvent.layout.width;
-      setMeasuredTrackWidth(w);
-      trackWidth.value = w;
-      const num = parseNumericValue(value);
-      position.value = valueToPosition(num, w);
-    },
-    [value, parseNumericValue, valueToPosition],
-  );
 
   return (
     <View style={styles.wrapper}>
@@ -208,35 +197,30 @@ export default function SliderInput({
         />
       ) : (
         <View style={styles.sliderContainer} onLayout={handleLayout}>
+          {/* Barra de Fondo */}
           <View style={[styles.track, { height: sliderHeight, borderRadius: sliderHeight / 2 }]} />
-
+          
+          {/* Barra de Progreso (Llenado) */}
           <Animated.View style={[styles.trackFill, fillStyle, { height: sliderHeight, borderRadius: sliderHeight / 2 }]} />
-
+          
+          {/* Texto del Valor */}
           <Animated.Text
-            style={[styles.valueText, isTablet && styles.valueTextTablet, valueTextStyle]}
+            style={[styles.valueText, isTablet && styles.valueTextTablet, textStyle]}
             numberOfLines={1}
             pointerEvents="none"
           >
-            {value || String(min)}
+            {localValue || String(min)}
           </Animated.Text>
 
+          {/* El Pulgar (Thumb) con el Gesto */}
           <GestureDetector gesture={panGesture}>
             <Animated.View
               style={[
                 styles.thumb,
-                {
-                  width: thumbSize,
-                  height: thumbSize,
-                  borderRadius: thumbSize / 2,
-                },
+                { width: thumbSize, height: thumbSize, borderRadius: thumbSize / 2 },
                 thumbStyle,
               ]}
-              hitSlop={{
-                top: thumbHitSlop,
-                bottom: thumbHitSlop,
-                left: thumbHitSlop,
-                right: thumbHitSlop,
-              }}
+              hitSlop={{ top: thumbHitSlop, bottom: thumbHitSlop, left: thumbHitSlop, right: thumbHitSlop }}
             />
           </GestureDetector>
         </View>
@@ -255,7 +239,9 @@ export default function SliderInput({
       </TouchableOpacity>
     </View>
   );
-}
+});
+
+export default SliderInput;
 
 const styles = StyleSheet.create({
   wrapper: {

@@ -3,6 +3,7 @@ import { View, Text, StyleSheet } from 'react-native';
 import { spacing, globalTextStyles, colors, shadows, borderRadius } from '@styles/theme';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
+import { useCollabStore } from '@store/slices/collabSlice';
 
 interface SectionCardProps {
   title: string;
@@ -10,25 +11,32 @@ interface SectionCardProps {
   children: React.ReactNode;
   right?: React.ReactNode;
   icon?: keyof typeof MaterialIcons.glyphMap;
+  section?: string;
 }
 
-export default function SectionCard({ title, subtitle, children, right, icon }: SectionCardProps) {
+const SectionCard = React.memo(({ title, subtitle, children, right, icon, section }: SectionCardProps) => {
   const { isTablet } = useScreenDimensions();
+  const { locks } = useCollabStore();
+
+  const isLocked = section && locks[section] && locks[section] !== '';
+  const lockOwner = section ? locks[section] : null;
 
   return (
     <View style={styles.cardContainer}>
       <View style={styles.glassBackground} />
 
       {/* Green Header Section */}
-      <View style={[styles.headerContainer, isTablet && { paddingVertical: spacing.xs }]}>
+      <View style={[styles.headerContainer, isTablet && { paddingVertical: spacing.xs }, isLocked && { opacity: 0.8 }]}>
         <View style={styles.headerContent}>
-          {icon && (
+          {(icon || isLocked) && (
             <View style={[styles.iconContainer, isTablet && { width: 50, height: 50 }]}>
-              <MaterialIcons name={icon} size={isTablet ? 30 : 22} color={colors.primary.dark} />
+              <MaterialIcons name={isLocked ? "lock" : icon} size={isTablet ? 30 : 22} color={colors.primary.dark} />
             </View>
           )}
           <View style={styles.headerTextContainer}>
-            <Text style={[globalTextStyles.heading3, styles.headerTitle, isTablet && { fontSize: 22 }]}>{title}</Text>
+            <Text style={[globalTextStyles.heading3, styles.headerTitle, isTablet && { fontSize: 22 }]}>
+                {title} {isLocked && <Text style={{ fontSize: 10 }}>(Editando: {lockOwner})</Text>}
+            </Text>
             {subtitle && (
               <Text style={[
                 globalTextStyles.bodySmall,
@@ -44,12 +52,20 @@ export default function SectionCard({ title, subtitle, children, right, icon }: 
       </View>
 
       {/* Content Section */}
-      <View style={styles.content}>
-        {children}
+      {/* Card Content with children mapping for lock prop passing */}
+      <View style={[styles.content, isLocked && { opacity: 0.7 }]}>
+        {React.Children.map(children, child => {
+          if (React.isValidElement(child) && (child.type as any) !== React.Fragment) {
+            return React.cloneElement(child as React.ReactElement<any>, { section });
+          }
+          return child;
+        })}
       </View>
     </View>
   );
-}
+});
+
+export default SectionCard;
 
 const styles = StyleSheet.create({
   cardContainer: {

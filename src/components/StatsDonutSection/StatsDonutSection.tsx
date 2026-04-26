@@ -78,7 +78,7 @@ interface DonutSegmentProps {
   center: number;
 }
 
-const DonutSegment: React.FC<DonutSegmentProps> = ({
+const DonutSegment = React.memo(({
   radius,
   strokeWidth,
   color,
@@ -86,7 +86,7 @@ const DonutSegment: React.FC<DonutSegmentProps> = ({
   angle,
   delay,
   center,
-}) => {
+}: DonutSegmentProps) => {
   const progress = useSharedValue(0);
   const circumference = 2 * Math.PI * radius;
 
@@ -133,9 +133,9 @@ const DonutSegment: React.FC<DonutSegmentProps> = ({
       origin={`${center}, ${center}`}
     />
   );
-};
+});
 
-const DonutChart: React.FC<{
+const DonutChart = React.memo(({ segments, calculationTotal, displayTotal, radius, strokeWidth, outerStrokeWidth, centerLabel, isTablet }: {
   segments: GenericSegment[];
   calculationTotal: number; // Total used for calculating segment angles (sum of segments)
   displayTotal: number;   // Total to display in the center
@@ -144,7 +144,7 @@ const DonutChart: React.FC<{
   outerStrokeWidth: number;
   centerLabel?: string;
   isTablet: boolean;
-}> = ({ segments, calculationTotal, displayTotal, radius, strokeWidth, outerStrokeWidth, centerLabel, isTablet }) => {
+}) => {
   const size = radius * 2 + outerStrokeWidth;
   const center = size / 2;
 
@@ -207,9 +207,9 @@ const DonutChart: React.FC<{
       </View>
     </View>
   );
-};
+});
 
-const StatsDonutSection: React.FC<StatsDonutSectionProps> = ({
+const StatsDonutSection = React.memo(({
   data,
   genericData,
   isTablet,
@@ -220,7 +220,7 @@ const StatsDonutSection: React.FC<StatsDonutSectionProps> = ({
   centerLabel = 'Árboles',
   showTotalBadge = true,
   cols = 1
-}) => {
+}: StatsDonutSectionProps) => {
   const chartData = useMemo(() => {
     if (genericData) {
       const pieTotal = genericData.reduce((sum, seg) => sum + seg.value, 0);
@@ -372,7 +372,7 @@ const StatsDonutSection: React.FC<StatsDonutSectionProps> = ({
         </View>
       </Animated.View>
     </View>
-  );
-};
+    );
+    });
 
-export default StatsDonutSection;
+    export default StatsDonutSection;

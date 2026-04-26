@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Keyboard, Modal, ScrollView, TouchableOpacity, View, Text, TextInput, ActivityIndicator } from 'react-native';
+import React, { useMemo, useState, memo, useCallback } from 'react';
+import { Keyboard, Modal, FlatList, TouchableOpacity, View, Text, TextInput, ActivityIndicator } from 'react-native';
 import { showAlert } from '@components/Alerts';
 import { globalComponentStyles, globalTextStyles, colors, spacing } from '@styles/theme';
 import { PickerState } from '../../types';
@@ -15,6 +15,17 @@ import { createSite } from '../../data/selectService';
 import { useScreenDimensions } from '../../../../hooks/useScreenDimensions';
 import { createSelectModalStyles, getIconSizes } from './SelectModal.styles';
 import MultiSelectModal from './MultiSelectModal';
+
+// Componente de item memoizado para evitar re-renders masivos
+const OptionItem = memo(({ option, onPress, style, textStyle }: any) => (
+  <TouchableOpacity
+    onPress={() => onPress(option)}
+    style={style}
+    activeOpacity={0.7}
+  >
+    <Text style={textStyle}>{option.label}</Text>
+  </TouchableOpacity>
+));
 
 export default function SelectModal({
   picker,
@@ -45,23 +56,23 @@ export default function SelectModal({
     return picker.options?.some(opt => opt.value === '__ADD_NEW__');
   }, [picker.options]);
 
-  // Si hay texto en el buscador y existe allOptions, usar allOptions para buscar globalmente
+  // OPTIMIZACIÓN: Filtrado en un solo paso
   const filteredOptions = useMemo(() => {
     const baseOptions = query && picker.allOptions ? picker.allOptions : picker.options;
     if (!baseOptions || !Array.isArray(baseOptions)) return [];
 
-    return baseOptions
-      .filter(
-        (option) =>
-          option &&
-          typeof option === 'object' &&
-          option.label &&
-          option.value !== undefined &&
-          option.label.trim() !== ''
-      )
-      .filter((option) =>
-        option.label.toLowerCase().includes(query.toLowerCase())
+    const lowerQuery = query.toLowerCase().trim();
+    if (!lowerQuery) {
+        return baseOptions.filter(o => o?.label && o.value !== '__ADD_NEW__');
+    }
+    
+    return baseOptions.filter(option => {
+      return (
+        option?.label && 
+        option.value !== '__ADD_NEW__' && 
+        option.label.toLowerCase().includes(lowerQuery)
       );
+    });
   }, [picker.options, picker.allOptions, query]);
 
   const isTwoColumnField = useMemo(() => {
@@ -153,6 +164,24 @@ export default function SelectModal({
 
     handleClose();
   };
+
+  const renderItem = useCallback(({ item, index }: any) => {
+    return (
+      <OptionItem
+        option={item}
+        onPress={handleSelect}
+        style={[
+          styles.optionItem,
+          isTwoColumnField && styles.twoColumnOptionItem,
+          !isTwoColumnField && index !== filteredOptions.length - 1 && styles.optionItemBorder,
+        ]}
+        textStyle={styles.optionText}
+      />
+    );
+  }, [isTwoColumnField, handleSelect, filteredOptions.length, styles]);
+
+  const keyExtractor = useCallback((item: any, index: number) => 
+    `${item.value}-${index}`, []);
 
   const handleAddNew = async (value: string) => {
     if (!picker.field) return;
@@ -401,41 +430,21 @@ export default function SelectModal({
                   </View>
                 ) : (
                   <>
-                    <ScrollView
+                    <FlatList
+                      data={filteredOptions}
+                      renderItem={renderItem}
+                      keyExtractor={keyExtractor}
                       style={styles.optionsList}
                       showsVerticalScrollIndicator={false}
                       keyboardShouldPersistTaps="handled"
+                      initialNumToRender={15}
+                      maxToRenderPerBatch={10}
+                      windowSize={5}
+                      removeClippedSubviews={true}
                       contentContainerStyle={{ paddingBottom: spacing.md }}
-                    >
-                      <View style={isTwoColumnField ? styles.twoColumnOptionsContainer : undefined}>
-                        {filteredOptions.map((option, index) => {
-                          const isAddNew = option.value === '__ADD_NEW__';
-
-                          if (hasAddNewOption && isAddNew) {
-                            return null;
-                          }
-
-                          const uniqueKey = `${option.label}-${option.value}-${index}`;
-
-                          return (
-                            <TouchableOpacity
-                              key={uniqueKey}
-                              onPress={() => handleSelect(option)}
-                              style={[
-                                styles.optionItem,
-                                isTwoColumnField && styles.twoColumnOptionItem,
-                                !isTwoColumnField && index !== filteredOptions.length - 1 && styles.optionItemBorder,
-                              ]}
-                              activeOpacity={0.7}
-                            >
-                              <Text style={[styles.optionText]}>
-                                {option.label}
-                              </Text>
-                            </TouchableOpacity>
-                          );
-                        })}
-                      </View>
-                    </ScrollView>
+                      numColumns={isTwoColumnField ? 2 : 1}
+                      key={isTwoColumnField ? 'two-column' : 'one-column'} // Forzar recreación si cambia el layout
+                    />
                   </>
                 )}
               </>

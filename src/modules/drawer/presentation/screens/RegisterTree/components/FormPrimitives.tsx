@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, ScrollView, Keyboard } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
-import { colors, spacing, globalTextStyles, globalComponentStyles, borderRadius, shadows } from '@styles/theme';
+import { colors, spacing, globalTextStyles, globalComponentStyles, borderRadius } from '@styles/theme';
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
+import { useCollabStore } from '@store/slices/collabSlice';
 
-export const Label = ({ text, help, required }: { text: string; help?: string; required?: boolean }) => {
+
+export const Label = React.memo(({ text, help, required }: { text: string; help?: string; required?: boolean }) => {
   const { isTablet } = useScreenDimensions();
   return (
     <View style={{ margin: isTablet ? 10 : spacing.xs }}>
@@ -14,16 +16,20 @@ export const Label = ({ text, help, required }: { text: string; help?: string; r
       {!!help && <Text style={[globalTextStyles.caption, { color: colors.text.tertiary, marginTop: 2, fontSize: isTablet ? 14 : undefined }]}>{help}</Text>}
     </View>
   );
-};
+});
 
-export const Input = (props: any) => {
+export const Input = React.memo((props: any) => {
   const [isFocused, setIsFocused] = React.useState(false);
   const { isTablet } = useScreenDimensions();
+  const { locks } = useCollabStore();
+  
+  const isLocked = props.section && locks[props.section] && locks[props.section] !== '';
+  const lockOwner = props.section ? locks[props.section] : null;
 
   return (
     <View style={[
       globalComponentStyles.inputContainer,
-      isFocused && {
+      isFocused && !isLocked && {
         borderWidth: 1.5,
         borderColor: colors.primary.green,
         shadowColor: colors.primary.green,
@@ -31,10 +37,12 @@ export const Input = (props: any) => {
         shadowRadius: 4,
         elevation: 3,
       },
-      isTablet && { paddingVertical: 8, marginBottom: 10 } // Reduce height/margin on tablet
+      isTablet && { paddingVertical: 8, marginBottom: 10 }, // Reduce height/margin on tablet
+      isLocked && { opacity: 0.6, backgroundColor: 'rgba(0,0,0,0.1)' }
     ]}>
       <TextInput
         {...props}
+        editable={!isLocked && props.editable !== false}
         style={[
           globalComponentStyles.inputText,
           { paddingVertical: isTablet ? 8 : spacing.sm + 2 },
@@ -44,14 +52,25 @@ export const Input = (props: any) => {
         onFocus={(e) => { setIsFocused(true); props.onFocus?.(e); }}
         onBlur={(e) => { setIsFocused(false); props.onBlur?.(e); }}
       />
+      {isLocked && (
+        <View style={{ flexDirection: 'row', alignItems: 'center', paddingRight: 8 }}>
+            <MaterialIcons name="lock" size={16} color={colors.primary.green} />
+            <Text style={{ fontSize: 10, color: colors.primary.green, marginLeft: 4 }}>{lockOwner}</Text>
+        </View>
+      )}
     </View>
   );
-};
+});
 
-export const Select = ({ value, placeholder, onPress, disabled }: any) => {
+export const Select = React.memo(({ value, placeholder, onPress, disabled, section }: any) => {
   const { isTablet } = useScreenDimensions();
+  const { locks } = useCollabStore();
+  
+  const isLocked = section && locks[section] && locks[section] !== '';
+  const lockOwner = section ? locks[section] : null;
 
   const handlePress = () => {
+    if (isLocked) return;
     Keyboard.dismiss();
     onPress?.();
   };
@@ -59,50 +78,61 @@ export const Select = ({ value, placeholder, onPress, disabled }: any) => {
   return (
     <TouchableOpacity
       onPress={handlePress}
-      disabled={disabled}
+      disabled={disabled || isLocked}
       activeOpacity={0.7}
       style={[
         globalComponentStyles.inputContainer,
         {
           justifyContent: 'space-between',
-          opacity: disabled ? 0.5 : 1,
+          opacity: (disabled || isLocked) ? 0.5 : 1,
           paddingVertical: isTablet ? 8 : spacing.sm + 2,
         },
-        isTablet && { marginBottom: 10 }
+        isTablet && { marginBottom: 10 },
+        isLocked && { backgroundColor: 'rgba(0,0,0,0.1)' }
       ]}>
-      <Text
-        numberOfLines={1}
-        style={[
-          globalComponentStyles.inputText,
-          {
-            color: value ? colors.text.dark : colors.text.medium,
-            fontWeight: value ? '500' : '400',
-          },
-          isTablet && { fontSize: 18 }
-        ]}>
-        {value || placeholder}
-      </Text>
-      <MaterialIcons name="arrow-drop-down" size={isTablet ? 32 : 24} color={value ? colors.primary.green : colors.text.dark} />
+      <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        <Text
+            numberOfLines={1}
+            style={[
+            globalComponentStyles.inputText,
+            {
+                color: value ? colors.text.dark : colors.text.medium,
+                fontWeight: value ? '500' : '400',
+            },
+            isTablet && { fontSize: 18 }
+            ]}>
+            {value || placeholder}
+        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            {isLocked && (
+                <View style={{ flexDirection: 'row', alignItems: 'center', marginRight: 8 }}>
+                    <MaterialIcons name="lock" size={16} color={colors.primary.green} />
+                    <Text style={{ fontSize: 10, color: colors.primary.green, marginLeft: 4 }}>{lockOwner}</Text>
+                </View>
+            )}
+            <MaterialIcons name="arrow-drop-down" size={isTablet ? 32 : 24} color={value ? colors.primary.green : colors.text.dark} />
+        </View>
+      </View>
     </TouchableOpacity>
   );
-};
+});
 
-export const Row = ({ children, style }: any) => {
+export const Row = React.memo(({ children, style }: any) => {
   const { isTablet } = useScreenDimensions();
   return (
     <View style={[{ flexDirection: 'row', gap: isTablet ? 15 : spacing.md, marginBottom: isTablet ? 10 : spacing.xs }, style]}>
       {children}
     </View>
   );
-};
+});
 
-export const Col = ({ children, flex = 1, style }: any) => (
+export const Col = React.memo(({ children, flex = 1, style }: any) => (
   <View style={[{ flex, minWidth: 0 }, style]}>
     {children}
   </View>
-);
+));
 
-export const Accordion = ({ title, children, defaultOpen = false }: any) => {
+export const Accordion = React.memo(({ title, children, defaultOpen = false }: any) => {
   const [open, setOpen] = useState(defaultOpen);
   const { isTablet } = useScreenDimensions();
 
@@ -152,4 +182,4 @@ export const Accordion = ({ title, children, defaultOpen = false }: any) => {
       )}
     </View>
   );
-};
+});

@@ -19,7 +19,7 @@ interface StepperProps {
   onStepPress?: (index: number) => void;
 }
 
-export default function Stepper({
+const Stepper = React.memo(({
   step,
   total,
   stepItems = [],
@@ -28,7 +28,7 @@ export default function Stepper({
   onSwipeNext,
   onSwipePrev,
   onStepPress,
-}: StepperProps) {
+}: StepperProps) => {
   const { isTablet } = useScreenDimensions();
 
   const panResponder = React.useMemo(
@@ -125,4 +125,6 @@ export default function Stepper({
       </View>
     </View>
   );
-}
+});
+
+export default Stepper;

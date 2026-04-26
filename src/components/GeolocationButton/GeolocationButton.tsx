@@ -15,13 +15,13 @@ interface GeolocationButtonProps {
   iconSize?: number;
 }
 
-const GeolocationButton: React.FC<GeolocationButtonProps> = ({
+const GeolocationButton = React.memo(({
   onLocationReceived,
   style,
   buttonStyle,
   iconColor = colors.primary.green,
   iconSize
-}) => {
+}: GeolocationButtonProps) => {
   const [locationPermission, setLocationPermission] = useState<boolean>(false);
   const [screenData, setScreenData] = useState(Dimensions.get('window'));
 
@@ -117,7 +117,7 @@ const GeolocationButton: React.FC<GeolocationButtonProps> = ({
         onClose={() => setLocationErrorAlert(false)}
       />
     </View>
-  );
-};
+  );  
+});
 
 export default GeolocationButton;

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { View } from 'react-native';
-import MapboxGL from '@rnmapbox/maps';
+import Mapbox from '@rnmapbox/maps';
 import NetInfo from '@react-native-community/netinfo';
 import MapComponent from '@components/MapComponent';
 import MapStyleSelector from '@components/MapStyleSelector/MapStyleSelector';
@@ -127,26 +127,26 @@ export default function MapScreen() {
     }
   }, [hasOfflinePack, isConnected, isOfflineStyleForced, mapStyle]);
 
-  const handleSetMapStyle = (nextStyle: any) => {
+  const handleSetMapStyle = useCallback((nextStyle: any) => {
     preferredMapStyleRef.current = nextStyle;
 
     if (isOfflineStyleForced) return;
 
     setMapStyle(nextStyle);
-  };
+  }, [isOfflineStyleForced]);
 
-  const handleLocationFound = (coordinates: [number, number]) => {
+  const handleLocationFound = useCallback((coordinates: [number, number]) => {
     setUserLocation(coordinates);
     setFlyToUser(true);
     // Reset flag después de un momento para permitir futuros vuelos
     setTimeout(() => setFlyToUser(false), 1500);
-  };
+  }, []);
 
-  const handleTreeCountChange = (count: number) => {
+  const handleTreeCountChange = useCallback((count: number) => {
     setTreeCount(count);
-  };
+  }, []);
 
-  const handleTreePress = async (treeId: string) => {
+  const handleTreePress = useCallback(async (treeId: string) => {
     try {
       setSelectedTreeId(treeId);
       setLoadingDetail(true);
@@ -158,13 +158,13 @@ export default function MapScreen() {
     } finally {
       setLoadingDetail(false);
     }
-  };
+  }, []);
 
-  const handleCloseDetail = () => {
+  const handleCloseDetail = useCallback(() => {
     setDetailVisible(false);
     setTreeDetail(null);
     setSelectedTreeId(null);
-  };
+  }, []);
 
   return (
     <View style={styles.container}>

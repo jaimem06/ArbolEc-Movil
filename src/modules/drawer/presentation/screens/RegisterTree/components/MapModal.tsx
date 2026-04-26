@@ -3,7 +3,7 @@ import type { FeatureCollection } from 'geojson';
 import { View, TouchableOpacity, Text, StyleSheet, Platform } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
-import MapboxGL from '@rnmapbox/maps';
+import Mapbox from '@rnmapbox/maps';
 import { colors, spacing, globalTextStyles, shadows, borderRadius } from '@styles/theme';
 import GeolocationButton from '@components/GeolocationButton/GeolocationButton';
 import { OFFLINE_MAP_CONFIG } from '@utils/offlineMapService';
@@ -26,7 +26,7 @@ export default function MapModal({
   visible, onClose, selectedLocation, onConfirm
 }: MapModalProps) {
   const insets = useSafeAreaInsets();
-  const cameraRef = useRef<MapboxGL.Camera>(null);
+  const cameraRef = useRef<Mapbox.Camera>(null);
   const [currentCenter, setCurrentCenter] = useState<[number, number] | undefined>(selectedLocation || undefined);
   const [localTreesGeoJSON, setLocalTreesGeoJSON] = useState<FeatureCollection | null>(null);
   const [tenantMapConfig, setTenantMapConfig] = useState(getDefaultTenantMapConfig());
@@ -62,14 +62,18 @@ export default function MapModal({
   }, [selectedLocation]);
 
   useEffect(() => {
-    if (!selectedLocation) return;
+    if (!selectedLocation || !isMapReadyRef.current) return;
+    
+    // Solo animar si la ubicación seleccionada es diferente a la actual del mapa
+    // (Previene la animación de 'viaje' al abrir si ya está en posición)
     setCurrentCenter(selectedLocation);
-    if (isMapReadyRef.current && cameraRef.current) {
+    
+    if (cameraRef.current) {
       cameraRef.current.setCamera({
         centerCoordinate: selectedLocation,
         zoomLevel: 18,
-        animationMode: 'easeTo',
-        animationDuration: 600,
+        animationMode: 'none', // Cambio a none para restauración instantánea
+        animationDuration: 0,
       });
     }
   }, [selectedLocation]);
@@ -179,7 +183,7 @@ export default function MapModal({
     <View style={[styles.wrapper, { display: visible ? 'flex' : 'none' }]}>
       <View style={styles.container}>
         {/* Full Screen Map — solo se monta tras la primera apertura */}
-        {everOpened && <MapboxGL.MapView
+        {everOpened && <Mapbox.MapView
           style={styles.map}
           styleURL={OFFLINE_MAP_CONFIG.STYLE_URL}
           onMapIdle={handleMapIdle}
@@ -187,7 +191,7 @@ export default function MapModal({
           attributionEnabled={false}
           scaleBarEnabled={false}
         >
-          <MapboxGL.Camera
+          <Mapbox.Camera
             ref={cameraRef}
             zoomLevel={initialCenterRef.current ? 18 : 14}
             centerCoordinate={initialCenterRef.current || defaultCenter}
@@ -206,32 +210,32 @@ export default function MapModal({
           />
 
           {tenantMapConfig.boundaryGeoJson && (
-            <MapboxGL.ShapeSource id="tenant-boundary-modal" shape={tenantMapConfig.boundaryGeoJson as any}>
-              <MapboxGL.FillLayer
+            <Mapbox.ShapeSource id="tenant-boundary-modal" shape={tenantMapConfig.boundaryGeoJson as any}>
+              <Mapbox.FillLayer
                 id="tenantBoundaryFillModal"
                 style={TENANT_BOUNDARY_LAYER_STYLES.fill}
               />
-              <MapboxGL.LineLayer
+              <Mapbox.LineLayer
                 id="tenantBoundaryLineModal"
                 style={TENANT_BOUNDARY_LAYER_STYLES.line}
               />
-              <MapboxGL.SymbolLayer
+              <Mapbox.SymbolLayer
                 id="tenantBoundaryLabelsModal"
                 style={TENANT_BOUNDARY_LAYER_STYLES.label}
               />
-            </MapboxGL.ShapeSource>
+            </Mapbox.ShapeSource>
           )}
 
           {tenantBoundsDebugGeoJSON && (
-            <MapboxGL.ShapeSource id="tenant-bounds-debug-modal" shape={tenantBoundsDebugGeoJSON as any}>
-              <MapboxGL.FillLayer
+            <Mapbox.ShapeSource id="tenant-bounds-debug-modal" shape={tenantBoundsDebugGeoJSON as any}>
+              <Mapbox.FillLayer
                 id="tenantBoundsDebugFillModal"
                 style={{
                   fillColor: '#FF3B30',
                   fillOpacity: 0.08,
                 }}
               />
-              <MapboxGL.LineLayer
+              <Mapbox.LineLayer
                 id="tenantBoundsDebugLineModal"
                 style={{
                   lineColor: '#FF3B30',
@@ -239,12 +243,12 @@ export default function MapModal({
                   lineOpacity: 0.95,
                 }}
               />
-            </MapboxGL.ShapeSource>
+            </Mapbox.ShapeSource>
           )}
 
           {localTreesGeoJSON && localTreesGeoJSON.features.length > 0 && (
-            <MapboxGL.ShapeSource id="local-trees-modal" shape={localTreesGeoJSON}>
-              <MapboxGL.CircleLayer
+            <Mapbox.ShapeSource id="local-trees-modal" shape={localTreesGeoJSON}>
+              <Mapbox.CircleLayer
                 id="localTreesCircleModal"
                 style={{
                   circleRadius: 7,
@@ -259,9 +263,9 @@ export default function MapModal({
                   circleOpacity: 0.9,
                 }}
               />
-            </MapboxGL.ShapeSource>
+            </Mapbox.ShapeSource>
           )}
-        </MapboxGL.MapView>}
+        </Mapbox.MapView>}
 
         {/* --- Floating Back Button --- */}
         <SafeAreaView style={styles.headerContainer} pointerEvents="box-none">

@@ -1,6 +1,11 @@
 import React, { useMemo, useState, useEffect, useCallback } from 'react';
 import { View, Text, TouchableOpacity, ImageBackground, useWindowDimensions } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { CollabProvider, useCollabForm } from '../../../../../services/CollabProvider';
+import CollabSessionModal from './components/CollabSessionModal';
+import FloatingObservationButton from './components/FloatingObservationButton';
+import { useCollabStore } from '../../../../../store/slices/collabSlice';
+import { useSelector } from '@legendapp/state/react';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { SuccessAlert, ErrorAlert, WarningAlert, ConfirmationAlert, showAlert } from '@components/Alerts';
 import { useFocusEffect } from '@react-navigation/native';
@@ -30,7 +35,7 @@ import { useScreenDimensions } from '../../hooks/useScreenDimensions';
 
 const backgroundImage = require('@assets/backgrounds/screen_register.png');
 
-export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }: any) {
+function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
   const localTreeId: number | undefined = route?.params?.localTreeId;
   const initialData = route?.params?.initialData;
   const isEditMode = !!localTreeId;
@@ -88,9 +93,16 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
     acciones: '',
   };
 
-  const [form, setForm] = useState<RegisterTreeForm>(
-    isEditMode && initialData ? { ...defaultForm, ...initialData } : defaultForm
-  );
+  const { form$ } = useCollabForm();
+  const form = useSelector(form$);
+
+  const setForm = useCallback((updater: React.SetStateAction<RegisterTreeForm>) => {
+    if (typeof updater === 'function') {
+      form$.set(updater(form$.get()));
+    } else {
+      form$.set(updater);
+    }
+  }, [form$]);
 
   useEffect(() => {
     if (localTreeId && initialData) {
@@ -101,8 +113,8 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
 
   const setF = useNestedSetter(setForm);
 
-  const next = () => setStep(s => Math.min(s + 1, total - 1));
-  const prev = () => setStep(s => Math.max(s - 1, 0));
+  const next = useCallback(() => setStep(s => Math.min(s + 1, total - 1)), [total]);
+  const prev = useCallback(() => setStep(s => Math.max(s - 1, 0)), []);
 
   // Alerta de error de cámara
   const [cameraErrorAlert, setCameraErrorAlert] = useState(false);
@@ -119,6 +131,9 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
   const [mapVisible, setMapVisible] = useState(false);
   const [useOnlineCatalogs, setUseOnlineCatalogs] = useState<boolean | null>(null);
   const [isLocating, setIsLocating] = useState(false);
+  
+  const [collabModalVisible, setCollabModalVisible] = useState(false);
+  const { role } = useCollabStore();
 
   useFocusEffect(
     useCallback(() => {
@@ -139,7 +154,14 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
     }, [])
   );
 
-  const handleRegister = async () => {
+  // OPTIMIZACIÓN: Detectar ubicación automáticamente al abrir por primera vez (solo si es nuevo registro)
+  useEffect(() => {
+    if (!isEditMode && step === 0 && !form.lat) {
+      getCurrentLocation();
+    }
+  }, []);
+
+  const handleRegister = useCallback(async () => {
     setConfirmRegister(false);
     setIsSubmitting(true);
     try {
@@ -195,16 +217,16 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
     } finally {
       setIsSubmitting(false);
     }
-  };
+  }, [isEditMode, localTreeId, form]);
 
-  const confirmMapLocation = (center?: [number, number]): void => {
+  const confirmMapLocation = useCallback((center?: [number, number]): void => {
     if (center) {
       setF('lat', String(center[1]).substring(0, 24));
       setF('lng', String(center[0]).substring(0, 24));
       setSelectedLocation(center);
     }
     setMapVisible(false);
-  };
+  }, [setF]);
 
   useEffect(() => {
     const lat = parseFloat(form.lat);
@@ -215,7 +237,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
     }
   }, [form.lat, form.lng]);
 
-  const getCurrentLocation = async () => {
+  const getCurrentLocation = useCallback(async () => {
     setIsLocating(true);
     try {
       const { status } = await Location.requestForegroundPermissionsAsync();
@@ -239,9 +261,9 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
     } finally {
       setIsLocating(false);
     }
-  };
+  }, [setF]);
 
-  const handleTakePhoto = async () => {
+  const handleTakePhoto = useCallback(async () => {
     // Verificar si el módulo nativo está disponible
     if (!ImagePicker.launchCameraAsync) {
       setCameraErrorAlert(true);
@@ -261,15 +283,15 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
     });
 
     if (!result.canceled && result.assets && result.assets.length > 0) {
-      setForm(prev => ({ ...prev, photoUris: [...(prev.photoUris || []), result.assets[0].uri] }));
+      setForm((prev: RegisterTreeForm) => ({ ...prev, photoUris: [...(prev.photoUris || []), result.assets[0].uri] }));
     }
-  };
+  }, []);
 
-  const handleDeletePhoto = (uri: string) => {
-    setForm(prev => ({ ...prev, photoUris: (prev.photoUris || []).filter(item => item !== uri) }));
-  };
+  const handleDeletePhoto = useCallback((uri: string) => {
+    setForm((prev: RegisterTreeForm) => ({ ...prev, photoUris: (prev.photoUris || []).filter((item: string) => item !== uri) }));
+  }, []);
 
-  const handlePickImage = async () => {
+  const handlePickImage = useCallback(async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== 'granted') {
       setErrorAlert('Se necesita permiso para acceder a la galería.');
@@ -282,11 +304,11 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
     });
     if (!result.canceled && result.assets && result.assets.length > 0) {
       const newUris = result.assets.map(asset => asset.uri);
-      setForm(prev => ({ ...prev, photoUris: [...(prev.photoUris || []), ...newUris] }));
+      setForm((prev: RegisterTreeForm) => ({ ...prev, photoUris: [...(prev.photoUris || []), ...newUris] }));
     }
-  };
+  }, []);
 
-  const handleSaveDraft = async () => {
+  const handleSaveDraft = useCallback(async () => {
     try {
       if (isEditMode && localTreeId) {
         await updateLocalTree(localTreeId, form);
@@ -299,9 +321,9 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
       console.error('Error saving draft:', error);
       setErrorAlert('No se pudo guardar los cambios.');
     }
-  };
+  }, [isEditMode, localTreeId, form]);
 
-  const handleSubmit = () => {
+  const handleSubmit = useCallback(() => {
     const requiredFields: { keyPath: string; label: string }[] = [
       { keyPath: 'familia', label: 'Familia' },
       { keyPath: 'especie', label: 'Especie' },
@@ -346,7 +368,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
     }
 
     setConfirmRegister(true);
-  };
+  }, [form]);
 
 
   // Tabs del paso 3
@@ -358,7 +380,20 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
 
   return (
     <ImageBackground source={backgroundImage} style={globalComponentStyles.container} resizeMode="cover">
-      <HeaderBar onMenu={onToggleDrawer} onBack={() => navigation.goBack()} title={isEditMode ? 'Editar Árbol Local' : 'Registro de Árbol'} />
+      <HeaderBar 
+        onMenu={onToggleDrawer} 
+        onBack={() => navigation.goBack()} 
+        title={isEditMode ? 'Editar Árbol Local' : 'Registro de Árbol'}
+        rightAction={
+          <TouchableOpacity onPress={() => setCollabModalVisible(true)} style={{ marginRight: spacing.md }}>
+            <MaterialCommunityIcons 
+              name="account-group" 
+              size={24} 
+              color={role !== 'none' ? colors.primary.green : colors.primary.white} 
+            />
+          </TouchableOpacity>
+        }
+      />
       <Stepper
         step={step}
         total={total}
@@ -424,17 +459,18 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
             getCurrentLocation={getCurrentLocation}
             useOnlineCatalogs={useOnlineCatalogs === true}
             isEditMode={isEditMode}
+            section="location"
           />
         )}
-        {step === 1 && <StepGeneral form={form} setPicker={setPicker} setF={setF} onTakePhoto={handleTakePhoto} onPickImage={handlePickImage} onDeletePhoto={handleDeletePhoto} useOnlineCatalogs={useOnlineCatalogs === true} />}
+        {step === 1 && <StepGeneral form={form} setPicker={setPicker} setF={setF} onTakePhoto={handleTakePhoto} onPickImage={handlePickImage} onDeletePhoto={handleDeletePhoto} useOnlineCatalogs={useOnlineCatalogs === true} section="general" />}
         {step === 2 && (
-          <StepAdvanceMeasurement form={form} setF={setF} setPicker={setPicker} useOnlineCatalogs={useOnlineCatalogs === true} />
+          <StepAdvanceMeasurement form={form} setF={setF} setPicker={setPicker} useOnlineCatalogs={useOnlineCatalogs === true} section="measurements" />
         )}
         {step === 3 && (
-          <StepPhytosanitary form={form} setF={setF} setPicker={setPicker} setForm={setForm} useOnlineCatalogs={useOnlineCatalogs === true} />
+          <StepPhytosanitary form={form} setF={setF} setPicker={setPicker} setForm={setForm} useOnlineCatalogs={useOnlineCatalogs === true} section="phytosanitary" />
         )}
         {step === 4 && (
-          <StepRisks form={form} setF={setF} setPicker={setPicker} setForm={setForm} useOnlineCatalogs={useOnlineCatalogs === true} />
+          <StepRisks form={form} setF={setF} setPicker={setPicker} setForm={setForm} useOnlineCatalogs={useOnlineCatalogs === true} section="risks" />
         )}
         {step === 5 && (
           <StepReview form={form} />
@@ -533,6 +569,23 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
           <Loader />
         </View>
       )}
+      <CollabSessionModal 
+        visible={collabModalVisible} 
+        onClose={() => setCollabModalVisible(false)} 
+      />
+
+      <FloatingObservationButton 
+        value={form.comentario} 
+        onChange={(text) => setF('comentario', text)} 
+      />
     </ImageBackground>
+  );
+}
+
+export default function RegisterTreeScreen(props: any) {
+  return (
+    <CollabProvider>
+      <RegisterTreeContent {...props} />
+    </CollabProvider>
   );
 }

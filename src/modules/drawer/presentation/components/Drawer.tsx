@@ -60,26 +60,30 @@ export default function CustomDrawer({ navigation, isOpen, onClose, currentRoute
   };
 
   useEffect(() => {
+    let mounted = true;
+
     const loadUserData = async () => {
       try {
         const data = await StorageService.getUserData();
+        if (!mounted) return;
         setUserData(data);
 
-        // Verificar token cuando se abre el drawer
         const token = await StorageService.getToken();
         if (token) {
           const tokenTenantId = getTenantIdFromRawToken(token);
+          if (!mounted) return;
           setHasActiveTenant(Boolean(tokenTenantId));
           if (tokenTenantId) {
             await StorageService.saveSelectedTenantId(tokenTenantId);
           }
 
           const verifyResponse = await verifyToken(token);
+          if (!mounted) return;
           if (!verifyResponse.auth) {
-            // Token expirado o inválido, cerrar sesión automáticamente
             setSessionExpiredAlert(true);
           }
         } else {
+          if (!mounted) return;
           setHasActiveTenant(false);
         }
       } catch (error) {
@@ -90,17 +94,22 @@ export default function CustomDrawer({ navigation, isOpen, onClose, currentRoute
     const loadRecordsCount = async () => {
       const selectedTenantId = await StorageService.getSelectedTenantId();
       const count = await getLocalTreeCount(selectedTenantId ?? undefined);
+      if (!mounted) return;
       setRecordsCount(count);
     };
 
     if (isOpen) {
-      loadUserData();
-      loadRecordsCount();
+      void loadUserData();
+      void loadRecordsCount();
       Animated.parallel([
         Animated.spring(slideAnim, { toValue: 0, useNativeDriver: true, tension: 65, friction: 11 }),
         Animated.timing(fadeAnim, { toValue: 1, duration: 300, useNativeDriver: true }),
       ]).start();
     }
+
+    return () => {
+      mounted = false;
+    };
   }, [isOpen]);
 
   if (!isOpen) return null;

@@ -8,7 +8,7 @@ interface Props {
   onValueChange: (value: boolean) => void;
 }
 
-const CustomToggle = ({ value, onValueChange }: Props) => {
+const CustomToggle = React.memo(({ value, onValueChange }: Props) => {
   const slideAnim = useRef(new Animated.Value(value ? 1 : 0)).current;
 
   useEffect(() => {
@@ -44,7 +44,7 @@ const CustomToggle = ({ value, onValueChange }: Props) => {
       </View>
     </TouchableOpacity>
   );
-};
+});
 
 const s = StyleSheet.create({
   track: {

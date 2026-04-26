@@ -1,8 +1,8 @@
-import React, { useMemo, useState } from 'react';
-import { View, Text, StyleSheet, ViewStyle, TouchableOpacity, ActivityIndicator } from 'react-native';
+import React, { useMemo, useState, useCallback } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
 import PhotoCarousel from '@components/PhotoCarousel/PhotoCarousel';
 import { showAlert } from '@components/Alerts';
-import { globalTextStyles, colors, spacing, borderRadius, shadows } from '@styles/theme';
+import { globalTextStyles, colors, spacing, borderRadius, shadows, typography } from '@styles/theme';
 import { RegisterTreeForm } from '../types';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
@@ -17,6 +17,7 @@ type ReviewField = {
   label: string;
   value: string;
   required?: boolean;
+  highlight?: boolean;
 };
 
 type ReviewSection = {
@@ -24,12 +25,8 @@ type ReviewSection = {
   title: string;
   icon: keyof typeof MaterialIcons.glyphMap;
   fields: ReviewField[];
-};
-
-const getDynamicItemWidth = (contentLength: number, isTablet?: boolean) => {
-  if (contentLength > 56) return '100%';
-  if (contentLength > 30) return isTablet ? '48%' : '100%';
-  return isTablet ? '31.8%' : '48.5%';
+  color: string;
+  bgColor: string;
 };
 
 const toSafeText = (value: unknown): string => {
@@ -39,67 +36,60 @@ const toSafeText = (value: unknown): string => {
 
 const isEmptyValue = (value: string) => value.trim() === '';
 
-const InfoRow = ({ label, value, isTablet, isMissing, isEven }: { label: string; value: string | undefined, isTablet?: boolean; isMissing?: boolean; isEven?: boolean }) => {
-  const safeValue = value?.trim() ? value : '—';
-  const contentLength = `${label}${safeValue}`.length;
-  const dynamicWidth = getDynamicItemWidth(contentLength, isTablet);
-  const isLongContent = contentLength > 56;
-  const isDarkBg = isEven;
+// --- Componente: Fila de Información Individual (ALTA VISIBILIDAD) ---
+const InfoRow = React.memo(({ field, isTablet }: { field: ReviewField; isTablet?: boolean }) => {
+  const safeValue = field.value?.trim() ? field.value : '—';
+  const isMissing = field.required && isEmptyValue(field.value);
 
   return (
-    <View
-      style={[
-        styles.infoRow,
-        { width: dynamicWidth },
-        isTablet && styles.infoRowTablet,
-        isMissing && styles.infoRowMissing,
-      ]}
-    >
-      <View style={[styles.labelRow, isMissing && { gap: spacing.xs }]}>
-        {isMissing && (
-          <MaterialIcons name="circle" size={isTablet ? 10 : 7} color={colors.status.error} />
-        )}
-        <Text style={[styles.label, isTablet && styles.labelTablet]} numberOfLines={1}>
-          {label}
+    <View style={styles.infoRow}>
+      <Text style={[styles.label, isTablet && styles.labelTablet, field.highlight && styles.labelHighlight]}>
+        {field.label}
+      </Text>
+      <View style={styles.valueRow}>
+        {isMissing && <MaterialIcons name="error" size={16} color={colors.status.error} style={{ marginRight: 4, marginTop: 2 }} />}
+        <Text 
+            style={[
+                styles.value, 
+                isTablet && styles.valueTablet, 
+                isMissing && styles.valueMissing, 
+                field.highlight && styles.valueHighlight
+            ]}
+        >
+          {safeValue}
         </Text>
       </View>
-      <Text style={[styles.value, isTablet && styles.valueTablet, { color: isDarkBg ? '#FFFFFF' : '#1B2E1B' }]} numberOfLines={isLongContent ? undefined : 2}>
-        {safeValue}
-      </Text>
     </View>
   );
-};
+});
 
-const SectionHeader = ({
-  title,
-  icon,
-  isTablet,
-  isEven,
-}: {
-  title: string;
-  icon: keyof typeof MaterialIcons.glyphMap;
-  isTablet?: boolean;
-  isEven: boolean;
-}) => (
-  <View
-    style={[
-      styles.sectionHeader,
-      isEven ? styles.sectionHeaderEven : styles.sectionHeaderOdd,
-    ]}
-  >
-    <View style={[styles.iconContainer, isTablet && { width: 50, height: 50 }]}>
-      <MaterialIcons name={icon} size={isTablet ? 26 : 18} color={colors.primary.dark} />
+// --- Componente: Tarjeta de Sección con Grid (VERSIÓN COMPACTA CON COLOR) ---
+const ReviewSectionCard = ({ section, isTablet, missingCount }: { section: ReviewSection; isTablet?: boolean; missingCount: number }) => (
+  <View style={[styles.compactCard, { backgroundColor: section.bgColor, borderLeftColor: section.color }]}>
+    <View style={styles.sectionHeader}>
+      <View style={styles.headerLeft}>
+        <MaterialIcons name={section.icon} size={isTablet ? 22 : 18} color={section.color} />
+        <Text style={[styles.sectionTitle, { color: section.color }, isTablet && { fontSize: 18 }]}>{section.title}</Text>
+      </View>
+      {missingCount > 0 && (
+        <View style={styles.errorBadge}>
+          <Text style={styles.errorBadgeText}>{missingCount} FALTAN</Text>
+        </View>
+      )}
     </View>
-    <View style={{ flex: 1 }}>
-      <Text
-        style={[
-          styles.sectionTitle,
-          isTablet && { fontSize: 20 },
-        ]}
-        numberOfLines={1}
-      >
-        {title}
-      </Text>
+
+    <View style={styles.gridContainer}>
+      {section.fields.map((field) => (
+        <View 
+            key={field.key} 
+            style={[
+                styles.gridItem, 
+                { width: (field.highlight || field.value.length > 25) ? '100%' : (isTablet ? '33.33%' : '50%') }
+            ]}
+        >
+          <InfoRow field={field} isTablet={isTablet} />
+        </View>
+      ))}
     </View>
   </View>
 );
@@ -108,93 +98,91 @@ export default function StepReview({ form }: StepReviewProps) {
   const { isTablet } = useScreenDimensions();
   const [isExporting, setIsExporting] = useState(false);
 
-  const gridStyle: ViewStyle = {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
-    alignItems: 'flex-start',
-  };
-
+  // Auditoría completa de campos con codificación de color sutil
   const sections = useMemo<ReviewSection[]>(() => ([
     {
       id: 'step-1',
-      title: 'Paso 1 · Ubicación Geográfica',
+      title: 'Ubicación y Sitio',
       icon: 'location-on',
+      color: '#1976D2', // Blue
+      bgColor: '#F0F7FF',
       fields: [
+        { key: 'sitio', label: 'Nombre del Sitio', value: toSafeText(form.sitio), required: true, highlight: true },
+        { key: 'seccion', label: 'Sección/Zona', value: toSafeText(form.seccion), required: false },
+        { key: 'parroquia', label: 'Parroquia', value: toSafeText(form.parroquia), required: false },
         { key: 'lat', label: 'Latitud', value: toSafeText(form.lat), required: true },
         { key: 'lng', label: 'Longitud', value: toSafeText(form.lng), required: true },
-        { key: 'altitud', label: 'Altitud', value: toSafeText(form.altitud), required: false },
-        { key: 'sitio', label: 'Sitio', value: toSafeText(form.sitio), required: true },
-        { key: 'referencia_ubicacion', label: 'Referencia', value: toSafeText(form.referencia_ubicacion), required: false },
-        { key: 'prioridadAtencion', label: 'Prioridad', value: toSafeText(form.prioridadAtencion), required: false },
+        { key: 'altitud', label: 'Altitud', value: form.altitud ? `${form.altitud} msnm` : '', required: false },
+        { key: 'ref', label: 'Ref. Ubicación', value: toSafeText(form.referencia_ubicacion), required: false, highlight: true },
       ],
     },
     {
       id: 'step-2',
-      title: 'Paso 2 · Información General',
+      title: 'Identificación Taxonómica',
       icon: 'nature',
+      color: '#388E3C', // Green
+      bgColor: '#F1F8F1',
       fields: [
+        { key: 'nombreComun', label: 'Nombre Común', value: toSafeText(form.nombreComun), required: true, highlight: true },
+        { key: 'especie', label: 'Nombre Científico', value: toSafeText(form.especie), required: true, highlight: true },
         { key: 'familia', label: 'Familia', value: toSafeText(form.familia), required: true },
-        { key: 'especie', label: 'Especie', value: toSafeText(form.especie), required: true },
-        { key: 'nombreComun', label: 'Nombre Común', value: toSafeText(form.nombreComun), required: true },
-        { key: 'estadoActual', label: 'Estado Actual', value: toSafeText(form.estadoActual), required: false },
+        { key: 'estadoActual', label: 'Estado Vital', value: toSafeText(form.estadoActual), required: false },
         { key: 'estadoRegistro', label: 'Estado Registro', value: toSafeText(form.estadoRegistro), required: false },
-        { key: 'colector', label: 'Colector', value: toSafeText(form.colector), required: true },
-        { key: 'comentario', label: 'Comentarios', value: toSafeText(form.comentario), required: false },
-        { key: 'photoCount', label: 'Fotos Cargadas', value: String((form.photoUris || []).length), required: false },
+        { key: 'colector', label: 'Registrado por', value: toSafeText(form.colector), required: true, highlight: true },
       ],
     },
     {
       id: 'step-3',
-      title: 'Paso 3 · Mediciones Avanzadas',
+      title: 'Dendrometría (Mediciones)',
       icon: 'straighten',
+      color: '#7B1FA2', // Purple
+      bgColor: '#F9F2FB',
       fields: [
-        { key: 'alturaTotal', label: 'Altura Total', value: toSafeText(form.alturaTotal), required: true },
-        { key: 'alturaComercial', label: 'Altura Comercial', value: toSafeText(form.alturaComercial), required: true },
-        { key: 'circunferencia', label: 'Circunferencia', value: toSafeText(form.circunferencia), required: true },
-        { key: 'diametro', label: 'Diámetro', value: toSafeText(form.diametro), required: true },
-        { key: 'copaNS', label: 'Copa N-S', value: toSafeText(form.copaNS), required: true },
-        { key: 'copaEO', label: 'Copa E-O', value: toSafeText(form.copaEO), required: true },
-        { key: 'follaje', label: 'Follaje', value: toSafeText(form.follaje), required: true },
-        { key: 'fitosanitario.copa', label: 'Estado de Copa', value: toSafeText(form.fitosanitario?.copa), required: true },
+        { key: 'alturaTotal', label: 'H. Total (m)', value: form.alturaTotal ? `${form.alturaTotal} m` : '', required: true },
+        { key: 'alturaComercial', label: 'H. Com. (m)', value: form.alturaComercial ? `${form.alturaComercial} m` : '', required: true },
+        { key: 'circunferencia', label: 'CAP (Circunf.)', value: form.circunferencia ? `${form.circunferencia} cm` : '', required: true },
+        { key: 'diametro', label: 'DAP (Diámetro)', value: form.diametro ? `${form.diametro} cm` : '', required: true },
+        { key: 'copaNS', label: 'Copa N-S', value: form.copaNS ? `${form.copaNS} m` : '', required: true },
+        { key: 'copaEO', label: 'Copa E-O', value: form.copaEO ? `${form.copaEO} m` : '', required: true },
+        { key: 'follaje', label: 'Follaje', value: form.follaje ? `${form.follaje}%` : '', required: true },
         { key: 'madurez', label: 'Madurez', value: toSafeText(form.madurez), required: true },
         { key: 'floracion', label: 'Floración', value: toSafeText(form.floracion), required: true },
         { key: 'fructificacion', label: 'Fructificación', value: toSafeText(form.fructificacion), required: true },
-        { key: 'rectitud', label: 'Rectitud', value: toSafeText(form.rectitud), required: true },
-        { key: 'espacioCrec', label: 'Espacio de Crecimiento', value: toSafeText(form.espacioCrec), required: true },
+        { key: 'rectitud', label: 'Rectitud Fuste', value: toSafeText(form.rectitud), required: true },
+        { key: 'espacioCrec', label: 'Espacio Crec.', value: toSafeText(form.espacioCrec), required: true },
       ],
     },
     {
       id: 'step-4',
-      title: 'Paso 4 · Estado Fitosanitario',
+      title: 'Salud y Fitopatología',
       icon: 'health-and-safety',
+      color: '#F57C00', // Orange
+      bgColor: '#FFF8F0',
       fields: [
-        { key: 'fito.raiz', label: 'Raíz', value: toSafeText(form.fitosanitario?.raiz), required: false },
-        { key: 'fito.fuste', label: 'Fuste', value: toSafeText(form.fitosanitario?.fuste), required: false },
-        { key: 'fito.corteza', label: 'Corteza', value: toSafeText(form.fitosanitario?.corteza), required: false },
-        { key: 'fito.ramas', label: 'Ramas', value: toSafeText(form.fitosanitario?.ramas), required: false },
-        { key: 'fito.hojas', label: 'Hojas', value: toSafeText(form.fitosanitario?.hojas), required: false },
-        { key: 'fito.cima', label: 'Cima', value: toSafeText(form.fitosanitario?.cima), required: false },
-        { key: 'fito.copa', label: 'Copa', value: toSafeText(form.fitosanitario?.copa), required: false },
-        { key: 'enfermedades', label: 'Enfermedades', value: toSafeText(form.enfermedades), required: false },
-        { key: 'ubicEnfermedades', label: 'Ubicación Enfermedades', value: toSafeText(form.ubicEnfermedades), required: false },
-        { key: 'plagas', label: 'Plagas', value: toSafeText(form.plagas), required: false },
-        { key: 'ubicPlagas', label: 'Ubicación Plagas', value: toSafeText(form.ubicPlagas), required: false },
+        { key: 'fitosanitario.copa', label: 'Estado Copa', value: toSafeText(form.fitosanitario?.copa), required: true, highlight: true },
+        { key: 'fito.raiz', label: 'Salud Raíz', value: toSafeText(form.fitosanitario?.raiz), required: false },
+        { key: 'fito.fuste', label: 'Salud Fuste', value: toSafeText(form.fitosanitario?.fuste), required: false },
+        { key: 'fito.ramas', label: 'Salud Ramas', value: toSafeText(form.fitosanitario?.ramas), required: false },
+        { key: 'fito.hojas', label: 'Salud Hojas', value: toSafeText(form.fitosanitario?.hojas), required: false },
+        { key: 'enfermedades', label: 'Enfermedades', value: toSafeText(form.enfermedades), required: false, highlight: true },
+        { key: 'ubicEnfermedades', label: 'Ubic. Enferm.', value: toSafeText(form.ubicEnfermedades), required: false },
+        { key: 'plagas', label: 'Plagas Detectadas', value: toSafeText(form.plagas), required: false, highlight: true },
+        { key: 'ubicPlagas', label: 'Ubic. Plagas', value: toSafeText(form.ubicPlagas), required: false },
       ],
     },
     {
       id: 'step-5',
-      title: 'Paso 5 · Riesgos del Árbol',
+      title: 'Riesgos y Acciones',
       icon: 'warning',
+      color: '#D32F2F', // Red
+      bgColor: '#FFF5F5',
       fields: [
-        { key: 'problemasFisicos', label: 'Problemas Físicos', value: toSafeText(form.problemasFisicos), required: false },
-        { key: 'riesgos.caida', label: 'Riesgo de Caída', value: toSafeText(form.riesgos?.caida), required: false },
-        { key: 'riesgos.construcciones', label: 'Afectación Construcciones', value: toSafeText(form.riesgos?.construcciones), required: false },
-        { key: 'riesgos.circulacion', label: 'Interf. Circulación', value: toSafeText(form.riesgos?.circulacion), required: false },
-        { key: 'riesgos.redesAereas', label: 'Interf. Redes Aéreas', value: toSafeText(form.riesgos?.redesAereas), required: false },
-        { key: 'riesgos.danoRaices', label: 'Daño por Raíces', value: toSafeText(form.riesgos?.danoRaices), required: false },
-        { key: 'riesgos.otros', label: 'Otros Riesgos', value: toSafeText(form.riesgos?.otros), required: false },
-        { key: 'acciones', label: 'Acciones Recomendadas', value: toSafeText(form.acciones), required: false },
+        { key: 'prioridadAtencion', label: 'Prioridad de Atención', value: toSafeText(form.prioridadAtencion), required: false, highlight: true },
+        { key: 'problemasFisicos', label: 'Problemas Físicos', value: toSafeText(form.problemasFisicos), required: false, highlight: true },
+        { key: 'riesgo.caida', label: 'Riesgo Caída', value: toSafeText(form.riesgos?.caida), required: false },
+        { key: 'riesgo.construc', label: 'Afect. Construc.', value: toSafeText(form.riesgos?.construcciones), required: false },
+        { key: 'riesgo.redes', label: 'Interf. Redes', value: toSafeText(form.riesgos?.redesAereas), required: false },
+        { key: 'acciones', label: 'Acciones Manejo', value: toSafeText(form.acciones), required: false, highlight: true },
       ],
     },
   ]), [form]);
@@ -202,402 +190,234 @@ export default function StepReview({ form }: StepReviewProps) {
   const analysis = useMemo(() => {
     const sectionMissingCount: Record<string, number> = {};
     let totalMissingRequired = 0;
-
-    sections.forEach((section) => {
-      const missingRequired = section.fields.filter((field) => field.required && isEmptyValue(field.value));
-      if (missingRequired.length > 0) {
-        totalMissingRequired += missingRequired.length;
-      }
-
-      sectionMissingCount[section.id] = missingRequired.length;
+    sections.forEach((s) => {
+      const missing = s.fields.filter((f) => f.required && isEmptyValue(f.value));
+      totalMissingRequired += missing.length;
+      sectionMissingCount[s.id] = missing.length;
     });
-
-    return {
-      totalMissingRequired,
-      sectionMissingCount,
-    };
+    return { totalMissingRequired, sectionMissingCount };
   }, [sections]);
 
-  const handleExportPdf = async () => {
+  const handleExportPdf = useCallback(async () => {
     try {
       setIsExporting(true);
       const html = await generateTreeReportHtml(form);
-      const result = await generateAndSharePdf(html, 'Exportar Registro de Árbol');
-
-      if (!result.success) {
-        showAlert({ title: 'Error', message: result.error || 'No se pudo generar el PDF', variant: 'error' });
-      }
-    } catch (error) {
-      showAlert({ title: 'Error', message: 'Ocurrió un error al exportar el PDF', variant: 'error' });
+      const result = await generateAndSharePdf(html, 'Reporte de Árbol');
+      if (!result.success) showAlert({ title: 'Error', message: result.error || 'Error PDF', variant: 'error' });
+    } catch (e) {
+      showAlert({ title: 'Error', message: 'Fallo al exportar', variant: 'error' });
     } finally {
       setIsExporting(false);
     }
-  };
+  }, [form]);
 
   return (
     <View style={styles.container}>
-      <View style={styles.headerContainer}>
-        <View style={[styles.warningContainer, isTablet && styles.warningContainerTablet]}>
-          <View style={styles.titleBanner}>
-            <Text style={[styles.reviewTitle, isTablet && styles.reviewTitleTablet]}>
-              PANTALLA DE REVISIÓN DE DATOS
+      {/* Banner Superior de Alto Contraste */}
+      <View style={[styles.statusBanner, analysis.totalMissingRequired > 0 ? styles.bannerWarning : styles.bannerSuccess]}>
+        <MaterialIcons 
+            name={analysis.totalMissingRequired > 0 ? "report" : "verified-user"} 
+            size={26} 
+            color={colors.primary.white} 
+        />
+        <View style={styles.bannerText}>
+            <Text style={styles.bannerTitle}>
+                {analysis.totalMissingRequired > 0 ? 'FALTAN DATOS OBLIGATORIOS' : 'REGISTRO LISTO'}
             </Text>
-            <Text style={[styles.reviewSubtitle, isTablet && styles.reviewSubtitleTablet]}>
-              Verifica la información antes de guardar o exportar
-            </Text>
-          </View>
+        </View>
+        <TouchableOpacity onPress={handleExportPdf} disabled={isExporting} style={styles.minimalPdfBtn}>
+          {isExporting ? <ActivityIndicator size="small" color="#fff" /> : (
+            <>
+              <MaterialIcons name="picture-as-pdf" size={18} color="#fff" />
+              <Text style={styles.minimalPdfText}>PDF</Text>
+            </>
+          )}
+        </TouchableOpacity>
+      </View>
 
-          <View style={styles.warningDivider} />
+      <View style={styles.cardsWrapper}>
+        {sections.map((section) => (
+          <ReviewSectionCard
+            key={section.id}
+            section={section}
+            isTablet={isTablet}
+            missingCount={analysis.sectionMissingCount[section.id] || 0}
+          />
+        ))}
 
-          <View style={styles.validationRow}>
-            <View style={styles.validationItem}>
-              <MaterialIcons name="error-outline" size={isTablet ? 22 : 18} color={colors.status.error} />
-              <Text style={[styles.validationText, isTablet && styles.validationTextTablet]}>
-                Faltantes obligatorios: {analysis.totalMissingRequired}
-              </Text>
+        {/* Fotos - Compactas pero visibles */}
+        {form.photoUris && form.photoUris.length > 0 && (
+          <View style={[styles.compactCard, { backgroundColor: '#F8F9FA', borderLeftColor: colors.primary.dark }]}>
+            <View style={styles.sectionHeader}>
+              <View style={styles.headerLeft}>
+                <MaterialIcons name="photo-library" size={18} color={colors.primary.dark} />
+                <Text style={styles.sectionTitle}>Galería de Fotos ({form.photoUris.length})</Text>
+              </View>
+            </View>
+            <View style={{ marginTop: spacing.sm }}>
+               <PhotoCarousel uris={form.photoUris} previewHeight={180} />
             </View>
           </View>
+        )}
 
-          <View style={styles.warningDivider} />
-
-          <View style={[styles.exportSection, isTablet && styles.exportSectionTablet]}>
-            <Text style={[styles.exportHint, isTablet && styles.exportHintTablet]}>
-              Puedes guardar una copia del registro:
-            </Text>
-            <TouchableOpacity
-              onPress={handleExportPdf}
-              disabled={isExporting}
-              activeOpacity={0.7}
-              style={[
-                styles.exportButton,
-                isExporting && styles.exportButtonDisabled,
-                isTablet && styles.exportButtonTablet
-              ]}
-            >
-              {isExporting ? (
-                <ActivityIndicator size={isTablet ? 'large' : 'small'} color={colors.primary.green} />
-              ) : (
-                <MaterialIcons name="picture-as-pdf" size={isTablet ? 24 : 16} color={colors.primary.medium} />
-              )}
-              <Text style={[styles.exportButtonText, isTablet && styles.exportButtonTextTablet]}>
-                {isExporting ? 'Exportando...' : 'Exportar PDF'}
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
+        {/* Notas - Sin truncar texto */}
+        {form.comentario ? (
+           <View style={[styles.compactCard, { backgroundColor: '#FFFDE7', borderLeftColor: colors.status.warning }]}>
+             <View style={styles.headerLeft}>
+                <MaterialIcons name="comment" size={18} color={colors.primary.dark} />
+                <Text style={styles.sectionTitle}>Notas de Observación</Text>
+             </View>
+             <View style={styles.observationBox}>
+                <Text style={styles.observationText}>{form.comentario}</Text>
+             </View>
+           </View>
+        ) : null}
       </View>
-
-      <View style={styles.cardContainer}>
-        <View style={styles.glassBackground} />
-        <View style={styles.cardContent}>
-          {sections.map((section, index) => {
-            const missingCount = analysis.sectionMissingCount[section.id] || 0;
-            const isEven = index % 2 === 0;
-
-            return (
-              <View key={section.id} style={styles.sectionContainer}>
-                <SectionHeader
-                  title={section.title}
-                  icon={section.icon}
-                  isTablet={isTablet}
-                  isEven={isEven}
-                />
-
-                <View style={[styles.sectionBody, isEven ? styles.sectionBodyEven : styles.sectionBodyOdd]}>
-                  <View style={gridStyle}>
-                    {section.fields.map((field) => {
-                      const displayValue = field.key === 'altitud' && field.value ? `${field.value} msnm` : field.value;
-                      return (
-                        <InfoRow
-                          key={field.key}
-                          label={field.label}
-                          value={displayValue}
-                          isTablet={isTablet}
-                          isMissing={!!field.required && isEmptyValue(field.value)}
-                          isEven={isEven}
-                        />
-                      );
-                    })}
-                  </View>
-
-                  {section.id === 'step-2' && (
-                    <PhotoCarousel uris={form.photoUris || []} previewHeight={220} />
-                  )}
-
-                  {missingCount > 0 && (
-                    <View style={styles.sectionMissingFooter}>
-                      <MaterialIcons
-                        name="info-outline"
-                        size={isTablet ? 16 : 12}
-                        color={isEven ? colors.text.white : colors.text.dark}
-                      />
-                      <Text
-                        style={[
-                          styles.sectionMissingFooterText,
-                          isTablet && { fontSize: 13 },
-                          { color: isEven ? colors.text.white : colors.text.dark },
-                        ]}
-                      >
-                        {missingCount} campo{missingCount > 1 ? 's' : ''} sin completar
-                      </Text>
-                    </View>
-                  )}
-                </View>
-              </View>
-            );
-          })}
-        </View>
-      </View>
-    </View >
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    gap: spacing.lg,
-    paddingHorizontal: spacing.sm,
+    gap: spacing.xs,
   },
-  cardContainer: {
-    borderRadius: borderRadius.lg,
-    overflow: 'hidden',
-    position: 'relative',
-    marginVertical: spacing.sm,
-    borderWidth: 1.5,
-    borderColor: colors.primary.light,
+  statusBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderRadius: borderRadius.md,
     ...shadows.sm,
   },
-  glassBackground: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: colors.primary.white,
-    opacity: 1,
+  bannerSuccess: {
+    backgroundColor: colors.status.successDark,
   },
-  cardContent: {
-    padding: spacing.md,
-    position: 'relative',
-    zIndex: 1,
-    backgroundColor: colors.primary.white,
+  bannerWarning: {
+    backgroundColor: colors.status.warningDark,
   },
-  sectionContainer: {
-    marginBottom: spacing.sm,
+  bannerText: {
+    marginLeft: spacing.sm,
+    flex: 1,
+  },
+  bannerTitle: {
+    color: colors.primary.white,
+    fontWeight: '900',
+    fontSize: 14,
+    letterSpacing: 0.5,
+  },
+  minimalPdfBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: borderRadius.sm,
+    gap: 6,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.4)',
+  },
+  minimalPdfText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '900',
+  },
+  cardsWrapper: {
+    gap: 1, 
+    paddingBottom: spacing['5xl'],
+    backgroundColor: '#D1D9E0',
+  },
+  compactCard: {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    borderLeftWidth: 5, // Acento de color lateral
   },
   sectionHeader: {
     flexDirection: 'row',
+    justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: spacing.xs,
-    width: '100%',
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.sm,
-    borderRadius: borderRadius.sm,
+    marginBottom: spacing.base,
   },
-  sectionHeaderEven: {
-    backgroundColor: colors.primary.green,
-  },
-  sectionHeaderOdd: {
-    backgroundColor: colors.primary.green,
-  },
-  sectionBody: {
-    paddingHorizontal: spacing.xs,
-    paddingBottom: spacing.sm,
-  },
-  sectionBodyEven: {
-    backgroundColor: colors.accent.orange + 'CC',
-  },
-  sectionBodyOdd: {
-    backgroundColor: colors.primary.green + 'CC',
-  },
-  iconContainer: {
-    justifyContent: 'center',
+  headerLeft: {
+    flexDirection: 'row',
     alignItems: 'center',
-    marginRight: spacing.sm,
+    gap: 8,
   },
   sectionTitle: {
-    ...globalTextStyles.heading3,
-    fontSize: 16,
-    fontWeight: '700',
-    flex: 1,
-    color: colors.primary.dark,
+    fontSize: 15,
+    fontWeight: '900',
+    textTransform: 'uppercase',
   },
-  sectionMissingFooter: {
+  errorBadge: {
+    backgroundColor: colors.status.errorLight,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  errorBadgeText: {
+    color: colors.status.errorDark,
+    fontSize: 10,
+    fontWeight: '900',
+  },
+  gridContainer: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    marginTop: spacing.xs,
-    paddingVertical: spacing.xs,
-    paddingHorizontal: spacing.sm,
-    opacity: 0.85,
+    flexWrap: 'wrap',
   },
-  sectionMissingFooterText: {
-    ...globalTextStyles.bodySmall,
-    fontWeight: '500',
-    color: colors.text.white,
-    fontSize: 11,
+  gridItem: {
+    paddingRight: spacing.xs,
+    marginBottom: spacing.sm,
   },
   infoRow: {
-    backgroundColor: 'transparent',
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs + 1,
-    gap: spacing.xs,
-    minHeight: 50,
-  },
-  infoRowMissing: {},
-  infoRowTablet: {
-    minHeight: 58,
-    paddingVertical: spacing.xs + 1,
-    gap: spacing.xs,
-  },
-  labelRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: 'column',
+    gap: 2,
   },
   label: {
-    ...globalTextStyles.bodySmall,
-    color: colors.primary.dark,
-    fontWeight: '800',
+    color: colors.text.medium,
+    fontWeight: '700',
     textTransform: 'uppercase',
-    letterSpacing: 0.5,
+    fontSize: 10,
+    letterSpacing: 0.3,
+  },
+  labelHighlight: {
+    color: colors.primary.dark,
+    fontSize: 11,
   },
   labelTablet: {
-    fontSize: 16,
-  },
-  value: {
-    ...globalTextStyles.bodyMedium,
-    color: colors.text.dark,
-    fontWeight: '600',
-    textAlign: 'left',
-  },
-  valueTablet: {
-    fontSize: 22,
-    lineHeight: 24,
-  },
-  headerContainer: {
-    marginBottom: spacing.xs,
-    alignItems: 'center',
-  },
-  warningContainer: {
-    flexDirection: 'column',
-    backgroundColor: colors.primary.white,
-    padding: spacing.md,
-    borderRadius: borderRadius.md,
-    marginTop: spacing.sm,
-    borderWidth: 1,
-    borderColor: colors.primary.light,
-    width: '100%',
-    ...shadows.sm,
-  },
-  titleBanner: {
-    backgroundColor: colors.primary.green,
-    borderRadius: borderRadius.sm,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.sm,
-  },
-  reviewTitle: {
-    ...globalTextStyles.heading2,
-    color: colors.text.dark,
-    textAlign: 'center',
-    fontWeight: '700',
-    fontSize: 18,
-    marginBottom: spacing.xs,
-  },
-  reviewTitleTablet: {
-    fontSize: 28,
-  },
-  reviewSubtitle: {
-    ...globalTextStyles.bodySmall,
-    color: colors.primary.medium,
-    textAlign: 'center',
-    fontWeight: '600',
-  },
-  reviewSubtitleTablet: {
-    fontSize: 20,
-  },
-  warningContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  warningDivider: {
-    height: 1,
-    backgroundColor: colors.primary.light,
-    marginVertical: spacing.xs,
-  },
-  validationRow: {
-    flexDirection: 'row',
-    gap: spacing.md,
-    flexWrap: 'wrap',
-    alignItems: 'center',
-  },
-  validationItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    paddingVertical: spacing.xs,
-  },
-  validationText: {
-    ...globalTextStyles.bodySmall,
-    color: colors.text.dark,
-    fontWeight: '700',
-  },
-  validationTextTablet: {
-    fontSize: 18,
-  },
-  exportSection: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  exportSectionTablet: {
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.sm,
-  },
-  exportHint: {
-    ...globalTextStyles.bodySmall,
-    color: colors.text.medium,
-    flex: 1,
-  },
-  exportHintTablet: {
-    fontSize: 20,
-  },
-  warningContainerTablet: {
-    width: '100%',
-    borderRadius: borderRadius.sm,
-    overflow: 'hidden',
-    position: 'relative',
-    borderWidth: 1.5,
-    borderColor: colors.primary.light,
-    ...shadows.md,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: colors.primary.light,
-    marginTop: spacing.sm,
-  },
-  exportButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: colors.primary.dark,
-    paddingVertical: spacing.xs + 2,
-    paddingHorizontal: spacing.sm,
-    borderRadius: borderRadius.sm,
-    gap: spacing.xs,
-  },
-  exportButtonDisabled: {
-    opacity: 0.7,
-  },
-  exportButtonTablet: {
-    paddingVertical: spacing.sm + 2,
-    paddingHorizontal: spacing.lg,
-    borderRadius: borderRadius.md,
-    gap: spacing.sm,
-  },
-  exportButtonText: {
-    ...globalTextStyles.button,
-    color: colors.primary.medium,
-    fontWeight: '600',
     fontSize: 12,
   },
-  exportButtonTextTablet: {
-    fontSize: 20,
+  valueRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
   },
+  value: {
+    color: colors.text.dark,
+    fontWeight: '700',
+    fontSize: 16, 
+    lineHeight: 20,
+  },
+  valueHighlight: {
+    fontWeight: '900',
+    fontSize: 18,
+    color: '#000',
+  },
+  valueMissing: {
+    color: colors.status.error,
+    fontWeight: '900',
+    fontSize: 14,
+  },
+  valueTablet: {
+    fontSize: 19,
+  },
+  observationBox: {
+    backgroundColor: 'rgba(0,0,0,0.03)',
+    padding: spacing.md,
+    borderRadius: borderRadius.md,
+    marginTop: spacing.xs,
+  },
+  observationText: {
+    color: colors.text.dark,
+    lineHeight: 20,
+    fontSize: 14,
+    fontWeight: '500',
+  }
 });

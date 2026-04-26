@@ -26,12 +26,12 @@ const DRAG_HANDLE_HEIGHT = scale(40);
 const CLOSE_THRESHOLD = scale(120);
 const VELOCITY_THRESHOLD = 0.8;
 
-const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({
+const TreeDetailBottomSheet = React.memo(({
   visible,
   onClose,
   data,
   loadingDetail
-}) => {
+}: TreeDetailProps) => {
   const { height: screenHeight } = Dimensions.get('window');
   const translateY = useRef(new Animated.Value(0)).current;
   const opacity = useRef(new Animated.Value(0)).current;
@@ -421,7 +421,7 @@ const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({
         </Animated.View>
       </Animated.View>
     </Modal>
-  );
-};
+    );
+    });
 
-export default TreeDetailBottomSheet;
+    export default TreeDetailBottomSheet;

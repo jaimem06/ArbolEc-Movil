@@ -12,6 +12,10 @@ export type RegisterTreeForm = {
   sitio: string;
   sitioLabel?: string;
   sitioId?: number;
+  seccion?: string;
+  seccionLabel?: string;
+  parroquia?: string;
+  parroquiaLabel?: string;
   estadoActual: string; estadoRegistro: string;
   colector: string; comentario: string;
   photoUris?: string[];

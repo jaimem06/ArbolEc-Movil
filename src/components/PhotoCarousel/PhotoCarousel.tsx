@@ -24,7 +24,7 @@ interface PhotoCarouselProps {
 
 const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get('window');
 
-export default function PhotoCarousel({ uris, previewHeight = 200 }: PhotoCarouselProps) {
+const PhotoCarousel = React.memo(({ uris, previewHeight = 200 }: PhotoCarouselProps) => {
   const [index, setIndex] = useState(0);
   const [fullscreen, setFullscreen] = useState(false);
   const [containerWidth, setContainerWidth] = useState(SCREEN_W);
@@ -156,7 +156,9 @@ export default function PhotoCarousel({ uris, previewHeight = 200 }: PhotoCarous
       </Modal>
     </>
   );
-}
+});
+
+export default PhotoCarousel;
 
 const styles = StyleSheet.create({
   container: {
