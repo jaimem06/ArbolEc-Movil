@@ -180,10 +180,14 @@ const listFallbackTenantsFromSeed = async (): Promise<TenantSelectorOption[]> =>
 
 export const TenantLocalRepository = {
   async refreshCurrentUserAssignments(): Promise<number> {
+    const tenants = await fetchMyTenants();
+    return this.saveCurrentUserAssignments(tenants);
+  },
+
+  async saveCurrentUserAssignments(tenants: Tenant[]): Promise<number> {
     const userId = await resolveCurrentUserId();
     if (!userId) return 0;
 
-    const tenants = await fetchMyTenants();
     if (!Array.isArray(tenants) || tenants.length === 0) return 0;
 
     const values = [] as Array<typeof tb_user_tenant_local.$inferInsert>;
