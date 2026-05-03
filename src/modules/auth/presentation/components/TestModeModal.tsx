@@ -129,9 +129,8 @@ export default function TestModeModal({ visible, onClose }: TestModeModalProps) 
           <View style={styles.infoBanner}>
             <MaterialIcons
               name="schedule"
-              size={38}
+              size={28}
               color="#FF8C00"
-              style={{ paddingLeft: 16 }}
             />
             <Text style={styles.infoText}>
               Árboles temporales — eliminados al finalizar la sesión de pruebas
@@ -246,10 +245,10 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   infoText: {
-    fontSize: wp(2.5),
+    flex: 1,
+    fontSize: wp(3.2),
     color: '#E65100',
     fontWeight: '500',
-    paddingHorizontal: 16,
   },
   inputContainer: {
     flexDirection: 'row',
