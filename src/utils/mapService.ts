@@ -1,6 +1,7 @@
 import { API_CONFIG } from '../config/apiConfig';
 import { db } from '../modules/database/config';
 import { tb_arbol, tb_especie, tb_sitio, tb_sitio_seccion, tb_sitio_tenant, tb_caracteristica, tb_inconveniente, tb_tipo_categoria, tb_familia, tb_pseudonimo } from '../db/schema';
+import { tb_arbol_local, tb_caracteristica_local } from '../db/schema/local_drafts';
 import { eq, and, inArray, sql } from 'drizzle-orm';
 import NetInfo from '@react-native-community/netinfo';
 import { StorageService } from './storage';
@@ -49,6 +50,7 @@ export type TreeLocation = {
   treeVerified: boolean;
   lat: number;
   lng: number;
+  isNewRegistration?: boolean;
 };
 
 // Interface para la metadata del dashboard
@@ -650,4 +652,64 @@ export async function fetchTreeDetailById(id: string): Promise<TransformedTreeDe
   if (publicMode) return null;
 
   return await fetchLocalTreeDetailById(id);
+}
+
+/**
+ * Obtiene ubicaciones de árboles registrados localmente (no sincronizados) para mostrar en el mapa.
+ * Lee desde tb_arbol_local + tb_caracteristica_local (JSON con lat/lng).
+ */
+export async function fetchLocalDraftLocations(tenantId: number | null): Promise<TreeLocation[]> {
+  if (!tenantId) return [];
+
+  try {
+    const todayKey = new Date().toLocaleDateString('en-CA');
+
+    const rows = await db
+      .select({
+        id_a: tb_arbol_local.id_a,
+        codigo: tb_arbol_local.codigo,
+        arbolVerificado: tb_arbol_local.arbolVerificado,
+        fechaRegistro: tb_arbol_local.fechaRegistro,
+        featuresJson: tb_caracteristica_local.contenido,
+      })
+      .from(tb_arbol_local)
+      .leftJoin(
+        tb_caracteristica_local,
+        eq(tb_arbol_local.id_a, tb_caracteristica_local.idArbol)
+      )
+      .where(
+        and(
+          eq(tb_arbol_local.tenantId, tenantId),
+          eq(tb_arbol_local.habilitado, true),
+          eq(tb_arbol_local.sincronizado, false)
+        )
+      );
+
+    return rows.reduce<TreeLocation[]>((acc, row) => {
+      try {
+        const features = row.featuresJson
+          ? (JSON.parse(row.featuresJson) as { lat?: string; lng?: string })
+          : null;
+        const lat = Number(features?.lat);
+        const lng = Number(features?.lng);
+        if (!isValidCoordinate(lat, lng)) return acc;
+
+        acc.push({
+          id: `local:${row.id_a}`,
+          code: row.codigo || '',
+          treeVerified: isEnabledBool(row.arbolVerificado),
+          lat,
+          lng,
+          isNewRegistration: row.fechaRegistro
+            ? String(row.fechaRegistro).slice(0, 10) === todayKey
+            : true,
+        });
+      } catch {
+        // fila con JSON malformado, se ignora
+      }
+      return acc;
+    }, []);
+  } catch {
+    return [];
+  }
 }

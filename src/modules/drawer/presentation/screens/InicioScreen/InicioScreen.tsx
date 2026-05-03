@@ -17,7 +17,9 @@ import ScreenHeader from '@components/ScreenHeader';
 import {
   DashboardData,
   DashboardFilters,
+  TreeLocation,
   fetchDashboardData,
+  fetchLocalDraftLocations,
   getCachedDashboardData,
   isTenantDashboardLocalReady,
 } from '@utils/mapService';
@@ -90,6 +92,7 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
   const [refreshing, setRefreshing] = useState(false);
   const [tenantName, setTenantName] = useState<string | null>(null);
 
+  const [localDraftLocations, setLocalDraftLocations] = useState<TreeLocation[]>([]);
   const [currentMapStyle, setCurrentMapStyle] = useState(MAP_STYLES[0].url);
   const [mapInteractive, setMapInteractive] = useState(false);
 
@@ -125,9 +128,13 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
         tenantSlug: selectedTenant?.tenantSlug ?? null,
         tenantId,
       };
-      const dashboardData = await fetchDashboardData(filters, { forceRefresh });
+      const [dashboardData, draftLocations] = await Promise.all([
+        fetchDashboardData(filters, { forceRefresh }),
+        fetchLocalDraftLocations(tenantId),
+      ]);
       dashboardDataRef.current = dashboardData;
       setData(dashboardData);
+      setLocalDraftLocations(draftLocations);
     } catch (error) {
       console.error('Error loading dashboard:', error);
     } finally {
@@ -152,6 +159,11 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
   };
 
   const hasStats = Boolean(data !== null && (data.meta?.totalTrees ?? 0) > 0);
+
+  const mapLocations = useMemo<TreeLocation[]>(
+    () => [...(data?.locations ?? []), ...localDraftLocations],
+    [data?.locations, localDraftLocations]
+  );
 
   const statsData = useMemo(() => {
     if (!data?.meta || !hasStats) return null;
@@ -224,7 +236,7 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
         <MapComponent
           loadTrees={true}
           showTreeDetails={true}
-          data={data?.locations}
+          data={mapLocations}
           mapStyle={currentMapStyle}
           initialCenter={inventoryCameraState?.center}
           initialZoom={inventoryCameraState?.zoom ?? 15}
@@ -344,7 +356,7 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
               <MapComponent
                 loadTrees={true}
                 showTreeDetails={true}
-                data={data?.locations}
+                data={mapLocations}
                 mapStyle={currentMapStyle}
                 initialCenter={modalInitialCameraRef.current?.center}
                 initialZoom={modalInitialCameraRef.current?.zoom ?? 15}

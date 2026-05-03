@@ -30,6 +30,7 @@ interface RemoteTree {
 }
 
 const CHUNK = 50
+const PROGRESS_EVERY = 2
 const RECONCILE_CHUNK = 500
 const COORD_AND_MEASURE_META_IDS = [2, 3, 5, 6]
 const PAGE_LIMIT = 500
@@ -336,12 +337,17 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
           await tx.insert(tb_caracteristica).values(coordValues)
         }
 
-        options.onProgress?.({
-          resource: this.resourceName,
-          phase: 'persisting',
-          count: Math.min(i + CHUNK, records.length),
-          totalCount: records.length,
-        })
+        const chunkIndex = Math.floor(i / CHUNK) + 1
+        const isLast = i + CHUNK >= records.length
+        if (isLast || chunkIndex % PROGRESS_EVERY === 0) {
+          options.onProgress?.({
+            resource: this.resourceName,
+            phase: 'persisting',
+            count: Math.min(i + CHUNK, records.length),
+            totalCount: records.length,
+          })
+          await new Promise<void>(resolve => setTimeout(resolve, 0))
+        }
       }
     })
   }
