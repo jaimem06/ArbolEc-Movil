@@ -16,9 +16,13 @@ interface SectionCardProps {
 
 const SectionCard = React.memo(({ title, subtitle, children, right, icon, section }: SectionCardProps) => {
   const { isTablet } = useScreenDimensions();
-  const { locks } = useCollabStore();
+  const { locks, myName, role } = useCollabStore();
 
-  const isLocked = section && locks[section] && locks[section] !== '';
+  // Bloqueado si:
+  // 1. Hay una sesión activa (role !== none)
+  // 2. Esta sección tiene un dueño (locks[section])
+  // 3. El dueño NO soy yo (locks[section] !== myName)
+  const isLocked = role !== 'none' && section && locks[section] && locks[section] !== '' && locks[section] !== myName;
   const lockOwner = section ? locks[section] : null;
 
   return (
@@ -26,16 +30,16 @@ const SectionCard = React.memo(({ title, subtitle, children, right, icon, sectio
       <View style={styles.glassBackground} />
 
       {/* Green Header Section */}
-      <View style={[styles.headerContainer, isTablet && { paddingVertical: spacing.xs }, isLocked && { opacity: 0.8 }]}>
+      <View style={[styles.headerContainer, isTablet && { paddingVertical: spacing.xs }, isLocked && { backgroundColor: colors.primary.medium }]}>
         <View style={styles.headerContent}>
           {(icon || isLocked) && (
             <View style={[styles.iconContainer, isTablet && { width: 50, height: 50 }]}>
-              <MaterialIcons name={isLocked ? "lock" : icon} size={isTablet ? 30 : 22} color={colors.primary.dark} />
+              <MaterialIcons name={isLocked ? "lock" : icon} size={isTablet ? 30 : 22} color={isLocked ? colors.primary.green : colors.primary.dark} />
             </View>
           )}
           <View style={styles.headerTextContainer}>
             <Text style={[globalTextStyles.heading3, styles.headerTitle, isTablet && { fontSize: 22 }]}>
-                {title} {isLocked && <Text style={{ fontSize: 10 }}>(Editando: {lockOwner})</Text>}
+                {title} {isLocked && <Text style={{ fontSize: 10, color: '#fff' }}>(Asignado a: {lockOwner})</Text>}
             </Text>
             {subtitle && (
               <Text style={[

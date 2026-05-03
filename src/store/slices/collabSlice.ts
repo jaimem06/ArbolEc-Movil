@@ -7,9 +7,11 @@ interface CollabState {
   clients: string[]; // List of worker names/IPs
   locks: Record<string, string>; // sectionName -> userId/name
   sessionId: string | null;
+  myName: string;
 
   // Actions
   setRole: (role: CollabRole) => void;
+  setMyName: (name: string) => void;
   setConnected: (connected: boolean) => void;
   addClient: (client: string) => void;
   removeClient: (client: string) => void;
@@ -24,8 +26,10 @@ export const useCollabStore = create<CollabState>((set) => ({
   clients: [],
   locks: {},
   sessionId: null,
+  myName: '',
 
   setRole: (role) => set({ role }),
+  setMyName: (name) => set({ myName: name }),
   setConnected: (isConnected) => set({ isConnected }),
   addClient: (client) => set((state) => ({ 
     clients: state.clients.includes(client) ? state.clients : [...state.clients, client] 
@@ -44,6 +48,7 @@ export const useCollabStore = create<CollabState>((set) => ({
     isConnected: false,
     clients: [],
     locks: {},
-    sessionId: null
+    sessionId: null,
+    myName: ''
   }),
 }));

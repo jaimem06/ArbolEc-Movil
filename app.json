@@ -12,7 +12,8 @@
       "bundleIdentifier": "y",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
-        "UIBackgroundModes": ["fetch"]
+        "UIBackgroundModes": ["fetch"],
+        "NSCameraUsageDescription": "Esta aplicación utiliza la cámara para escanear códigos QR de los árboles y facilitar su identificación."
       }
     },
     "android": {
@@ -21,7 +22,8 @@
         "backgroundColor": "#ffffff"
       },
       "edgeToEdgeEnabled": true,
-      "package": "com.j41m306.app"
+      "package": "com.j41m306.app",
+      "permissions": ["CAMERA"]
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -32,7 +34,13 @@
       "expo-font",
       "expo-sqlite",
       "expo-asset",
-      "expo-task-manager"
+      "expo-task-manager",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Permite que ArbolEc acceda a la cámara para escanear códigos QR."
+        }
+      ]
     ],
     "extra": {
       "eas": {

@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
-import { colors, spacing, borderRadius, shadows, globalTextStyles } from '@styles/theme';
+import { MaterialIcons } from '@expo/vector-icons';
+import { spacing, borderRadius, typography } from '@styles/theme';
 import { TreeDataItem } from '../data/treeListService';
+import { scale } from '@styles/utils';
 
 interface TreeCardProps {
   item: TreeDataItem;
@@ -13,215 +14,181 @@ interface TreeCardProps {
 const TreeCard = React.memo(({ item, onPress, onEdit }: TreeCardProps) => {
   const [expanded, setExpanded] = useState(false);
 
-  const getRiskColor = (risk: string) => {
-    switch (risk.toLowerCase()) {
+  const getRiskStyles = (risk: string) => {
+    switch (risk?.toLowerCase()) {
       case 'alto':
-        return '#E74C3C';
+        return { bg: '#FEF2F2', text: '#991B1B' };
       case 'medio':
-        return '#F39C12';
+        return { bg: '#FFFBEB', text: '#92400E' };
       case 'bajo':
-        return '#27AE60';
+        return { bg: '#F0FDF4', text: '#166534' };
       default:
-        return colors.text.secondary;
+        return { bg: '#F8FAFC', text: '#64748B' };
     }
   };
 
-  const getMadurezColor = (madurez: string) => {
-    switch (madurez.toLowerCase()) {
+  const getMadurezStyles = (madurez: string) => {
+    switch (madurez?.toLowerCase()) {
       case 'adulto':
-        return '#27AE60';
+        return { bg: '#F0FDF4', text: '#166534' };
       case 'joven':
-        return '#3498DB';
+        return { bg: '#EFF6FF', text: '#1E40AF' };
       case 'maduro':
-        return '#8E44AD';
+        return { bg: '#F5F3FF', text: '#5B21B6' };
       default:
-        return colors.text.secondary;
+        return { bg: '#F8FAFC', text: '#64748B' };
     }
   };
 
   const hasIssues = item.diseaseIssues > 0 || item.pestIssues > 0 || item.physicalIssues;
+  const riskStyles = getRiskStyles(item.riskIssues || 'N/D');
+  const madurezStyles = getMadurezStyles(item.madurez);
 
   return (
-    <TouchableOpacity
-      style={styles.card}
-      onPress={() => {
-        if (onPress) onPress();
-        else setExpanded(!expanded);
-      }}
-      activeOpacity={0.7}
-    >
-      {/* Header Section */}
-      <View style={styles.header}>
-        <View style={styles.headerLeft}>
-          <Text style={styles.code}>{item.code}</Text>
-          <Text style={styles.pseudonym}>{item.pseudonym}</Text>
-        </View>
-        <View style={styles.headerRight}>
-          {onEdit && (
-            <TouchableOpacity
-              style={styles.editButton}
-              onPress={() => onEdit(item)}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            >
-              <MaterialCommunityIcons name="pencil-outline" size={18} color={colors.primary.green} />
-            </TouchableOpacity>
-          )}
-          <TouchableOpacity 
-            style={[styles.riskBadge, { backgroundColor: getRiskColor(item.riskIssues || 'N/D') }]}
-            onPress={() => setExpanded(!expanded)}
-            activeOpacity={0.7}
-          >
-            <Text style={styles.riskText}>{item.riskIssues || 'N/D'}</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-
-      {/* Species and Family */}
-      <View style={styles.infoRow}>
-        <MaterialIcons name="eco" size={16} color={colors.primary.green} />
-        <Text style={styles.speciesText} numberOfLines={1}>
-          {item.specieName}
-        </Text>
-      </View>
-
-      <View style={styles.infoRow}>
-        <MaterialIcons name="nature" size={16} color={colors.primary.green} />
-        <Text style={styles.familyText} numberOfLines={1}>
-          {item.familyName}
-        </Text>
-      </View>
-
-      {/* Location */}
-      <View style={styles.infoRow}>
-        <MaterialIcons name="location-on" size={16} color={colors.accent.blue} />
-        <Text style={styles.locationText} numberOfLines={2}>
-          {item.siteName} - {item.siteSection}, {item.siteParish}
-        </Text>
-      </View>
-
-      {/* Quick Stats */}
-      <View style={styles.statsRow}>
-        <View style={styles.statItem}>
-          <Text style={styles.statLabel}>DAP</Text>
-          <Text style={styles.statValue}>{item.dap} cm</Text>
-        </View>
-        <View style={styles.statItem}>
-          <Text style={styles.statLabel}>Altura</Text>
-          <Text style={styles.statValue}>{item.ht} m</Text>
-        </View>
-        <View style={styles.statItem}>
-          <Text style={styles.statLabel}>Madurez</Text>
-          <View style={[styles.madurezBadge, { backgroundColor: getMadurezColor(item.madurez) }]}>
-            <Text style={styles.madurezText}>{item.madurez}</Text>
+    <View style={styles.itemContainer}>
+      <TouchableOpacity
+        style={styles.mainContent}
+        onPress={() => {
+          if (onPress) onPress();
+          else setExpanded(!expanded);
+        }}
+        activeOpacity={0.6}
+      >
+        {/* Header: Code & Risk */}
+        <View style={styles.header}>
+          <View style={styles.titleArea}>
+            <Text style={styles.code}>{item.code}</Text>
+            <Text style={styles.pseudonym}>{item.pseudonym}</Text>
+          </View>
+          
+          <View style={[styles.badge, { backgroundColor: riskStyles.bg }]}>
+            <Text style={[styles.badgeText, { color: riskStyles.text }]}>
+              Riesgo: {item.riskIssues || 'N/D'}
+            </Text>
           </View>
         </View>
-      </View>
 
-      {/* Issues Alert */}
-      {hasIssues && (
-        <View style={styles.issuesAlert}>
-          <MaterialIcons name="warning" size={16} color="#F39C12" />
-          <Text style={styles.issuesText}>
-            {item.diseaseIssues > 0 && `${item.diseaseIssues} enfermedades `}
-            {item.pestIssues > 0 && `${item.pestIssues} plagas `}
-            {item.physicalIssues && 'Problemas físicos'}
+        {/* Species & Taxonomy */}
+        <View style={styles.taxonomyRow}>
+          <Text style={styles.speciesText}>{item.specieName}</Text>
+          <View style={styles.dot} />
+          <Text style={styles.familyText}>{item.familyName}</Text>
+        </View>
+
+        {/* Location - Compact */}
+        <View style={styles.locationRow}>
+          <MaterialIcons name="place" size={14} color="#94A3B8" />
+          <Text style={styles.locationText} numberOfLines={1}>
+            {item.siteName} (Secc. {item.siteSection})
           </Text>
         </View>
-      )}
+
+        {/* Core Metrics */}
+        <View style={styles.metricsRow}>
+          <View style={styles.metric}>
+            <Text style={styles.metricLabel}>DAP</Text>
+            <Text style={styles.metricValue}>{item.dap}cm</Text>
+          </View>
+          <View style={styles.metric}>
+            <Text style={styles.metricLabel}>ALTURA</Text>
+            <Text style={styles.metricValue}>{item.ht}m</Text>
+          </View>
+          <View style={[styles.pillBadge, { backgroundColor: madurezStyles.bg }]}>
+            <Text style={[styles.pillText, { color: madurezStyles.text }]}>
+              {item.madurez}
+            </Text>
+          </View>
+        </View>
+
+        {/* Issue Warning - Minimalist */}
+        {hasIssues && (
+          <View style={styles.issuesSmall}>
+            <MaterialIcons name="error-outline" size={14} color="#991B1B" />
+            <Text style={styles.issuesSmallText}>
+              {item.diseaseIssues > 0 ? `${item.diseaseIssues} Enf. ` : ''}
+              {item.pestIssues > 0 ? `${item.pestIssues} Plag. ` : ''}
+              {item.physicalIssues ? 'Prob. Físicos' : ''}
+            </Text>
+          </View>
+        )}
+      </TouchableOpacity>
 
       {/* Expandable Section */}
       {expanded && (
-        <View style={styles.expandedSection}>
-          <View style={styles.divider} />
-
-          <Text style={styles.sectionTitle}>Medidas Detalladas</Text>
-          
-          <View style={styles.detailGrid}>
-            <View style={styles.detailItem}>
-              <Text style={styles.detailLabel}>Altura Comercial:</Text>
+        <View style={styles.expandedContent}>
+          <View style={styles.grid}>
+            <View style={styles.gridItem}>
+              <Text style={styles.detailLabel}>Alt. Comercial</Text>
               <Text style={styles.detailValue}>{item.hc} m</Text>
             </View>
-            <View style={styles.detailItem}>
-              <Text style={styles.detailLabel}>Copa N-S:</Text>
+            <View style={styles.gridItem}>
+              <Text style={styles.detailLabel}>Copa N-S</Text>
               <Text style={styles.detailValue}>{item.copaNS} m</Text>
             </View>
-            <View style={styles.detailItem}>
-              <Text style={styles.detailLabel}>Copa E-W:</Text>
+            <View style={styles.gridItem}>
+              <Text style={styles.detailLabel}>Copa E-W</Text>
               <Text style={styles.detailValue}>{item.copaEW} m</Text>
             </View>
-            <View style={styles.detailItem}>
-              <Text style={styles.detailLabel}>Espaciamiento:</Text>
+            <View style={styles.gridItem}>
+              <Text style={styles.detailLabel}>Espaciamiento</Text>
               <Text style={styles.detailValue}>{item.espaciamiento}</Text>
             </View>
           </View>
 
-          <Text style={styles.sectionTitle}>Características</Text>
-          
-          <View style={styles.detailRow}>
-            <Text style={styles.detailLabel}>Fuste:</Text>
-            <Text style={styles.detailValue}>{item.fusteRectitud}</Text>
-          </View>
-          
-          <View style={styles.detailRow}>
-            <Text style={styles.detailLabel}>Ponderación:</Text>
-            <Text style={styles.detailValue}>{item.weighing}</Text>
-          </View>
-
-          {item.physicalIssues && (
-            <>
-              <Text style={styles.sectionTitle}>Problemas Físicos</Text>
-              <Text style={styles.issuesDetail}>{item.physicalIssues}</Text>
-            </>
-          )}
-
           {item.commit && (
-            <>
-              <Text style={styles.sectionTitle}>Observaciones</Text>
-              <Text style={styles.commitText}>{item.commit}</Text>
-            </>
+            <View style={styles.observationArea}>
+              <Text style={styles.detailLabel}>Observaciones</Text>
+              <Text style={styles.observationText}>{item.commit}</Text>
+            </View>
           )}
 
-          <View style={styles.detailRow}>
-            <Text style={styles.detailLabel}>Fecha de registro:</Text>
-            <Text style={styles.detailValue}>
-              {item.dateLog ? new Date(item.dateLog).toLocaleDateString('es-ES', {
-                year: 'numeric',
-                month: 'long',
-                day: 'numeric'
-              }) : 'No disponible'}
+          <View style={styles.actionRow}>
+            {onEdit && (
+              <TouchableOpacity
+                style={styles.editLink}
+                onPress={() => onEdit(item)}
+              >
+                <MaterialIcons name="edit" size={16} color="#475569" />
+                <Text style={styles.editLinkText}>Editar Registro</Text>
+              </TouchableOpacity>
+            )}
+            <Text style={styles.dateText}>
+              {item.dateLog ? new Date(item.dateLog).toLocaleDateString() : ''}
             </Text>
           </View>
         </View>
       )}
 
-      {/* Expand/Collapse Button */}
+      {/* Toggle Button */}
       <TouchableOpacity
-        style={styles.expandButton}
+        style={styles.toggleBtn}
         onPress={() => setExpanded(!expanded)}
       >
-        <Text style={styles.expandButtonText}>
-          {expanded ? 'Ver menos' : 'Ver más detalles'}
+        <Text style={styles.toggleBtnText}>
+          {expanded ? 'Mostrar menos' : 'Ver detalles completos'}
         </Text>
         <MaterialIcons
-          name={expanded ? 'keyboard-arrow-up' : 'keyboard-arrow-down'}
-          size={20}
-          color={colors.primary.green}
+          name={expanded ? 'expand-less' : 'expand-more'}
+          size={18}
+          color="#64748B"
         />
       </TouchableOpacity>
-    </TouchableOpacity>
+    </View>
   );
 });
 
 export default TreeCard;
 
 const styles = StyleSheet.create({
-  card: {
-    backgroundColor: colors.background.card,
-    borderRadius: borderRadius.lg,
-    padding: spacing.md,
-    marginHorizontal: spacing.md,
-    marginVertical: spacing.sm,
-    ...shadows.md,
+  itemContainer: {
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: spacing.xl,
+    paddingTop: spacing.xl,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  mainContent: {
+    width: '100%',
   },
   header: {
     flexDirection: 'row',
@@ -229,176 +196,180 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     marginBottom: spacing.sm,
   },
-  headerLeft: {
+  titleArea: {
     flex: 1,
-  },
-  headerRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    marginLeft: spacing.sm,
-  },
-  editButton: {
-    padding: spacing.xs,
-    borderRadius: borderRadius.sm,
-    backgroundColor: 'rgba(160, 230, 126, 0.15)',
   },
   code: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: colors.text.primary,
-    marginBottom: 4,
+    fontSize: typography.fontSize.lg,
+    fontWeight: typography.fontWeight.bold,
+    color: '#0F172A',
+    marginBottom: 2,
   },
   pseudonym: {
-    fontSize: 16,
-    color: colors.primary.green,
-    fontWeight: '600',
+    fontSize: typography.fontSize.sm,
+    color: '#64748B',
+    fontWeight: typography.fontWeight.medium,
   },
-  riskBadge: {
-    paddingHorizontal: spacing.sm,
+  badge: {
+    paddingHorizontal: spacing.md,
     paddingVertical: 4,
-    borderRadius: borderRadius.sm,
+    borderRadius: borderRadius.full,
   },
-  riskText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: 'bold',
+  badgeText: {
+    fontSize: scale(9),
+    fontWeight: typography.fontWeight.bold,
     textTransform: 'uppercase',
+    letterSpacing: 0.5,
   },
-  infoRow: {
+  taxonomyRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: spacing.xs,
-    gap: spacing.xs,
-  },
-  speciesText: {
-    fontSize: 14,
-    color: colors.text.secondary,
-    fontStyle: 'italic',
-    flex: 1,
-  },
-  familyText: {
-    fontSize: 13,
-    color: colors.text.secondary,
-    flex: 1,
-  },
-  locationText: {
-    fontSize: 13,
-    color: colors.text.secondary,
-    flex: 1,
-  },
-  statsRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    marginTop: spacing.sm,
-    paddingTop: spacing.sm,
-    borderTopWidth: 1,
-    borderTopColor: colors.border.light,
-  },
-  statItem: {
-    alignItems: 'center',
-    flex: 1,
-  },
-  statLabel: {
-    fontSize: 11,
-    color: colors.text.secondary,
-    marginBottom: 4,
-  },
-  statValue: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: colors.text.primary,
-  },
-  madurezBadge: {
-    paddingHorizontal: spacing.xs,
-    paddingVertical: 2,
-    borderRadius: borderRadius.sm,
-    marginTop: 2,
-  },
-  madurezText: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  issuesAlert: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FFF3CD',
-    padding: spacing.sm,
-    borderRadius: borderRadius.sm,
-    marginTop: spacing.sm,
-    gap: spacing.xs,
-  },
-  issuesText: {
-    fontSize: 12,
-    color: '#856404',
-    flex: 1,
-  },
-  expandedSection: {
-    marginTop: spacing.md,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: colors.border.light,
-    marginBottom: spacing.md,
-  },
-  sectionTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: colors.text.primary,
-    marginTop: spacing.sm,
     marginBottom: spacing.sm,
   },
-  detailGrid: {
+  speciesText: {
+    fontSize: typography.fontSize.sm,
+    color: '#334155',
+    fontStyle: 'italic',
+    fontWeight: typography.fontWeight.medium,
+  },
+  dot: {
+    width: 3,
+    height: 3,
+    borderRadius: 1.5,
+    backgroundColor: '#CBD5E1',
+    marginHorizontal: spacing.sm,
+  },
+  familyText: {
+    fontSize: typography.fontSize.xs,
+    color: '#64748B',
+  },
+  locationRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: spacing.md,
+  },
+  locationText: {
+    fontSize: typography.fontSize.xs,
+    color: '#64748B',
+    marginLeft: 4,
+  },
+  metricsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xl,
+    marginBottom: spacing.md,
+  },
+  metric: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 4,
+  },
+  metricLabel: {
+    fontSize: scale(8),
+    color: '#94A3B8',
+    fontWeight: typography.fontWeight.bold,
+  },
+  metricValue: {
+    fontSize: typography.fontSize.sm,
+    fontWeight: typography.fontWeight.bold,
+    color: '#334155',
+  },
+  pillBadge: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: 2,
+    borderRadius: borderRadius.full,
+  },
+  pillText: {
+    fontSize: scale(9),
+    fontWeight: typography.fontWeight.bold,
+    textTransform: 'capitalize',
+  },
+  issuesSmall: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FEF2F2',
+    alignSelf: 'flex-start',
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 2,
+    borderRadius: borderRadius.sm,
+    gap: 4,
+    marginBottom: spacing.md,
+  },
+  issuesSmallText: {
+    fontSize: scale(9),
+    color: '#991B1B',
+    fontWeight: typography.fontWeight.bold,
+  },
+  expandedContent: {
+    backgroundColor: '#F8FAFC',
+    marginHorizontal: -spacing.xl,
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.xl,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+  },
+  grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: spacing.sm,
+    gap: spacing.lg,
+    marginBottom: spacing.xl,
   },
-  detailItem: {
-    width: '48%',
-    marginBottom: spacing.xs,
-  },
-  detailRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: spacing.xs,
+  gridItem: {
+    width: '45%',
   },
   detailLabel: {
-    fontSize: 13,
-    color: colors.text.secondary,
-    flex: 1,
+    fontSize: scale(9),
+    color: '#94A3B8',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    marginBottom: 4,
+    fontWeight: typography.fontWeight.bold,
   },
   detailValue: {
-    fontSize: 13,
-    color: colors.text.primary,
-    fontWeight: '500',
-    flex: 1,
-    textAlign: 'right',
+    fontSize: typography.fontSize.sm,
+    color: '#1E293B',
+    fontWeight: typography.fontWeight.semibold,
   },
-  issuesDetail: {
-    fontSize: 13,
-    color: colors.text.secondary,
-    lineHeight: 20,
+  observationArea: {
+    marginBottom: spacing.xl,
   },
-  commitText: {
-    fontSize: 13,
-    color: colors.text.secondary,
+  observationText: {
+    fontSize: typography.fontSize.sm,
+    color: '#475569',
     lineHeight: 20,
     fontStyle: 'italic',
   },
-  expandButton: {
+  actionRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: spacing.sm,
+  },
+  editLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  editLinkText: {
+    fontSize: typography.fontSize.sm,
+    color: '#475569',
+    fontWeight: typography.fontWeight.bold,
+    textDecorationLine: 'underline',
+  },
+  dateText: {
+    fontSize: typography.fontSize.xs,
+    color: '#94A3B8',
+  },
+  toggleBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: spacing.sm,
-    paddingTop: spacing.sm,
-    borderTopWidth: 1,
-    borderTopColor: colors.border.light,
+    paddingVertical: spacing.md,
+    gap: 4,
   },
-  expandButtonText: {
-    fontSize: 13,
-    color: colors.primary.green,
-    fontWeight: '600',
-    marginRight: 4,
+  toggleBtnText: {
+    fontSize: typography.fontSize.xs,
+    color: '#64748B',
+    fontWeight: typography.fontWeight.bold,
   },
 });

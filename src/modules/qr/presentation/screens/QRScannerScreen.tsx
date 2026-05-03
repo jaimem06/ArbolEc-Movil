@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, Button, Image, Animated, Easing, Dimensions } from 'react-native';
-import { CameraView, useCameraPermissions } from 'expo-camera';
+import { View, Text, TouchableOpacity, Image, Animated, Easing, Dimensions, Linking } from 'react-native';
+import { CameraView, useCameraPermissions, Camera } from 'expo-camera';
 import { useNavigation, useIsFocused } from '@react-navigation/native';
+import { MaterialIcons } from '@expo/vector-icons';
+import { colors } from '@styles/theme';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '@navigation/AppNavigator';
 import { styles } from '@modules/qr/styles/QRScannerStyles';
@@ -61,9 +63,14 @@ export default function QRScannerScreen() {
     return () => animationRef.current?.stop();
   }, [isFocused, scanAnimation]);
 
-  useEffect(() => {
-    requestPermission();
-  }, []);
+  const handleRequestPermission = async () => {
+    const { granted, canAskAgain } = await Camera.requestCameraPermissionsAsync();
+    
+    if (!granted && !canAskAgain) {
+      // Si el usuario denegó permanentemente, abrir configuración
+      Linking.openSettings();
+    }
+  };
 
   const handleBarCode = async ({ data }: { data: string }) => {
     if (scanned) return;
@@ -102,7 +109,9 @@ export default function QRScannerScreen() {
   if (!permission) {
     return (
       <View style={styles.container}>
-        <Text style={styles.message}>Solicitando permiso de cámara...</Text>
+        <View style={styles.permissionContainer}>
+          <Text style={styles.message}>Solicitando permiso de cámara...</Text>
+        </View>
       </View>
     );
   }
@@ -110,8 +119,24 @@ export default function QRScannerScreen() {
   if (!permission.granted) {
     return (
       <View style={styles.permissionContainer}>
-        <Text style={styles.message}>Necesitamos acceso a la cámara para escanear códigos QR</Text>
-        <Button onPress={requestPermission} title="Otorgar permiso" />
+        <View style={styles.permissionContent}>
+          <View style={styles.iconContainer}>
+            <MaterialIcons name="camera-alt" size={scale(60)} color={colors.primary.green} />
+          </View>
+          <Text style={styles.permissionTitle}>Acceso a la Cámara</Text>
+          <Text style={styles.permissionDescription}>
+            Para poder identificar los árboles mediante códigos QR, necesitamos que nos otorgues permiso para utilizar la cámara de tu dispositivo.
+          </Text>
+          <TouchableOpacity 
+            style={styles.permissionButton} 
+            onPress={handleRequestPermission}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.permissionButtonText}>
+              {!permission.canAskAgain ? 'Ir a Configuración' : 'Otorgar Permiso'}
+            </Text>
+          </TouchableOpacity>
+        </View>
       </View>
     );
   }

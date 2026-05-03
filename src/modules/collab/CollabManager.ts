@@ -1,15 +1,17 @@
 import TcpSocket from 'react-native-tcp-socket';
-import { RegisterTreeForm } from '../drawer/presentation/screens/RegisterTree/types';
+import { Platform } from 'react-native';
 
 export type CollabRole = 'master' | 'worker' | 'none';
 
 export interface CollabMessage {
-  type: 'JOIN' | 'JOIN_ACK' | 'REQUEST_LOCK' | 'LOCK_GRANTED' | 'LOCK_RELEASED' | 'STATE_UPDATE' | 'FINISH_SESSION' | 'HEARTBEAT';
+  type: 'JOIN' | 'JOIN_ACK' | 'REQUEST_LOCK' | 'LOCK_GRANTED' | 'LOCK_RELEASED' | 'STATE_UPDATE' | 'FINISH_SESSION' | 'HEARTBEAT' | 'ASSIGN_SECTIONS';
   section?: string;
   data?: any;
   senderName?: string;
   senderId?: string;
 }
+
+const DELIMITER = '###EOM###';
 
 class CollabManager {
   private static instance: CollabManager;
@@ -17,6 +19,8 @@ class CollabManager {
   private client: any = null;
   private role: CollabRole = 'none';
   private clients: Map<string, any> = new Map();
+  private buffers: Map<string, string> = new Map(); // Per-socket buffer for server
+  private clientBuffer: string = ''; // Buffer for worker
   private onMessageReceived: ((msg: CollabMessage) => void) | null = null;
   private onConnectionStatusChange: ((connected: boolean) => void) | null = null;
 
@@ -37,100 +41,186 @@ class CollabManager {
     this.onConnectionStatusChange = onStatus;
   }
 
+  private activePort: number = 8888;
+
   // --- MASTER LOGIC (Server) ---
-  public startMasterSession(port: number = 8888) {
+  public startMasterSession(host: string = '0.0.0.0', basePort: number = 8888) {
+    if (this.role === 'master' && this.server) {
+        console.log('[Collab] Master session already active on', host);
+        return;
+    }
+
+    this.stopSession(); 
     this.role = 'master';
-    this.server = TcpSocket.createServer((socket) => {
-      const clientId = `${socket.remoteAddress}:${socket.remotePort}`;
-      console.log('[Collab] Client connected:', clientId);
-      this.clients.set(clientId, socket);
-
-      socket.on('data', (data) => {
+    this.activePort = basePort;
+    
+    const tryListen = (port: number) => {
         try {
-          const message = JSON.parse(data.toString());
-          this.handleIncomingMessage(message, clientId);
-        } catch (e) {
-          console.error('[Collab] Error parsing master data:', e);
+          this.server = TcpSocket.createServer((socket) => {
+            const clientId = `${socket.remoteAddress}:${socket.remotePort}`;
+            console.log('[Collab] Client connected:', clientId);
+            this.clients.set(clientId, socket);
+            this.buffers.set(clientId, '');
+
+            socket.on('data', (data) => {
+              let buffer = this.buffers.get(clientId) || '';
+              buffer += data.toString();
+              const messages = buffer.split(DELIMITER);
+              this.buffers.set(clientId, messages.pop() || '');
+
+              messages.forEach(rawMsg => {
+                  if (!rawMsg.trim()) return;
+                  try {
+                      const message = JSON.parse(rawMsg);
+                      this.handleIncomingMessage(message, clientId);
+                  } catch (e) {
+                      console.error('[Collab] Error parsing master chunk:', e);
+                  }
+              });
+            });
+
+            socket.on('error', () => this.cleanupClient(clientId));
+            socket.on('close', () => this.cleanupClient(clientId));
+          });
+
+          this.server.on('error', (err: any) => {
+            const errStr = err?.toString() || '';
+            if (errStr.includes('EADDRINUSE') && port < basePort + 3) {
+                console.log(`[Collab] Port ${port} busy, retrying on ${port + 1} in 500ms...`);
+                this.server = null;
+                setTimeout(() => tryListen(port + 1), 500);
+            } else {
+                console.error('[Collab] Server BIND error:', err);
+                this.onConnectionStatusChange?.(false);
+                this.server = null;
+                this.role = 'none';
+            }
+          });
+
+          this.server.listen({ port, host, reuseAddress: true }, () => {
+            this.activePort = port;
+            console.log(`[Collab] Master server listening on ${host}:${port}`);
+            this.onConnectionStatusChange?.(true);
+          });
+
+        } catch (err) {
+          console.error('[Collab] Critical failure starting server:', err);
+          this.server = null;
+          this.role = 'none';
         }
-      });
+    };
 
-      socket.on('error', (error) => {
-        console.error('[Collab] Socket error:', error);
-        this.clients.delete(clientId);
-      });
+    tryListen(basePort);
+  }
 
-      socket.on('close', () => {
-        console.log('[Collab] Client disconnected:', clientId);
-        this.clients.delete(clientId);
-      });
-    }).listen({ port, host: '0.0.0.0' });
+  public getActivePort() { return this.activePort; }
 
-    console.log('[Collab] Server started on port', port);
-    this.onConnectionStatusChange?.(true);
+  private cleanupClient(clientId: string) {
+    this.clients.delete(clientId);
+    this.buffers.delete(clientId);
   }
 
   // --- WORKER LOGIC (Client) ---
   public joinSession(host: string, port: number) {
+    this.stopSession();
     this.role = 'worker';
-    this.client = TcpSocket.createConnection({ port, host }, () => {
-      console.log('[Collab] Connected to Master');
-      this.onConnectionStatusChange?.(true);
-      this.sendMessage({ type: 'JOIN', senderName: 'Worker Device' });
-    });
+    this.clientBuffer = '';
+    
+    try {
+      this.client = TcpSocket.createConnection({ port, host }, () => {
+        console.log('[Collab] Connected to Master');
+        this.onConnectionStatusChange?.(true);
+        this.sendMessage({ type: 'JOIN', senderName: 'Worker Device' });
+      });
 
-    this.client.on('data', (data: any) => {
-      try {
-        const message = JSON.parse(data.toString());
-        this.handleIncomingMessage(message);
-      } catch (e) {
-        console.error('[Collab] Error parsing worker data:', e);
-      }
-    });
+      this.client.on('data', (data: any) => {
+        this.clientBuffer += data.toString();
+        const messages = this.clientBuffer.split(DELIMITER);
+        this.clientBuffer = messages.pop() || '';
 
-    this.client.on('close', () => {
-      this.onConnectionStatusChange?.(false);
+        messages.forEach(rawMsg => {
+            if (!rawMsg.trim()) return;
+            try {
+                const message = JSON.parse(rawMsg);
+                this.handleIncomingMessage(message);
+            } catch (e) {
+                console.error('[Collab] Error parsing worker chunk:', e, rawMsg.substring(0, 50));
+            }
+        });
+      });
+
+      this.client.on('error', (error: any) => {
+          console.error('[Collab] Worker Socket error:', error);
+      });
+
+      this.client.on('close', () => {
+        console.log('[Collab] Connection to Master closed');
+        this.onConnectionStatusChange?.(false);
+        this.role = 'none';
+        this.clientBuffer = '';
+      });
+    } catch (err) {
+      console.error('[Collab] Failed to join session:', err);
       this.role = 'none';
-    });
+    }
   }
 
   // --- COMMON LOGIC ---
   private handleIncomingMessage(msg: CollabMessage, clientId?: string) {
     if (this.role === 'master' && msg.type === 'STATE_UPDATE') {
-      // Broadcast state update to all other workers
       this.broadcast(msg, clientId);
     }
     this.onMessageReceived?.(msg);
   }
 
   public sendMessage(msg: CollabMessage) {
-    const data = JSON.stringify(msg) + '\n';
+    const data = JSON.stringify(msg) + DELIMITER;
     if (this.role === 'worker' && this.client) {
-      this.client.write(data);
+      try {
+        this.client.write(data);
+      } catch (e) {
+        console.error('[Collab] Failed to send message (Worker):', e);
+      }
     } else if (this.role === 'master') {
-      // Master sending to all workers
       this.broadcast(msg);
     }
   }
 
   private broadcast(msg: CollabMessage, excludeClientId?: string) {
-    const data = JSON.stringify(msg) + '\n';
+    const data = JSON.stringify(msg) + DELIMITER;
     this.clients.forEach((socket, id) => {
       if (id !== excludeClientId) {
-        socket.write(data);
+        try {
+            socket.write(data);
+        } catch (e) {
+            console.error('[Collab] Broadcast failed for client', id, e);
+            this.cleanupClient(id);
+        }
       }
     });
   }
 
   public stopSession() {
     if (this.server) {
-      this.server.close();
+      try { 
+        this.server.close(); 
+        console.log('[Collab] Server closed');
+      } catch (e) {}
       this.server = null;
     }
     if (this.client) {
-      this.client.destroy();
+      try { 
+        this.client.destroy(); 
+        console.log('[Collab] Client connection destroyed');
+      } catch (e) {}
       this.client = null;
     }
+    this.clients.forEach((socket) => {
+        try { socket.destroy(); } catch(e) {}
+    });
     this.clients.clear();
+    this.buffers.clear();
+    this.clientBuffer = '';
     this.role = 'none';
     this.onConnectionStatusChange?.(false);
   }

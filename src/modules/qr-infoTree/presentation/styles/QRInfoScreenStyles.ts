@@ -5,7 +5,7 @@ import { scale } from '@styles/utils';
 export const qrInfoScreenStyles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.background.dark,
+    backgroundColor: '#FFFFFF',
   },
   
   headerBar: {
@@ -13,44 +13,37 @@ export const qrInfoScreenStyles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.md,
-    backgroundColor: colors.primary.dark,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.primary.light,
+    backgroundColor: '#FFFFFF',
   },
 
   backButton: {
-    marginRight: spacing.md,
+    zIndex: 10,
   },
 
   backButtonContainer: {
-    width: scale(40),
-    height: scale(40),
+    width: scale(36),
+    height: scale(36),
     borderRadius: borderRadius.full,
-    backgroundColor: 'rgba(160, 230, 126, 0.15)',
+    backgroundColor: '#F1F5F9',
     justifyContent: 'center',
     alignItems: 'center',
   },
 
   headerTitle: {
-    fontSize: typography.fontSize.lg,
+    fontSize: typography.fontSize.base,
     fontWeight: typography.fontWeight.bold,
-    color: colors.text.primary,
+    color: '#1E293B',
     fontFamily: typography.fontFamily.primary,
-    flex: 1,
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    textAlign: 'center',
+    textTransform: 'uppercase',
+    letterSpacing: 1,
   },
 
   headerTitleTablet: {
-    fontSize: typography.fontSize.xl,
-  },
-
-  headerDecoration: {
-    position: 'absolute',
-    right: scale(-20),
-    top: scale(-10),
-    width: scale(80),
-    height: scale(80),
-    borderRadius: borderRadius.full,
-    backgroundColor: 'rgba(160, 230, 126, 0.1)',
+    fontSize: typography.fontSize.lg,
   },
 
   scrollContainer: {
@@ -58,372 +51,377 @@ export const qrInfoScreenStyles = StyleSheet.create({
   },
 
   scrollContent: {
-    padding: spacing.lg,
+    paddingHorizontal: spacing.xl,
+    paddingBottom: spacing.xl,
   },
 
-  // Header principal mejorado
+  // Hero Header - Compact & Elegant
   heroHeader: {
-    backgroundColor: colors.primary.medium,
-    padding: spacing.lg,
-    borderRadius: borderRadius.md,
-    marginBottom: spacing.lg,
-    borderWidth: 1,
-    borderColor: colors.primary.light,
-    ...shadows.sm,
-  },
-
-  titleRow: {
-    flexDirection: 'row',
+    paddingVertical: spacing.xl,
     alignItems: 'center',
-    marginBottom: spacing.md,
-    zIndex: 2,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+    marginBottom: spacing.xl,
   },
 
   treeIconContainer: {
-    width: scale(45),
-    height: scale(45),
+    width: scale(60),
+    height: scale(60),
     borderRadius: borderRadius.full,
-    backgroundColor: colors.background.dark,
+    backgroundColor: '#F8FAFC',
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: spacing.md,
-    ...shadows.sm,
-  },
-
-  treeIconGradient: {
-    width: '100%',
-    height: '100%',
-    borderRadius: borderRadius.full,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-
-  titleContent: {
-    flex: 1,
+    marginBottom: spacing.lg,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
   },
 
   commonName: {
-    fontSize: typography.fontSize.xl,
+    fontSize: typography.fontSize['2xl'],
     fontWeight: typography.fontWeight.bold,
-    color: colors.text.primary,
-    marginBottom: spacing.sm,
+    color: '#0F172A',
+    textAlign: 'center',
+    marginBottom: spacing.xs,
     fontFamily: typography.fontFamily.primary,
-    lineHeight: typography.fontSize.xl * typography.lineHeight.tight,
   },
 
   commonNameTablet: {
-    fontSize: typography.fontSize['2xl'],
+    fontSize: typography.fontSize['3xl'],
   },
 
   scientificName: {
-    fontSize: typography.fontSize.base,
+    fontSize: typography.fontSize.sm,
     fontStyle: 'italic',
-    color: colors.text.secondary,
+    color: colors.primary.green,
+    textAlign: 'center',
+    marginBottom: spacing.lg,
     fontFamily: typography.fontFamily.elegant,
-    lineHeight: typography.fontSize.base * typography.lineHeight.normal,
   },
 
   scientificNameTablet: {
-    fontSize: typography.fontSize.lg,
+    fontSize: typography.fontSize.base,
   },
 
   statusRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    justifyContent: 'center',
+    gap: spacing.sm,
   },
 
   healthStatusBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: borderRadius.xl,
-    ...shadows.sm,
-    zIndex: 2,
+    paddingVertical: spacing.xs,
+    borderRadius: borderRadius.full,
   },
 
   healthStatusText: {
-    color: colors.text.white,
-    fontSize: typography.fontSize.sm,
+    color: '#FFFFFF',
+    fontSize: typography.fontSize.xs,
     fontWeight: typography.fontWeight.bold,
-    marginLeft: spacing.sm,
+    marginLeft: spacing.xs,
+    fontFamily: typography.fontFamily.primary,
+    textTransform: 'uppercase',
+  },
+
+  codeTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F1F5F9',
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    borderRadius: borderRadius.full,
+  },
+
+  codeTagText: {
+    fontSize: typography.fontSize.xs,
+    fontWeight: typography.fontWeight.bold,
+    color: '#64748B',
+    marginLeft: spacing.xs,
     fontFamily: typography.fontFamily.primary,
   },
 
-  // Decoraciones del hero
-  heroDecoration: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    width: '100%',
-    height: '100%',
-  },
-
-  decorativeCircle1: {
-    position: 'absolute',
-    top: scale(-30),
-    right: scale(-30),
-    width: scale(120),
-    height: scale(120),
-    borderRadius: scale(60),
-    backgroundColor: 'rgba(160, 230, 126, 0.1)',
-  },
-
-  decorativeCircle2: {
-    position: 'absolute',
-    bottom: scale(-20),
-    right: scale(20),
-    width: scale(60),
-    height: scale(60),
-    borderRadius: scale(30),
-    backgroundColor: 'rgba(160, 230, 126, 0.05)',
-  },
-
-  // Estadísticas mejoradas
+  // Stats Row - Minimalist
   statsContainer: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: spacing.lg,
-    gap: spacing.sm,
+    justifyContent: 'space-around',
+    marginBottom: spacing['3xl'],
+    paddingVertical: spacing.md,
+    backgroundColor: '#F8FAFC',
+    borderRadius: borderRadius.lg,
   },
 
   statCard: {
+    alignItems: 'center',
     flex: 1,
-    backgroundColor: colors.primary.medium,
-    borderRadius: borderRadius.md,
-    padding: spacing.md,
-    alignItems: 'center',
-    position: 'relative',
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: colors.primary.light,
-    ...shadows.sm,
-  },
-
-  statCardTablet: {
-    padding: spacing.lg,
-  },
-
-  statIconContainer: {
-    width: scale(44),
-    height: scale(44),
-    borderRadius: borderRadius.full,
-    backgroundColor: 'rgba(160, 230, 126, 0.2)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: spacing.sm,
   },
 
   statLabel: {
-    fontSize: typography.fontSize.xs,
-    color: colors.text.secondary,
-    marginTop: spacing.xs,
-    textAlign: 'center',
+    fontSize: scale(9),
+    color: '#94A3B8',
+    marginBottom: spacing.xs,
     fontFamily: typography.fontFamily.primary,
-    fontWeight: typography.fontWeight.medium,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
   },
 
   statValue: {
     fontSize: typography.fontSize.base,
     fontWeight: typography.fontWeight.bold,
-    color: colors.text.primary,
-    marginTop: spacing.xs,
-    textAlign: 'center',
+    color: '#334155',
     fontFamily: typography.fontFamily.primary,
   },
 
-  statValueTablet: {
-    fontSize: typography.fontSize.lg,
-  },
-
-  statAccent: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: scale(3),
-    backgroundColor: colors.primary.green,
-  },
-
-  // Secciones mejoradas
+  // Content Sections - No Cards, just dividers
   infoSection: {
-    backgroundColor: colors.primary.medium,
-    borderRadius: borderRadius.md,
-    padding: spacing.lg,
-    marginBottom: spacing.lg,
-    borderWidth: 1,
-    borderColor: colors.primary.light,
-    ...shadows.sm,
-  },
-
-  sectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: spacing.lg,
+    marginBottom: spacing['2xl'],
   },
 
   sectionTitle: {
-    fontSize: typography.fontSize.base,
+    fontSize: typography.fontSize.xs,
     fontWeight: typography.fontWeight.bold,
-    color: colors.text.primary,
-    marginBottom: spacing.md,
-    fontFamily: typography.fontFamily.primary,
-  },
-
-  sectionTitleTablet: {
-    fontSize: typography.fontSize.lg,
+    color: '#94A3B8',
+    marginBottom: spacing.lg,
+    textTransform: 'uppercase',
+    letterSpacing: 1.5,
   },
 
   infoItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: spacing.sm,
+    justifyContent: 'space-between',
+    paddingVertical: spacing.md,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+
+  infoLabelContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
   },
 
   infoLabel: {
     fontSize: typography.fontSize.sm,
-    color: colors.text.secondary,
-    marginLeft: spacing.sm,
-    marginRight: spacing.sm,
-    fontWeight: typography.fontWeight.medium,
+    color: '#475569',
+    marginLeft: spacing.md,
     fontFamily: typography.fontFamily.primary,
   },
 
   infoValue: {
     fontSize: typography.fontSize.sm,
-    color: colors.text.primary,
-    flex: 1,
+    color: '#1E293B',
+    fontWeight: typography.fontWeight.semibold,
     fontFamily: typography.fontFamily.primary,
   },
 
-  // Sección de salud mejorada
+  // Health Section
   healthSection: {
-    backgroundColor: colors.primary.medium,
-    borderRadius: borderRadius.md,
-    padding: spacing.lg,
-    marginBottom: spacing.lg,
-    borderWidth: 1,
-    borderColor: colors.primary.light,
-    ...shadows.sm,
+    marginBottom: spacing['3xl'],
   },
 
   healthTags: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+    flexDirection: 'column',
     gap: spacing.sm,
   },
 
   healthTag: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.status.error,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.sm,
-    borderRadius: borderRadius.lg,
-  },
-
-  healthTagWarning: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.status.warning,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.sm,
-    borderRadius: borderRadius.lg,
-    flex: 1,
+    backgroundColor: '#FEF2F2',
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    borderRadius: borderRadius.md,
+    borderWidth: 1,
+    borderColor: '#FEE2E2',
   },
 
   healthTagText: {
-    color: colors.text.white,
-    fontSize: typography.fontSize.xs,
-    fontWeight: typography.fontWeight.medium,
-    marginLeft: spacing.xs,
-    fontFamily: typography.fontFamily.primary,
-  },
-
-  healthTagSuperscript: {
-    color: colors.text.white,
-    fontSize: typography.fontSize.xs,
+    color: '#991B1B',
+    fontSize: typography.fontSize.sm,
     fontWeight: typography.fontWeight.bold,
-    marginLeft: spacing.xs,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    borderRadius: borderRadius.sm,
-    paddingHorizontal: spacing.xs,
-    minWidth: scale(20),
-    textAlign: 'center',
+    marginLeft: spacing.md,
     fontFamily: typography.fontFamily.primary,
   },
 
-  // Footer mejorado
+  // Footer Actions
   footer: {
-    marginTop: spacing.lg,
-    paddingTop: spacing.lg,
-    borderTopWidth: 1,
-    borderTopColor: colors.primary.light,
-  },
-
-  buttonRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+    marginTop: spacing.xl,
     gap: spacing.md,
   },
 
-  viewMoreButton: {
-    flex: 3, // Mantener el botón "Ver más" más ancho
+  mainButton: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.primary.dark,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.md,
-    borderRadius: borderRadius.base,
+    backgroundColor: '#1E293B',
+    paddingVertical: spacing.lg,
+    borderRadius: borderRadius.full,
     ...shadows.sm,
   },
 
-  viewMoreButtonText: {
-    color: colors.text.white,
-    fontSize: typography.fontSize.sm,
-    fontWeight: typography.fontWeight.medium,
-    marginLeft: spacing.xs,
+  mainButtonText: {
+    color: '#FFFFFF',
+    fontSize: typography.fontSize.base,
+    fontWeight: typography.fontWeight.bold,
+    marginLeft: spacing.sm,
     fontFamily: typography.fontFamily.primary,
   },
 
-  reportButton: {
-    flex: 1, // Mantener el botón "Reportar" más pequeño
+  secondaryButton: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.status.error,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.sm,
-    borderRadius: borderRadius.base,
-    ...shadows.sm,
-  },
-
-  reportButtonText: {
-    color: colors.text.white,
-    fontSize: typography.fontSize.xs,
-    fontWeight: typography.fontWeight.medium,
-    marginLeft: spacing.xs,
-    fontFamily: typography.fontFamily.primary,
-  },
-
-  codeTag: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.primary.light,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
-    borderRadius: borderRadius.base,
+    backgroundColor: '#FFFFFF',
+    paddingVertical: spacing.lg,
+    borderRadius: borderRadius.full,
     borderWidth: 1,
-    borderColor: colors.primary.green,
+    borderColor: '#E2E8F0',
   },
 
-  codeTagText: {
-    fontSize: typography.fontSize.xs,
-    fontWeight: typography.fontWeight.medium,
-    color: colors.text.primary,
-    marginLeft: spacing.xs,
+  secondaryButtonText: {
+    color: '#475569',
+    fontSize: typography.fontSize.base,
+    fontWeight: typography.fontWeight.bold,
+    marginLeft: spacing.sm,
     fontFamily: typography.fontFamily.primary,
+  },
+
+  // Modal Report (Light Mode)
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.4)',
+    justifyContent: 'flex-end',
+  },
+
+  modalContainer: {
+    width: '100%',
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: borderRadius['2xl'],
+    borderTopRightRadius: borderRadius['2xl'],
+    padding: spacing.xl,
+    maxHeight: '90%',
+  },
+
+  modalHeader: {
+    alignItems: 'center',
+    marginBottom: spacing.xl,
+  },
+
+  modalTitle: {
+    fontSize: typography.fontSize.lg,
+    fontWeight: typography.fontWeight.bold,
+    color: '#0F172A',
+    marginTop: spacing.sm,
+  },
+
+  formGroup: {
+    marginBottom: spacing.xl,
+  },
+
+  formLabel: {
+    fontSize: typography.fontSize.xs,
+    fontWeight: typography.fontWeight.bold,
+    color: '#64748B',
+    marginBottom: spacing.md,
+    textTransform: 'uppercase',
+    letterSpacing: 1,
+  },
+
+  pillContainer: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+
+  pill: {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
+    borderRadius: borderRadius.full,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+
+  pillActive: {
+    backgroundColor: '#1E293B',
+    borderColor: '#1E293B',
+  },
+
+  pillText: {
+    fontSize: typography.fontSize.xs,
+    color: '#475569',
+    fontWeight: typography.fontWeight.medium,
+  },
+
+  pillTextActive: {
+    color: '#FFFFFF',
+    fontWeight: typography.fontWeight.bold,
+  },
+
+  input: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: borderRadius.lg,
+    padding: spacing.lg,
+    color: '#0F172A',
+    fontSize: typography.fontSize.base,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+
+  textArea: {
+    height: scale(100),
+    textAlignVertical: 'top',
+  },
+
+  photoPlaceholder: {
+    height: scale(100),
+    borderRadius: borderRadius.lg,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderStyle: 'dashed',
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#F8FAFC',
+  },
+
+  photoPlaceholderText: {
+    fontSize: typography.fontSize.xs,
+    color: '#64748B',
+    marginTop: spacing.sm,
+    fontWeight: typography.fontWeight.bold,
+  },
+
+  modalFooter: {
+    flexDirection: 'row',
+    gap: spacing.md,
+    marginTop: spacing.lg,
+  },
+
+  modalButton: {
+    flex: 1,
+    paddingVertical: spacing.lg,
+    borderRadius: borderRadius.full,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  modalButtonCancel: {
+    backgroundColor: '#F1F5F9',
+  },
+
+  modalButtonSubmit: {
+    backgroundColor: '#1E293B',
+  },
+
+  modalButtonText: {
+    fontSize: typography.fontSize.base,
+    fontWeight: typography.fontWeight.bold,
+    color: '#475569',
+  },
+
+  modalButtonTextSubmit: {
+    color: '#FFFFFF',
   },
 });

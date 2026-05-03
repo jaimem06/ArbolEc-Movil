@@ -1,8 +1,10 @@
-import React, { createContext, useContext, useEffect } from 'react';
-import { useObservable, useObserve } from '@legendapp/state/react';
+import React, { createContext, useContext, useEffect, useRef } from 'react';
+import { useObservable } from '@legendapp/state/react';
 import CollabManager, { CollabMessage } from '../modules/collab/CollabManager';
 import { useCollabStore } from '../store/slices/collabSlice';
 import { RegisterTreeForm } from '../modules/drawer/presentation/screens/RegisterTree/types';
+import { showAlert } from '@components/Alerts';
+import * as FileSystem from 'expo-file-system';
 
 const defaultForm: RegisterTreeForm = {
   familia: '', especie: '', nombreComun: '', sitio: '',
@@ -18,29 +20,103 @@ const defaultForm: RegisterTreeForm = {
 };
 
 interface CollabContextType {
-  form$: any; // Legend-State observable
+  form$: any; 
 }
 
 const CollabContext = createContext<CollabContextType | null>(null);
 
 export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const form$ = useObservable<RegisterTreeForm>(defaultForm);
-  const { setConnected, addClient, removeClient, setLock, releaseLock, role } = useCollabStore();
+  const { 
+    setConnected, addClient, removeClient, 
+    setLock, releaseLock, role, 
+    isConnected, resetSession, 
+    clients, locks, setMyName 
+  } = useCollabStore();
+  
+  const isUpdatingFromNetwork = useRef(false);
+  const lastSentData = useRef<string>('');
+
+  const stateRef = useRef({ clients, locks, role });
+  useEffect(() => {
+    stateRef.current = { clients, locks, role };
+  }, [clients, locks, role]);
+
+  const isInitialMount = useRef(true);
+  useEffect(() => {
+    if (isInitialMount.current) {
+        isInitialMount.current = false;
+        return;
+    }
+    if (role === 'worker' && !isConnected) {
+        const timer = setTimeout(() => {
+            if (!isConnected) {
+                showAlert({ 
+                    title: 'Desconectado', 
+                    message: 'Se perdió la conexión con el Master. Puedes guardar el progreso actual de forma local.',
+                    variant: 'error'
+                });
+                resetSession();
+            }
+        }, 3000); 
+        return () => clearTimeout(timer);
+    }
+  }, [isConnected, role]);
 
   useEffect(() => {
     CollabManager.setCallbacks(
-      (msg: CollabMessage) => {
+      async (msg: CollabMessage) => {
+        const { role: currentRole, clients: currentClients, locks: currentLocks } = stateRef.current;
+
         switch (msg.type) {
           case 'JOIN':
-            if (msg.senderName) addClient(msg.senderName);
-            // Master sends current state to new joining worker
-            if (role === 'master') {
-              CollabManager.sendMessage({ type: 'STATE_UPDATE', data: form$.get() });
+            if (currentRole === 'master') {
+              const workerName = `Worker ${currentClients.length + 1}`;
+              addClient(workerName);
+              CollabManager.sendMessage({ type: 'JOIN_ACK', senderName: workerName, data: form$.get() });
+              CollabManager.sendMessage({ type: 'ASSIGN_SECTIONS', data: currentLocks });
+            }
+            break;
+          case 'JOIN_ACK':
+            if (currentRole === 'worker' && msg.senderName) {
+              setMyName(msg.senderName);
+              if (msg.data) {
+                isUpdatingFromNetwork.current = true;
+                form$.set(msg.data);
+                setTimeout(() => { isUpdatingFromNetwork.current = false; }, 100);
+              }
             }
             break;
           case 'STATE_UPDATE':
-            // Merge remote state into local observable without triggering loop
-            form$.set(msg.data);
+            if (!msg.data) return;
+            
+            // --- INCOMING PHOTO HANDLING ---
+            // Si llegan fotos en base64, las guardamos localmente para mostrarlas
+            if (msg.data.photoUris && msg.data.photoUris.length > 0) {
+                const localUris = await Promise.all(msg.data.photoUris.map(async (uri: string, idx: number) => {
+                    if (uri.startsWith('data:image')) {
+                        try {
+                            const base64Data = uri.split('base64,')[1];
+                            const extension = uri.split(';')[0].split('/')[1];
+                            const filename = `collab_tmp_${idx}.${extension}`;
+                            const localPath = `${FileSystem.cacheDirectory}${filename}`;
+                            await FileSystem.writeAsStringAsync(localPath, base64Data, { encoding: FileSystem.EncodingType.Base64 });
+                            return localPath;
+                        } catch (e) { return uri; }
+                    }
+                    return uri;
+                }));
+                msg.data.photoUris = localUris;
+            }
+
+            const currentLocal = JSON.stringify(form$.peek());
+            const incomingRemote = JSON.stringify(msg.data);
+            
+            if (currentLocal !== incomingRemote) {
+                isUpdatingFromNetwork.current = true;
+                form$.set(msg.data);
+                setTimeout(() => { isUpdatingFromNetwork.current = false; }, 100);
+            }
             break;
           case 'LOCK_GRANTED':
             if (msg.section && msg.senderName) setLock(msg.section, msg.senderName);
@@ -48,20 +124,55 @@ export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           case 'LOCK_RELEASED':
             if (msg.section) releaseLock(msg.section);
             break;
+          case 'ASSIGN_SECTIONS':
+            if (msg.data) {
+                Object.entries(msg.data).forEach(([section, owner]: [string, any]) => {
+                    if (owner) setLock(section, owner);
+                    else releaseLock(section);
+                });
+            }
+            break;
         }
       },
       (connected) => setConnected(connected)
     );
-  }, [role]);
+  }, [addClient, setConnected, setLock, releaseLock, setMyName]);
 
-  // Sync local changes to remote peers
-  useObserve(() => {
-    const data = form$.get();
-    if (role !== 'none') {
-        // Debounced broadcast would be better, but for now direct
-        CollabManager.sendMessage({ type: 'STATE_UPDATE', data });
-    }
-  });
+  useEffect(() => {
+    const unsub = form$.onChange(async ({ value }) => {
+        if (role === 'none' || isUpdatingFromNetwork.current) return;
+
+        const dataToSend = { ...value };
+
+        // --- OUTGOING PHOTO HANDLING ---
+        // Convertir fotos locales a base64 para los peers
+        if (dataToSend.photoUris && dataToSend.photoUris.length > 0) {
+            const processedPhotos = await Promise.all(dataToSend.photoUris.map(async (uri) => {
+                if (uri.startsWith('file://')) {
+                    try {
+                        const base64 = await FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64 });
+                        const extension = uri.split('.').pop();
+                        return `data:image/${extension};base64,${base64}`;
+                    } catch (e) { return uri; }
+                }
+                return uri;
+            }));
+            dataToSend.photoUris = processedPhotos;
+        }
+
+        const dataStr = JSON.stringify(dataToSend);
+        if (dataStr === lastSentData.current) return;
+
+        const timer = setTimeout(() => {
+            lastSentData.current = dataStr;
+            CollabManager.sendMessage({ type: 'STATE_UPDATE', data: dataToSend });
+        }, 1000); // 1s de debounce para dar tiempo a la conversión de fotos
+
+        return () => clearTimeout(timer);
+    });
+
+    return () => unsub();
+  }, [role]);
 
   return (
     <CollabContext.Provider value={{ form$ }}>

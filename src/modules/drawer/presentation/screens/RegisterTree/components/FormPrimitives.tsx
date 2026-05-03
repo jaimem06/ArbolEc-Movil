@@ -21,9 +21,9 @@ export const Label = React.memo(({ text, help, required }: { text: string; help?
 export const Input = React.memo((props: any) => {
   const [isFocused, setIsFocused] = React.useState(false);
   const { isTablet } = useScreenDimensions();
-  const { locks } = useCollabStore();
+  const { locks, myName, role } = useCollabStore();
   
-  const isLocked = props.section && locks[props.section] && locks[props.section] !== '';
+  const isLocked = role !== 'none' && props.section && locks[props.section] && locks[props.section] !== '' && locks[props.section] !== myName;
   const lockOwner = props.section ? locks[props.section] : null;
 
   return (
@@ -64,9 +64,9 @@ export const Input = React.memo((props: any) => {
 
 export const Select = React.memo(({ value, placeholder, onPress, disabled, section }: any) => {
   const { isTablet } = useScreenDimensions();
-  const { locks } = useCollabStore();
+  const { locks, myName, role } = useCollabStore();
   
-  const isLocked = section && locks[section] && locks[section] !== '';
+  const isLocked = role !== 'none' && section && locks[section] && locks[section] !== '' && locks[section] !== myName;
   const lockOwner = section ? locks[section] : null;
 
   const handlePress = () => {
