@@ -8,7 +8,7 @@ import {
 } from '../data/selectService';
 import { getLocalAllSelectData } from '../data/localSelectService';
 
-type Option = { label: string; value: number | string };
+type Option = { label: string; value: number | string; estadoValidacion?: string };
 
 export function useStep1Selects(selected: {
   familyId?: number; specieId?: number; parishId?: number; siteName?: string; siteType?: string;
@@ -76,7 +76,7 @@ export function useStep1Selects(selected: {
     dedupe(
       families
         .filter(f => f?.id != null && f?.name && f.name.trim() !== '')
-        .map(f => ({ label: String(f.name).trim(), value: f.id }))
+        .map(f => ({ label: String(f.name).trim(), value: f.id, estadoValidacion: f.estadoValidacion ?? 'verificado' }))
     ),
     [families]
   );
@@ -85,7 +85,7 @@ export function useStep1Selects(selected: {
     dedupe(
       getSpeciesByFamily(species, selected.familyId)
         .filter(s => s?.id != null && s?.scientificName && s.scientificName.trim() !== '')
-        .map(s => ({ label: String(s.scientificName).trim(), value: s.id }))
+        .map(s => ({ label: String(s.scientificName).trim(), value: s.id, estadoValidacion: s.estadoValidacion ?? 'verificado' }))
     ),
     [species, selected.familyId]
   );
@@ -95,7 +95,7 @@ export function useStep1Selects(selected: {
     dedupe(
       species
         .filter(s => s?.id != null && s?.scientificName && s.scientificName.trim() !== '')
-        .map(s => ({ label: String(s.scientificName).trim(), value: s.id }))
+        .map(s => ({ label: String(s.scientificName).trim(), value: s.id, estadoValidacion: s.estadoValidacion ?? 'verificado' }))
     ),
     [species]
   );
@@ -104,7 +104,7 @@ export function useStep1Selects(selected: {
     dedupe(
       getCommonNamesBySpecie(commons, selected.specieId)
         .filter(c => c?.id != null && c?.name && c.name.trim() !== '')
-        .map(c => ({ label: String(c.name).trim(), value: c.id }))
+        .map(c => ({ label: String(c.name).trim(), value: c.id, estadoValidacion: c.estadoValidacion ?? 'verificado' }))
     ),
     [commons, selected.specieId]
   );
@@ -114,7 +114,7 @@ export function useStep1Selects(selected: {
     dedupe(
       commons
         .filter(c => c?.id != null && c?.name && c.name.trim() !== '')
-        .map(c => ({ label: String(c.name).trim(), value: c.id }))
+        .map(c => ({ label: String(c.name).trim(), value: c.id, estadoValidacion: c.estadoValidacion ?? 'verificado' }))
     ),
     [commons]
   );

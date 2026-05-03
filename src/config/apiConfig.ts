@@ -53,6 +53,7 @@ export const API_CONFIG = {
     USER: (id: string | number) => `${API_BASE_URL}/app-user/${id}`,
     ACTIVATE_TENANT: `${API_BASE_URL}/auth/activate-tenant`,
     MY_TENANTS: `${API_BASE_URL}/user-tenants/me`,
+    PUBLIC_TOKEN: `${API_BASE_URL}/auth/public-token`,
   },
 
   // Metadata & Catalogs
@@ -78,10 +79,18 @@ export const API_CONFIG = {
   // Geography
   GEO: {
     SITE: `${API_BASE_URL}/site`,
+    COUNTRIES: `${API_BASE_URL}/countries`,
+    CANTONS_WITH_TENANTS: `${API_BASE_URL}/cantons/with-tenants`,
+    CANTON_BOUNDARY: (slug: string) => `${API_BASE_URL}/cantons/by-slug/${encodeURIComponent(slug)}/boundary`,
     // Used in selectService.ts createSite, verify if different from normal register
     SITE_REGISTER_GEO: `${API_BASE_URL}/geo/site/register-site`,
     SITE_REGISTER: `${API_BASE_URL}/site/register-site`,
     SITE_UPDATE: (id: number) => `${API_BASE_URL}/site/${id}`, // PATCH for section update
+  },
+
+  // Tenants
+  TENANT: {
+    BOUNDARY: (slug: string) => `${API_BASE_URL}/tenants/${encodeURIComponent(slug)}/boundary`,
   },
 
   // Trees & Features
@@ -104,6 +113,7 @@ export const API_CONFIG = {
 
     // Locations
     LOCATIONS: `${API_BASE_URL}/feature/locations`,
+    TENANT_LOCATIONS: `${API_BASE_URL}/tree/tenant-locations`,
 
     // New v2 unified registration endpoint
     REGISTER_COMPLETE: `${API_BASE_URL}/tree/register-complete`,
@@ -112,5 +122,16 @@ export const API_CONFIG = {
   // Public Reports
   REPORTS: {
     DATA: `${API_BASE_URL}/public-reports/data`,
+  },
+
+  // Public Events
+  PUBLIC_EVENTS: {
+    FEEDBACK: `${API_BASE_URL}/public-events/feedback`,
+  },
+
+  // Sync
+  SYNC: {
+    MANIFEST: `${API_BASE_URL}/sync/manifest`,
+    PUSH_TOKEN: `${API_BASE_URL}/app-user/push-token`,
   },
 };

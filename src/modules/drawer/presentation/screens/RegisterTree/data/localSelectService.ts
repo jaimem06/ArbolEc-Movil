@@ -10,14 +10,18 @@ import {
   tb_meta_caracteristica
 } from '../../../../../../db/schema';
 import { eq, and, isNotNull } from 'drizzle-orm';
-import { Family, Specie, Parish, CommonName, Site, MetaFeature, Category, CategoryType } from './selectService';
+import { Family, Specie, Parish, CommonName, Site, MetaFeature, Category, CategoryType, SelectData } from './selectService';
 
 // --- Local Fetchers ---
 
 export const getLocalFamilies = async (): Promise<Family[]> => {
   try {
     const rows = await db.select().from(tb_familia).where(eq(tb_familia.habilitado, true));
-    return rows.map(r => ({ id: r.id_f, name: r.nombre }));
+    return rows.map(r => ({
+      id: r.id_f,
+      name: r.nombre,
+      estadoValidacion: r.estado_validacion ?? 'verificado',
+    }));
   } catch (e) {
     console.error('Error fetching local families:', e);
     return [];
@@ -30,7 +34,8 @@ export const getLocalSpecies = async (): Promise<Specie[]> => {
     return rows.map(r => ({
       id: r.id_e,
       scientificName: r.nombre_cientifico,
-      familyId: r.idFamilia
+      familyId: r.idFamilia,
+      estadoValidacion: r.estado_validacion ?? 'verificado',
     }));
   } catch (e) {
     console.error('Error fetching local species:', e);
@@ -44,7 +49,8 @@ export const getLocalCommonNames = async (): Promise<CommonName[]> => {
     return rows.map(r => ({
       id: r.id_ps,
       name: r.nombre_comun,
-      specieId: r.idEspecie
+      specieId: r.idEspecie,
+      estadoValidacion: r.estado_validacion ?? 'verificado',
     }));
   } catch (e) {
     console.error('Error fetching local common names:', e);
@@ -131,33 +137,62 @@ export const getLocalCategoryTypes = async (categoryId: number): Promise<Categor
 
 // --- Local Catalog Inserters (persist new offline values for future dropdowns) ---
 
-export const insertLocalFamily = async (name: string): Promise<void> => {
+export const insertLocalFamily = async (
+  name: string,
+  estadoValidacion: 'pendiente' | 'verificado' = 'pendiente',
+): Promise<number | undefined> => {
   try {
     const existing = await db.select({ id: tb_familia.id_f })
       .from(tb_familia)
       .where(eq(tb_familia.nombre, name.trim()));
-    if (existing.length > 0) return;
-    await db.insert(tb_familia).values({ nombre: name.trim(), habilitado: true });
+    if (existing.length > 0) return existing[0].id;
+    const result = await db.insert(tb_familia).values({
+      nombre: name.trim(),
+      habilitado: true,
+      estado_validacion: estadoValidacion,
+    });
+    return result.lastInsertRowId as number | undefined;
   } catch (e) {
     console.warn('insertLocalFamily error:', e);
+    return undefined;
   }
 };
 
-export const insertLocalSpecie = async (name: string, familyId: number): Promise<void> => {
+export const insertLocalSpecie = async (
+  name: string,
+  familyId: number,
+  estadoValidacion: 'pendiente' | 'verificado' = 'pendiente',
+): Promise<number | undefined> => {
   try {
     const existing = await db.select({ id: tb_especie.id_e })
       .from(tb_especie)
       .where(eq(tb_especie.nombre_cientifico, name.trim()));
-    if (existing.length > 0) return;
-    await db.insert(tb_especie).values({ nombre_cientifico: name.trim(), idFamilia: familyId, habilitado: true });
+    if (existing.length > 0) return existing[0].id;
+    const result = await db.insert(tb_especie).values({
+      nombre_cientifico: name.trim(),
+      idFamilia: familyId,
+      habilitado: true,
+      estado_validacion: estadoValidacion,
+    });
+    return result.lastInsertRowId as number | undefined;
   } catch (e) {
     console.warn('insertLocalSpecie error:', e);
+    return undefined;
   }
 };
 
-export const insertLocalCommonName = async (name: string, specieId: number): Promise<void> => {
+export const insertLocalCommonName = async (
+  name: string,
+  specieId: number,
+  estadoValidacion: 'pendiente' | 'verificado' = 'pendiente',
+): Promise<void> => {
   try {
-    await db.insert(tb_pseudonimo).values({ nombre_comun: name.trim(), idEspecie: specieId, habilitado: true });
+    await db.insert(tb_pseudonimo).values({
+      nombre_comun: name.trim(),
+      idEspecie: specieId,
+      habilitado: true,
+      estado_validacion: estadoValidacion,
+    });
   } catch (e) {
     console.warn('insertLocalCommonName error:', e);
   }
@@ -175,7 +210,7 @@ export const insertLocalSite = async (name: string): Promise<void> => {
   }
 };
 
-export const getLocalAllSelectData = async () => {
+export const getLocalAllSelectData = async (): Promise<SelectData> => {
   try {
     const [families, species, parishes, commonNames, sites, categories, metaFeatures] = await Promise.all([
       getLocalFamilies(),

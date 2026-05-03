@@ -168,6 +168,9 @@ export default function SelectModal({
           return;
         }
 
+        // Estado según rol: admin crea 'verificado', investigador crea 'pendiente'
+        const estadoValidacion: 'pendiente' | 'verificado' = picker.isAdminField ? 'verificado' : 'pendiente';
+
         let result;
         switch (picker.field) {
           // Campos de admin (familia, especie, nombre común)
@@ -183,7 +186,7 @@ export default function SelectModal({
               });
             }
             // Persist to local catalog so it appears in offline dropdowns next time
-            await insertLocalFamily(value).catch(() => {});
+            await insertLocalFamily(value, estadoValidacion).catch(() => {});
             break;
 
           case 'especie':
@@ -202,7 +205,7 @@ export default function SelectModal({
             if (form?.familia) {
               getLocalFamilies().then(families => {
                 const fam = families.find(f => f.name.trim().toLowerCase() === String(form.familia).trim().toLowerCase());
-                if (fam) insertLocalSpecie(value, fam.id).catch(() => {});
+                if (fam) insertLocalSpecie(value, fam.id, estadoValidacion).catch(() => {});
               }).catch(() => {});
             }
             break;
@@ -214,7 +217,7 @@ export default function SelectModal({
             if (form?.especie) {
               getLocalSpecies().then(species => {
                 const sp = species.find(s => s.scientificName.trim().toLowerCase() === String(form.especie).trim().toLowerCase());
-                if (sp) insertLocalCommonName(value, sp.id).catch(() => {});
+                if (sp) insertLocalCommonName(value, sp.id, estadoValidacion).catch(() => {});
               }).catch(() => {});
             }
             break;
@@ -417,6 +420,8 @@ export default function SelectModal({
 
                           const uniqueKey = `${option.label}-${option.value}-${index}`;
 
+                          const isPending = option.estadoValidacion === 'pendiente';
+
                           return (
                             <TouchableOpacity
                               key={uniqueKey}
@@ -431,6 +436,22 @@ export default function SelectModal({
                               <Text style={[styles.optionText]}>
                                 {option.label}
                               </Text>
+                              {isPending && (
+                                <View style={{
+                                  backgroundColor: 'rgba(230, 126, 0, 0.18)',
+                                  borderRadius: 4,
+                                  borderWidth: 1,
+                                  borderColor: 'rgba(230, 126, 0, 0.55)',
+                                  paddingHorizontal: 5,
+                                  paddingVertical: 1,
+                                  marginTop: 2,
+                                  alignSelf: 'flex-start',
+                                }}>
+                                  <Text style={{ fontSize: 10, color: '#e67e00', fontWeight: '600' }}>
+                                    pendiente
+                                  </Text>
+                                </View>
+                              )}
                             </TouchableOpacity>
                           );
                         })}

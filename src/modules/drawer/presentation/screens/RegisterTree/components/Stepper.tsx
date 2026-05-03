@@ -33,10 +33,19 @@ export default function Stepper({
 
   const panResponder = React.useMemo(
     () => PanResponder.create({
+      onStartShouldSetPanResponder: (_, gestureState) => {
+        return gestureState.numberActiveTouches === 1;
+      },
       onMoveShouldSetPanResponder: (_, gestureState) => {
-        return Math.abs(gestureState.dx) > 12 && Math.abs(gestureState.dy) < 14;
+        return (
+          gestureState.numberActiveTouches === 1 &&
+          Math.abs(gestureState.dx) > 12 &&
+          Math.abs(gestureState.dy) < 14
+        );
       },
       onPanResponderRelease: (_, gestureState) => {
+        if (gestureState.numberActiveTouches > 1) return;
+
         if (gestureState.dx <= -30) {
           onSwipeNext?.();
           return;

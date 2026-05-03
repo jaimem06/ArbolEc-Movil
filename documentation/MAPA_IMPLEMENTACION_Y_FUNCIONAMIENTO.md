@@ -106,8 +106,11 @@ Con esto, tanto `MapComponent` como `MapModal` comparten exactamente la misma vi
 ### `OFFLINE_MAP_CONFIG`
 Centraliza parámetros clave para evitar inconsistencias entre pantallas:
 - `STYLE_URL`: estilo satelital usado en descarga y render
-- `MIN_ZOOM` / `MAX_ZOOM`: rango de zoom soportado en offline
+- `MIN_ZOOM` / `MAX_ZOOM`: rango permitido para visualización en mapa
+- `OFFLINE_MIN_ZOOM` / `OFFLINE_MAX_ZOOM`: rango descargado en el pack offline
 - `VERSION`: control de versión de configuración
+
+Nota: para trabajo de campo donde se deben identificar árboles desde vista satelital, el perfil por defecto descarga hasta `OFFLINE_MAX_ZOOM = 22`. No se recomienda bajar este valor como optimización principal porque sacrifica detalle visual; primero se debe reducir el área de descarga o separar la descarga por zona/sitio.
 
 ### `downloadMap(name, progressListener)`
 Flujo:
@@ -169,7 +172,7 @@ Esto evita quedar en un estilo no disponible sin conexión.
 1. Usa estilo y zoom desde `OFFLINE_MAP_CONFIG`.
 2. Muestra límites + nombres con `LOJA_GEOJSON` y estilos compartidos.
 3. Actualiza centro seleccionado en `onMapIdle`.
-4. Aplica tope de zoom para mantener coherencia con disponibilidad offline.
+4. Aplica tope de zoom de visualización; la descarga offline usa el rango definido para trabajo de campo.
 
 Resultado: selección de punto más precisa y contextualizada por parroquias/límites.
 
@@ -217,6 +220,6 @@ Esto deja al usuario preparado para trabajar en campo incluso con conectividad l
 ## 7. Recomendaciones de Mantenimiento
 
 1. Si cambia el GeoJSON de Loja, actualizar el archivo fuente y validar etiquetas `NOMBRE`.
-2. Si se ajusta cobertura/zoom/estilo, incrementar `OFFLINE_MAP_CONFIG.VERSION`.
+2. Si se ajusta cobertura/zoom offline/estilo, incrementar `OFFLINE_MAP_CONFIG.VERSION` para no reutilizar packs con otra calidad.
 3. Mantener `MapComponent` como componente reutilizable sin lógica de negocio específica de pantalla.
 4. Validar periódicamente el flujo offline real en dispositivo (descarga, sin internet, render, reconexión).

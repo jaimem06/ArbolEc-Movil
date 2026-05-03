@@ -73,6 +73,80 @@ export const initializeDatabase = async () => {
     // Seed de datos iniciales (se ejecuta si tb_arbol no existe o está vacía)
     await seedDatabase(expoDb);
 
+    // Asegura columnas agregadas a catálogos taxonómicos sin reinstalar la app.
+    try {
+      const ensureColumns = (tableName: string, columns: { name: string; def: string }[]) => {
+        const existingCols = new Set(
+          (expoDb.getAllSync(`PRAGMA table_info(${tableName})`) as any[]).map((c) => c.name)
+        );
+        for (const col of columns) {
+          if (existingCols.size > 0 && !existingCols.has(col.name)) {
+            expoDb.execSync(`ALTER TABLE ${tableName} ADD COLUMN ${col.name} ${col.def};`);
+          }
+        }
+      };
+
+      const validationStateColumn = [
+        { name: 'estado_validacion', def: "TEXT DEFAULT 'verificado'" },
+      ];
+
+      ensureColumns('tb_familia', validationStateColumn);
+      ensureColumns('tb_especie', validationStateColumn);
+      ensureColumns('tb_pseudonimo', validationStateColumn);
+    } catch (error) {
+      console.warn('No se pudo alinear columnas de catálogos taxonómicos:', error);
+    }
+
+    // Asegura columnas necesarias para el contrato offline-first de árboles.
+    try {
+      const arbolCols = new Set(
+        (expoDb.getAllSync('PRAGMA table_info(tb_arbol)') as any[]).map((c) => c.name)
+      );
+      const missingArbolCols = [
+        { name: 'biomasaCalculada', def: 'REAL' },
+        { name: 'biomasaActualizadaEn', def: 'TEXT' },
+        { name: 'biomasaValida', def: 'INTEGER DEFAULT 0' },
+        { name: 'vivo', def: 'INTEGER DEFAULT 1' },
+        { name: 'fecha_actualizo', def: 'TEXT' },
+        { name: 'reason_deleted', def: 'TEXT' },
+        { name: 'deleted_at', def: 'TEXT' },
+        { name: 'tenantId', def: 'INTEGER' },
+      ];
+
+      for (const col of missingArbolCols) {
+        if (arbolCols.size > 0 && !arbolCols.has(col.name)) {
+          expoDb.execSync(`ALTER TABLE tb_arbol ADD COLUMN ${col.name} ${col.def};`);
+        }
+      }
+
+      expoDb.execSync(`
+        CREATE INDEX IF NOT EXISTS idx_arbol_tenant_habilitado
+          ON tb_arbol (tenantId, habilitado);
+        CREATE INDEX IF NOT EXISTS idx_caracteristica_arbol_meta_habilitado
+          ON tb_caracteristica (idArbol, idMetaCaracteristica, habilitado);
+      `);
+    } catch (_e) { }
+
+    try {
+      expoDb.execSync(`
+        CREATE TABLE IF NOT EXISTS tb_public_tree_location_cache (
+          cacheKey TEXT PRIMARY KEY,
+          cacheScope TEXT NOT NULL,
+          treeId TEXT NOT NULL,
+          code TEXT,
+          treeVerified INTEGER DEFAULT 0,
+          lat REAL NOT NULL,
+          lng REAL NOT NULL,
+          tenantSlug TEXT,
+          fetchedAt TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_public_tree_location_scope
+          ON tb_public_tree_location_cache (cacheScope);
+        CREATE INDEX IF NOT EXISTS idx_public_tree_location_tree
+          ON tb_public_tree_location_cache (treeId);
+      `);
+    } catch (_e) { }
+
     // 0. Alinear esquema de geografía/tenant local con seed actualizado
     try {
       expoDb.execSync(`

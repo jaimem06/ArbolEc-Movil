@@ -1,0 +1,64 @@
+import AsyncStorage from '@react-native-async-storage/async-storage'
+
+const STORAGE_KEY = '@arbolec:sync_versions'
+const TREE_CONTRACT_KEY = '@arbolec:sync_contract:trees'
+const TREE_CONTRACT_VERSION = 'tenant_locations_v5'
+const SCOPED_RESOURCE_SEPARATOR = ':'
+
+export interface ResourceVersion {
+  version: string
+  updatedAt: string
+  count: number
+}
+
+export type VersionMap = Record<string, ResourceVersion>
+
+const deleteResourceVersions = (versions: VersionMap, resourceName: string): void => {
+  delete versions[resourceName]
+
+  const scopedPrefix = `${resourceName}${SCOPED_RESOURCE_SEPARATOR}`
+  for (const key of Object.keys(versions)) {
+    if (key.startsWith(scopedPrefix)) {
+      delete versions[key]
+    }
+  }
+}
+
+export const LocalVersionStore = {
+  async getAll(): Promise<VersionMap> {
+    try {
+      const raw = await AsyncStorage.getItem(STORAGE_KEY)
+      const versions = raw ? (JSON.parse(raw) as VersionMap) : {}
+      const treeContract = await AsyncStorage.getItem(TREE_CONTRACT_KEY)
+
+      if (treeContract !== TREE_CONTRACT_VERSION) {
+        deleteResourceVersions(versions, 'trees')
+        await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(versions))
+        await AsyncStorage.setItem(TREE_CONTRACT_KEY, TREE_CONTRACT_VERSION)
+      }
+
+      return versions
+    } catch {
+      return {}
+    }
+  },
+
+  async get(resourceName: string): Promise<ResourceVersion | null> {
+    const all = await LocalVersionStore.getAll()
+    return all[resourceName] ?? null
+  },
+
+  async setAll(versions: VersionMap): Promise<void> {
+    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(versions))
+  },
+
+  async invalidate(resourceName: string): Promise<void> {
+    const all = await LocalVersionStore.getAll()
+    deleteResourceVersions(all, resourceName)
+    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(all))
+  },
+
+  async clear(): Promise<void> {
+    await AsyncStorage.removeItem(STORAGE_KEY)
+  },
+}

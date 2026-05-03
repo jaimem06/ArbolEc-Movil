@@ -47,4 +47,18 @@ export const MapComponentStyles = StyleSheet.create({
     marginTop: spacing.md,
     textAlign: 'center',
   },
+  chipOverlay: {
+    position: 'absolute',
+    top: spacing.md,
+    alignSelf: 'center',
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    borderRadius: 12,
+    zIndex: 100,
+  },
+  chipText: {
+    ...globalTextStyles.bodySmall,
+    color: colors.text.white,
+  },
 });

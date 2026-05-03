@@ -41,7 +41,10 @@ export function findParroquiaByCoordinates(
 ): string | null {
   for (const feature of LOJA_GEOJSON.features) {
     if (pointInGeometry(lng, lat, feature.geometry)) {
-      return feature.properties.NOMBRE;
+      const parishName = feature.properties?.NOMBRE;
+      return typeof parishName === 'string' && parishName.trim().length > 0
+        ? parishName
+        : null;
     }
   }
   return null;

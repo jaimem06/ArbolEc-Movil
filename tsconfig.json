@@ -23,6 +23,21 @@
       ],
       "@assets/*": [
         "./assets/*"
+      ],
+      "@config/*": [
+        "config/*"
+      ],
+      "@db/*": [
+        "db/*"
+      ],
+      "@sync/*": [
+        "sync/*"
+      ],
+      "@services/*": [
+        "services/*"
+      ],
+      "@services": [
+        "services"
       ]
     },
     "types": [

@@ -1,23 +1,61 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { View } from 'react-native';
-import MapboxGL from '@rnmapbox/maps';
-import NetInfo from '@react-native-community/netinfo';
+import NetInfo, { type NetInfoState } from '@react-native-community/netinfo';
 import MapComponent from '@components/MapComponent';
 import MapStyleSelector from '@components/MapStyleSelector/MapStyleSelector';
 import GeolocationButton from '@components/GeolocationButton/GeolocationButton';
 import QuantityTree from '@components/QuantityTree/QuantityTree';
 import TreeDetailBottomSheet from '@components/TreeDetailBottomSheet/TreeDetailBottomSheet';
 import type { TreeDetailData } from '@components/TreeDetailBottomSheet/TreeDetailBottomSheet';
-import { fetchTreeDetailById } from '@utils/mapService';
+import { fetchDashboardData, fetchTreeDetailById, type TreeLocation } from '@utils/mapService';
 import { OFFLINE_MAP_CONFIG, OfflineMapService } from '@utils/offlineMapService';
 import { getCurrentTenantMapConfig, getDefaultTenantMapConfig } from '@utils/tenantMapConfig';
 import { MapScreenStyles as styles } from '@modules/map/presentation/styles/MapScreenStyles';
+import PublicMapSelectorBar from '@modules/map/presentation/components/PublicMapSelectorBar';
+import {
+  PublicMapSelectorService,
+  type PublicCantonOption,
+  type PublicCountryOption,
+  type PublicMapSelectorData,
+  type PublicTenantOption,
+} from '@modules/map/data/publicMapSelectorService';
+import { PublicBoundaryService } from '@modules/map/data/publicBoundaryService';
 import { useFocusEffect, useRoute, RouteProp } from '@react-navigation/native';
 import { MainTabParamList } from '@navigation/AppNavigator';
+import { useMapStore } from '@store/index';
+import { StorageService } from '@utils/storage';
 
 type LightingPreset = 'day' | 'night' | 'dawn' | 'dusk';
 
+const DEFAULT_PUBLIC_MAP_CONFIG = getDefaultTenantMapConfig();
+const DEFAULT_PUBLIC_COUNTRY_ISO2 = 'EC';
+const DEFAULT_PUBLIC_CANTON_SLUG = 'loja';
+const DEFAULT_PUBLIC_ZOOM = 14;
+
+const isOnlineNetworkState = (state: NetInfoState): boolean =>
+  Boolean(state.isConnected) && state.isInternetReachable !== false;
+
+const resolvePublicCamera = (
+  country?: PublicCountryOption | null,
+  canton?: PublicCantonOption | null,
+  tenant?: PublicTenantOption | null,
+): { center: [number, number]; zoom: number } => ({
+  center:
+    tenant?.center ??
+    canton?.center ??
+    canton?.countryCenter ??
+    country?.center ??
+    DEFAULT_PUBLIC_MAP_CONFIG.center,
+  zoom:
+    tenant?.zoom ??
+    canton?.zoom ??
+    canton?.countryZoom ??
+    country?.zoom ??
+    DEFAULT_PUBLIC_ZOOM,
+});
+
 export default function MapScreen() {
+  const { inventoryCameraState, setInventoryCameraState } = useMapStore();
   const [mapStyle, setMapStyle] = useState(OFFLINE_MAP_CONFIG.STYLE_URL as any);
   const [lightingPreset, setLightingPreset] = useState<LightingPreset>('day');
   const [userLocation, setUserLocation] = useState<[number, number] | null>(null);
@@ -30,30 +68,139 @@ export default function MapScreen() {
   const [isConnected, setIsConnected] = useState<boolean | null>(null);
   const [hasOfflinePack, setHasOfflinePack] = useState(false);
   const [isOfflineStyleForced, setIsOfflineStyleForced] = useState(false);
-  const [tenantMapConfig, setTenantMapConfig] = useState(getDefaultTenantMapConfig());
+  const [tenantMapConfig, setTenantMapConfig] = useState(DEFAULT_PUBLIC_MAP_CONFIG);
+  const [mapModeResolved, setMapModeResolved] = useState(false);
+  const [isPublicMapMode, setIsPublicMapMode] = useState(false);
+  const [selectorData, setSelectorData] = useState<PublicMapSelectorData>({ countries: [], cantons: [] });
+  const [selectorLoading, setSelectorLoading] = useState(false);
+  const [selectorOffline, setSelectorOffline] = useState(false);
+  const [publicRetrying, setPublicRetrying] = useState(false);
+  const [publicRetryToken, setPublicRetryToken] = useState(0);
+  const [selectedCountryIso2, setSelectedCountryIso2] = useState<string | null>(DEFAULT_PUBLIC_COUNTRY_ISO2);
+  const [selectedCantonSlug, setSelectedCantonSlug] = useState<string | null>(DEFAULT_PUBLIC_CANTON_SLUG);
+  const [selectedTenantSlug, setSelectedTenantSlug] = useState<string | null>(null);
+  const [publicLocations, setPublicLocations] = useState<TreeLocation[]>([]);
+  const [publicMapCenter, setPublicMapCenter] = useState<[number, number]>(DEFAULT_PUBLIC_MAP_CONFIG.center);
+  const [publicMapZoom, setPublicMapZoom] = useState(DEFAULT_PUBLIC_ZOOM);
+  const [publicBoundaryGeoJson, setPublicBoundaryGeoJson] = useState<Record<string, any> | null>(null);
   const route = useRoute<RouteProp<MainTabParamList, 'Map'>>();
   const preferredMapStyleRef = useRef<any>(OFFLINE_MAP_CONFIG.STYLE_URL);
   const preForcedMapStyleRef = useRef<any>(OFFLINE_MAP_CONFIG.STYLE_URL);
   const currentMapStyleRef = useRef<any>(OFFLINE_MAP_CONFIG.STYLE_URL);
+  const screenMountedRef = useRef(true);
+
+  useEffect(() => {
+    screenMountedRef.current = true;
+
+    return () => {
+      screenMountedRef.current = false;
+    };
+  }, []);
+
+  const publicCantons = useMemo(
+    () => PublicMapSelectorService.getCantonsByCountry(selectorData.cantons, selectedCountryIso2),
+    [selectorData.cantons, selectedCountryIso2]
+  );
+
+  const publicTenants = useMemo(
+    () => PublicMapSelectorService.getTenantsForCanton(selectorData.cantons, selectedCantonSlug),
+    [selectorData.cantons, selectedCantonSlug]
+  );
+
+  const applyPublicSelection = useCallback(async (
+    country: PublicCountryOption | null,
+    canton: PublicCantonOption | null,
+    tenant: PublicTenantOption | null,
+  ) => {
+    const camera = resolvePublicCamera(country, canton, tenant);
+
+    setSelectedCountryIso2(country?.iso2 ?? canton?.countryIso2 ?? DEFAULT_PUBLIC_COUNTRY_ISO2);
+    setSelectedCantonSlug(canton?.slug ?? DEFAULT_PUBLIC_CANTON_SLUG);
+    setSelectedTenantSlug(tenant?.slug ?? null);
+    setPublicMapCenter(camera.center);
+    setPublicMapZoom(camera.zoom);
+
+    await StorageService.saveInicioTenantSelection({
+      countryId: country?.id ?? null,
+      cantonSlug: canton?.slug ?? DEFAULT_PUBLIC_CANTON_SLUG,
+      tenantSlug: tenant?.slug ?? null,
+    });
+  }, []);
+
+  const loadPublicSelectorData = useCallback(async (isMounted: () => boolean) => {
+    setSelectorLoading(true);
+    setSelectorOffline(false);
+
+    try {
+      const data = await PublicMapSelectorService.fetchSelectorData();
+      if (!isMounted()) return;
+
+      setSelectorData(data);
+
+      const defaultCanton = PublicMapSelectorService.findDefaultCanton(data.cantons);
+      const country = PublicMapSelectorService.getCountryForCanton(data.countries, defaultCanton);
+
+      await applyPublicSelection(country, defaultCanton, null);
+    } catch (error) {
+      console.warn('[MapScreen] No se pudieron cargar selectores públicos:', error);
+      if (!isMounted()) return;
+      setSelectorData({ countries: [], cantons: [] });
+      setSelectorOffline(true);
+      setSelectedCountryIso2(DEFAULT_PUBLIC_COUNTRY_ISO2);
+      setSelectedCantonSlug(DEFAULT_PUBLIC_CANTON_SLUG);
+      setSelectedTenantSlug(null);
+      setPublicMapCenter(DEFAULT_PUBLIC_MAP_CONFIG.center);
+      setPublicMapZoom(DEFAULT_PUBLIC_ZOOM);
+    } finally {
+      if (isMounted()) {
+        setSelectorLoading(false);
+      }
+    }
+  }, [applyPublicSelection]);
 
   useFocusEffect(
     useCallback(() => {
       let mounted = true;
+      setMapModeResolved(false);
       (async () => {
+        const [token, publicMode] = await Promise.all([
+          StorageService.getToken(),
+          StorageService.getPublicMode(),
+        ]);
+        const publicMapMode = publicMode || !token;
+
+        if (!mounted) return;
+        setIsPublicMapMode(publicMapMode);
+
+        if (publicMapMode) {
+          setTenantMapConfig(DEFAULT_PUBLIC_MAP_CONFIG);
+          setMapModeResolved(true);
+          await loadPublicSelectorData(() => mounted);
+          return;
+        }
+
         const config = await getCurrentTenantMapConfig();
         if (!mounted) return;
         setTenantMapConfig(config);
+        setMapModeResolved(true);
       })().catch((error) => {
-        console.warn('[MapScreen] Failed to load tenant map config:', error);
+        console.warn('[MapScreen] Failed to load map config:', error);
+        if (mounted) {
+          setMapModeResolved(true);
+        }
       });
       return () => {
         mounted = false;
       };
-    }, [])
+    }, [loadPublicSelectorData])
   );
 
   // Determinar coordenadas iniciales del mapa
   const initialCenter: [number, number] | undefined = useMemo(() => {
+    if (isPublicMapMode) {
+      return publicMapCenter;
+    }
+
     if (route?.params?.centerLat && route?.params?.centerLng) {
       const lat = Number(route.params.centerLat);
       const lng = Number(route.params.centerLng);
@@ -61,8 +208,16 @@ export default function MapScreen() {
         return [lng, lat];
       }
     }
+    if (inventoryCameraState?.center) {
+      return inventoryCameraState.center;
+    }
     return tenantMapConfig.center;
-  }, [route?.params, tenantMapConfig.center]);
+  }, [isPublicMapMode, publicMapCenter, route?.params, inventoryCameraState?.center, tenantMapConfig.center]);
+
+  const initialZoom = useMemo(
+    () => isPublicMapMode ? publicMapZoom : inventoryCameraState?.zoom ?? DEFAULT_PUBLIC_ZOOM,
+    [inventoryCameraState?.zoom, isPublicMapMode, publicMapZoom]
+  );
 
   useEffect(() => {
     currentMapStyleRef.current = mapStyle;
@@ -76,7 +231,7 @@ export default function MapScreen() {
           OfflineMapService.checkPackExists(tenantMapConfig.packName),
         ]);
 
-        setIsConnected(state.isConnected ?? false);
+        setIsConnected(isOnlineNetworkState(state));
         setHasOfflinePack(packExists);
       } catch (error) {
         console.error('Error refreshing offline capability:', error);
@@ -86,7 +241,7 @@ export default function MapScreen() {
     refreshOfflineCapability();
 
     const unsubscribe = NetInfo.addEventListener((state) => {
-      setIsConnected(state.isConnected ?? false);
+      setIsConnected(isOnlineNetworkState(state));
     });
 
     return () => unsubscribe();
@@ -102,6 +257,17 @@ export default function MapScreen() {
 
     syncPackAvailability();
   }, [isConnected, tenantMapConfig.packName]);
+
+  useEffect(() => {
+    if (!isPublicMapMode) return;
+
+    if (isConnected === false) {
+      setPublicLocations([]);
+      setTreeCount(0);
+      setPublicBoundaryGeoJson(null);
+      setSelectorOffline(true);
+    }
+  }, [isConnected, isPublicMapMode]);
 
   useEffect(() => {
     const shouldForceOffline = isConnected === false && hasOfflinePack;
@@ -127,6 +293,133 @@ export default function MapScreen() {
     }
   }, [hasOfflinePack, isConnected, isOfflineStyleForced, mapStyle]);
 
+  useEffect(() => {
+    if (!isPublicMapMode) return;
+    if (isConnected === false) return;
+
+    let mounted = true;
+
+    const loadPublicTrees = async () => {
+      try {
+        const data = await fetchDashboardData({
+          countryId: null,
+          cantonSlug: selectedCantonSlug ?? DEFAULT_PUBLIC_CANTON_SLUG,
+          tenantSlug: selectedTenantSlug ?? null,
+          tenantId: null,
+        }, { forceRefresh: true });
+
+        if (!mounted) return;
+        setPublicLocations(data.locations);
+        setTreeCount(data.locations.length);
+        setSelectorOffline(false);
+      } catch (error) {
+        console.warn('[MapScreen] No se pudieron cargar árboles públicos:', error);
+        if (!mounted) return;
+        setPublicLocations([]);
+        setTreeCount(0);
+        setSelectorOffline(true);
+      }
+    };
+
+    void loadPublicTrees();
+
+    return () => {
+      mounted = false;
+    };
+  }, [isConnected, isPublicMapMode, publicRetryToken, selectedCantonSlug, selectedTenantSlug]);
+
+  useEffect(() => {
+    if (!isPublicMapMode) return;
+    if (isConnected === false) return;
+
+    let mounted = true;
+
+    const loadPublicBoundary = async () => {
+      try {
+        setPublicBoundaryGeoJson(null);
+        const boundary = await PublicBoundaryService.fetchBoundary({
+          cantonSlug: selectedCantonSlug ?? DEFAULT_PUBLIC_CANTON_SLUG,
+          tenantSlug: selectedTenantSlug ?? null,
+        });
+
+        if (!mounted) return;
+        setPublicBoundaryGeoJson(boundary);
+      } catch (error) {
+        console.warn('[MapScreen] No se pudo cargar el límite público:', error);
+        if (!mounted) return;
+        setPublicBoundaryGeoJson(null);
+      }
+    };
+
+    void loadPublicBoundary();
+
+    return () => {
+      mounted = false;
+    };
+  }, [isConnected, isPublicMapMode, publicRetryToken, selectedCantonSlug, selectedTenantSlug]);
+
+  const handleRetryPublicConnection = useCallback(async () => {
+    if (!isPublicMapMode || publicRetrying) return;
+
+    setPublicRetrying(true);
+
+    try {
+      const state = await NetInfo.fetch();
+      const online = isOnlineNetworkState(state);
+
+      setIsConnected(online);
+
+      if (!online) {
+        setSelectorOffline(true);
+        return;
+      }
+
+      await loadPublicSelectorData(() => screenMountedRef.current);
+
+      if (screenMountedRef.current) {
+        setPublicRetryToken(token => token + 1);
+      }
+    } catch (error) {
+      console.warn('[MapScreen] No se pudo reintentar conexión pública:', error);
+      if (screenMountedRef.current) {
+        setSelectorOffline(true);
+      }
+    } finally {
+      if (screenMountedRef.current) {
+        setPublicRetrying(false);
+      }
+    }
+  }, [isPublicMapMode, loadPublicSelectorData, publicRetrying]);
+
+  const handlePublicCountrySelect = useCallback((country: PublicCountryOption) => {
+    const nextCantons = PublicMapSelectorService.getCantonsByCountry(selectorData.cantons, country.iso2);
+    const nextCanton =
+      PublicMapSelectorService.findDefaultCanton(nextCantons) ??
+      nextCantons[0] ??
+      null;
+
+    void applyPublicSelection(country, nextCanton, null).catch((error) => {
+      console.warn('[MapScreen] No se pudo guardar selección de país:', error);
+    });
+  }, [applyPublicSelection, selectorData.cantons]);
+
+  const handlePublicCantonSelect = useCallback((canton: PublicCantonOption) => {
+    const country = PublicMapSelectorService.getCountryForCanton(selectorData.countries, canton);
+
+    void applyPublicSelection(country, canton, null).catch((error) => {
+      console.warn('[MapScreen] No se pudo guardar selección de cantón:', error);
+    });
+  }, [applyPublicSelection, selectorData.countries]);
+
+  const handlePublicTenantSelect = useCallback((tenant: PublicTenantOption | null) => {
+    const canton = PublicMapSelectorService.findCantonBySlug(selectorData.cantons, selectedCantonSlug);
+    const country = PublicMapSelectorService.getCountryForCanton(selectorData.countries, canton);
+
+    void applyPublicSelection(country, canton, tenant).catch((error) => {
+      console.warn('[MapScreen] No se pudo guardar selección de tenant:', error);
+    });
+  }, [applyPublicSelection, selectedCantonSlug, selectorData.cantons, selectorData.countries]);
+
   const handleSetMapStyle = (nextStyle: any) => {
     preferredMapStyleRef.current = nextStyle;
 
@@ -142,11 +435,11 @@ export default function MapScreen() {
     setTimeout(() => setFlyToUser(false), 1500);
   };
 
-  const handleTreeCountChange = (count: number) => {
-    setTreeCount(count);
-  };
+  const handleTreeCountChange = useCallback((count: number) => {
+    setTreeCount(current => (current === count ? current : count));
+  }, []);
 
-  const handleTreePress = async (treeId: string) => {
+  const handleTreePress = useCallback(async (treeId: string) => {
     try {
       setSelectedTreeId(treeId);
       setLoadingDetail(true);
@@ -158,7 +451,7 @@ export default function MapScreen() {
     } finally {
       setLoadingDetail(false);
     }
-  };
+  }, []);
 
   const handleCloseDetail = () => {
     setDetailVisible(false);
@@ -176,16 +469,46 @@ export default function MapScreen() {
       />
       <QuantityTree count={treeCount} />
       <GeolocationButton onLocationReceived={handleLocationFound} />
+      {isPublicMapMode && (
+        <PublicMapSelectorBar
+          countries={selectorData.countries}
+          cantons={publicCantons}
+          tenants={publicTenants}
+          selectedCountryIso2={selectedCountryIso2}
+          selectedCantonSlug={selectedCantonSlug}
+          selectedTenantSlug={selectedTenantSlug}
+          loading={selectorLoading}
+          offline={selectorOffline || isConnected === false}
+          retrying={publicRetrying}
+          onSelectCountry={handlePublicCountrySelect}
+          onSelectCanton={handlePublicCantonSelect}
+          onSelectTenant={handlePublicTenantSelect}
+          onRetryConnection={handleRetryPublicConnection}
+        />
+      )}
 
       <MapComponent
         mapStyle={mapStyle}
         lightingPreset={lightingPreset}
         initialCenter={initialCenter}
+        initialZoom={initialZoom}
+        initialBearing={isPublicMapMode ? 0 : inventoryCameraState?.bearing}
+        initialPitch={isPublicMapMode ? 0 : inventoryCameraState?.pitch}
+        boundaryGeoJson={
+          isPublicMapMode
+            ? publicBoundaryGeoJson
+            : tenantMapConfig.boundaryGeoJson ?? undefined
+        }
         userLocation={userLocation}
         flyToLocation={flyToUser}
+        onCameraIdle={isPublicMapMode ? undefined : setInventoryCameraState}
         onTreePress={handleTreePress}
         onTreeCountChange={handleTreeCountChange}
         showTreeDetails={false}
+        loadTrees={mapModeResolved}
+        data={isPublicMapMode ? publicLocations : undefined}
+        animationMode={isPublicMapMode ? 'none' : undefined}
+        loadingEnabled={false}
         containerStyle={styles.mapContainer}
       />
 

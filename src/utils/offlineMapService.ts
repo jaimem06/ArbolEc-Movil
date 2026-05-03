@@ -3,11 +3,24 @@ import { getGeoJsonBounds } from '@utils/lojaGeoConfig'
 import { getTenantOfflinePackName } from '@utils/tenantMapConfig'
 
 export const OFFLINE_MAP_CONFIG = {
-  STYLE_URL: MapboxGL.StyleURL.SatelliteStreet,
+  STYLE_URL: MapboxGL.StyleURL.Satellite,
   MIN_ZOOM: 5,
   MAX_ZOOM: 22,
-  VERSION: 5,
+  OFFLINE_MIN_ZOOM: 5,
+  OFFLINE_MAX_ZOOM: 22,
+  VERSION: 7,
 } as const
+
+export const getOfflineMapPackVersion = (
+  tenantMapVersion?: string | number | null,
+): string => {
+  const tenantVersion = tenantMapVersion ? String(tenantMapVersion) : 'tenant-map'
+  return [
+    tenantVersion,
+    `offline-v${OFFLINE_MAP_CONFIG.VERSION}`,
+    `z${OFFLINE_MAP_CONFIG.OFFLINE_MIN_ZOOM}-${OFFLINE_MAP_CONFIG.OFFLINE_MAX_ZOOM}`,
+  ].join(':')
+}
 
 interface TenantOfflineInput {
   tenantId: number
@@ -16,6 +29,13 @@ interface TenantOfflineInput {
   bounds: [[number, number], [number, number]] // [sw, ne]
   boundaryGeoJson?: any
   version?: string | number | null
+}
+
+interface OfflinePackInfo {
+  metadata?: {
+    name?: string
+    version?: string | number | null
+  }
 }
 
 const getPackBounds = (
@@ -31,17 +51,26 @@ const getPackBounds = (
   return [ne, sw]
 }
 
-const getExistingPackNames = async (): Promise<string[]> => {
+const getExistingPacks = async (): Promise<OfflinePackInfo[]> => {
   try {
-    const packs = await MapboxGL.offlineManager.getPacks()
-    return packs
-      .map(pack => pack?.metadata?.name)
-      .filter(
-        (name): name is string => typeof name === 'string' && name.trim().length > 0,
-      )
+    return await MapboxGL.offlineManager.getPacks()
   } catch {
     return []
   }
+}
+
+const getExistingPackNames = async (): Promise<string[]> => {
+  const packs = await getExistingPacks()
+  return packs
+    .map(pack => pack?.metadata?.name)
+    .filter(
+      (name): name is string => typeof name === 'string' && name.trim().length > 0,
+    )
+}
+
+const getExistingPack = async (packName: string): Promise<OfflinePackInfo | null> => {
+  const packs = await getExistingPacks()
+  return packs.find(pack => pack?.metadata?.name === packName) ?? null
 }
 
 const deleteAllPacksExcept = async (keepName: string): Promise<void> => {
@@ -63,15 +92,25 @@ export const OfflineMapService = {
   prepareTenantOffline: async (
     input: TenantOfflineInput,
     progressListener?: (percentage: number, status: string) => void,
-  ): Promise<{ packName: string }> => {
+  ): Promise<{ packName: string; reused: boolean }> => {
     const listener = progressListener || (() => {})
     const packName = getTenantOfflinePackName(input.slug, input.tenantId)
     const bounds = getPackBounds(input)
+    const version = getOfflineMapPackVersion(input.version)
 
     await deleteAllPacksExcept(packName)
 
-    const alreadyExists = await OfflineMapService.checkPackExists(packName)
-    if (alreadyExists) {
+    const existingPack = await getExistingPack(packName)
+    const existingVersion = existingPack?.metadata?.version
+      ? String(existingPack.metadata.version)
+      : null
+
+    if (existingPack && existingVersion === version) {
+      listener(100, 'Completado')
+      return { packName, reused: true }
+    }
+
+    if (existingPack) {
       await OfflineMapService.deletePack(packName)
     }
 
@@ -79,15 +118,17 @@ export const OfflineMapService = {
       name: packName,
       styleURL: OFFLINE_MAP_CONFIG.STYLE_URL,
       bounds: bounds as any,
-      minZoom: OFFLINE_MAP_CONFIG.MIN_ZOOM,
-      maxZoom: OFFLINE_MAP_CONFIG.MAX_ZOOM,
+      minZoom: OFFLINE_MAP_CONFIG.OFFLINE_MIN_ZOOM,
+      maxZoom: OFFLINE_MAP_CONFIG.OFFLINE_MAX_ZOOM,
       metadata: {
         name: packName,
         tenantId: input.tenantId,
         tenantSlug: input.slug,
         center: input.center,
         bounds: input.bounds,
-        version: input.version ?? OFFLINE_MAP_CONFIG.VERSION,
+        version,
+        offlineMinZoom: OFFLINE_MAP_CONFIG.OFFLINE_MIN_ZOOM,
+        offlineMaxZoom: OFFLINE_MAP_CONFIG.OFFLINE_MAX_ZOOM,
       },
     }
 
@@ -111,7 +152,7 @@ export const OfflineMapService = {
       )
     })
 
-    return { packName }
+    return { packName, reused: false }
   },
 
   checkPackExists: async (name: string): Promise<boolean> => {

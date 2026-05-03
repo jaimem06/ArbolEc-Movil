@@ -57,6 +57,7 @@ export interface TreeServerData {
     hojas: string;
     cima: string;
     copa: string;
+    tipoEnfermedad?: string;
     enfermedades: string;
     ubicEnfermedades: string;
     plagas: string;
@@ -401,7 +402,7 @@ export const transformServerToForm = (data: TreeServerData): RegisterTreeForm =>
       cima: data.fitosanitario?.cima || '',
       copa: data.fitosanitario?.copa || '',
     },
-    tipoEnfermedad: '',
+    tipoEnfermedad: data.fitosanitario?.tipoEnfermedad || '',
     enfermedades: data.fitosanitario?.enfermedades || '',
     ubicEnfermedades: data.fitosanitario?.ubicEnfermedades || '',
     plagas: data.fitosanitario?.plagas || '',

@@ -8,3 +8,4 @@ export * from './arbol';
 export * from './usuario';
 export * from './descripciones';
 export * from './local_drafts';
+export * from './publicCache';

@@ -37,7 +37,15 @@
       "expo-font",
       "expo-sqlite",
       "expo-asset",
-      "expo-task-manager"
+      "expo-task-manager",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/logo-arbol-ec.png",
+          "color": "#2E7D32",
+          "defaultChannel": "catalog-updates"
+        }
+      ]
     ],
     "extra": {
       "eas": {

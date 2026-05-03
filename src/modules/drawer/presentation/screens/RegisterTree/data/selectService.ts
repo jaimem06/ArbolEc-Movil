@@ -1,18 +1,18 @@
 import { API_CONFIG } from '../../../../../../config/apiConfig';
 
 // --- API responses (campos reales de la API)
-interface FamilyResponse { id_f: number; nombre: string; habilitado?: any; }
-interface SpecieResponse { id_e: number; nombre_cientifico: string; idFamilia: number; habilitado?: any; }
-interface PseudonymApiItem { id_ps: number; nombre_comun: string; idEspecie: number; habilitado?: { type?: string; data?: number[] } | number | boolean | null; }
+interface FamilyResponse { id_f: number; nombre: string; habilitado?: any; estado_validacion?: string; }
+interface SpecieResponse { id_e: number; nombre_cientifico: string; idFamilia: number; habilitado?: any; estado_validacion?: string; }
+interface PseudonymApiItem { id_ps: number; nombre_comun: string; idEspecie: number; habilitado?: { type?: string; data?: number[] } | number | boolean | null; estado_validacion?: string; }
 interface SiteResponse { id_s: number; nombre: string; tipo: string; acronimoSitio: string; seccion: string; idParroquia: number; }
 interface CategoryResponse { id_ctg: number; nombre: string; habilitado?: any; }
 interface CategoryTypeResponse { id_ctgT: number; key: string; descripcion: string; enum: string; habilitado?: any; }
 interface MetaFeatureResponse { id_mc: number; key: string; nombre: string; tipo_dato: string; u_medida: string; habilitado?: any; }
 // --- App models
-export interface Family { id: number; name: string; }
-export interface Specie { id: number; scientificName: string; familyId: number; }
+export interface Family { id: number; name: string; estadoValidacion?: string; }
+export interface Specie { id: number; scientificName: string; familyId: number; estadoValidacion?: string; }
 export interface Parish { id: number; name: string; }
-export interface CommonName { id: number; name: string; specieId: number; }
+export interface CommonName { id: number; name: string; specieId: number; estadoValidacion?: string; }
 
 export interface Category {
   id: number;
@@ -44,6 +44,16 @@ export interface MetaFeature {
   options: string[];
 }
 
+export interface SelectData {
+  families: Family[];
+  species: Specie[];
+  parishes: Parish[];
+  commonNames: CommonName[];
+  sites: Site[];
+  categories: Category[];
+  metaFeatures: MetaFeature[];
+}
+
 const handleFetchError = (endpoint: string) => (error: any) => {
   console.error(`Error fetching ${endpoint}:`, error);
   throw new Error(`Error al cargar datos de ${endpoint}. Verifique su conexión.`);
@@ -72,7 +82,11 @@ export const fetchFamilies = async (): Promise<Family[]> => {
   try {
     const data = await validateResponse(await fetch(API_CONFIG.TAXONOMY.FAMILY), 'familias');
     if (!data.res || !Array.isArray(data.res)) throw new Error('Formato de respuesta inválido para familias');
-    return data.res.map((f: FamilyResponse) => ({ id: f.id_f, name: f.nombre }));
+    return data.res.map((f: FamilyResponse) => ({
+      id: f.id_f,
+      name: f.nombre,
+      estadoValidacion: f.estado_validacion ?? 'verificado',
+    }));
   } catch (e) { return handleFetchError('familias')(e); }
 };
 
@@ -84,6 +98,7 @@ export const fetchSpecies = async (): Promise<Specie[]> => {
       id: s.id_e,
       scientificName: s.nombre_cientifico,
       familyId: s.idFamilia,
+      estadoValidacion: s.estado_validacion ?? 'verificado',
     }));
   } catch (e) { return handleFetchError('especies')(e); }
 };
@@ -115,10 +130,11 @@ export const fetchCommonNames = async (): Promise<CommonName[]> => {
         name: x.nombreComun ?? x.nombre_comun,
         specieId: x.id_especie ?? x.idEspecie,
         enabled: Array.isArray(x?.habilitado?.data) ? x.habilitado.data[0] : 1, // fallback si no viene
+        estadoValidacion: (x.estado_validacion as string) ?? 'verificado',
       }))
       .filter((x) => x.enabled === 1 && x.id != null && x.name && x.specieId != null);
 
-    return normalized.map(({ id, name, specieId }) => ({ id, name, specieId }));
+    return normalized.map(({ id, name, specieId, estadoValidacion }) => ({ id, name, specieId, estadoValidacion: estadoValidacion ?? 'verificado' }));
   } catch (e) {
     console.error('Full error in fetchCommonNames:', e);
     return handleFetchError('nombres comunes')(e);
@@ -305,12 +321,12 @@ export const uniqueSiteNames = (sites: Site[]) => Array.from(new Set(sites.map(s
 export const uniqueSectionsBySites = (sites: Site[]) => Array.from(new Set(sites.map(s => s.section).filter(Boolean)));
 export const uniqueAcronymsBySites = (sites: Site[]) => Array.from(new Set(sites.map(s => s.acronym).filter(Boolean)));
 
-export const fetchAllSelectData = async () => {
+export const fetchAllSelectData = async (): Promise<SelectData> => {
   try {
     const [families, species, commonNames, sites, categories, metaFeatures] = await Promise.all([
       fetchFamilies(), fetchSpecies(), fetchCommonNames(), fetchSites(), fetchCategories(), fetchMetaFeatures(),
     ]);
-    return { families, species, commonNames, sites, categories, metaFeatures };
+    return { families, species, parishes: [], commonNames, sites, categories, metaFeatures };
   } catch (e) {
     console.error('Error fetching all select data:', e);
     throw new Error('Error al cargar los datos del formulario');

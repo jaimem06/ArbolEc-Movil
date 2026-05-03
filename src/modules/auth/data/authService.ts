@@ -265,6 +265,21 @@ export const getUserRoles = (token: string): string[] => {
   }
 };
 
+/**
+ * Verifica si el usuario puede crear nuevas entradas taxonómicas
+ * (familias, especies, nombres comunes con estado 'pendiente').
+ * Incluye administradores e investigadores.
+ */
+export const canCreateTaxonomy = (token: string): boolean => {
+  try {
+    const roles = getUserRoles(token);
+    return roles.includes('administrador') || roles.includes('investigador');
+  } catch (error) {
+    console.error('Error checking taxonomy creation permission:', error);
+    return false;
+  }
+};
+
 export interface Tenant {
   tenantId: number;
   tenantSlug: string;
@@ -335,6 +350,34 @@ export const fetchMyTenants = async (): Promise<Tenant[]> => {
 };
 
 /**
+ * Obtiene el boundary del tenant solo cuando el flujo de mapa/validacion lo necesita.
+ * `/user-tenants/me` debe mantenerse liviano para no cargar GeoJSON grande en el login.
+ */
+export const fetchTenantBoundary = async (tenantSlug: string): Promise<Record<string, any> | null> => {
+  const slug = tenantSlug.trim();
+  if (!slug) return null;
+
+  try {
+    const response = await fetch(API_CONFIG.TENANT.BOUNDARY(slug), {
+      headers: {
+        Accept: 'application/geo+json, application/json',
+      },
+    });
+
+    if (!response.ok) return null;
+
+    const data = await response.json();
+    if (!data || typeof data !== 'object') return null;
+    if ((data as any).es_generico && !(data as any).type) return null;
+
+    return data as Record<string, any>;
+  } catch (error) {
+    console.error('Error fetching tenant boundary:', error);
+    return null;
+  }
+};
+
+/**
  * Lee el tenantId embebido en el JWT actual desde SecureStorage.
  * Retorna null si el token no existe o no tiene tenantId.
  */
@@ -359,3 +402,84 @@ export const getTenantIdFromRawToken = (token: string): number | null => {
     return null;
   }
 };
+
+interface PublicTokenTenant {
+  tenantId: number;
+  tenantSlug: string;
+  tenantName: string;
+  center: [number, number];
+  zoom: number;
+  bounds: [[number, number], [number, number]];
+  mapVersion: string | null;
+}
+
+interface PublicTokenResponse {
+  auth: boolean;
+  token: string;
+  tenantId: number;
+  eventId: number;
+  eventStartDate?: string;
+  eventEndDate: string;
+  tenant?: PublicTokenTenant | null;
+}
+
+export const isEventExpired = (eventEndDateIso: string): boolean => {
+  try {
+    const end = new Date(eventEndDateIso).getTime();
+    if (isNaN(end)) return false;
+    return Date.now() > end;
+  } catch {
+    return false;
+  }
+};
+
+export const getEventEndDateFromToken = (token: string): string | null => {
+  try {
+    const decoded = decodeJWT(token);
+    return decoded?.user?.eventEndDate ?? null;
+  } catch {
+    return null;
+  }
+};
+
+export const getEventStartDateFromToken = (token: string): string | null => {
+  try {
+    const decoded = decodeJWT(token);
+    return decoded?.user?.eventStartDate ?? null;
+  } catch {
+    return null;
+  }
+};
+
+export const isTestSessionExpired = (testSessionEndDateIso: string): boolean =>
+  isEventExpired(testSessionEndDateIso);
+
+export const getTestModeEndDateFromToken = (token: string): string | null =>
+  getEventEndDateFromToken(token);
+
+export const getTestModeStartDateFromToken = (token: string): string | null =>
+  getEventStartDateFromToken(token);
+
+/**
+ * Inicia sesión como usuario público (Modo Pruebas).
+ * Llama a POST /auth/public-token con el código de pruebas.
+ * El backend valida el código, fechas y retorna un JWT con eventId embebido.
+ */
+export const loginAsPublicUser = async (eventCode: string): Promise<PublicTokenResponse> => {
+  const response = await fetch(API_CONFIG.AUTH.PUBLIC_TOKEN, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ eventCode: eventCode.trim().toUpperCase() }),
+  });
+
+  const data = await response.json();
+
+  if (!response.ok || !data.auth) {
+    throw new Error(data.message || 'No se pudo iniciar el modo de pruebas. Intente nuevamente.');
+  }
+
+  return data as PublicTokenResponse;
+};
+
+export const loginAsTestUser = async (testCode: string): Promise<PublicTokenResponse> =>
+  loginAsPublicUser(testCode);

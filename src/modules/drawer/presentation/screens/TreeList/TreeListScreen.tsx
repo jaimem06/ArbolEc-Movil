@@ -15,6 +15,8 @@ import { fetchTreeData, TreeDataItem, TreeFilters } from './data/treeListService
 import TreeCard from './components/TreeCard';
 import FilterModal from './components/FilterModal';
 import ScreenHeader from '@components/ScreenHeader';
+import { StorageService } from '@utils/storage';
+import { decodeJWT } from '@modules/auth/data/authService';
 
 const backgroundImage = require('@assets/backgrounds/screen_list.png');
 
@@ -33,6 +35,10 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
   const [hasMore, setHasMore] = useState(true);
   const [filters, setFilters] = useState<TreeFilters>({});
   const [filterModalVisible, setFilterModalVisible] = useState(false);
+  const [isTestMode, setIsTestMode] = useState(false);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const [testModeStartDate, setTestModeStartDate] = useState<Date | null>(null);
+  const [testModeEndDate, setTestModeEndDate] = useState<Date | null>(null);
   const ITEMS_PER_PAGE = 20;
 
   // Load initial data
@@ -66,6 +72,34 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
       setLoadingMore(false);
       setRefreshing(false);
     }
+  }, []);
+
+  // Load test mode flag, current user ID and test session date range
+  useEffect(() => {
+    const loadSessionInfo = async () => {
+      const publicMode = await StorageService.getPublicMode();
+      setIsTestMode(publicMode);
+      if (publicMode) {
+        const [token, startIso, endIso] = await Promise.all([
+          StorageService.getToken(),
+          StorageService.getTestModeStartDate(),
+          StorageService.getTestModeEndDate(),
+        ]);
+        if (token) {
+          const decoded = decodeJWT(token);
+          setCurrentUserId(decoded?.user?.id ?? null);
+        }
+        if (startIso) {
+          const d = new Date(startIso);
+          if (!isNaN(d.getTime())) setTestModeStartDate(d);
+        }
+        if (endIso) {
+          const d = new Date(endIso);
+          if (!isNaN(d.getTime())) setTestModeEndDate(d);
+        }
+      }
+    };
+    loadSessionInfo();
   }, []);
 
   // Initial load
@@ -152,9 +186,26 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
   );
 
   // Render item
-  const renderItem = ({ item }: { item: TreeDataItem }) => (
-    <TreeCard item={item} onEdit={handleEditTree} />
-  );
+  const renderItem = ({ item }: { item: TreeDataItem }) => {
+    let canEdit = true;
+    if (isTestMode) {
+      // Condición 1: el árbol debe haber sido registrado por el usuario actual
+      const registeredByCurrentUser = currentUserId !== null && item.registeredByUserId === currentUserId;
+
+      // Condición 2: el árbol debe haber sido registrado dentro del periodo activo de pruebas
+      let withinTestPeriod = true;
+      if (item.dateLog && (testModeStartDate || testModeEndDate)) {
+        const treeDate = new Date(item.dateLog);
+        if (!isNaN(treeDate.getTime())) {
+          if (testModeStartDate && treeDate < testModeStartDate) withinTestPeriod = false;
+          if (testModeEndDate && treeDate > testModeEndDate) withinTestPeriod = false;
+        }
+      }
+
+      canEdit = registeredByCurrentUser && withinTestPeriod;
+    }
+    return <TreeCard item={item} onEdit={canEdit ? handleEditTree : undefined} />;
+  };
 
   // Render footer (loading more indicator)
   const renderFooter = () => {

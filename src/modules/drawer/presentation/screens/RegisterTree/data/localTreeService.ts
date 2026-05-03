@@ -50,6 +50,7 @@ interface LocalInconveniences {
   rsgoInfraestructura?: string;
   enfermedades?: string;
   ubicEnfermedades?: string;
+  tipoEnfermedad?: string;
   plagas?: string;
   ubicPlagas?: string;
   problemasFisicos?: string;
@@ -523,6 +524,7 @@ export const syncLocalTree = async (id: number): Promise<void> => {
         cima: inconveniences.calidadCima || '',
         copa: inconveniences.calidadCopa || '',
       },
+      tipoEnfermedad: inconveniences.tipoEnfermedad || '',
       enfermedades: inconveniences.enfermedades || '',
       ubicEnfermedades: inconveniences.ubicEnfermedades || '',
       plagas: inconveniences.plagas || '',

@@ -366,6 +366,11 @@ export const lightStyles = StyleSheet.create({
     marginBottom: spacing.md,
     paddingHorizontal: spacing.sm,
   },
+  mapHeaderFullscreen: {
+    marginBottom: 0,
+    paddingHorizontal: 0,
+    width: '100%',
+  },
   sectionTitle: {
     fontSize: 16,
     fontWeight: '700',
@@ -507,6 +512,11 @@ export const lightStyles = StyleSheet.create({
     padding: spacing.xs,
     ...shadows.sm,
   },
+  styleSelectorFullscreen: {
+    backgroundColor: `${colors.primary.white}E6`,
+    flex: 1,
+    marginRight: spacing.sm,
+  },
   styleButton: {
     paddingVertical: spacing.xs,
     paddingHorizontal: spacing.md,
@@ -557,6 +567,31 @@ export const lightStyles = StyleSheet.create({
     borderRadius: borderRadius.full,
     padding: spacing.sm,
     ...shadows.md,
+  },
+  mapCloseButtonFullscreen: {
+    backgroundColor: `${colors.primary.dark}E6`,
+    borderRadius: borderRadius.full,
+    padding: spacing.sm,
+    ...shadows.md,
+  },
+  mapFullscreenModal: {
+    flex: 1,
+    backgroundColor: colors.background.dark,
+  },
+  mapFullscreenContainer: {
+    flex: 1,
+    width: '100%',
+    height: '100%',
+    backgroundColor: colors.background.dark,
+  },
+  mapFullscreenTopBar: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.sm,
+    zIndex: 40,
   },
   speciesHeader: {
     marginBottom: spacing.md,

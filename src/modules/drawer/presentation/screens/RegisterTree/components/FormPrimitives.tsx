@@ -96,8 +96,8 @@ export const Row = ({ children, style }: any) => {
   );
 };
 
-export const Col = ({ children, flex = 1, style }: any) => (
-  <View style={[{ flex, minWidth: 0 }, style]}>
+export const Col = ({ children, flex = 1, style, ...rest }: any) => (
+  <View {...rest} style={[{ flex, minWidth: 0 }, style]}>
     {children}
   </View>
 );

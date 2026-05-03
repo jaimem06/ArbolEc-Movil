@@ -53,6 +53,7 @@ export const tb_pseudonimo = sqliteTable("tb_pseudonimo", {
   nombre_comun: text("nombre_comun", { length: 30 }).notNull(),
   idEspecie: integer("idEspecie").notNull().references(() => tb_especie.id_e),
   habilitado: integer("habilitado", { mode: "boolean" }).default(true),
+  estado_validacion: text("estado_validacion").default("verificado"),
 }, (table) => ([
   index("idEspecie").on(table.idEspecie),
 ]));

@@ -109,7 +109,6 @@ export const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center' as const,
     alignItems: 'center' as const,
-    backgroundColor: colors.primary.medium,
   },
   emptyMapIcon: {
     width: 80,

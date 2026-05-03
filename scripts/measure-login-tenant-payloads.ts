@@ -1,5 +1,7 @@
+import { request as httpRequest, type IncomingHttpHeaders } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import { performance } from 'node:perf_hooks';
-import { gzipSync } from 'node:zlib';
+import { brotliDecompressSync, gunzipSync, gzipSync, inflateSync } from 'node:zlib';
 
 type HttpMethod = 'GET' | 'POST';
 
@@ -20,8 +22,11 @@ interface MeasureResult {
   status: number | 'ERR';
   ok: boolean;
   ms: number;
+  wireBytes: number;
   rawBytes: number;
   gzipBytes: number;
+  contentLengthBytes: number | null;
+  contentEncoding: string;
   count: number | null;
   note: string;
   json: unknown;
@@ -30,9 +35,11 @@ interface MeasureResult {
 const env = process.env;
 const baseUrl = normalizeBaseUrl(env.ARBOLEC_BASE_URL || env.BASE_URL || '');
 const tenantSlug = (env.TENANT_SLUG || 'loja').trim().toLowerCase();
+const cantonSlug = (env.CANTON_SLUG || '').trim().toLowerCase();
 const timeoutMs = Number(env.MEASURE_TIMEOUT_MS || 30000);
 const syncSince = env.SYNC_SINCE?.trim();
 const skipActivate = env.SKIP_ACTIVATE === 'true';
+const includeLegacyFeatureLocations = env.INCLUDE_LEGACY_FEATURE_LOCATIONS === 'true';
 
 function normalizeBaseUrl(value: string): string {
   return value.trim().replace(/\/+$/, '');
@@ -52,12 +59,22 @@ Usage:
 
 Optional:
   TENANT_SLUG=loja              Tenant slug for /feature/locations and tenant lookup.
+  CANTON_SLUG=loja              Optional: measure web-style /feature/locations?canton=...&tenant=...
   TENANT_ID=1                   Tenant id. If omitted, it is inferred from /user-tenants/me.
   LOGIN_EMAIL=a@b.com           Optional: measure /auth/login and use its returned token.
   LOGIN_PASSWORD=secret         Optional: used only with LOGIN_EMAIL.
   SYNC_SINCE=2026-01-01T00:00:00.000Z
   SKIP_ACTIVATE=true            Do not call /auth/activate-tenant.
+  INCLUDE_LEGACY_FEATURE_LOCATIONS=true
+                                Also measure legacy /feature/locations.
   MEASURE_TIMEOUT_MS=30000
+
+Columns:
+  raw                           Decoded response body size used by the app.
+  wireBody                      Actual encoded HTTP response body size.
+  gzipEstimate                  Local gzip estimate for that decoded body.
+  encoding                      Real Content-Encoding returned by the server.
+  contentLength                 Real Content-Length header, when available. Often absent for compressed/chunked responses.
 
 Safety:
   This script prints aggregate metrics only. It does not print tokens or response bodies.
@@ -73,6 +90,58 @@ function buildUrl(path: string, query?: MeasureInput['query']): string {
     }
   }
   return url.toString();
+}
+
+function getHeader(headers: IncomingHttpHeaders, name: string): string | null {
+  const value = headers[name.toLowerCase()];
+  if (Array.isArray(value)) return value[0] || null;
+  return value || null;
+}
+
+function decodeResponseBody(buffer: Buffer, contentEncoding: string): Buffer {
+  const encoding = contentEncoding.split(',')[0]?.trim().toLowerCase();
+  if (!encoding || encoding === 'identity') return buffer;
+  if (encoding === 'gzip') return gunzipSync(buffer);
+  if (encoding === 'br') return brotliDecompressSync(buffer);
+  if (encoding === 'deflate') return inflateSync(buffer);
+  return buffer;
+}
+
+function requestBody(
+  urlString: string,
+  method: HttpMethod,
+  headers: Record<string, string>,
+  body?: string
+): Promise<{ statusCode: number; headers: IncomingHttpHeaders; body: Buffer }> {
+  return new Promise((resolve, reject) => {
+    const url = new URL(urlString);
+    const transport = url.protocol === 'https:' ? httpsRequest : httpRequest;
+    const request = transport(url, { method, headers }, (response) => {
+      const chunks: Buffer[] = [];
+
+      response.on('data', (chunk) => {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      });
+
+      response.on('end', () => {
+        resolve({
+          statusCode: response.statusCode || 0,
+          headers: response.headers,
+          body: Buffer.concat(chunks),
+        });
+      });
+    });
+
+    request.setTimeout(timeoutMs, () => {
+      const error = new Error('timeout') as Error & { name: string };
+      error.name = 'AbortError';
+      request.destroy(error);
+    });
+
+    request.on('error', reject);
+    if (body) request.write(body);
+    request.end();
+  });
 }
 
 function decodeJwtPayload(token: string): Record<string, any> | null {
@@ -111,8 +180,10 @@ function extractCount(json: unknown): number | null {
 
   if (Array.isArray(value)) return value.length;
   if (Array.isArray(value.res)) return value.res.length;
+  if (Array.isArray(value.trees)) return value.trees.length;
   if (Array.isArray(value.pseudonym)) return value.pseudonym.length;
   if (Array.isArray(value.tenants)) return value.tenants.length;
+  if (Array.isArray(value.features)) return value.features.length;
   if (Array.isArray(value?.locations?.features)) return value.locations.features.length;
   if (value.resources && typeof value.resources === 'object') {
     return Object.keys(value.resources).length;
@@ -125,26 +196,28 @@ function extractCount(json: unknown): number | null {
 
 async function measure(input: MeasureInput): Promise<MeasureResult> {
   const method = input.method || 'GET';
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   const started = performance.now();
 
   try {
     const headers: Record<string, string> = {
       Accept: 'application/json',
+      'Accept-Encoding': 'gzip, deflate, br',
     };
     if (input.token) headers.Authorization = `Bearer ${input.token}`;
     if (input.body) headers['Content-Type'] = 'application/json';
+    const requestPayload = input.body ? JSON.stringify(input.body) : undefined;
 
-    const response = await fetch(buildUrl(input.path, input.query), {
+    const response = await requestBody(
+      buildUrl(input.path, input.query),
       method,
       headers,
-      body: input.body ? JSON.stringify(input.body) : undefined,
-      signal: controller.signal,
-    });
-
-    const buffer = Buffer.from(await response.arrayBuffer());
-    const rawText = buffer.toString('utf8');
+      requestPayload
+    );
+    const contentEncoding = getHeader(response.headers, 'content-encoding') || 'identity';
+    const contentLengthHeader = getHeader(response.headers, 'content-length');
+    const parsedContentLength = contentLengthHeader ? Number(contentLengthHeader) : null;
+    const decodedBuffer = decodeResponseBody(response.body, contentEncoding);
+    const rawText = decodedBuffer.toString('utf8');
     let json: unknown = null;
     try {
       json = rawText ? JSON.parse(rawText) : null;
@@ -156,11 +229,14 @@ async function measure(input: MeasureInput): Promise<MeasureResult> {
       label: input.label,
       method,
       path: input.path,
-      status: response.status,
-      ok: response.ok,
+      status: response.statusCode,
+      ok: response.statusCode >= 200 && response.statusCode < 300,
       ms: performance.now() - started,
-      rawBytes: buffer.length,
-      gzipBytes: gzipSync(buffer).length,
+      wireBytes: response.body.length,
+      rawBytes: decodedBuffer.length,
+      gzipBytes: gzipSync(decodedBuffer).length,
+      contentLengthBytes: Number.isFinite(parsedContentLength) ? parsedContentLength : null,
+      contentEncoding,
       count: extractCount(json),
       note: input.note || '',
       json,
@@ -173,14 +249,15 @@ async function measure(input: MeasureInput): Promise<MeasureResult> {
       status: 'ERR',
       ok: false,
       ms: performance.now() - started,
+      wireBytes: 0,
       rawBytes: 0,
       gzipBytes: 0,
+      contentLengthBytes: null,
+      contentEncoding: '',
       count: null,
       note: error?.name === 'AbortError' ? 'timeout' : String(error?.message || error),
       json: null,
     };
-  } finally {
-    clearTimeout(timeout);
   }
 }
 
@@ -197,8 +274,11 @@ function printResults(results: MeasureResult[]): void {
     status: result.status,
     ok: result.ok ? 'yes' : 'no',
     ms: Math.round(result.ms),
+    wireBody: formatBytes(result.wireBytes),
     raw: formatBytes(result.rawBytes),
-    gzip: formatBytes(result.gzipBytes),
+    gzipEstimate: formatBytes(result.gzipBytes),
+    encoding: result.contentEncoding,
+    contentLength: result.contentLengthBytes === null ? '' : formatBytes(result.contentLengthBytes),
     count: result.count ?? '',
     note: result.note,
   }));
@@ -206,8 +286,20 @@ function printResults(results: MeasureResult[]): void {
   console.table(rows);
 
   const totalRaw = results.reduce((sum, result) => sum + result.rawBytes, 0);
+  const totalWire = results.reduce((sum, result) => sum + result.wireBytes, 0);
   const totalGzip = results.reduce((sum, result) => sum + result.gzipBytes, 0);
-  console.log(`Total raw: ${formatBytes(totalRaw)} | gzip estimate: ${formatBytes(totalGzip)}`);
+  const resultsWithContentLength = results.filter((result) => result.contentLengthBytes !== null);
+  const totalContentLength = resultsWithContentLength.reduce(
+    (sum, result) => sum + (result.contentLengthBytes || 0),
+    0
+  );
+
+  console.log(`Total wire body: ${formatBytes(totalWire)} | decoded raw: ${formatBytes(totalRaw)} | gzip estimate: ${formatBytes(totalGzip)}`);
+  if (resultsWithContentLength.length > 0) {
+    console.log(
+      `Known response content-length total (${resultsWithContentLength.length}/${results.length} endpoints): ${formatBytes(totalContentLength)}`
+    );
+  }
 }
 
 async function main(): Promise<void> {
@@ -264,6 +356,12 @@ async function main(): Promise<void> {
   });
   results.push(tenantsResult);
 
+  results.push(await measure({
+    label: 'tenant.boundary',
+    path: `/tenants/${encodeURIComponent(tenantSlug)}/boundary`,
+    note: `tenant=${tenantSlug}`,
+  }));
+
   const envTenantId = Number(env.TENANT_ID);
   const inferredTenantId = getTenantIdFromResponse(tenantsResult.json, tenantSlug);
   const tenantId = Number.isFinite(envTenantId) && envTenantId > 0
@@ -293,14 +391,27 @@ async function main(): Promise<void> {
     { label: 'catalog.categories', path: '/category', token: tenantToken, query: sinceQuery },
     { label: 'catalog.categoryTypes', path: '/category-type', token: tenantToken, query: sinceQuery },
     { label: 'trees.tenantLocations', path: '/tree/tenant-locations', token: tenantToken, query: sinceQuery },
-    {
+  ];
+
+  if (includeLegacyFeatureLocations) {
+    if (cantonSlug) {
+      catalogEndpoints.push({
+        label: 'map.featureLocations.cantonTenant',
+        path: '/feature/locations',
+        token: tenantToken,
+        query: { canton: cantonSlug, tenant: tenantSlug },
+        note: `canton=${cantonSlug};tenant=${tenantSlug}`,
+      });
+    }
+
+    catalogEndpoints.push({
       label: 'map.featureLocations',
       path: '/feature/locations',
       token: tenantToken,
       query: { tenant: tenantSlug },
       note: `tenant=${tenantSlug}`,
-    },
-  ];
+    });
+  }
 
   for (const endpoint of catalogEndpoints) {
     results.push(await measure(endpoint));

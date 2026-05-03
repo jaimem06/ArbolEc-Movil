@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -6,18 +6,27 @@ import {
   ScrollView,
   RefreshControl,
   ImageBackground,
+  Modal,
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors, globalComponentStyles } from '@styles/theme';
 import { useFocusEffect } from '@react-navigation/native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useScreenDimensions } from '../../hooks/useScreenDimensions';
 import ScreenHeader from '@components/ScreenHeader';
-import { DashboardData, DashboardFilters, fetchDashboardData } from '@utils/mapService';
+import {
+  DashboardData,
+  DashboardFilters,
+  fetchDashboardData,
+  getCachedDashboardData,
+  isTenantDashboardLocalReady,
+} from '@utils/mapService';
 import { StorageService } from '@utils/storage';
 import MapComponent from '@components/MapComponent/MapComponent';
 import Loader from '@components/Loader/Loader';
 import MapboxGL from '@rnmapbox/maps';
 import { createStyles, lightStyles } from './InicioScreen.styles';
+import { useMapStore, CameraState } from '@store/index';
 import StatsDonutSection from '@components/StatsDonutSection';
 import Animated, {
   useAnimatedStyle,
@@ -35,7 +44,7 @@ interface InicioScreenProps {
 
 const MAP_STYLES = [
   { id: '3d', name: 'Mapa 3D', url: 'mapbox://styles/j4ime06/cmhyammdp00gi01schuoo5t3f' },
-  { id: 'satellite', name: 'Satelite', url: MapboxGL.StyleURL.SatelliteStreet },
+  { id: 'satellite', name: 'Satelite', url: MapboxGL.StyleURL.Satellite },
   { id: 'street', name: 'Calle', url: MapboxGL.StyleURL.Street },
 ];
 
@@ -84,22 +93,40 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
   const [currentMapStyle, setCurrentMapStyle] = useState(MAP_STYLES[0].url);
   const [mapInteractive, setMapInteractive] = useState(false);
 
-  // Accordion state
+  const { inventoryCameraState, setInventoryCameraState } = useMapStore();
+  const modalInitialCameraRef = useRef<CameraState | null>(null);
+  const dashboardDataRef = useRef<DashboardData | null>(null);
+
   const isMapOpen = useSharedValue(false);
   const styles = useMemo(() => createStyles(isTablet), [isTablet]);
 
-  const loadData = useCallback(async (showLoader: boolean = true) => {
+  const loadData = useCallback(async (showLoader: boolean = true, forceRefresh: boolean = false) => {
     try {
-      if (showLoader) setLoading(true);
-      const selectedTenant = await StorageService.getSelectedTenant();
+      const [selectedTenant, publicMode] = await Promise.all([
+        StorageService.getSelectedTenant(),
+        StorageService.getPublicMode(),
+      ]);
       setTenantName(selectedTenant?.tenantName ?? null);
+      const tenantId = selectedTenant?.tenantId ?? null;
+      const localTenantReady = tenantId ? await isTenantDashboardLocalReady(tenantId) : false;
+      const cachedDashboardData = forceRefresh || publicMode || (tenantId && !localTenantReady)
+        ? null
+        : getCachedDashboardData(tenantId);
+      if (cachedDashboardData) {
+        dashboardDataRef.current = cachedDashboardData;
+        setData(cachedDashboardData);
+      } else if (showLoader && !dashboardDataRef.current) {
+        setLoading(true);
+      }
+
       const filters: DashboardFilters = {
         countryId: null,
         cantonSlug: null,
         tenantSlug: selectedTenant?.tenantSlug ?? null,
-        tenantId: selectedTenant?.tenantId ?? null,
+        tenantId,
       };
-      const dashboardData = await fetchDashboardData(filters);
+      const dashboardData = await fetchDashboardData(filters, { forceRefresh });
+      dashboardDataRef.current = dashboardData;
       setData(dashboardData);
     } catch (error) {
       console.error('Error loading dashboard:', error);
@@ -116,7 +143,7 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await loadData(false);
+    await loadData(false, true);
     setRefreshing(false);
   };
 
@@ -124,8 +151,10 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
     isMapOpen.value = !isMapOpen.value;
   };
 
+  const hasStats = Boolean(data !== null && (data.meta?.totalTrees ?? 0) > 0);
+
   const statsData = useMemo(() => {
-    if (!data?.meta) return null;
+    if (!data?.meta || !hasStats) return null;
     return {
       verifiedTrees: data.meta.verifiedTrees || 0,
       unverifiedTrees: data.meta.unverifiedTrees || 0,
@@ -134,10 +163,10 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
       totalTrees: data.meta.totalTrees || 0,
       totalSpecies: data.meta.totalSpecies || 0,
     };
-  }, [data?.meta]);
+  }, [data?.meta, hasStats]);
 
   const topSpeciesData = useMemo(() => {
-    if (!data?.meta?.speciesCounts) return undefined;
+    if (!data?.meta?.speciesCounts || !hasStats) return undefined;
 
     return Object.entries(data.meta.speciesCounts)
       .sort(([, a], [, b]) => b - a)
@@ -150,13 +179,81 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
           colors.status.warning,
           colors.pointsMap.unverified,
         ];
-        return {
-          label,
-          value,
-          color: palette[index % palette.length]
-        };
+        return { label, value, color: palette[index % palette.length] };
       });
-  }, [data?.meta?.speciesCounts]);
+  }, [data?.meta?.speciesCounts, hasStats]);
+
+  const renderMapStyleSelector = (isFullscreen: boolean = false) => (
+    <View style={[lightStyles.mapHeader, isFullscreen && lightStyles.mapHeaderFullscreen]}>
+      <View style={[lightStyles.styleSelector, isFullscreen && lightStyles.styleSelectorFullscreen]}>
+        {MAP_STYLES.map((style) => (
+          <TouchableOpacity
+            key={style.id}
+            onPress={() => setCurrentMapStyle(style.url)}
+            style={[
+              lightStyles.styleButton,
+              currentMapStyle === style.url && lightStyles.styleButtonActive,
+            ]}
+          >
+            <Text style={[
+              lightStyles.styleButtonText,
+              currentMapStyle === style.url && lightStyles.styleButtonTextActive,
+            ]}>
+              {style.name}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+
+      {isFullscreen && (
+        <TouchableOpacity
+          onPress={() => setMapInteractive(false)}
+          style={lightStyles.mapCloseButtonFullscreen}
+        >
+          <MaterialIcons name="close" size={22} color={colors.primary.white} />
+        </TouchableOpacity>
+      )}
+    </View>
+  );
+
+  const mapContent = (
+    <>
+      {renderMapStyleSelector()}
+
+      <View style={[styles.mapContainer, lightStyles.mapContainerShadow]}>
+        <MapComponent
+          loadTrees={true}
+          showTreeDetails={true}
+          data={data?.locations}
+          mapStyle={currentMapStyle}
+          initialCenter={inventoryCameraState?.center}
+          initialZoom={inventoryCameraState?.zoom ?? 15}
+          initialBearing={inventoryCameraState?.bearing}
+          initialPitch={inventoryCameraState?.pitch}
+          animationMode="none"
+          loadingEnabled={false}
+          scrollEnabled={false}
+          zoomEnabled={false}
+          rotateEnabled={false}
+          pitchEnabled={false}
+        />
+
+        <TouchableOpacity
+          activeOpacity={0.9}
+          onPress={() => {
+            modalInitialCameraRef.current = inventoryCameraState;
+            setMapInteractive(true);
+          }}
+          style={lightStyles.mapOverlay}
+        >
+          <View style={lightStyles.mapActivateButton}>
+            <MaterialIcons name="touch-app" size={22} color={colors.primary.white} />
+            <Text style={lightStyles.mapActivateText}>Activar Mapa</Text>
+          </View>
+        </TouchableOpacity>
+      </View>
+    </>
+  );
 
   return (
     <ImageBackground source={backgroundImage} style={{ flex: 1 }} resizeMode="cover">
@@ -178,7 +275,7 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
               <Loader />
               <Text style={lightStyles.loadingText}>Cargando datos...</Text>
             </View>
-          ) : (
+          ) : hasStats ? (
             <>
               <StatsDonutSection
                 data={statsData}
@@ -202,62 +299,7 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
 
                 <AccordionItem isExpanded={isMapOpen} viewKey="mapAccordion">
                   <View style={{ paddingTop: 10 }}>
-                    <View style={lightStyles.mapHeader}>
-                      <View style={lightStyles.styleSelector}>
-                        {MAP_STYLES.map((style) => (
-                          <TouchableOpacity
-                            key={style.id}
-                            onPress={() => setCurrentMapStyle(style.url)}
-                            style={[
-                              lightStyles.styleButton,
-                              currentMapStyle === style.url && lightStyles.styleButtonActive
-                            ]}
-                          >
-                            <Text style={[
-                              lightStyles.styleButtonText,
-                              currentMapStyle === style.url && lightStyles.styleButtonTextActive
-                            ]}>
-                              {style.name}
-                            </Text>
-                          </TouchableOpacity>
-                        ))}
-                      </View>
-                    </View>
-
-                    <View style={[styles.mapContainer, lightStyles.mapContainerShadow]}>
-                      <MapComponent
-                        loadTrees={true}
-                        showTreeDetails={true}
-                        data={data?.locations}
-                        mapStyle={currentMapStyle}
-                        initialZoom={15}
-                        loadingEnabled={false}
-                      />
-
-                      {!mapInteractive && (
-                        <TouchableOpacity
-                          activeOpacity={0.9}
-                          onPress={() => setMapInteractive(true)}
-                          style={lightStyles.mapOverlay}
-                        >
-                          <View style={lightStyles.mapActivateButton}>
-                            <MaterialIcons name="touch-app" size={22} color={colors.primary.white} />
-                            <Text style={lightStyles.mapActivateText}>
-                              Activar Mapa
-                            </Text>
-                          </View>
-                        </TouchableOpacity>
-                      )}
-
-                      {mapInteractive && (
-                        <TouchableOpacity
-                          onPress={() => setMapInteractive(false)}
-                          style={lightStyles.mapCloseButton}
-                        >
-                          <MaterialIcons name="close" size={22} color={colors.primary.white} />
-                        </TouchableOpacity>
-                      )}
-                    </View>
+                    {mapContent}
                   </View>
                 </AccordionItem>
               </View>
@@ -276,10 +318,54 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
                 />
               )}
             </>
+          ) : (
+            <View style={styles.mapSection}>
+              <View style={lightStyles.sectionTitleContainer}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <MaterialIcons name="map" size={22} color="#fff" />
+                  <Text style={lightStyles.sectionTitle}>Mapa del Inventario</Text>
+                </View>
+              </View>
+              <View style={{ paddingTop: 10 }}>
+                {mapContent}
+              </View>
+            </View>
           )}
         </ScrollView>
-      </View>
 
+        <Modal
+          visible={mapInteractive}
+          animationType="fade"
+          transparent={false}
+          onRequestClose={() => setMapInteractive(false)}
+        >
+          <View style={lightStyles.mapFullscreenModal}>
+            <View style={lightStyles.mapFullscreenContainer}>
+              <MapComponent
+                loadTrees={true}
+                showTreeDetails={true}
+                data={data?.locations}
+                mapStyle={currentMapStyle}
+                initialCenter={modalInitialCameraRef.current?.center}
+                initialZoom={modalInitialCameraRef.current?.zoom ?? 15}
+                initialBearing={modalInitialCameraRef.current?.bearing}
+                initialPitch={modalInitialCameraRef.current?.pitch}
+                animationMode={modalInitialCameraRef.current ? 'none' : 'flyTo'}
+                onCameraIdle={setInventoryCameraState}
+                loadingEnabled={false}
+                scrollEnabled={true}
+                zoomEnabled={true}
+                rotateEnabled={true}
+                pitchEnabled={true}
+              />
+            </View>
+
+            <SafeAreaView edges={['top']} style={lightStyles.mapFullscreenTopBar} pointerEvents="box-none">
+              {renderMapStyleSelector(true)}
+            </SafeAreaView>
+          </View>
+        </Modal>
+      </View>
     </ImageBackground>
   );
 }

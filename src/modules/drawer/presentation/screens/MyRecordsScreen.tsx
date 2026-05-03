@@ -502,6 +502,7 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
       cima: item.fitoCima || '',
       copa: item.fitoCopa || '',
     },
+    tipoEnfermedad: item.tipoEnfermedad || '',
     enfermedades: item.enfermedades || '',
     ubicEnfermedades: item.ubicEnfermedades || '',
     plagas: item.plagas || '',

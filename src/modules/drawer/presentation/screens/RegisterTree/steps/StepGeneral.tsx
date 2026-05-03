@@ -1,17 +1,38 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, Image, TouchableOpacity, ScrollView } from 'react-native';
+import { View, Text, Image, TouchableOpacity, ScrollView, LayoutChangeEvent } from 'react-native';
 import SectionCard from '../components/SectionCard';
 import { Row, Col, Label, Input, Select } from '../components/FormPrimitives';
 import { useStep1Selects } from '../hooks/useStep1Selects';
 import { globalTextStyles, colors, spacing } from '@styles/theme';
 import { Ionicons } from '@expo/vector-icons';
 import { StorageService } from '@utils/storage';
-import { isAdmin } from '@modules/auth/data/authService';
+import { isAdmin, canCreateTaxonomy } from '@modules/auth/data/authService';
+import { RegisterTreeForm } from '../types';
 
 // ... imports
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
 
-export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPickImage, onDeletePhoto, useOnlineCatalogs = false }: any) {
+interface StepGeneralProps {
+  form: RegisterTreeForm;
+  setPicker: (config: any) => void;
+  setF: (field: string, value: any) => void;
+  onTakePhoto: () => void;
+  onPickImage?: () => void;
+  onDeletePhoto: (uri: string) => void;
+  useOnlineCatalogs?: boolean;
+  onFieldLayout?: (fieldKey: string, y: number) => void;
+}
+
+export default function StepGeneral({
+  form,
+  setPicker,
+  setF,
+  onTakePhoto,
+  onPickImage,
+  onDeletePhoto,
+  useOnlineCatalogs = false,
+  onFieldLayout,
+}: StepGeneralProps) {
   const {
     loading, error,
     familyOptions, specieOptions, allSpecieOptions, commonNameOptions, allCommonNameOptions,
@@ -20,22 +41,29 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
   } = useStep1Selects({ familyId: form.familiaId, specieId: form.especieId }, useOnlineCatalogs);
   const { isTablet } = useScreenDimensions();
   const [isUserAdmin, setIsUserAdmin] = useState(false);
+  const [canUserCreateTaxonomy, setCanUserCreateTaxonomy] = useState(false);
 
-  // Verificar si el usuario es administrador al montar el componente
+  const handleFieldLayout = (fieldKey: string) => (event: LayoutChangeEvent) => {
+    onFieldLayout?.(fieldKey, event.nativeEvent.layout.y);
+  };
+
+  // Verificar roles del usuario al montar el componente
   useEffect(() => {
-    const checkAdminStatus = async () => {
+    const checkUserRoles = async () => {
       try {
         const token = await StorageService.getToken();
         if (token) {
           setIsUserAdmin(isAdmin(token));
+          setCanUserCreateTaxonomy(canCreateTaxonomy(token));
         }
       } catch (error) {
-        console.error('Error checking admin status:', error);
+        console.error('Error checking user roles:', error);
         setIsUserAdmin(false);
+        setCanUserCreateTaxonomy(false);
       }
     };
 
-    checkAdminStatus();
+    checkUserRoles();
   }, []);
 
   // Cargar datos del usuario al montar el componente
@@ -229,7 +257,7 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
       <SectionCard title="Información General" icon="nature" subtitle="Datos de identificación del árbol">
         {/* Familia y Especie - Already in Row, keep it */}
         <Row>
-          <Col>
+          <Col onLayout={handleFieldLayout('familia')}>
             <Label text="Familia" required={true} />
             <Select
               value={form.familia}
@@ -237,18 +265,19 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
               onPress={() => setPicker({
                 open: true,
                 field: 'familia',
-                options: isUserAdmin
+                options: canUserCreateTaxonomy
                   ? [...familyOptions, { label: '+ Agregar nueva familia', value: '__ADD_NEW__' }]
                   : familyOptions,
                 relatedFields: ['especie', 'nombreComun'],
                 isAdminField: isUserAdmin,
-                allOptions: isUserAdmin
+                allowAddNew: canUserCreateTaxonomy,
+                allOptions: canUserCreateTaxonomy
                   ? [...familyOptions, { label: '+ Agregar nueva familia', value: '__ADD_NEW__' }]
                   : familyOptions,
               })}
             />
           </Col>
-          <Col>
+          <Col onLayout={handleFieldLayout('especie')}>
             <Label text="Especie" required={true} />
             <Select
               value={form.especie}
@@ -257,15 +286,16 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
                 open: true,
                 field: 'especie',
                 options: (form.familiaId || form.familia)
-                  ? (isUserAdmin
+                  ? (canUserCreateTaxonomy
                     ? [...specieOptions, { label: '+ Agregar nueva especie', value: '__ADD_NEW__' }]
                     : specieOptions)
                   : allSpecieOptions,
-                allOptions: isUserAdmin
+                allOptions: canUserCreateTaxonomy
                   ? [...allSpecieOptions, { label: '+ Agregar nueva especie', value: '__ADD_NEW__' }]
                   : allSpecieOptions,
                 relatedFields: (form.familiaId || form.familia) ? ['nombreComun'] : [],
                 isAdminField: isUserAdmin,
+                allowAddNew: canUserCreateTaxonomy,
                 parentId: form.familiaId,
               })}
             />
@@ -274,26 +304,29 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
 
 
         {/* Nombre común */}
-        <Label text="Nombre común" required={true} />
-        <Select
-          value={form.nombreComun}
-          placeholder="Seleccionar nombre común"
-          onPress={() => setPicker({
-            open: true,
-            field: 'nombreComun',
-            options: (form.especieId || form.especie)
-              ? (isUserAdmin
-                ? [...commonNameOptions, { label: '+ Agregar nuevo nombre común', value: '__ADD_NEW__' }]
-                : commonNameOptions)
-              : allCommonNameOptions,
-            allOptions: isUserAdmin
-              ? [...allCommonNameOptions, { label: '+ Agregar nuevo nombre común', value: '__ADD_NEW__' }]
-              : allCommonNameOptions,
-            relatedFields: (form.especieId || form.especie) ? [] : [],
-            isAdminField: isUserAdmin,
-            parentId: form.especieId,
-          })}
-        />
+        <View onLayout={handleFieldLayout('nombreComun')}>
+          <Label text="Nombre común" required={true} />
+          <Select
+            value={form.nombreComun}
+            placeholder="Seleccionar nombre común"
+            onPress={() => setPicker({
+              open: true,
+              field: 'nombreComun',
+              options: (form.especieId || form.especie)
+                ? (canUserCreateTaxonomy
+                  ? [...commonNameOptions, { label: '+ Agregar nuevo nombre común', value: '__ADD_NEW__' }]
+                  : commonNameOptions)
+                : allCommonNameOptions,
+              allOptions: canUserCreateTaxonomy
+                ? [...allCommonNameOptions, { label: '+ Agregar nuevo nombre común', value: '__ADD_NEW__' }]
+                : allCommonNameOptions,
+              relatedFields: (form.especieId || form.especie) ? [] : [],
+              isAdminField: isUserAdmin,
+              allowAddNew: canUserCreateTaxonomy,
+              parentId: form.especieId,
+            })}
+          />
+        </View>
 
         <Label text="Observaciones" />
         <Input
@@ -304,13 +337,15 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
         />
 
         {/* Colector - Full width always since Comment moved up */}
-        <Label text="Nombre del colector" required={true} />
-        <Input
-          value={form.colector}
-          onChangeText={(t: string) => setF('colector', t)}
-          placeholder="Quién registró"
-          editable={true}
-        />
+        <View onLayout={handleFieldLayout('colector')}>
+          <Label text="Nombre del colector" required={true} />
+          <Input
+            value={form.colector}
+            onChangeText={(t: string) => setF('colector', t)}
+            placeholder="Quién registró"
+            editable={true}
+          />
+        </View>
 
         {/* Estado de Registro - Solo visible para administradores */}
         {isUserAdmin && (

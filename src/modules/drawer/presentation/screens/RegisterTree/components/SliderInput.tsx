@@ -124,6 +124,7 @@ export default function SliderInput({
   }, [value, measuredTrackWidth, parseNumericValue, valueToPosition]);
 
   const panGesture = Gesture.Pan()
+    .maxPointers(1)
     .activeOffsetX([-DEAD_ZONE, DEAD_ZONE])
     .failOffsetY([-10, 10])
     .onStart(() => {

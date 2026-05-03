@@ -1,8 +1,8 @@
-import React, { useMemo, useState, useEffect, useCallback } from 'react';
-import { View, Text, TouchableOpacity, ImageBackground, useWindowDimensions } from 'react-native';
+import React, { useMemo, useState, useEffect, useCallback, useRef } from 'react';
+import { View, Text, TouchableOpacity, ImageBackground, useWindowDimensions, Modal, ScrollView, InteractionManager } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
-import { SuccessAlert, ErrorAlert, WarningAlert, ConfirmationAlert, showAlert } from '@components/Alerts';
+import { SuccessAlert, ErrorAlert, WarningAlert, ConfirmationAlert } from '@components/Alerts';
 import { useFocusEffect } from '@react-navigation/native';
 import HeaderBar from './components/HeaderBar';
 import Stepper from './components/Stepper';
@@ -27,8 +27,18 @@ import { saveLocalTree, saveSyncedLocalTree, updateLocalTree } from './data/loca
 import { submitFullRegistration } from './data/registerService';
 import { hasInternetConnection } from '../../../../../utils/networkService';
 import { useScreenDimensions } from '../../hooks/useScreenDimensions';
+import { createRegisterTreeScreenStyles } from './RegisterTreeScreen.styles';
+import { getCurrentTenantMapConfig, syncTenantBoundaryFromApi } from '@utils/tenantMapConfig';
+import { isPointInsideBoundary, isValidLngLat } from '@utils/geoBoundaryUtils';
 
 const backgroundImage = require('@assets/backgrounds/screen_register.png');
+
+type RequiredFieldConfig = {
+  keyPath: string;
+  label: string;
+  step: number;
+  isMissing?: (source: RegisterTreeForm) => boolean;
+};
 
 export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }: any) {
   const localTreeId: number | undefined = route?.params?.localTreeId;
@@ -41,6 +51,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
     lookupSpecieByCommonName
   } = useStep1Selects({}, true); // true: usar online para asegurar catálogo completo
   const { isTablet } = useScreenDimensions();
+  const styles = useMemo(() => createRegisterTreeScreenStyles(isTablet), [isTablet]);
   const [step, setStep] = useState(0);
   const stepItems = useMemo(
     () => [
@@ -72,6 +83,11 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
     []
   );
   const total = stepItems.length;
+  const scrollRef = useRef<any>(null);
+  const fieldLayoutsRef = useRef<Record<number, Record<string, number>>>({});
+  const pendingNavigationRef = useRef<RequiredFieldConfig | null>(null);
+  const [missingFields, setMissingFields] = useState<RequiredFieldConfig[]>([]);
+  const [missingFieldsOpen, setMissingFieldsOpen] = useState(false);
 
   const defaultForm: RegisterTreeForm = {
     familia: '', especie: '', nombreComun: '', sitio: '',
@@ -83,7 +99,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
     alturaComercial: '', copaNS: '', copaEO: '', follaje: '', madurez: '', floracion: '', fructificacion: '',
     rectitud: '', espacioCrec: '',
     fitosanitario: { raiz: '', fuste: '', corteza: '', ramas: '', hojas: '', cima: '', copa: '' },
-    enfermedades: '', ubicEnfermedades: '', plagas: '', ubicPlagas: '', problemasFisicos: '',
+    tipoEnfermedad: '', enfermedades: '', ubicEnfermedades: '', plagas: '', ubicPlagas: '', problemasFisicos: '',
     riesgos: { caida: '', construcciones: '', circulacion: '', redesAereas: '', danoRaices: '', otros: '' },
     acciones: '',
   };
@@ -101,8 +117,51 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
 
   const setF = useNestedSetter(setForm);
 
-  const next = () => setStep(s => Math.min(s + 1, total - 1));
   const prev = () => setStep(s => Math.max(s - 1, 0));
+
+  const scrollToPosition = useCallback((y: number) => {
+    const scrollTarget = Math.max(y, 0);
+    if (scrollRef.current?.scrollTo) {
+      scrollRef.current.scrollTo({ y: scrollTarget, animated: true });
+      return;
+    }
+    if (scrollRef.current?.getScrollResponder) {
+      const responder = scrollRef.current.getScrollResponder();
+      responder?.scrollTo?.({ y: scrollTarget, animated: true });
+    }
+  }, []);
+
+  const registerFieldLayout = useCallback((stepIndex: number, fieldKey: string, y: number) => {
+    fieldLayoutsRef.current[stepIndex] = {
+      ...(fieldLayoutsRef.current[stepIndex] || {}),
+      [fieldKey]: y,
+    };
+  }, []);
+
+  const scrollToField = useCallback((targetStep: number, fieldKey: string) => {
+    const stepLayouts = fieldLayoutsRef.current[targetStep] || {};
+    const y = stepLayouts[fieldKey];
+    if (typeof y !== 'number') return false;
+
+    const topOffset = isTablet ? 28 : 20;
+    scrollToPosition(y - topOffset);
+    return true;
+  }, [isTablet, scrollToPosition]);
+
+  const handleGoToField = useCallback((field: RequiredFieldConfig) => {
+    setMissingFieldsOpen(false);
+
+    if (step !== field.step) {
+      pendingNavigationRef.current = field;
+      setStep(field.step);
+      return;
+    }
+
+    const couldScroll = scrollToField(field.step, field.keyPath);
+    if (!couldScroll) {
+      scrollToPosition(0);
+    }
+  }, [step, scrollToField, scrollToPosition]);
 
   // Alerta de error de cámara
   const [cameraErrorAlert, setCameraErrorAlert] = useState(false);
@@ -116,9 +175,133 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
   const [errorAlert, setErrorAlert] = useState<string | null>(null);
   const [successAlert, setSuccessAlert] = useState<{ title: string; message: string } | null>(null);
   const [confirmRegister, setConfirmRegister] = useState(false);
+
   const [mapVisible, setMapVisible] = useState(false);
-  const [useOnlineCatalogs, setUseOnlineCatalogs] = useState<boolean | null>(null);
   const [isLocating, setIsLocating] = useState(false);
+  const [useOnlineCatalogs, setUseOnlineCatalogs] = useState<boolean | null>(null);
+
+  const resolveActiveBoundaryGeoJson = useCallback(async () => {
+    const tenantConfig = await getCurrentTenantMapConfig({ allowDefaultFallback: false });
+
+    if (!tenantConfig.tenantId) {
+      return {
+        ok: false as const,
+        message: 'No hay un tenant activo válido. Activa un tenant antes de capturar la ubicación.',
+      };
+    }
+
+    let boundaryGeoJson = tenantConfig.boundaryGeoJson;
+    if (!boundaryGeoJson) {
+      boundaryGeoJson = await syncTenantBoundaryFromApi(tenantConfig.tenantId, {
+        requireAreaBoundary: true,
+      });
+    }
+
+    if (!boundaryGeoJson) {
+      return {
+        ok: false as const,
+        message: 'No se pudo validar la ubicación porque el tenant activo no tiene un boundary_geojson poligonal configurado.',
+      };
+    }
+
+    return {
+      ok: true as const,
+      tenantConfig,
+      boundaryGeoJson,
+    };
+  }, []);
+
+  const validateLocationAgainstActiveBoundary = useCallback(async (
+    location: [number, number],
+    outsideMessage = 'La ubicación no se encuentra dentro de los límites permitidos para el registro.',
+  ) => {
+    if (!isValidLngLat(location)) {
+      return {
+        ok: false as const,
+        message: 'Las coordenadas capturadas no son válidas.',
+      };
+    }
+
+    const boundaryResult = await resolveActiveBoundaryGeoJson();
+    if (!boundaryResult.ok) return boundaryResult;
+
+    const isInsideBoundary = isPointInsideBoundary(location, boundaryResult.boundaryGeoJson);
+    if (!isInsideBoundary) {
+      return {
+        ok: false as const,
+        message: outsideMessage,
+      };
+    }
+
+    if (__DEV__) {
+      console.log('[RegisterTree] Boundary validation payload', {
+        tenantId: boundaryResult.tenantConfig.tenantId,
+        tenantSlug: boundaryResult.tenantConfig.tenantSlug,
+        point: location,
+        boundaryType: (boundaryResult.boundaryGeoJson as any)?.type ?? typeof boundaryResult.boundaryGeoJson,
+        featureCount: Array.isArray((boundaryResult.boundaryGeoJson as any)?.features)
+          ? (boundaryResult.boundaryGeoJson as any).features.length
+          : undefined,
+      });
+    }
+
+    return { ok: true as const };
+  }, [resolveActiveBoundaryGeoJson]);
+
+  const validateCurrentFormLocation = useCallback(async () => {
+    const latRaw = String(form.lat ?? '').trim();
+    const lngRaw = String(form.lng ?? '').trim();
+
+    if (!latRaw && !lngRaw) {
+      return { ok: true as const };
+    }
+
+    if (!latRaw || !lngRaw) {
+      return {
+        ok: false as const,
+        message: 'Latitud y longitud deben estar completas para validar la ubicación.',
+      };
+    }
+
+    const lat = Number(latRaw);
+    const lng = Number(lngRaw);
+
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      return {
+        ok: false as const,
+        message: 'Latitud y longitud deben ser números válidos.',
+      };
+    }
+
+    return validateLocationAgainstActiveBoundary(
+      [lng, lat],
+      'Las coordenadas del formulario están fuera de los límites permitidos para el registro.',
+    );
+  }, [form.lat, form.lng, validateLocationAgainstActiveBoundary]);
+
+  const nextWithLocationValidation = useCallback(async () => {
+    if (step === 0) {
+      const locationValidation = await validateCurrentFormLocation();
+      if (!locationValidation.ok) {
+        setErrorAlert(locationValidation.message);
+        return;
+      }
+    }
+
+    setStep(s => Math.min(s + 1, total - 1));
+  }, [step, total, validateCurrentFormLocation]);
+
+  const handleStepPress = useCallback(async (targetStep: number) => {
+    if (step === 0 && targetStep > 0) {
+      const locationValidation = await validateCurrentFormLocation();
+      if (!locationValidation.ok) {
+        setErrorAlert(locationValidation.message);
+        return;
+      }
+    }
+
+    setStep(targetStep);
+  }, [step, validateCurrentFormLocation]);
 
   useFocusEffect(
     useCallback(() => {
@@ -143,6 +326,12 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
     setConfirmRegister(false);
     setIsSubmitting(true);
     try {
+      const locationValidation = await validateCurrentFormLocation();
+      if (!locationValidation.ok) {
+        setErrorAlert(locationValidation.message);
+        return;
+      }
+
       if (isEditMode && localTreeId) {
         // Local edit mode: update existing record
         const isOnline = await hasInternetConnection();
@@ -197,23 +386,73 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
     }
   };
 
-  const confirmMapLocation = (center?: [number, number]): void => {
+  const confirmMapLocation = async (center?: [number, number]): Promise<void> => {
     if (center) {
+      const validation = await validateLocationAgainstActiveBoundary(
+        center,
+        'La ubicación seleccionada está fuera de los límites permitidos para el registro.',
+      );
+      if (!validation.ok) {
+        setErrorAlert(validation.message);
+        return;
+      }
       setF('lat', String(center[1]).substring(0, 24));
       setF('lng', String(center[0]).substring(0, 24));
       setSelectedLocation(center);
     }
-    setMapVisible(false);
+    InteractionManager.runAfterInteractions(() => {
+      setMapVisible(false);
+    });
   };
+
+  const handleCloseMapModal = useCallback(() => {
+    InteractionManager.runAfterInteractions(() => {
+      setMapVisible(false);
+    });
+  }, []);
 
   useEffect(() => {
     const lat = parseFloat(form.lat);
     const lng = parseFloat(form.lng);
 
-    if (!isNaN(lat) && !isNaN(lng)) {
-      setSelectedLocation([lng, lat]);
+    const nextLocation: [number, number] = [lng, lat];
+    if (isValidLngLat(nextLocation)) {
+      setSelectedLocation(nextLocation);
+      return;
     }
+
+    setSelectedLocation(null);
   }, [form.lat, form.lng]);
+
+  useEffect(() => {
+    const pending = pendingNavigationRef.current;
+    if (!pending || pending.step !== step) return;
+
+    let isCancelled = false;
+    let attempts = 0;
+
+    const tryScroll = () => {
+      if (isCancelled) return;
+      attempts += 1;
+
+      const couldScroll = scrollToField(pending.step, pending.keyPath);
+      if (couldScroll || attempts >= 6) {
+        pendingNavigationRef.current = null;
+        if (!couldScroll) {
+          scrollToPosition(0);
+        }
+        return;
+      }
+
+      setTimeout(tryScroll, 120);
+    };
+
+    const timeoutId = setTimeout(tryScroll, 120);
+    return () => {
+      isCancelled = true;
+      clearTimeout(timeoutId);
+    };
+  }, [step, scrollToField, scrollToPosition]);
 
   const getCurrentLocation = async () => {
     setIsLocating(true);
@@ -228,6 +467,16 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
         accuracy: Location.Accuracy.BestForNavigation,
       });
 
+      const capturedLocation: [number, number] = [coords.longitude, coords.latitude];
+      const validation = await validateLocationAgainstActiveBoundary(
+        capturedLocation,
+        'La ubicación GPS actual no se encuentra dentro de los límites permitidos para el registro.',
+      );
+      if (!validation.ok) {
+        setErrorAlert(validation.message);
+        return;
+      }
+
       const limitedLat = String(coords.latitude).substring(0, 24);
       const limitedLng = String(coords.longitude).substring(0, 24);
       const altitude = coords.altitude !== null ? String(Math.round(coords.altitude)) : '';
@@ -236,6 +485,9 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
       setF('lng', limitedLng);
       setF('altitud', altitude);
       setSelectedLocation([parseFloat(limitedLng), parseFloat(limitedLat)]);
+    } catch (error) {
+      console.error('Error obteniendo ubicación GPS:', error);
+      setErrorAlert('No se pudo obtener la ubicación GPS actual.');
     } finally {
       setIsLocating(false);
     }
@@ -288,6 +540,12 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
 
   const handleSaveDraft = async () => {
     try {
+      const locationValidation = await validateCurrentFormLocation();
+      if (!locationValidation.ok) {
+        setErrorAlert(locationValidation.message);
+        return;
+      }
+
       if (isEditMode && localTreeId) {
         await updateLocalTree(localTreeId, form);
         setSuccessAlert({ title: 'Cambios Guardados', message: 'Los cambios se han guardado localmente.' });
@@ -301,47 +559,76 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
     }
   };
 
-  const handleSubmit = () => {
-    const requiredFields: { keyPath: string; label: string }[] = [
-      { keyPath: 'familia', label: 'Familia' },
-      { keyPath: 'especie', label: 'Especie' },
-      { keyPath: 'nombreComun', label: 'Nombre común' },
-      { keyPath: 'colector', label: 'Colector' },
-      { keyPath: 'lat', label: 'Latitud' },
-      { keyPath: 'lng', label: 'Longitud' },
-      { keyPath: 'sitio', label: 'Sitio' },
-      { keyPath: 'alturaTotal', label: 'Altura total' },
-      { keyPath: 'circunferencia', label: 'Circunferencia' },
-      { keyPath: 'diametro', label: 'Diámetro' },
-      { keyPath: 'alturaComercial', label: 'Altura comercial' },
-      { keyPath: 'copaNS', label: 'Copa N-S' },
-      { keyPath: 'copaEO', label: 'Copa E-O' },
-      { keyPath: 'follaje', label: 'Follaje' },
-      { keyPath: 'fitosanitario.copa', label: 'Estado de copa' },
-      { keyPath: 'madurez', label: 'Madurez' },
-      { keyPath: 'floracion', label: 'Floración' },
-      { keyPath: 'fructificacion', label: 'Fructificación' },
-      { keyPath: 'rectitud', label: 'Rectitud' },
-      { keyPath: 'espacioCrec', label: 'Espacio de crecimiento' },
+  const handleSubmit = async () => {
+    const requiredFields: RequiredFieldConfig[] = [
+      { keyPath: 'lat', label: 'Latitud', step: 0 },
+      { keyPath: 'lng', label: 'Longitud', step: 0 },
+      { keyPath: 'sitio', label: 'Sitio', step: 0 },
+      { keyPath: 'familia', label: 'Familia', step: 1 },
+      { keyPath: 'especie', label: 'Especie', step: 1 },
+      { keyPath: 'nombreComun', label: 'Nombre común', step: 1 },
+      { keyPath: 'colector', label: 'Colector', step: 1 },
+      { keyPath: 'alturaTotal', label: 'Altura total', step: 2 },
+      { keyPath: 'circunferencia', label: 'Circunferencia', step: 2 },
+      { keyPath: 'diametro', label: 'Diámetro', step: 2 },
+      { keyPath: 'alturaComercial', label: 'Altura comercial', step: 2 },
+      { keyPath: 'copaNS', label: 'Copa N-S', step: 2 },
+      { keyPath: 'copaEO', label: 'Copa E-O', step: 2 },
+      { keyPath: 'follaje', label: 'Follaje', step: 2 },
+      { keyPath: 'fitosanitario.copa', label: 'Estado de copa', step: 2 },
+      { keyPath: 'madurez', label: 'Madurez', step: 2 },
+      { keyPath: 'floracion', label: 'Floración', step: 2 },
+      { keyPath: 'fructificacion', label: 'Fructificación', step: 2 },
+      { keyPath: 'rectitud', label: 'Rectitud', step: 2 },
+      { keyPath: 'espacioCrec', label: 'Espacio de crecimiento', step: 2 },
+      {
+        keyPath: 'riesgos',
+        label: 'Riesgos Potenciales',
+        step: 4,
+        isMissing: (source: RegisterTreeForm) => {
+          const riskValues = source?.riesgos;
+          if (!riskValues) return true;
+
+          const requiredRiskKeys: Array<keyof RegisterTreeForm['riesgos']> = [
+            'caida',
+            'construcciones',
+            'circulacion',
+            'redesAereas',
+            'danoRaices',
+          ];
+
+          return requiredRiskKeys.some((riskKey) => {
+            const riskValue = riskValues[riskKey];
+            return typeof riskValue !== 'string' || riskValue.trim() === '';
+          });
+        },
+      },
     ];
 
     const getValueByPath = (source: any, path: string) =>
       path.split('.').reduce((current, key) => (current == null ? undefined : current[key]), source);
 
-    const missing = requiredFields.filter(({ keyPath }) => {
+    const missing = requiredFields.filter(({ keyPath, isMissing }) => {
+      if (isMissing) {
+        return isMissing(form);
+      }
+
       const v = getValueByPath(form, keyPath);
       if (v === null || v === undefined) return true;
       if (typeof v === 'string') return v.toString().trim() === '';
       if (Array.isArray(v)) return v.length === 0;
       return false;
-    }).map((field) => field.label);
+    });
 
     if (missing.length > 0) {
-      showAlert({
-        title: 'Datos incompletos',
-        message: `Faltan campos obligatorios: ${missing.join(', ')}`,
-        variant: 'warning',
-      });
+      setMissingFields(missing);
+      setMissingFieldsOpen(true);
+      return;
+    }
+
+    const locationValidation = await validateCurrentFormLocation();
+    if (!locationValidation.ok) {
+      setErrorAlert(locationValidation.message);
       return;
     }
 
@@ -355,6 +642,15 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
   // Altura dinámica del footer:
   const { height } = useWindowDimensions();
   const footerHeight = height < 700 ? 60 : 70;
+  const missingByStep = useMemo(() => {
+    return stepItems
+      .map((item, stepIndex) => ({
+        stepIndex,
+        stepLabel: item.label,
+        fields: missingFields.filter(field => field.step === stepIndex),
+      }))
+      .filter(group => group.fields.length > 0);
+  }, [missingFields, stepItems]);
 
   return (
     <ImageBackground source={backgroundImage} style={globalComponentStyles.container} resizeMode="cover">
@@ -363,9 +659,9 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
         step={step}
         total={total}
         stepItems={stepItems}
-        onSwipeNext={next}
+        onSwipeNext={nextWithLocationValidation}
         onSwipePrev={prev}
-        onStepPress={(index) => setStep(index)}
+        onStepPress={handleStepPress}
       />
 
       <View style={{
@@ -402,6 +698,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
       </View>
 
       <KeyboardAwareScrollView
+        ref={scrollRef}
         style={{
           flex: 1,
           width: '100%',
@@ -424,11 +721,29 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
             getCurrentLocation={getCurrentLocation}
             useOnlineCatalogs={useOnlineCatalogs === true}
             isEditMode={isEditMode}
+            onFieldLayout={(fieldKey: string, y: number) => registerFieldLayout(0, fieldKey, y)}
           />
         )}
-        {step === 1 && <StepGeneral form={form} setPicker={setPicker} setF={setF} onTakePhoto={handleTakePhoto} onPickImage={handlePickImage} onDeletePhoto={handleDeletePhoto} useOnlineCatalogs={useOnlineCatalogs === true} />}
+        {step === 1 && (
+          <StepGeneral
+            form={form}
+            setPicker={setPicker}
+            setF={setF}
+            onTakePhoto={handleTakePhoto}
+            onPickImage={handlePickImage}
+            onDeletePhoto={handleDeletePhoto}
+            useOnlineCatalogs={useOnlineCatalogs === true}
+            onFieldLayout={(fieldKey: string, y: number) => registerFieldLayout(1, fieldKey, y)}
+          />
+        )}
         {step === 2 && (
-          <StepAdvanceMeasurement form={form} setF={setF} setPicker={setPicker} useOnlineCatalogs={useOnlineCatalogs === true} />
+          <StepAdvanceMeasurement
+            form={form}
+            setF={setF}
+            setPicker={setPicker}
+            useOnlineCatalogs={useOnlineCatalogs === true}
+            onFieldLayout={(fieldKey: string, y: number) => registerFieldLayout(2, fieldKey, y)}
+          />
         )}
         {step === 3 && (
           <StepPhytosanitary form={form} setF={setF} setPicker={setPicker} setForm={setForm} useOnlineCatalogs={useOnlineCatalogs === true} />
@@ -446,7 +761,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
         step={step}
         totalSteps={total}
         onPrevious={prev}
-        onNext={next}
+        onNext={nextWithLocationValidation}
         onSaveDraft={handleSaveDraft}
         onSubmit={handleSubmit}
         disabled={isSubmitting}
@@ -463,11 +778,77 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
       />
       <MapModal
         visible={mapVisible}
-        onClose={() => setMapVisible(false)}
+        onClose={handleCloseMapModal}
         selectedLocation={selectedLocation}
         onConfirm={confirmMapLocation}
         form={form}
       />
+
+      <Modal
+        transparent
+        visible={missingFieldsOpen}
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setMissingFieldsOpen(false)}
+      >
+        <View style={globalComponentStyles.overlay}>
+          <View style={[globalComponentStyles.modal, styles.missingModalContainer]}>
+            <Text style={styles.missingModalTitle}>
+              Campos obligatorios incompletos
+            </Text>
+            <Text style={styles.missingModalDescription}>
+              Selecciona “Ir a campo” para navegar al lugar exacto que falta completar.
+            </Text>
+
+            <ScrollView
+              style={{ flexGrow: 0 }}
+              contentContainerStyle={styles.missingListContent}
+              showsVerticalScrollIndicator={false}
+            >
+              {missingByStep.map(group => (
+                <View
+                  key={`missing-step-${group.stepIndex}`}
+                  style={styles.missingStepCard}
+                >
+                  <Text style={styles.missingStepTitle}>
+                    {group.stepLabel}
+                  </Text>
+
+                  {group.fields.map(field => (
+                    <View
+                      key={`missing-field-${group.stepIndex}-${field.keyPath}`}
+                      style={styles.missingFieldRow}
+                    >
+                      <Text style={styles.missingFieldText}>
+                        • {field.label}
+                      </Text>
+                      <TouchableOpacity
+                        onPress={() => handleGoToField(field)}
+                        activeOpacity={0.8}
+                        style={styles.goToFieldButton}
+                      >
+                        <Text style={styles.goToFieldButtonText}>
+                          Ir a campo
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  ))}
+                </View>
+              ))}
+            </ScrollView>
+
+            <View style={styles.missingModalFooter}>
+              <TouchableOpacity
+                onPress={() => setMissingFieldsOpen(false)}
+                activeOpacity={0.85}
+                style={styles.closeModalButton}
+              >
+                <Text style={styles.closeModalButtonText}>Entendido</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       {/* Alerta de Error de cámara */}
       <ErrorAlert

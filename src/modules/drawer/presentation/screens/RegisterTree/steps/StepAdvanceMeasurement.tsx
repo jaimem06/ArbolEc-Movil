@@ -1,5 +1,5 @@
 import React from 'react';
-import { Text, View, StyleSheet, ActivityIndicator } from 'react-native';
+import { Text, View, StyleSheet, ActivityIndicator, LayoutChangeEvent } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import SectionCard from '../components/SectionCard';
 import { Row, Col, Label, Input, Select } from '../components/FormPrimitives';
@@ -10,7 +10,7 @@ import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
 
 // Paso 3: Registro de árbol para Mediciones avanzadas
 export default function StepAdvanceMeasurement({
-  form, setF, setPicker, useOnlineCatalogs = false
+  form, setF, setPicker, useOnlineCatalogs = false, onFieldLayout
 }: any) {
   const {
     loading,
@@ -27,6 +27,10 @@ export default function StepAdvanceMeasurement({
   const { isTablet } = useScreenDimensions();
 
   const PI = 3.14159265358979323846;
+
+  const handleFieldLayout = (fieldKey: string) => (event: LayoutChangeEvent) => {
+    onFieldLayout?.(fieldKey, event.nativeEvent.layout.y);
+  };
 
   const handleChangeCircunferencia = (text: string) => {
     setF('circunferencia', text);
@@ -83,7 +87,7 @@ export default function StepAdvanceMeasurement({
         {isTablet ? (
           <>
             <Row style={styles.row}>
-              <Col style={styles.col}>
+              <Col style={styles.col} onLayout={handleFieldLayout('alturaTotal')}>
                 <Label text="Altura total (m)" required={true} />
                 <Input
                   value={form.alturaTotal}
@@ -92,7 +96,7 @@ export default function StepAdvanceMeasurement({
                   keyboardType="numeric"
                 />
               </Col>
-              <Col style={styles.col}>
+              <Col style={styles.col} onLayout={handleFieldLayout('circunferencia')}>
                 <Label text="Circ. fuste (cm)" required={true} />
                 <Input
                   value={form.circunferencia}
@@ -103,7 +107,7 @@ export default function StepAdvanceMeasurement({
               </Col>
             </Row>
             <Row style={styles.row}>
-              <Col style={styles.col}>
+              <Col style={styles.col} onLayout={handleFieldLayout('diametro')}>
                 <Label text="Diámetro (cm)" required={true} />
                 <Input
                   value={form.diametro}
@@ -112,7 +116,7 @@ export default function StepAdvanceMeasurement({
                   keyboardType="numeric"
                 />
               </Col>
-              <Col style={styles.col}>
+              <Col style={styles.col} onLayout={handleFieldLayout('alturaComercial')}>
                 <Label text="Alt. comercial (m)" required={true} />
                 <Input
                   value={form.alturaComercial}
@@ -124,7 +128,7 @@ export default function StepAdvanceMeasurement({
             </Row>
 
             <Row style={styles.row}>
-              <Col style={styles.col}>
+              <Col style={styles.col} onLayout={handleFieldLayout('copaNS')}>
                 <Label text="Copa N-S (m)" required={true} />
                 <Input
                   value={form.copaNS}
@@ -133,7 +137,7 @@ export default function StepAdvanceMeasurement({
                   keyboardType="numeric"
                 />
               </Col>
-              <Col style={styles.col}>
+              <Col style={styles.col} onLayout={handleFieldLayout('copaEO')}>
                 <Label text="Copa E-O (m)" required={true} />
                 <Input
                   value={form.copaEO}
@@ -144,7 +148,7 @@ export default function StepAdvanceMeasurement({
               </Col>
             </Row>
             <Row style={styles.row}>
-              <Col style={styles.colFull}>
+              <Col style={styles.colFull} onLayout={handleFieldLayout('follaje')}>
                 <Label text="% Follaje" required={true} />
                 <SliderInput
                   value={form.follaje}
@@ -158,7 +162,7 @@ export default function StepAdvanceMeasurement({
             </Row>
 
             <Row style={styles.row}>
-              <Col style={styles.col}>
+              <Col style={styles.col} onLayout={handleFieldLayout('fitosanitario.copa')}>
                 <Label text={estadoCopaLabel || 'Estado de Copa'} required={true} />
                 <Select
                   value={form.fitosanitario?.copa}
@@ -171,7 +175,7 @@ export default function StepAdvanceMeasurement({
                   })}
                 />
               </Col>
-              <Col style={styles.col}>
+              <Col style={styles.col} onLayout={handleFieldLayout('rectitud')}>
                 <Label text="Rectitud fuste" required={true} />
                 <Select
                   value={form.rectitud}
@@ -187,7 +191,7 @@ export default function StepAdvanceMeasurement({
             </Row>
 
             <Row style={styles.row}>
-              <Col style={styles.col}>
+              <Col style={styles.col} onLayout={handleFieldLayout('madurez')}>
                 <Label text="Madurez" required={true} />
                 <Select
                   value={form.madurez}
@@ -200,7 +204,7 @@ export default function StepAdvanceMeasurement({
                   })}
                 />
               </Col>
-              <Col style={styles.col}>
+              <Col style={styles.col} onLayout={handleFieldLayout('floracion')}>
                 <Label text="Floración" required={true} />
                 <Select
                   value={form.floracion}
@@ -216,7 +220,7 @@ export default function StepAdvanceMeasurement({
             </Row>
 
             <Row style={styles.row}>
-              <Col style={styles.col}>
+              <Col style={styles.col} onLayout={handleFieldLayout('fructificacion')}>
                 <Label text="Fructificación" required={true} />
                 <Select
                   value={form.fructificacion}
@@ -229,7 +233,7 @@ export default function StepAdvanceMeasurement({
                   })}
                 />
               </Col>
-              <Col style={styles.col}>
+              <Col style={styles.col} onLayout={handleFieldLayout('espacioCrec')}>
                 <Label text="Espacio de crecimiento" required={true} />
                 <Select
                   value={form.espacioCrec}
@@ -248,7 +252,7 @@ export default function StepAdvanceMeasurement({
           // Mobile Layout (Existing)
           <>
             <Row style={styles.row}>
-              <Col style={styles.col}>
+              <Col style={styles.col} onLayout={handleFieldLayout('alturaTotal')}>
                 <Label text="Altura total (m)" required={true} />
                 <Input
                   value={form.alturaTotal}
@@ -257,7 +261,7 @@ export default function StepAdvanceMeasurement({
                   keyboardType="numeric"
                 />
               </Col>
-              <Col style={styles.col}>
+              <Col style={styles.col} onLayout={handleFieldLayout('circunferencia')}>
                 <Label text="Circ. fuste (cm)" required={true} />
                 <Input
                   value={form.circunferencia}
@@ -268,7 +272,7 @@ export default function StepAdvanceMeasurement({
               </Col>
             </Row>
             <Row style={styles.row}>
-              <Col style={styles.col}>
+              <Col style={styles.col} onLayout={handleFieldLayout('diametro')}>
                 <Label text="Diámetro (cm)" required={true} />
                 <Input
                   value={form.diametro}
@@ -277,7 +281,7 @@ export default function StepAdvanceMeasurement({
                   keyboardType="numeric"
                 />
               </Col>
-              <Col style={styles.col}>
+              <Col style={styles.col} onLayout={handleFieldLayout('alturaComercial')}>
                 <Label text="Alt. comercial (m)" required={true} />
                 <Input
                   value={form.alturaComercial}
@@ -288,7 +292,7 @@ export default function StepAdvanceMeasurement({
               </Col>
             </Row>
             <Row style={styles.row}>
-              <Col style={styles.col}>
+              <Col style={styles.col} onLayout={handleFieldLayout('copaNS')}>
                 <Label text="Copa N-S (m)" required={true} />
                 <Input
                   value={form.copaNS}
@@ -297,7 +301,7 @@ export default function StepAdvanceMeasurement({
                   keyboardType="numeric"
                 />
               </Col>
-              <Col style={styles.col}>
+              <Col style={styles.col} onLayout={handleFieldLayout('copaEO')}>
                 <Label text="Copa E-O (m)" required={true} />
                 <Input
                   value={form.copaEO}
@@ -309,7 +313,7 @@ export default function StepAdvanceMeasurement({
             </Row>
 
             <Row style={styles.row}>
-              <Col style={styles.colFull}>
+              <Col style={styles.colFull} onLayout={handleFieldLayout('follaje')}>
                 <Label text="% Follaje" required={true} />
                 <SliderInput
                   value={form.follaje}
@@ -323,7 +327,7 @@ export default function StepAdvanceMeasurement({
             </Row>
 
             <Row style={styles.row}>
-              <Col style={styles.col}>
+              <Col style={styles.col} onLayout={handleFieldLayout('fitosanitario.copa')}>
                 <Label text={estadoCopaLabel || 'Estado de Copa'} required={true} />
                 <Select
                   value={form.fitosanitario?.copa}
@@ -336,7 +340,7 @@ export default function StepAdvanceMeasurement({
                   })}
                 />
               </Col>
-              <Col style={styles.col}>
+              <Col style={styles.col} onLayout={handleFieldLayout('rectitud')}>
                 <Label text="Rectitud fuste" required={true} />
                 <Select
                   value={form.rectitud}
@@ -352,7 +356,7 @@ export default function StepAdvanceMeasurement({
             </Row>
 
             <Row style={styles.row}>
-              <Col style={styles.col}>
+              <Col style={styles.col} onLayout={handleFieldLayout('madurez')}>
                 <Label text="Madurez" required={true} />
                 <Select
                   value={form.madurez}
@@ -365,7 +369,7 @@ export default function StepAdvanceMeasurement({
                   })}
                 />
               </Col>
-              <Col style={styles.col}>
+              <Col style={styles.col} onLayout={handleFieldLayout('floracion')}>
                 <Label text="Floración" required={true} />
                 <Select
                   value={form.floracion}
@@ -381,7 +385,7 @@ export default function StepAdvanceMeasurement({
             </Row>
 
             <Row style={styles.row}>
-              <Col style={styles.col}>
+              <Col style={styles.col} onLayout={handleFieldLayout('fructificacion')}>
                 <Label text="Fructificación" required={true} />
                 <Select
                   value={form.fructificacion}
@@ -394,7 +398,7 @@ export default function StepAdvanceMeasurement({
                   })}
                 />
               </Col>
-              <Col style={styles.col}>
+              <Col style={styles.col} onLayout={handleFieldLayout('espacioCrec')}>
                 <Label text="Espacio de crecimiento" required={true} />
                 <Select
                   value={form.espacioCrec}

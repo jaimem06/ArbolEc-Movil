@@ -1,5 +1,6 @@
 import React from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
+import type { ViewStyle } from 'react-native';
 import { colors, globalTextStyles } from '@styles/theme';
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
 import { buildOrderedLevels, getTrafficTone, normalizeTrafficValue, withAlpha } from './trafficLightUtils';
@@ -46,7 +47,8 @@ export default function TrafficLightSelector({
       ? normalizedColumns
       : 1;
   const useMultiRow = effectiveColumns > 1;
-  const itemWidthPercentage = effectiveColumns === 2 ? '50%' : `${100 / effectiveColumns}%`;
+  const itemWidthPercentage: ViewStyle['width'] =
+    effectiveColumns === 2 ? '50%' : `${100 / effectiveColumns}%`;
 
   return (
     <View

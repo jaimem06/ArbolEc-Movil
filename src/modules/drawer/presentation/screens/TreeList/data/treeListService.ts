@@ -28,6 +28,7 @@ export interface TreeDataItem {
   weighing: string;
   commit: string;
   dateLog: string;
+  registeredByUserId: string; // idUsuarioHabilito — UUID of the user who registered the tree
 }
 
 export interface PaginatedTreeResponse {
@@ -106,6 +107,7 @@ const fetchLocalTreeData = async (
         siteSection: tb_sitio_seccion.nombre,
         siteParish: tb_parroquia.nombre,
         commit: tb_arbol.comentario,
+        registeredByUserId: tb_arbol.idUsuarioHabilito,
         // Get raw integer value instead of Drizzle's auto-conversion
         dateLog: sql<number>`${tb_arbol.fechaRegistro}`.as('dateLog'),
       })
@@ -167,6 +169,7 @@ const fetchLocalTreeData = async (
         weighing: '', // Placeholder
         commit: tree.commit || '',
         dateLog: formatDateLog(tree.dateLog),
+        registeredByUserId: tree.registeredByUserId || '',
       };
     });
 
@@ -287,6 +290,12 @@ export const fetchTreeData = async (
     if (!data.resultALL || !Array.isArray(data.resultALL)) {
       throw new Error('Formato de respuesta inválido');
     }
+
+    // Ensure every item from the server has registeredByUserId (API may not return it)
+    data.resultALL = data.resultALL.map(item => ({
+      ...item,
+      registeredByUserId: item.registeredByUserId ?? '',
+    }));
 
     return data;
   } catch (error) {

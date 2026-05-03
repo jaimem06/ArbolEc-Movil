@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react';
-import { db } from '../../../../../../db';
-import { tb_sitio } from '../../../../../../db/schema/sitio';
 import { fetchSites, Site } from '../data/selectService';
+import { getLocalSites } from '../data/localSelectService';
 
 interface SiteOption {
   label: string;
@@ -20,20 +19,13 @@ export function useStepLocationSelects(useOnline: boolean) {
       try {
         let sitesData: Site[];
         if (useOnline) {
-          sitesData = await fetchSites();
-        } else {
-          if (!db) {
-            throw new Error('Database not available for offline mode');
+          try {
+            sitesData = await fetchSites();
+          } catch {
+            sitesData = await getLocalSites();
           }
-          const result = await db.select().from(tb_sitio).all();
-          sitesData = result.map(s => ({
-            id: s.id_s,
-            name: s.nombre,
-            type: '',
-            acronym: '',
-            section: '',
-            parishId: 0,
-          }));
+        } else {
+          sitesData = await getLocalSites();
         }
         setSites(sitesData);
       } catch (e: any) {
@@ -45,7 +37,7 @@ export function useStepLocationSelects(useOnline: boolean) {
     };
 
     loadSites();
-  }, [db, useOnline]);
+  }, [useOnline]);
 
   const siteOptions: SiteOption[] = [
     ...sites.map(site => ({ label: site.name, value: site.id })),
