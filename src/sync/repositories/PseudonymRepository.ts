@@ -1,4 +1,4 @@
-import { db } from '@modules/database/config'
+import { getDb } from '@modules/database/config'
 import { tb_pseudonimo } from '@db/schema/extras'
 import { sql } from 'drizzle-orm'
 import { SyncableRepository } from '../SyncableRepository'
@@ -35,7 +35,7 @@ export class PseudonymRepository extends SyncableRepository<RemotePseudonym, typ
       estado_validacion: r.estado_validacion ?? 'verificado',
     }))
 
-    await db
+    await getDb()
       .insert(tb_pseudonimo)
       .values(values)
       .onConflictDoUpdate({

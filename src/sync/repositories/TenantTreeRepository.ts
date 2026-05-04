@@ -1,4 +1,4 @@
-import { db } from '@modules/database/config'
+import { getDb } from '@modules/database/config'
 import { tb_arbol } from '@db/schema/arbol'
 import { tb_caracteristica } from '@db/schema/caracteristica'
 import { sql, and, eq, inArray } from 'drizzle-orm'
@@ -159,7 +159,7 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
 
     if (records.length === 0 && !(options.isFullSync && selectedTenantId)) return
 
-    await db.transaction(async (tx) => {
+    await getDb().transaction(async (tx) => {
       if (options.isFullSync && selectedTenantId) {
         const syncedTreeIds = new Set(records.map(record => record.id_a))
         const existingActiveRows = await tx

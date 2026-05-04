@@ -11,6 +11,10 @@ const DATABASE_NAME = "arbolec.db";
 export let expoDb = openDatabaseSync(DATABASE_NAME);
 export let db = drizzle(expoDb, { schema });
 
+export function getDb() {
+  return db;
+}
+
 export const initializeDatabase = async () => {
   const dbDir = FileSystem.documentDirectory + 'SQLite';
   if (!(await FileSystem.getInfoAsync(dbDir)).exists) {
@@ -19,10 +23,13 @@ export const initializeDatabase = async () => {
   const dbPath = dbDir + '/' + DATABASE_NAME;
   const fileInfo = await FileSystem.getInfoAsync(dbPath);
 
+  // Close the module-load connection before any file operations.
+  // On Android with the new architecture, the module-load handle may be invalid.
+  // Always reopen inside this async function where the native bridge is fully ready.
+  try { expoDb.closeSync(); } catch (_) {}
+
   if (!fileInfo.exists || fileInfo.size < 100 * 1024) {
     try {
-      expoDb.closeSync();
-
       const asset = Asset.fromModule(require('../../../assets/arbolec.db'));
       await asset.downloadAsync();
 
@@ -34,14 +41,14 @@ export const initializeDatabase = async () => {
         from: asset.localUri,
         to: dbPath,
       });
-
-      expoDb = openDatabaseSync(DATABASE_NAME);
-      db = drizzle(expoDb, { schema });
     } catch (error) {
-      console.error("Error copying database:", error);
-      try { expoDb = openDatabaseSync(DATABASE_NAME); db = drizzle(expoDb, { schema }); } catch (e) { }
+      console.error("Error copying database asset:", error);
     }
   }
+
+  // Always open a fresh connection after the file is confirmed in place
+  expoDb = openDatabaseSync(DATABASE_NAME);
+  db = drizzle(expoDb, { schema });
 
   try {
     expoDb.execSync("PRAGMA foreign_keys = ON;");

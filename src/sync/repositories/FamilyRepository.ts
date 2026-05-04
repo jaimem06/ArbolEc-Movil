@@ -1,4 +1,4 @@
-import { db } from '@modules/database/config'
+import { getDb } from '@modules/database/config'
 import { tb_familia } from '@db/schema/familia'
 import { sql } from 'drizzle-orm'
 import { SyncableRepository } from '../SyncableRepository'
@@ -33,7 +33,7 @@ export class FamilyRepository extends SyncableRepository<RemoteFamily, typeof tb
       estado_validacion: r.estado_validacion ?? 'verificado',
     }))
 
-    await db
+    await getDb()
       .insert(tb_familia)
       .values(values)
       .onConflictDoUpdate({

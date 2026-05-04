@@ -1,4 +1,4 @@
-import { db } from '@modules/database/config'
+import { getDb } from '@modules/database/config'
 import { tb_tipo_categoria } from '@db/schema/categorias'
 import { sql } from 'drizzle-orm'
 import { SyncableRepository } from '../SyncableRepository'
@@ -37,7 +37,7 @@ export class CategoryTypeRepository extends SyncableRepository<RemoteCategoryTyp
       habilitado: Boolean(r.habilitado),
     }))
 
-    await db
+    await getDb()
       .insert(tb_tipo_categoria)
       .values(values)
       .onConflictDoUpdate({

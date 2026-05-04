@@ -1,4 +1,4 @@
-import { db } from '@modules/database/config'
+import { getDb } from '@modules/database/config'
 import { tb_especie } from '@db/schema/especie'
 import { sql } from 'drizzle-orm'
 import { SyncableRepository } from '../SyncableRepository'
@@ -37,7 +37,7 @@ export class SpeciesRepository extends SyncableRepository<RemoteSpecie, typeof t
       estado_validacion: r.estado_validacion ?? 'verificado',
     }))
 
-    await db
+    await getDb()
       .insert(tb_especie)
       .values(values)
       .onConflictDoUpdate({

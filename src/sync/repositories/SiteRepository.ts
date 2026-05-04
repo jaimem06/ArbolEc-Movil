@@ -1,4 +1,4 @@
-import { db } from '@modules/database/config'
+import { getDb } from '@modules/database/config'
 import { tb_sitio } from '@db/schema/sitio'
 import { sql } from 'drizzle-orm'
 import { SyncableRepository } from '../SyncableRepository'
@@ -31,7 +31,7 @@ export class SiteRepository extends SyncableRepository<RemoteSite, typeof tb_sit
       habilitado: Boolean(r.habilitado),
     }))
 
-    await db
+    await getDb()
       .insert(tb_sitio)
       .values(values)
       .onConflictDoUpdate({
