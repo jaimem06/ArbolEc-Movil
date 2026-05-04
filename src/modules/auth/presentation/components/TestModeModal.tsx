@@ -92,7 +92,7 @@ export default function TestModeModal({ visible, onClose }: TestModeModalProps) 
       setCode('')
       nav.reset({
         index: 0,
-        routes: [{ name: 'AppDrawer', params: { screen: 'Inicio' } }],
+        routes: [{ name: 'TestTreeList' }],
       })
     } catch (err: any) {
       setError(err?.message || 'Error al conectar con el servidor. Intente nuevamente.')

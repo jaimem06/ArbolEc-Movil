@@ -9,8 +9,8 @@ import { styles, TitleSize, getTitleFontSize } from './ScreenHeader.styles';
 interface ScreenHeaderProps {
   /** Título de la pantalla */
   title: string;
-  /** Callback para abrir/cerrar el drawer */
-  onToggleDrawer: () => void;
+  /** Callback para abrir/cerrar el drawer (opcional) */
+  onToggleDrawer?: () => void;
   /** Icono del título (opcional) */
   icon?: string;
   /** Color del icono */
@@ -78,9 +78,13 @@ export default function ScreenHeader({
   return (
     <SafeAreaView edges={['top']} style={[styles.safeArea, containerStyle]}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={onToggleDrawer} style={styles.menuButton}>
-          <MaterialIcons name="menu" size={22} color={colors.text.primary} />
-        </TouchableOpacity>
+        {onToggleDrawer ? (
+          <TouchableOpacity onPress={onToggleDrawer} style={styles.menuButton}>
+            <MaterialIcons name="menu" size={22} color={colors.text.primary} />
+          </TouchableOpacity>
+        ) : (
+          <View style={styles.menuButton} />
+        )}
 
         <View style={styles.titleContainer}>
           <View style={styles.titleWrapper}>

@@ -15,6 +15,7 @@ import LoginScreen from '@modules/auth/presentation/screens/LoginScreen';
 import QRScannerScreen from '@modules/qr/presentation/screens/QRScannerScreen';
 import QRInfoScreen from '@modules/qr-infoTree/presentation/screens/QRInfoScreen';
 import DrawerNavigator, { DrawerParamList } from '@navigation/DrawerNavigator';
+import TreeListScreen from '@modules/drawer/presentation/screens/TreeList/TreeListScreen';
 
 export type MainTabParamList = {
   Map: { centerLat?: number; centerLng?: number; targetId?: string; targetCode?: string } | undefined;
@@ -26,6 +27,7 @@ export type RootStackParamList = {
   Splash: undefined;
   MainTabs: NavigatorScreenParams<MainTabParamList> | undefined;
   AppDrawer: NavigatorScreenParams<DrawerParamList> | undefined;
+  TestTreeList: undefined;
   QRInfo: {
     treeData: {
       properties: {
@@ -157,6 +159,9 @@ export default function AppNavigator() {
         <Stack.Screen name="Splash" component={SplashScreen} />
         <Stack.Screen name="MainTabs" component={MainTabNavigator} />
         <Stack.Screen name="AppDrawer" component={DrawerNavigator} />
+        <Stack.Screen name="TestTreeList">
+          {(props) => <TreeListScreen {...props} />}
+        </Stack.Screen>
         <Stack.Screen name="QRInfo" component={QRInfoScreen} />
       </Stack.Navigator>
     </NavigationContainer>

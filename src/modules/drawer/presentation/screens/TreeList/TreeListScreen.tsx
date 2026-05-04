@@ -22,7 +22,7 @@ const backgroundImage = require('@assets/backgrounds/screen_list.png');
 
 interface TreeListScreenProps {
   navigation: any;
-  onToggleDrawer: () => void;
+  onToggleDrawer?: () => void;
 }
 
 export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListScreenProps) {
