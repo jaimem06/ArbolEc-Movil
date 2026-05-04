@@ -29,6 +29,7 @@ type TreeLocation = {
   lat: number;
   lng: number;
   isNewRegistration?: boolean;
+  isLocalDraft?: boolean;
 };
 
 type CameraState = {
@@ -73,6 +74,8 @@ const useTreePointStyle = () =>
         'case',
         ['==', ['get', 'isNewRegistration'], true],
         colors.status.warning,
+        ['==', ['get', 'isLocalDraft'], true],
+        colors.pointsMap.localDraft,
         ['==', ['get', 'treeVerified'], true],
         colors.pointsMap.verified,
         colors.pointsMap.unverified,
@@ -81,17 +84,23 @@ const useTreePointStyle = () =>
         'case',
         ['==', ['get', 'isNewRegistration'], true],
         6,
+        ['==', ['get', 'isLocalDraft'], true],
+        5,
         4,
       ] as any,
       circleStrokeWidth: [
         'case',
         ['==', ['get', 'isNewRegistration'], true],
         2,
+        ['==', ['get', 'isLocalDraft'], true],
+        1.5,
         0.8,
       ] as any,
       circleStrokeColor: [
         'case',
         ['==', ['get', 'isNewRegistration'], true],
+        colors.primary.dark,
+        ['==', ['get', 'isLocalDraft'], true],
         colors.primary.dark,
         colors.pointsMap.circleStroke,
       ] as any,
@@ -201,6 +210,7 @@ export default function MapComponent({
           lat,
           lng,
           isNewRegistration: !!t.isNewRegistration,
+          isLocalDraft: !!t.isLocalDraft,
         });
       }
     });
@@ -327,6 +337,7 @@ export default function MapComponent({
             code: tree.code,
             treeVerified: tree.treeVerified,
             isNewRegistration: !!tree.isNewRegistration,
+            isLocalDraft: !!tree.isLocalDraft,
           },
           geometry: {
             type: 'Point',

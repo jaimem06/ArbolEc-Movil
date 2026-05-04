@@ -37,6 +37,7 @@ export const createStyles = (isTablet: boolean) => StyleSheet.create({
   scrollContent: {
     padding: spacing.lg,
     paddingBottom: spacing.xl * 2,
+    flexGrow: 1,
   },
 
   // Loading State

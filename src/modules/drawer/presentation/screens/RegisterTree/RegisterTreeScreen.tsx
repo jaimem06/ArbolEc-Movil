@@ -30,6 +30,8 @@ import { useScreenDimensions } from '../../hooks/useScreenDimensions';
 import { createRegisterTreeScreenStyles } from './RegisterTreeScreen.styles';
 import { getCurrentTenantMapConfig, syncTenantBoundaryFromApi } from '@utils/tenantMapConfig';
 import { isPointInsideBoundary, isValidLngLat } from '@utils/geoBoundaryUtils';
+import { invalidateDashboardCache } from '@utils/mapService';
+import { StorageService } from '@utils/storage';
 
 const backgroundImage = require('@assets/backgrounds/screen_register.png');
 
@@ -325,6 +327,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
   const handleRegister = async () => {
     setConfirmRegister(false);
     setIsSubmitting(true);
+    let didSave = false;
     try {
       const locationValidation = await validateCurrentFormLocation();
       if (!locationValidation.ok) {
@@ -336,6 +339,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
         // Local edit mode: update existing record
         const isOnline = await hasInternetConnection();
         await updateLocalTree(localTreeId, form);
+        didSave = true;
         if (isOnline) {
           try {
             await submitFullRegistration(form);
@@ -353,6 +357,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
       if (isOnline) {
         try {
           const result = await submitFullRegistration(form);
+          didSave = true;
           try {
             await saveSyncedLocalTree(form);
             setSuccessAlert({
@@ -368,6 +373,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
         } catch (apiError: any) {
           // Server failed, save locally
           await saveLocalTree(form);
+          didSave = true;
           setSuccessAlert({
             title: 'Guardado Localmente',
             message: `Error del servidor: ${apiError.message}. El árbol se sincronizará cuando haya conexión.`
@@ -376,12 +382,17 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
       } else {
         // No connection, save locally
         await saveLocalTree(form);
+        didSave = true;
         setSuccessAlert({ title: 'Guardado Localmente', message: 'Sin conexión a internet. El árbol se sincronizará cuando haya conexión.' });
       }
     } catch (error: any) {
       console.error('Error en registro de árbol:', error);
       setErrorAlert(`No se pudo guardar el árbol: ${error.message}`);
     } finally {
+      if (didSave) {
+        const tenantId = await StorageService.getSelectedTenantId();
+        invalidateDashboardCache(tenantId);
+      }
       setIsSubmitting(false);
     }
   };
@@ -876,9 +887,9 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
             const title = successAlert.title;
             setSuccessAlert(null);
             if (isEditMode && (title === 'Éxito' || title === 'Cambios Guardados')) {
-              navigation.navigate('MyRecords');
+              navigation.replace('MyRecords');
             } else if (!isEditMode && (title === 'Éxito' || title === 'Guardado Localmente')) {
-              navigation.navigate('MyRecords');
+              navigation.replace('MyRecords');
             }
           }}
         />

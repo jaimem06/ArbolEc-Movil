@@ -18,8 +18,10 @@ import {
   DashboardData,
   DashboardFilters,
   TreeLocation,
+  LocalDraftStats,
   fetchDashboardData,
   fetchLocalDraftLocations,
+  fetchLocalDraftStats,
   getCachedDashboardData,
   isTenantDashboardLocalReady,
 } from '@utils/mapService';
@@ -93,6 +95,7 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
   const [tenantName, setTenantName] = useState<string | null>(null);
 
   const [localDraftLocations, setLocalDraftLocations] = useState<TreeLocation[]>([]);
+  const [localDraftStats, setLocalDraftStats] = useState<LocalDraftStats | null>(null);
   const [currentMapStyle, setCurrentMapStyle] = useState(MAP_STYLES[0].url);
   const [mapInteractive, setMapInteractive] = useState(false);
 
@@ -128,13 +131,15 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
         tenantSlug: selectedTenant?.tenantSlug ?? null,
         tenantId,
       };
-      const [dashboardData, draftLocations] = await Promise.all([
+      const [dashboardData, draftLocations, draftStats] = await Promise.all([
         fetchDashboardData(filters, { forceRefresh }),
         fetchLocalDraftLocations(tenantId),
+        fetchLocalDraftStats(tenantId),
       ]);
       dashboardDataRef.current = dashboardData;
       setData(dashboardData);
       setLocalDraftLocations(draftLocations);
+      setLocalDraftStats(draftStats);
     } catch (error) {
       console.error('Error loading dashboard:', error);
     } finally {
@@ -158,29 +163,44 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
     isMapOpen.value = !isMapOpen.value;
   };
 
-  const hasStats = Boolean(data !== null && (data.meta?.totalTrees ?? 0) > 0);
+  const hasStats = Boolean(
+    data !== null &&
+    ((data.meta?.totalTrees ?? 0) + (localDraftStats?.totalTrees ?? 0)) > 0
+  );
 
   const mapLocations = useMemo<TreeLocation[]>(
     () => [...(data?.locations ?? []), ...localDraftLocations],
     [data?.locations, localDraftLocations]
   );
 
+  const mergedSpeciesCounts = useMemo(() => {
+    const counts: Record<string, number> = { ...(data?.meta?.speciesCounts ?? {}) };
+    for (const [species, count] of Object.entries(localDraftStats?.speciesCounts ?? {})) {
+      counts[species] = (counts[species] ?? 0) + count;
+    }
+    return counts;
+  }, [data?.meta?.speciesCounts, localDraftStats?.speciesCounts]);
+
   const statsData = useMemo(() => {
-    if (!data?.meta || !hasStats) return null;
+    const serverMeta = data?.meta;
+    const localStats = localDraftStats;
+    const localTotal = localStats?.totalTrees ?? 0;
+    if (!serverMeta && localTotal === 0) return null;
+
     return {
-      verifiedTrees: data.meta.verifiedTrees || 0,
-      unverifiedTrees: data.meta.unverifiedTrees || 0,
-      aliveTrees: data.meta.aliveTrees || 0,
-      deadTrees: data.meta.deadTrees || 0,
-      totalTrees: data.meta.totalTrees || 0,
-      totalSpecies: data.meta.totalSpecies || 0,
+      totalTrees: (serverMeta?.totalTrees ?? 0) + localTotal,
+      aliveTrees: (serverMeta?.aliveTrees ?? 0) + (localStats?.aliveTrees ?? 0),
+      deadTrees: (serverMeta?.deadTrees ?? 0) + (localStats?.deadTrees ?? 0),
+      verifiedTrees: (serverMeta?.verifiedTrees ?? 0) + (localStats?.verifiedTrees ?? 0),
+      unverifiedTrees: (serverMeta?.unverifiedTrees ?? 0) + (localStats?.unverifiedTrees ?? 0),
+      totalSpecies: Object.keys(mergedSpeciesCounts).length,
     };
-  }, [data?.meta, hasStats]);
+  }, [data?.meta, localDraftStats, mergedSpeciesCounts]);
 
   const topSpeciesData = useMemo(() => {
-    if (!data?.meta?.speciesCounts || !hasStats) return undefined;
+    if (Object.keys(mergedSpeciesCounts).length === 0 || !hasStats) return undefined;
 
-    return Object.entries(data.meta.speciesCounts)
+    return Object.entries(mergedSpeciesCounts)
       .sort(([, a], [, b]) => b - a)
       .slice(0, 5)
       .map(([label, value], index) => {
@@ -193,7 +213,7 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
         ];
         return { label, value, color: palette[index % palette.length] };
       });
-  }, [data?.meta?.speciesCounts, hasStats]);
+  }, [mergedSpeciesCounts, hasStats]);
 
   const renderMapStyleSelector = (isFullscreen: boolean = false) => (
     <View style={[lightStyles.mapHeader, isFullscreen && lightStyles.mapHeaderFullscreen]}>

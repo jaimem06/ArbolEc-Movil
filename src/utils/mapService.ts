@@ -51,6 +51,7 @@ export type TreeLocation = {
   lat: number;
   lng: number;
   isNewRegistration?: boolean;
+  isLocalDraft?: boolean;
 };
 
 // Interface para la metadata del dashboard
@@ -361,15 +362,18 @@ export async function fetchDashboardData(
     StorageService.getPublicMode(),
   ]);
 
-  if (publicMode || tenantId === null) {
-    const publicParams = await resolvePublicLocationParams(filters);
-    return PublicTreeLocationService.fetchDashboardData(publicParams, options);
+  if (tenantId !== null) {
+    const canUseLocalData = await isTenantDashboardLocalReady(tenantId);
+    if (canUseLocalData) {
+      return getDashboardDataForTenant(tenantId, options);
+    }
+    if (!publicMode) {
+      return getOnlineDashboardDataForTenant(tenantId, options);
+    }
   }
 
-  const canUseLocalData = await isTenantDashboardLocalReady(tenantId);
-  return canUseLocalData
-    ? getDashboardDataForTenant(tenantId, options)
-    : getOnlineDashboardDataForTenant(tenantId, options);
+  const publicParams = await resolvePublicLocationParams(filters);
+  return PublicTreeLocationService.fetchDashboardData(publicParams, options);
 }
 
 const getOnlineDashboardDataForTenant = async (
@@ -654,6 +658,68 @@ export async function fetchTreeDetailById(id: string): Promise<TransformedTreeDe
   return await fetchLocalTreeDetailById(id);
 }
 
+export interface LocalDraftStats {
+  totalTrees: number;
+  aliveTrees: number;
+  deadTrees: number;
+  verifiedTrees: number;
+  unverifiedTrees: number;
+  speciesCounts: Record<string, number>;
+}
+
+const emptyLocalDraftStats = (): LocalDraftStats => ({
+  totalTrees: 0,
+  aliveTrees: 0,
+  deadTrees: 0,
+  verifiedTrees: 0,
+  unverifiedTrees: 0,
+  speciesCounts: {},
+});
+
+/**
+ * Computa estadísticas de árboles en tb_arbol_local para augmentar el dashboard.
+ * Incluye todos los árboles habilitados (sincronizados o no) para el tenant.
+ */
+export async function fetchLocalDraftStats(tenantId: number | null): Promise<LocalDraftStats> {
+  if (!tenantId) return emptyLocalDraftStats();
+  try {
+    const rows = await db
+      .select({
+        vivo: tb_arbol_local.vivo,
+        arbolVerificado: tb_arbol_local.arbolVerificado,
+        especie_nombre: tb_arbol_local.especie_nombre,
+        speciesName: tb_especie.nombre_cientifico,
+      })
+      .from(tb_arbol_local)
+      .leftJoin(tb_especie, eq(tb_arbol_local.idEspecie, tb_especie.id_e))
+      .where(
+        and(
+          eq(tb_arbol_local.tenantId, tenantId),
+          eq(tb_arbol_local.habilitado, true),
+        )
+      );
+
+    const speciesCounts = rows.reduce<Record<string, number>>((acc, row) => {
+      const key = row.speciesName || row.especie_nombre || 'Sin especie';
+      acc[key] = (acc[key] || 0) + 1;
+      return acc;
+    }, {});
+    const aliveTrees = rows.filter(r => isEnabledBool(r.vivo)).length;
+    const verifiedTrees = rows.filter(r => isEnabledBool(r.arbolVerificado)).length;
+
+    return {
+      totalTrees: rows.length,
+      aliveTrees,
+      deadTrees: rows.length - aliveTrees,
+      verifiedTrees,
+      unverifiedTrees: rows.length - verifiedTrees,
+      speciesCounts,
+    };
+  } catch {
+    return emptyLocalDraftStats();
+  }
+}
+
 /**
  * Obtiene ubicaciones de árboles registrados localmente (no sincronizados) para mostrar en el mapa.
  * Lee desde tb_arbol_local + tb_caracteristica_local (JSON con lat/lng).
@@ -681,7 +747,6 @@ export async function fetchLocalDraftLocations(tenantId: number | null): Promise
         and(
           eq(tb_arbol_local.tenantId, tenantId),
           eq(tb_arbol_local.habilitado, true),
-          eq(tb_arbol_local.sincronizado, false)
         )
       );
 
@@ -700,6 +765,7 @@ export async function fetchLocalDraftLocations(tenantId: number | null): Promise
           treeVerified: isEnabledBool(row.arbolVerificado),
           lat,
           lng,
+          isLocalDraft: true,
           isNewRegistration: row.fechaRegistro
             ? String(row.fechaRegistro).slice(0, 10) === todayKey
             : true,

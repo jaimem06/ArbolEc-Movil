@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import {
+  Alert,
   Modal,
   View,
   Text,
@@ -18,7 +19,13 @@ import { RootStackParamList } from '@navigation/AppNavigator'
 import {
   loginAsTestUser,
   getTestModeStartDateFromToken,
+  type Tenant,
 } from '@modules/auth/data/authService'
+import {
+  TenantPreparationService,
+  type TenantPreparationProgress,
+} from '@modules/auth/data/tenantPreparationService'
+import { TenantPreparationProgressView } from '@modules/drawer/presentation/screens/SettingsScreen/components/TenantPreparationProgressView'
 import { StorageService } from '@utils/storage'
 import { colors } from '@styles/theme'
 
@@ -36,6 +43,7 @@ export default function TestModeModal({ visible, onClose }: TestModeModalProps) 
   const [code, setCode] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [preparationProgress, setPreparationProgress] = useState<TenantPreparationProgress | null>(null)
 
   const handleClose = () => {
     if (loading) return
@@ -89,6 +97,33 @@ export default function TestModeModal({ visible, onClose }: TestModeModalProps) 
         await StorageService.saveTestModeEndDate(eventEndDate)
       }
 
+      // Preparar tenant para campo automáticamente (igual que el botón en SettingsScreen)
+      if (tenant) {
+        const tenantForPrep: Tenant = {
+          tenantId: tenant.tenantId,
+          tenantSlug: tenant.tenantSlug,
+          tenantName: tenant.tenantName,
+          cantonName: null,
+          isPrimary: false,
+          center: tenant.center,
+          zoom: tenant.zoom,
+          bounds: tenant.bounds,
+          boundaryGeoJson: null,
+          mapVersion: tenant.mapVersion,
+        }
+        try {
+          await TenantPreparationService.prepareForField(tenantForPrep, {
+            onProgress: setPreparationProgress,
+          })
+        } catch (prepError: any) {
+          Alert.alert(
+            'Preparación incompleta',
+            prepError?.message ||
+              'No se pudieron descargar todos los datos offline. Puedes continuar, pero algunas funciones pueden requerir conexión.',
+          )
+        }
+      }
+
       setCode('')
       nav.reset({
         index: 0,
@@ -121,74 +156,81 @@ export default function TestModeModal({ visible, onClose }: TestModeModalProps) 
             <Text style={styles.title}>Modo Pruebas</Text>
           </View>
 
-          <Text style={styles.subtitle}>
-            Ingresa el código de acceso para registrar árboles en modo de pruebas.
-          </Text>
+          {preparationProgress ? (
+            /* Vista de progreso de preparación del tenant */
+            <TenantPreparationProgressView progress={preparationProgress} />
+          ) : (
+            <>
+              <Text style={styles.subtitle}>
+                Ingresa el código de acceso para registrar árboles en modo de pruebas.
+              </Text>
 
-          {/* Banner informativo */}
-          <View style={styles.infoBanner}>
-            <MaterialIcons
-              name="schedule"
-              size={28}
-              color="#FF8C00"
-            />
-            <Text style={styles.infoText}>
-              Árboles temporales — eliminados al finalizar la sesión de pruebas
-            </Text>
-          </View>
+              {/* Banner informativo */}
+              <View style={styles.infoBanner}>
+                <MaterialIcons
+                  name="schedule"
+                  size={28}
+                  color="#FF8C00"
+                />
+                <Text style={styles.infoText}>
+                  Árboles temporales — eliminados al finalizar la sesión de pruebas
+                </Text>
+              </View>
 
-          {/* Campo de código */}
-          <View style={styles.inputContainer}>
-            <MaterialIcons
-              name="vpn-key"
-              size={18}
-              color="#666"
-              style={styles.inputIcon}
-            />
-            <TextInput
-              style={styles.input}
-              placeholder="Código de pruebas"
-              placeholderTextColor="#999"
-              value={code}
-              onChangeText={t => {
-                setCode(t)
-                setError('')
-              }}
-              autoCapitalize="characters"
-              returnKeyType="done"
-              onSubmitEditing={handleEnter}
-              editable={!loading}
-            />
-          </View>
+              {/* Campo de código */}
+              <View style={styles.inputContainer}>
+                <MaterialIcons
+                  name="vpn-key"
+                  size={18}
+                  color="#666"
+                  style={styles.inputIcon}
+                />
+                <TextInput
+                  style={styles.input}
+                  placeholder="Código de pruebas"
+                  placeholderTextColor="#999"
+                  value={code}
+                  onChangeText={t => {
+                    setCode(t)
+                    setError('')
+                  }}
+                  autoCapitalize="characters"
+                  returnKeyType="done"
+                  onSubmitEditing={handleEnter}
+                  editable={!loading}
+                />
+              </View>
 
-          {/* Error */}
-          {!!error && (
-            <View style={styles.errorRow}>
-              <MaterialIcons name="error-outline" size={14} color="#D32F2F" />
-              <Text style={styles.errorText}>{error}</Text>
-            </View>
+              {/* Error */}
+              {!!error && (
+                <View style={styles.errorRow}>
+                  <MaterialIcons name="error-outline" size={14} color="#D32F2F" />
+                  <Text style={styles.errorText}>{error}</Text>
+                </View>
+              )}
+
+              {/* Botón ingresar */}
+              <TouchableOpacity
+                style={[styles.primaryButton, loading && { opacity: 0.6 }]}
+                onPress={handleEnter}
+                disabled={loading}
+                activeOpacity={0.85}>
+                {loading ? (
+                  <ActivityIndicator
+                    color={colors?.primary?.green || '#B8F28A'}
+                    size="small"
+                  />
+                ) : (
+                  <Text style={styles.primaryButtonText}>Ingresar</Text>
+                )}
+              </TouchableOpacity>
+            </>
           )}
-
-          {/* Botones */}
-          <TouchableOpacity
-            style={[styles.primaryButton, loading && { opacity: 0.6 }]}
-            onPress={handleEnter}
-            disabled={loading}
-            activeOpacity={0.85}>
-            {loading ? (
-              <ActivityIndicator
-                color={colors?.primary?.green || '#B8F28A'}
-                size="small"
-              />
-            ) : (
-              <Text style={styles.primaryButtonText}>Ingresar</Text>
-            )}
-          </TouchableOpacity>
 
           <TouchableOpacity
             style={styles.cancelButton}
             onPress={handleClose}
-            disabled={loading}
+            disabled={loading || !!preparationProgress}
             activeOpacity={0.7}>
             <Text style={styles.cancelButtonText}>Cancelar</Text>
           </TouchableOpacity>
