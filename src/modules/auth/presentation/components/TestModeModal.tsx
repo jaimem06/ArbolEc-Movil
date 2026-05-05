@@ -65,7 +65,7 @@ export default function TestModeModal({ visible, onClose }: TestModeModalProps) 
       const { token, tenantId, eventId, eventStartDate, eventEndDate, tenant } =
         await loginAsTestUser(code.trim())
       await StorageService.saveToken(token)
-      await StorageService.savePublicMode(true)
+      await StorageService.savePublicMode(false)
       await StorageService.saveSelectedTenantId(tenantId)
       await StorageService.saveTestSessionId(eventId)
 
