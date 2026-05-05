@@ -1,7 +1,7 @@
 import { API_CONFIG } from '../config/apiConfig';
 import { getDb } from '../modules/database/config';
 import { tb_arbol, tb_especie, tb_sitio, tb_sitio_seccion, tb_sitio_tenant, tb_caracteristica, tb_inconveniente, tb_tipo_categoria, tb_familia, tb_pseudonimo } from '../db/schema';
-import { tb_arbol_local, tb_caracteristica_local } from '../db/schema/local_drafts';
+import { tb_arbol_local, tb_caracteristica_local, tb_sitio_local, tb_inconveniente_local } from '../db/schema/local_drafts';
 import { eq, and, inArray, sql } from 'drizzle-orm';
 import NetInfo from '@react-native-community/netinfo';
 import { StorageService } from './storage';
@@ -81,8 +81,8 @@ interface DashboardFetchOptions {
 // Interface para la respuesta del backend
 interface RawTreeDetailResponse {
   properties: {
-    id: string;
-    code: string;
+    id: string | null;
+    code: string | null;
     recorded: string;
     specie: {
       id: number;
@@ -94,9 +94,9 @@ interface RawTreeDetailResponse {
       pseudonym: Array<{
         id: number;
         name: string;
-      }>;
-      classifier: string;
-    };
+      }> | null;
+      classifier: string | null;
+    } | null;
     site: {
       id: number;
       name: string;
@@ -104,7 +104,7 @@ interface RawTreeDetailResponse {
       siteAcronym: string;
       section: string;
       parish: any;
-    };
+    } | null;
     dateLog: string;
     treeVerified: "Y" | "N";
     alive: boolean;
@@ -120,7 +120,7 @@ interface RawTreeDetailResponse {
         tipo_dato: string;
         u_medida: string;
       };
-    }>;
+    }> | null;
     inconveniences: Array<{
       id: number;
       name: string; // "Presencia de enfermedades", "Presencia de plagas", "Problemas físicos", "Riesgos potenciales"
@@ -131,8 +131,8 @@ interface RawTreeDetailResponse {
         value: string | null;
       };
       dateLog: string;
-    }>;
-  };
+    }> | null;
+  } | null;
 }
 
 // Interfaz para el detalle del árbol, adaptada para el componente TreeDetailBottomSheet
@@ -594,11 +594,119 @@ export async function fetchLocalTreeDetailById(id: string): Promise<TransformedT
   }
 }
 
+async function fetchLocalDraftDetailById(localId: string): Promise<TransformedTreeDetail | null> {
+  try {
+    const rows = await getDb()
+      .select({
+        id_a: tb_arbol_local.id_a,
+        codigo: tb_arbol_local.codigo,
+        nombre_comun: tb_arbol_local.nombre_comun,
+        especie_nombre: tb_arbol_local.especie_nombre,
+        familia_nombre: tb_arbol_local.familia_nombre,
+        specieName: tb_especie.nombre_cientifico,
+        familyName: tb_familia.nombre,
+        siteName: tb_sitio_local.nombre,
+        siteSection: tb_sitio_local.seccion,
+      })
+      .from(tb_arbol_local)
+      .leftJoin(tb_especie, eq(tb_arbol_local.idEspecie, tb_especie.id_e))
+      .leftJoin(tb_familia, eq(tb_especie.idFamilia, tb_familia.id_f))
+      .leftJoin(tb_sitio_local, eq(tb_arbol_local.idSitio, tb_sitio_local.id_s))
+      .where(eq(tb_arbol_local.id_a, localId));
+
+    if (!rows || rows.length === 0) return null;
+    const tree = rows[0];
+
+    const charRows = await getDb()
+      .select({ contenido: tb_caracteristica_local.contenido })
+      .from(tb_caracteristica_local)
+      .where(and(
+        eq(tb_caracteristica_local.idArbol, localId),
+        eq(tb_caracteristica_local.habilitado, true)
+      ));
+
+    let dap: string | null = null;
+    let ht: string | null = null;
+    if (charRows.length > 0) {
+      try {
+        const features = JSON.parse(charRows[0].contenido) as Record<string, unknown>;
+        dap = typeof features.dap === 'string' && features.dap.trim() ? features.dap : null;
+        ht = typeof features.ht === 'string' && features.ht.trim() ? features.ht : null;
+      } catch {
+        // JSON local malformado: se conserva el resto del detalle.
+      }
+    }
+
+    const inconvRows = await getDb()
+      .select({ contenido: tb_inconveniente_local.contenido })
+      .from(tb_inconveniente_local)
+      .where(and(
+        eq(tb_inconveniente_local.idArbol, localId),
+        eq(tb_inconveniente_local.habilitado, true)
+      ));
+
+    let diseaseCount = 0;
+    let pestCount = 0;
+    let physicalProblemCount = 0;
+    let hasRisks = false;
+    if (inconvRows.length > 0) {
+      try {
+        const health = JSON.parse(inconvRows[0].contenido) as Record<string, unknown>;
+        diseaseCount = health.enfermedades ? 1 : 0;
+        pestCount = health.plagas ? 1 : 0;
+        physicalProblemCount = health.problemasFisicos ? 1 : 0;
+        hasRisks = Boolean(
+          health.rsgoCaida ||
+          health.rsgoAfeccionConstr ||
+          health.rsgoInterfCirculacion ||
+          health.rsgoRedesElectricas ||
+          health.rsgoInfraestructura ||
+          health.riesgoOtros
+        );
+      } catch {
+        // JSON local malformado: se conserva el resto del detalle.
+      }
+    }
+
+    return {
+      properties: {
+        id: `local:${tree.id_a}`,
+        code: tree.codigo || '',
+        specie: {
+          commonName: tree.nombre_comun || 'N/A',
+          scientificName: tree.specieName || tree.especie_nombre || '',
+          family: tree.familyName || tree.familia_nombre || 'N/A',
+        },
+        site: {
+          name: tree.siteName || 'N/A',
+          section: tree.siteSection || 'N/A',
+        },
+        diameter: dap ? `${dap} cm` : 'Sin estimar',
+        totalHeight: ht ? `${ht} m` : 'Sin estimar',
+        carbonStored: 'Sin estimar',
+        health: {
+          disease: diseaseCount,
+          pest: pestCount,
+          physicalProblem: physicalProblemCount,
+          risks: hasRisks ? 'B' : '',
+        },
+      },
+    };
+  } catch (error) {
+    console.error('Error fetching local draft detail:', error);
+    return null;
+  }
+}
+
 /**
  * Obtiene la información detallada de un árbol por su ID y la transforma.
  * Devuelve un objeto con la respuesta transformada o null si falla.
  */
 export async function fetchTreeDetailById(id: string): Promise<TransformedTreeDetail | null> {
+  if (id.startsWith('local:')) {
+    return fetchLocalDraftDetailById(id.slice(6));
+  }
+
   const [netState, publicMode] = await Promise.all([
     NetInfo.fetch(),
     StorageService.getPublicMode(),
@@ -611,26 +719,34 @@ export async function fetchTreeDetailById(id: string): Promise<TransformedTreeDe
         const rawData: RawTreeDetailResponse = await response.json();
         const properties = rawData.properties;
 
+        if (!properties?.code) {
+          throw new Error('tree_not_found_on_server');
+        }
+
+        const attributes = properties.attributes ?? [];
+        const inconveniences = properties.inconveniences ?? [];
+        const pseudonyms = properties.specie?.pseudonym ?? [];
+
         // Extraer Diámetro y Altura total de 'attributes'
-        const diameterAttr = properties.attributes.find(attr => attr.metaFeature.key === 'dap');
-        const totalHeightAttr = properties.attributes.find(attr => attr.metaFeature.key === 'ht');
+        const diameterAttr = attributes.find(attr => attr.metaFeature.key === 'dap');
+        const totalHeightAttr = attributes.find(attr => attr.metaFeature.key === 'ht');
 
         // Contar ocurrencias para salud
-        const diseaseCount = properties.inconveniences.filter(inc => inc.name === 'Presencia de enfermedades').length;
-        const pestCount = properties.inconveniences.filter(inc => inc.name === 'Presencia de plagas').length;
-        const physicalProblemCount = properties.inconveniences.filter(inc => inc.name === 'Problemas físicos').length;
+        const diseaseCount = inconveniences.filter(inc => inc.name === 'Presencia de enfermedades').length;
+        const pestCount = inconveniences.filter(inc => inc.name === 'Presencia de plagas').length;
+        const physicalProblemCount = inconveniences.filter(inc => inc.name === 'Problemas físicos').length;
 
-        const hasRisks = properties.inconveniences.some(inc => inc.name === 'Riesgos potenciales');
+        const hasRisks = inconveniences.some(inc => inc.name === 'Riesgos potenciales');
         const risksValue = hasRisks ? 'B' : '';
 
         return {
           properties: {
-            id: properties.id,
+            id: properties.id || id,
             code: properties.code,
             specie: {
-              commonName: properties.specie.pseudonym.length > 0 ? properties.specie.pseudonym[0].name : 'N/A',
-              scientificName: `${properties.specie.name} ${properties.specie.classifier || ''}`.trim(),
-              family: properties.specie.family?.name || 'N/A',
+              commonName: pseudonyms.length > 0 ? pseudonyms[0].name : 'N/A',
+              scientificName: `${properties.specie?.name || ''} ${properties.specie?.classifier || ''}`.trim(),
+              family: properties.specie?.family?.name || 'N/A',
             },
             site: {
               name: properties.site?.name || 'N/A',
