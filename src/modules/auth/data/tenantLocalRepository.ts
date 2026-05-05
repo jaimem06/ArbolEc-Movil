@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
-import { db } from '@modules/database/config';
+import { getDb } from '@modules/database/config';
 import { tb_user_tenant_local, tb_tenant } from '../../../db/schema/usuario';
 import { tb_canton, tb_canton_tenant, tb_provincia } from '../../../db/schema/geografia';
 import { decodeJWT, fetchMyTenants, Tenant } from './authService';
@@ -67,7 +67,7 @@ const resolveCurrentUserId = async (): Promise<string | null> => {
 };
 
 const getGeoInfoByTenantId = async (tenantId: number): Promise<TenantGeoInfo> => {
-  const [relation] = await db
+  const [relation] = await getDb()
     .select({
       cantonId: tb_canton.id_ca,
       cantonSlug: tb_canton.slug,
@@ -104,7 +104,7 @@ const getGeoInfoByCantonName = async (cantonName?: string | null): Promise<Tenan
     return { cantonId: null, cantonSlug: null, cantonName: null, countryId: null };
   }
 
-  const rows = await db
+  const rows = await getDb()
     .select({
       cantonId: tb_canton.id_ca,
       cantonSlug: tb_canton.slug,
@@ -148,7 +148,7 @@ const toTenantSelectorOption = (row: any): TenantSelectorOption => ({
 });
 
 const listFallbackTenantsFromSeed = async (): Promise<TenantSelectorOption[]> => {
-  const rows = await db
+  const rows = await getDb()
     .select({
       tenantId: tb_tenant.id_t,
       tenantSlug: tb_tenant.slug,
@@ -221,7 +221,7 @@ export const TenantLocalRepository = {
       });
     }
 
-    await db.transaction(async (tx) => {
+    await getDb().transaction(async (tx) => {
       await tx.delete(tb_user_tenant_local).where(eq(tb_user_tenant_local.userId, userId));
       if (values.length > 0) {
         await tx.insert(tb_user_tenant_local).values(values);
@@ -234,7 +234,7 @@ export const TenantLocalRepository = {
   async listSelectorTenants(): Promise<TenantSelectorOption[]> {
     const userId = await resolveCurrentUserId();
     if (userId) {
-      const rows = await db
+      const rows = await getDb()
         .select()
         .from(tb_user_tenant_local)
         .where(eq(tb_user_tenant_local.userId, userId))
@@ -300,7 +300,7 @@ export const TenantLocalRepository = {
 
   async listSeedTenantsByIds(tenantIds: number[]): Promise<Tenant[]> {
     if (!tenantIds.length) return [];
-    const rows = await db
+    const rows = await getDb()
       .select()
       .from(tb_tenant)
       .where(inArray(tb_tenant.id_t, tenantIds));

@@ -6,7 +6,7 @@ import {
   OfflineMapService,
 } from '@utils/offlineMapService';
 import { preloadTenantLocationsForOffline } from '@utils/mapService';
-import { getCurrentTenantMapConfig } from '@utils/tenantMapConfig';
+import { getCurrentTenantMapConfig, syncTenantBoundaryFromApi } from '@utils/tenantMapConfig';
 import { SyncCoordinatorProgress } from '@sync/SyncCoordinator';
 
 export interface TenantPreparationResult {
@@ -311,8 +311,20 @@ export const TenantPreparationService = {
         label: 'Preparando configuración del mapa',
         percentage: 15,
       });
-      const mapConfig = await getCurrentTenantMapConfig();
+      let mapConfig = await getCurrentTenantMapConfig();
       const mapPackVersion = getOfflineMapPackVersion(mapConfig.mapVersion);
+
+      if (!mapConfig.boundaryGeoJson && tenant.tenantId) {
+        report({
+          stage: 'mapConfig',
+          label: 'Descargando límites del tenant',
+          percentage: 17,
+        });
+        const cachedBoundary = await syncTenantBoundaryFromApi(tenant.tenantId, { requireAreaBoundary: true });
+        if (cachedBoundary) {
+          mapConfig = { ...mapConfig, boundaryGeoJson: cachedBoundary };
+        }
+      }
 
       report({
         stage: 'mapPack',

@@ -2,14 +2,14 @@
   "expo": {
     "owner": "j41m3-06",
     "version": "1.0.0",
-    "name": "ArbolEc",
+    "name": "Árbol Ec",
     "orientation": "default",
     "icon": "./assets/logo-arbol-ec.png",
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "y",
+      "bundleIdentifier": "ec.arbolec.app",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "UIBackgroundModes": ["fetch"]
@@ -22,7 +22,7 @@
       },
       "usesCleartextTraffic": true,
       "edgeToEdgeEnabled": true,
-      "package": "com.j41m306.app"
+      "package": "ec.arbolec.app"
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -52,7 +52,7 @@
         "projectId": "2cc3b0d1-58ee-4fd5-bf91-06e24b82b35d"
       }
     },
-    "slug": "app",
+    "slug": "arbol-ec",
     "runtimeVersion": {
       "policy": "appVersion"
     },

@@ -48,7 +48,7 @@ export const imagesToBase64 = async (uris: string[]): Promise<string[]> => {
 };
 
 /**
- * Carga el logo horizontal de ArbolEC y lo convierte a Base64
+ * Carga el logo horizontal de Árbol Ec y lo convierte a Base64
  * @returns Data URI del logo en base64 o null si falla
  */
 export const getLogoBase64 = async (): Promise<string | null> => {
@@ -67,7 +67,7 @@ export const getLogoBase64 = async (): Promise<string | null> => {
 };
 
 /**
- * Carga el logo de ArbolEC para el header y lo convierte a Base64
+ * Carga el logo de Árbol Ec para el header y lo convierte a Base64
  * @returns Data URI del logo en base64 o null si falla
  */
 export const getHeaderLogoBase64 = async (): Promise<string | null> => {

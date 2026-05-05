@@ -1,4 +1,4 @@
-# Configuración de Repositorios Duales - ArbolEc
+# Configuración de Repositorios Duales - Árbol Ec
 
 Este documento detalla los pasos para configurar y mantener la sincronización entre el repositorio personal y el de la organización.
 

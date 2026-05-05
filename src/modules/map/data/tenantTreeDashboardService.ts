@@ -3,7 +3,7 @@ import { inArray } from 'drizzle-orm';
 
 import { API_CONFIG } from '@config/apiConfig';
 import SecureStorage from '@modules/auth/data/secureStorage';
-import { db } from '@modules/database/config';
+import { getDb } from '@modules/database/config';
 import { tb_especie } from '@db/schema';
 import type { DashboardData, DashboardMeta, TreeLocation } from '@utils/mapService';
 
@@ -170,7 +170,7 @@ const getSpeciesNamesById = async (
 
   if (speciesIds.length === 0) return new Map();
 
-  const rows = await db
+  const rows = await getDb()
     .select({
       id: tb_especie.id_e,
       name: tb_especie.nombre_cientifico,

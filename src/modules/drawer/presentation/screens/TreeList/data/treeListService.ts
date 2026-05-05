@@ -1,5 +1,5 @@
 import { API_CONFIG } from '../../../../../../config/apiConfig';
-import { db } from '../../../../../database/config';
+import { getDb } from '../../../../../database/config';
 import { tb_arbol, tb_especie, tb_familia, tb_sitio, tb_sitio_seccion, tb_sitio_tenant, tb_caracteristica, tb_parroquia } from '../../../../../../db/schema';
 import { eq, like, and, sql, inArray, desc } from 'drizzle-orm';
 
@@ -81,7 +81,7 @@ const fetchLocalTreeData = async (
     }
 
     // Count total
-    const totalResult = await db
+    const totalResult = await getDb()
       .select({ count: sql<number>`count(*)` })
       .from(tb_arbol)
       .leftJoin(tb_especie, eq(tb_arbol.idEspecie, tb_especie.id_e))
@@ -95,7 +95,7 @@ const fetchLocalTreeData = async (
     if (total === 0) return { resultALL: [], total, page, limit };
 
     // Fetch trees - using sql raw for fechaRegistro to get the actual integer value
-    const trees = await db
+    const trees = await getDb()
       .select({
         id_a: tb_arbol.id_a,
         code: tb_arbol.codigo,
@@ -126,7 +126,7 @@ const fetchLocalTreeData = async (
     const treeIds = trees.map(t => t.id_a);
 
     // Fetch characteristics
-    const characteristics = await db
+    const characteristics = await getDb()
       .select()
       .from(tb_caracteristica)
       .where(and(

@@ -6,7 +6,7 @@ export const OFFLINE_MAP_CONFIG = {
   STYLE_URL: MapboxGL.StyleURL.Satellite,
   MIN_ZOOM: 5,
   MAX_ZOOM: 22,
-  OFFLINE_MIN_ZOOM: 5,
+  OFFLINE_MIN_ZOOM: 12,
   OFFLINE_MAX_ZOOM: 22,
   VERSION: 7,
 } as const

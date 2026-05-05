@@ -3,7 +3,7 @@ import { InteractionManager } from 'react-native';
 import { and, eq } from 'drizzle-orm';
 
 import { API_CONFIG } from '@config/apiConfig';
-import { db } from '@modules/database/config';
+import { getDb } from '@modules/database/config';
 import { tb_public_tree_location_cache } from '@db/schema/publicCache';
 import type { DashboardData, DashboardMeta, TreeLocation } from '@utils/mapService';
 
@@ -170,7 +170,7 @@ const persistCacheInBackground = async (
 
   const fetchedAt = new Date().toISOString();
 
-  await db.transaction(async (tx) => {
+  await getDb().transaction(async (tx) => {
     await tx
       .delete(tb_public_tree_location_cache)
       .where(eq(tb_public_tree_location_cache.cacheScope, scope));
@@ -238,7 +238,7 @@ export const PublicTreeLocationService = {
   async clearCache(params: PublicLocationParams = {}): Promise<void> {
     const scope = buildScope(params);
     memoryCache.delete(scope);
-    await db
+    await getDb()
       .delete(tb_public_tree_location_cache)
       .where(and(eq(tb_public_tree_location_cache.cacheScope, scope)));
   },

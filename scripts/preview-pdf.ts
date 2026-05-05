@@ -442,7 +442,7 @@ function generatePreviewHtml(): string {
         </div>
         
         <div class="pdf-footer">
-          <div class="logo-text">🌲 ArbolEC</div>
+          <div class="logo-text">🌲 Árbol Ec</div>
           Sistema de Registro de Árboles Urbanos - Ecuador
         </div>
       </div>

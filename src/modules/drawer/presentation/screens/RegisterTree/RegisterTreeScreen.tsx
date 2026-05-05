@@ -3,7 +3,7 @@ import { View, Text, TouchableOpacity, ImageBackground, useWindowDimensions, Mod
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { SuccessAlert, ErrorAlert, WarningAlert, ConfirmationAlert } from '@components/Alerts';
-import { useFocusEffect } from '@react-navigation/native';
+import NetInfo from '@react-native-community/netinfo';
 import HeaderBar from './components/HeaderBar';
 import Stepper from './components/Stepper';
 import SelectModal from './components/SelectModal';
@@ -305,24 +305,23 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
     setStep(targetStep);
   }, [step, validateCurrentFormLocation]);
 
-  useFocusEffect(
-    useCallback(() => {
-      let mounted = true;
+  useEffect(() => {
+    let mounted = true;
 
-      const checkConnectivity = async () => {
-        const isOnline = await hasInternetConnection();
-        if (mounted) {
-          setUseOnlineCatalogs(isOnline);
-        }
-      };
+    const update = (isOnline: boolean) => {
+      if (mounted) setUseOnlineCatalogs(isOnline);
+    };
 
-      void checkConnectivity();
+    hasInternetConnection().then(update);
+    const unsubscribe = NetInfo.addEventListener(state => {
+      update(Boolean(state.isConnected) && state.isInternetReachable !== false);
+    });
 
-      return () => {
-        mounted = false;
-      };
-    }, [])
-  );
+    return () => {
+      mounted = false;
+      unsubscribe();
+    };
+  }, []);
 
   const handleRegister = async () => {
     setConfirmRegister(false);

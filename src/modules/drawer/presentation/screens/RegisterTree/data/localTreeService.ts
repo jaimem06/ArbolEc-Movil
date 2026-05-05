@@ -1,4 +1,4 @@
-import { db } from '../../../../../database/config';
+import { getDb } from '../../../../../database/config';
 import {
   tb_arbol_local,
   tb_sitio_local,
@@ -241,7 +241,7 @@ const saveLocalTreeWithSyncStatus = async (
     ? JSON.stringify(persistedPhotoUris)
     : null;
 
-  await db.transaction(async (tx) => {
+  await getDb().transaction(async (tx) => {
       const treeUUID = generateUUID();
       const mappedFeatures = mapFormToFeatures(form);
       const mappedInconveniences = mapFormToInconveniences(form);
@@ -313,7 +313,7 @@ export const getLocalTrees = async (tenantId?: number | null) => {
     const resolvedTenantId = await resolveTenantId(tenantId);
     if (!resolvedTenantId) return [];
 
-    const trees = await db.select({
+    const trees = await getDb().select({
       id: tb_arbol_local.idInterno,
       id_a: tb_arbol_local.id_a,
       acronimo: tb_arbol_local.codigo,
@@ -417,7 +417,7 @@ export const getLocalTreeCount = async (tenantId?: number | null): Promise<numbe
     const resolvedTenantId = await resolveTenantId(tenantId);
     if (!resolvedTenantId) return 0;
 
-    const result = await db.select({ count: sql<number>`count(*)` })
+    const result = await getDb().select({ count: sql<number>`count(*)` })
       .from(tb_arbol_local)
       .where(eq(tb_arbol_local.tenantId, resolvedTenantId));
     return result[0]?.count || 0;
@@ -427,12 +427,12 @@ export const getLocalTreeCount = async (tenantId?: number | null): Promise<numbe
 };
 
 export const deleteLocalTree = async (id: number): Promise<void> => {
-  const [tree] = await db.select({
+  const [tree] = await getDb().select({
     id_a: tb_arbol_local.id_a,
   }).from(tb_arbol_local).where(eq(tb_arbol_local.idInterno, id));
 
   if (tree) {
-    await db.transaction(async tx => {
+    await getDb().transaction(async tx => {
       await tx.delete(tb_caracteristica_local).where(eq(tb_caracteristica_local.idArbol, tree.id_a));
       await tx.delete(tb_inconveniente_local).where(eq(tb_inconveniente_local.idArbol, tree.id_a));
       await tx.delete(tb_arbol_local).where(eq(tb_arbol_local.idInterno, id));
@@ -442,7 +442,7 @@ export const deleteLocalTree = async (id: number): Promise<void> => {
 };
 
 export const syncLocalTree = async (id: number): Promise<void> => {
-  const trees = await db.select({
+  const trees = await getDb().select({
       idInterno: tb_arbol_local.idInterno,
       id_a: tb_arbol_local.id_a,
       codigo: tb_arbol_local.codigo,
@@ -543,7 +543,7 @@ export const syncLocalTree = async (id: number): Promise<void> => {
 
     await submitFullRegistration(formData, { requirePhotoUpload: true });
 
-    await db.update(tb_arbol_local)
+    await getDb().update(tb_arbol_local)
       .set({
         sincronizado: true,
         fechaSincronizacion: sql`(datetime('now', 'localtime'))`,
@@ -565,7 +565,7 @@ const persistNewLocalPhotoUris = async (photoUris?: string[] | null): Promise<st
 };
 
 export const updateLocalTree = async (id: number, form: RegisterTreeForm): Promise<void> => {
-  const [tree] = await db.select({
+  const [tree] = await getDb().select({
       id_a: tb_arbol_local.id_a,
       idSitio: tb_arbol_local.idSitio,
     }).from(tb_arbol_local).where(eq(tb_arbol_local.idInterno, id));
@@ -579,7 +579,7 @@ export const updateLocalTree = async (id: number, form: RegisterTreeForm): Promi
       ? JSON.stringify(persistedPhotoUris)
       : null;
 
-    await db.transaction(async (tx) => {
+    await getDb().transaction(async (tx) => {
       await tx.update(tb_sitio_local)
         .set({ nombre: form.sitio })
         .where(eq(tb_sitio_local.id_s, tree.idSitio));
@@ -615,7 +615,7 @@ export const updateLocalTree = async (id: number, form: RegisterTreeForm): Promi
 
 export const getPendingLocalTreeIds = async (): Promise<number[]> => {
   try {
-    const rows = await db.select({ id: tb_arbol_local.idInterno })
+    const rows = await getDb().select({ id: tb_arbol_local.idInterno })
       .from(tb_arbol_local)
       .where(eq(tb_arbol_local.sincronizado, false));
     return rows.map((r) => r.id);
@@ -626,7 +626,7 @@ export const getPendingLocalTreeIds = async (): Promise<number[]> => {
 
 export const getPendingLocalTreeIdsByTenant = async (tenantId: number): Promise<number[]> => {
   try {
-    const rows = await db.select({ id: tb_arbol_local.idInterno })
+    const rows = await getDb().select({ id: tb_arbol_local.idInterno })
       .from(tb_arbol_local)
       .where(and(
         eq(tb_arbol_local.sincronizado, false),
@@ -640,7 +640,7 @@ export const getPendingLocalTreeIdsByTenant = async (tenantId: number): Promise<
 
 export const getPendingOtherTenantCount = async (activeTenantId: number): Promise<number> => {
   try {
-    const rows = await db.select({ tenantId: tb_arbol_local.tenantId })
+    const rows = await getDb().select({ tenantId: tb_arbol_local.tenantId })
       .from(tb_arbol_local)
       .where(eq(tb_arbol_local.sincronizado, false));
     return rows.filter((row) => Number(row.tenantId) !== activeTenantId).length;

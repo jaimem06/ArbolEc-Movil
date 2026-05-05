@@ -84,7 +84,7 @@ export const generateBaseTemplate = (config: PdfExportConfig): string => {
         <div class="pdf-header">
           <div class="header-info">
             ${config.headerLogoBase64 
-              ? `<img src="${config.headerLogoBase64}" alt="ArbolEC" class="header-logo" />` 
+              ? `<img src="${config.headerLogoBase64}" alt="Árbol Ec" class="header-logo" />` 
               : ''}
             <div class="header-text">
               <h1>${config.title}</h1>

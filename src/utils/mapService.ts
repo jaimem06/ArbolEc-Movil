@@ -1,5 +1,5 @@
 import { API_CONFIG } from '../config/apiConfig';
-import { db } from '../modules/database/config';
+import { getDb } from '../modules/database/config';
 import { tb_arbol, tb_especie, tb_sitio, tb_sitio_seccion, tb_sitio_tenant, tb_caracteristica, tb_inconveniente, tb_tipo_categoria, tb_familia, tb_pseudonimo } from '../db/schema';
 import { tb_arbol_local, tb_caracteristica_local } from '../db/schema/local_drafts';
 import { eq, and, inArray, sql } from 'drizzle-orm';
@@ -255,7 +255,7 @@ const isValidCoordinate = (lat: unknown, lng: unknown): lat is number => {
 };
 
 const fetchLocalTreeRows = async (tenantId: number | null): Promise<LocalTreeRow[]> => {
-  const rows = await db
+  const rows = await getDb()
     .select({
       id_a: tb_arbol.id_a,
       codigo: tb_arbol.codigo,
@@ -292,7 +292,7 @@ const fetchLocalTreeRows = async (tenantId: number | null): Promise<LocalTreeRow
 };
 
 const countLocalActiveTrees = async (tenantId: number | null): Promise<number> => {
-  const rows = await db
+  const rows = await getDb()
     .select({ total: sql<number>`COUNT(*)` })
     .from(tb_arbol)
     .where(buildTreeWhereClause(tenantId));
@@ -507,7 +507,7 @@ export async function preloadTenantLocationsForOffline(
  */
 export async function fetchLocalTreeDetailById(id: string): Promise<TransformedTreeDetail | null> {
   try {
-    const treeResult = await db
+    const treeResult = await getDb()
       .select({
         id: tb_arbol.id_a,
         code: tb_arbol.codigo,
@@ -531,7 +531,7 @@ export async function fetchLocalTreeDetailById(id: string): Promise<TransformedT
     const tree = treeResult[0];
 
     // Fetch characteristics
-    const characteristics = await db
+    const characteristics = await getDb()
       .select()
       .from(tb_caracteristica)
       .where(and(
@@ -548,7 +548,7 @@ export async function fetchLocalTreeDetailById(id: string): Promise<TransformedT
     const ht = getCharValue(META_IDS.HT);
 
     // Fetch inconveniences
-    const inconveniences = await db
+    const inconveniences = await getDb()
       .select({
         name: tb_tipo_categoria.descripcion
       })
@@ -683,7 +683,7 @@ const emptyLocalDraftStats = (): LocalDraftStats => ({
 export async function fetchLocalDraftStats(tenantId: number | null): Promise<LocalDraftStats> {
   if (!tenantId) return emptyLocalDraftStats();
   try {
-    const rows = await db
+    const rows = await getDb()
       .select({
         vivo: tb_arbol_local.vivo,
         arbolVerificado: tb_arbol_local.arbolVerificado,
@@ -730,7 +730,7 @@ export async function fetchLocalDraftLocations(tenantId: number | null): Promise
   try {
     const todayKey = new Date().toLocaleDateString('en-CA');
 
-    const rows = await db
+    const rows = await getDb()
       .select({
         id_a: tb_arbol_local.id_a,
         codigo: tb_arbol_local.codigo,

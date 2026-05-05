@@ -438,8 +438,8 @@ export default function MapModal({
             heading={initialCameraStateRef.current?.bearing ?? 0}
             animationMode="moveTo"
             animationDuration={0}
-            minZoomLevel={OFFLINE_MAP_CONFIG.MIN_ZOOM}
-            maxZoomLevel={OFFLINE_MAP_CONFIG.MAX_ZOOM}
+            minZoomLevel={OFFLINE_MAP_CONFIG.OFFLINE_MIN_ZOOM}
+            maxZoomLevel={OFFLINE_MAP_CONFIG.OFFLINE_MAX_ZOOM}
           />
 
           {tenantMapConfig.boundaryGeoJson && (

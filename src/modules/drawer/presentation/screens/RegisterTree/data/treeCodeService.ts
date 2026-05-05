@@ -1,4 +1,4 @@
-import { db } from '../../../../../database/config';
+import { getDb } from '../../../../../database/config';
 import { tb_arbol_local, tb_sitio_local } from '../../../../../../db/schema/local_drafts';
 import { like, sql, desc } from 'drizzle-orm';
 
@@ -75,7 +75,7 @@ export const generateAcronym = (name: string): string => {
  */
 export const getExistingCodesWithPrefix = async (prefix: string): Promise<string[]> => {
   try {
-    const trees = await db
+    const trees = await getDb()
       .select({ codigo: tb_arbol_local.codigo })
       .from(tb_arbol_local)
       .where(like(tb_arbol_local.codigo, `${prefix}%`));
@@ -159,7 +159,7 @@ export const generateTreeCode = async (
  */
 export const isCodeExists = async (code: string): Promise<boolean> => {
   try {
-    const result = await db
+    const result = await getDb()
       .select({ count: sql<number>`count(*)` })
       .from(tb_arbol_local)
       .where(like(tb_arbol_local.codigo, code));
@@ -179,7 +179,7 @@ export const isCodeExists = async (code: string): Promise<boolean> => {
 export const getLastSectionForSite = async (siteName: string): Promise<string> => {
   try {
     // Buscar en la tabla de sitios locales, ordenado por id_s descendente
-    const sites = await db
+    const sites = await getDb()
       .select({ seccion: tb_sitio_local.seccion })
       .from(tb_sitio_local)
       .where(like(tb_sitio_local.nombre, siteName))

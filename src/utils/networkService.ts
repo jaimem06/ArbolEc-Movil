@@ -7,7 +7,7 @@ import NetInfo from '@react-native-community/netinfo';
 export const hasInternetConnection = async (): Promise<boolean> => {
   try {
     const state = await NetInfo.fetch();
-    return state.isConnected ?? false;
+    return Boolean(state.isConnected) && state.isInternetReachable !== false;
   } catch (error) {
     console.error('Error al verificar la conexión a internet:', error);
     return false;
