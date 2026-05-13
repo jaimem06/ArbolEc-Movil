@@ -1,5 +1,5 @@
 import { API_CONFIG } from '../../../../../../config/apiConfig';
-import { db } from '../../../../../database/config';
+import { getDb } from '../../../../../database/config';
 import { tb_arbol, tb_especie, tb_familia, tb_sitio, tb_sitio_seccion, tb_sitio_tenant, tb_caracteristica, tb_parroquia } from '../../../../../../db/schema';
 import { eq, like, and, sql, inArray, desc } from 'drizzle-orm';
 
@@ -28,6 +28,8 @@ export interface TreeDataItem {
   weighing: string;
   commit: string;
   dateLog: string;
+  registeredByUserId: string; // idUsuarioHabilito — UUID of the user who registered the tree
+  alive?: boolean;
 }
 
 export interface PaginatedTreeResponse {
@@ -80,7 +82,7 @@ const fetchLocalTreeData = async (
     }
 
     // Count total
-    const totalResult = await db
+    const totalResult = await getDb()
       .select({ count: sql<number>`count(*)` })
       .from(tb_arbol)
       .leftJoin(tb_especie, eq(tb_arbol.idEspecie, tb_especie.id_e))
@@ -94,7 +96,7 @@ const fetchLocalTreeData = async (
     if (total === 0) return { resultALL: [], total, page, limit };
 
     // Fetch trees - using sql raw for fechaRegistro to get the actual integer value
-    const trees = await db
+    const trees = await getDb()
       .select({
         id_a: tb_arbol.id_a,
         code: tb_arbol.codigo,
@@ -106,6 +108,8 @@ const fetchLocalTreeData = async (
         siteSection: tb_sitio_seccion.nombre,
         siteParish: tb_parroquia.nombre,
         commit: tb_arbol.comentario,
+        registeredByUserId: tb_arbol.idUsuarioHabilito,
+        alive: tb_arbol.vivo,
         // Get raw integer value instead of Drizzle's auto-conversion
         dateLog: sql<number>`${tb_arbol.fechaRegistro}`.as('dateLog'),
       })
@@ -124,7 +128,7 @@ const fetchLocalTreeData = async (
     const treeIds = trees.map(t => t.id_a);
 
     // Fetch characteristics
-    const characteristics = await db
+    const characteristics = await getDb()
       .select()
       .from(tb_caracteristica)
       .where(and(
@@ -167,6 +171,8 @@ const fetchLocalTreeData = async (
         weighing: '', // Placeholder
         commit: tree.commit || '',
         dateLog: formatDateLog(tree.dateLog),
+        registeredByUserId: tree.registeredByUserId || '',
+        alive: Boolean(tree.alive),
       };
     });
 
@@ -287,6 +293,12 @@ export const fetchTreeData = async (
     if (!data.resultALL || !Array.isArray(data.resultALL)) {
       throw new Error('Formato de respuesta inválido');
     }
+
+    // Ensure every item from the server has registeredByUserId (API may not return it)
+    data.resultALL = data.resultALL.map(item => ({
+      ...item,
+      registeredByUserId: item.registeredByUserId ?? '',
+    }));
 
     return data;
   } catch (error) {

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Text, View, StyleSheet, ActivityIndicator } from 'react-native';
+import { Text, View, StyleSheet, ActivityIndicator, LayoutChangeEvent } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import SectionCard from '../components/SectionCard';
 import { Row, Col, Label, Input, Select } from '../components/FormPrimitives';
@@ -31,12 +31,12 @@ interface StepAdvanceMeasurementProps {
   setF: (field: string, value: any) => void;
   setPicker: (value: PickerState) => void;
   useOnlineCatalogs?: boolean;
-  section?: string;
+  onFieldLayout?: (fieldKey: string, y: number) => void;
 }
 
 // Paso 3: Registro de árbol para Mediciones avanzadas
 export default function StepAdvanceMeasurement({
-  form, setF, setPicker, useOnlineCatalogs = false, section
+  form, setF, setPicker, useOnlineCatalogs = false, onFieldLayout
 }: StepAdvanceMeasurementProps) {
   const {
     loading,
@@ -91,7 +91,11 @@ export default function StepAdvanceMeasurement({
   };
 
   const renderInputField = ({ field, label, placeholder, onChangeText }: FieldConfig) => (
-    <Col style={styles.col} key={String(field)}>
+    <Col
+      style={styles.col}
+      key={String(field)}
+      onLayout={(e: LayoutChangeEvent) => onFieldLayout?.(String(field), e.nativeEvent.layout.y)}
+    >
       <Label text={label} required={true} />
       <Input
         value={form[field] as string}
@@ -103,7 +107,11 @@ export default function StepAdvanceMeasurement({
   );
 
   const renderSelectField = ({ field, value, label, displayName, options }: SelectFieldConfig) => (
-    <Col style={styles.col} key={field}>
+    <Col
+      style={styles.col}
+      key={field}
+      onLayout={(e: LayoutChangeEvent) => onFieldLayout?.(field, e.nativeEvent.layout.y)}
+    >
       <Label text={label} required={true} />
       <Select
         value={value}
@@ -238,7 +246,7 @@ export default function StepAdvanceMeasurement({
   }
 
   return (
-    <SectionCard title="Mediciones Avanzadas" icon="straighten" subtitle="Dimensiones y características del árbol" section={section}>
+    <SectionCard title="Mediciones Avanzadas" icon="straighten" subtitle="Dimensiones y características del árbol">
       <View style={styles.formWrapper}>
         {measurementRows.map((row, rowIndex) => (
           <Row style={styles.row} key={`measurement-row-${rowIndex}`}>

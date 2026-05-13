@@ -57,6 +57,7 @@ export interface TreeServerData {
     hojas: string;
     cima: string;
     copa: string;
+    tipoEnfermedad?: string;
     enfermedades: string;
     ubicEnfermedades: string;
     plagas: string;
@@ -401,7 +402,7 @@ export const transformServerToForm = (data: TreeServerData): RegisterTreeForm =>
       cima: data.fitosanitario?.cima || '',
       copa: data.fitosanitario?.copa || '',
     },
-    tipoEnfermedad: '',
+    tipoEnfermedad: data.fitosanitario?.tipoEnfermedad || '',
     enfermedades: data.fitosanitario?.enfermedades || '',
     ubicEnfermedades: data.fitosanitario?.ubicEnfermedades || '',
     plagas: data.fitosanitario?.plagas || '',
@@ -651,6 +652,7 @@ const transformFormToInconveniences = (form: RegisterTreeForm): Record<string, a
     if (form.fitosanitario.hojas) inconveniences['calidadHojas'] = { value: form.fitosanitario.hojas, category: 1 };
     if (form.fitosanitario.cima) inconveniences['calidadCima'] = { value: form.fitosanitario.cima, category: 1 };
     if (form.fitosanitario.copa) inconveniences['calidadCopa'] = { value: form.fitosanitario.copa, category: 1 };
+    if (form.tipoEnfermedad) inconveniences['tipoEnfermedad'] = { value: form.tipoEnfermedad, category: 1 };
   }
 
   // Enfermedades (Category 2) - these are chip/multi-select type

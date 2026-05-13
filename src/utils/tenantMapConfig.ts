@@ -5,10 +5,16 @@ import {
   getGeoJsonBounds,
   getGeoJsonCenter,
 } from '@utils/lojaGeoConfig';
+import { normalizeAreaBoundaryGeoJson } from '@utils/geoBoundaryUtils';
 
 export { LOJA_BOUNDARY_LAYER_STYLES as TENANT_BOUNDARY_LAYER_STYLES };
 
 type GeoJsonLike = Record<string, any>;
+
+interface BoundaryResolutionOptions {
+  allowCantonFallback?: boolean;
+  requireAreaBoundary?: boolean;
+}
 
 export interface TenantMapConfig {
   tenantId: number | null;
@@ -51,6 +57,14 @@ const parseBoundaryGeoJson = (boundary: SelectedTenant['boundaryGeoJson']): GeoJ
   } catch {
     return null;
   }
+};
+
+const normalizeBoundaryForUse = (
+  boundary: GeoJsonLike | null,
+  requireAreaBoundary = false
+): GeoJsonLike | null => {
+  if (!boundary) return null;
+  return requireAreaBoundary ? normalizeAreaBoundaryGeoJson(boundary) : boundary;
 };
 
 const getBoundsFromBoundary = (boundary: GeoJsonLike | null): [[number, number], [number, number]] | null => {
@@ -138,13 +152,30 @@ export const getDefaultTenantMapConfig = (): TenantMapConfig => ({
   packName: getTenantOfflinePackName('loja'),
 });
 
-const getLocalBoundaryForTenant = async (tenantId: number): Promise<{
+export const getUnresolvedTenantMapConfig = (tenantId: number | null = null): TenantMapConfig => ({
+  tenantId,
+  tenantSlug: tenantId ? `tenant-${tenantId}` : '',
+  tenantName: tenantId ? `Tenant ${tenantId}` : '',
+  center: FALLBACK_CENTER,
+  bounds: FALLBACK_BOUNDS,
+  boundaryGeoJson: null,
+  mapVersion: tenantId ? `tenant-${tenantId}` : 'unresolved',
+  packName: getTenantOfflinePackName(null, tenantId),
+});
+
+const getLocalBoundaryForTenant = async (
+  tenantId: number,
+  options: BoundaryResolutionOptions = {}
+): Promise<{
   boundaryGeoJson: GeoJsonLike | null;
   bounds: [[number, number], [number, number]] | null;
 } | null> => {
+  const allowCantonFallback = options.allowCantonFallback !== false;
+  const requireAreaBoundary = options.requireAreaBoundary === true;
+
   try {
     const { db } = await import('@modules/database/config');
-    const { tb_tenant } = await import('../db/schema/usuario');
+    const { tb_tenant, tb_user_tenant_local } = await import('../db/schema/usuario');
     const { tb_canton, tb_canton_tenant } = await import('../db/schema/geografia');
     const { eq, and, desc, asc } = await import('drizzle-orm');
 
@@ -164,18 +195,40 @@ const getLocalBoundaryForTenant = async (tenantId: number): Promise<{
       .limit(1);
 
     const tenantRow = tenantRows[0];
-    if (tenantRow) {
-      const boundaryGeoJson = parseBoundaryGeoJson(tenantRow.boundary_geojson ?? null);
-      const bounds =
-        tenantRow.bounds_sw_lng != null && tenantRow.bounds_sw_lat != null &&
-        tenantRow.bounds_ne_lng != null && tenantRow.bounds_ne_lat != null
-          ? [[tenantRow.bounds_sw_lng, tenantRow.bounds_sw_lat], [tenantRow.bounds_ne_lng, tenantRow.bounds_ne_lat]] as [[number, number], [number, number]]
-          : null;
 
-      if (boundaryGeoJson || bounds) {
+    let boundaryGeoJson: GeoJsonLike | null = tenantRow
+      ? normalizeBoundaryForUse(parseBoundaryGeoJson(tenantRow.boundary_geojson ?? null), requireAreaBoundary)
+      : null;
+    const bounds: [[number, number], [number, number]] | null =
+      tenantRow &&
+      tenantRow.bounds_sw_lng != null && tenantRow.bounds_sw_lat != null &&
+      tenantRow.bounds_ne_lng != null && tenantRow.bounds_ne_lat != null
+        ? [[tenantRow.bounds_sw_lng, tenantRow.bounds_sw_lat], [tenantRow.bounds_ne_lng, tenantRow.bounds_ne_lat]]
+        : null;
+
+    // Fallback a tb_user_tenant_local cuando tb_tenant no tiene boundary
+    // (cubre tenants no presentes en seed; syncTenantBoundaryFromApi actualiza ambas tablas).
+    if (!boundaryGeoJson) {
+      const utlRows = await db
+        .select({ boundary_geojson: tb_user_tenant_local.boundary_geojson })
+        .from(tb_user_tenant_local)
+        .where(eq(tb_user_tenant_local.tenantId, tenantId))
+        .limit(1);
+      boundaryGeoJson = normalizeBoundaryForUse(
+        parseBoundaryGeoJson(utlRows[0]?.boundary_geojson ?? null),
+        requireAreaBoundary
+      );
+    }
+
+    if (tenantRow) {
+      if (boundaryGeoJson || bounds || !allowCantonFallback) {
         return { boundaryGeoJson, bounds };
       }
+    } else if (boundaryGeoJson) {
+      return { boundaryGeoJson, bounds: null };
     }
+
+    if (!allowCantonFallback) return null;
 
     const rows = await db
       .select({
@@ -197,27 +250,209 @@ const getLocalBoundaryForTenant = async (tenantId: number): Promise<{
     if (!rows[0]) return null;
     const row = rows[0];
 
-    const boundaryGeoJson = parseBoundaryGeoJson(row.boundary_geojson ?? null);
+    const cantonBoundaryGeoJson = normalizeBoundaryForUse(
+      parseBoundaryGeoJson(row.boundary_geojson ?? null),
+      requireAreaBoundary
+    );
     const { bounds_sw_lng, bounds_sw_lat, bounds_ne_lng, bounds_ne_lat } = row;
-    const bounds =
+    const cantonBounds: [[number, number], [number, number]] | null =
       bounds_sw_lng != null && bounds_sw_lat != null &&
       bounds_ne_lng != null && bounds_ne_lat != null
-        ? [[bounds_sw_lng, bounds_sw_lat], [bounds_ne_lng, bounds_ne_lat]] as [[number, number], [number, number]]
+        ? [[bounds_sw_lng, bounds_sw_lat], [bounds_ne_lng, bounds_ne_lat]]
         : null;
 
-    return { boundaryGeoJson, bounds };
+    return { boundaryGeoJson: cantonBoundaryGeoJson, bounds: cantonBounds };
   } catch {
     return null;
   }
 };
 
-export const getCurrentTenantMapConfig = async (): Promise<TenantMapConfig> => {
-  const selected = await StorageService.getSelectedTenant();
-  if (!selected) {
-    return getDefaultTenantMapConfig();
+const getTenantSlugById = async (tenantId: number): Promise<string | null> => {
+  try {
+    const selected = await StorageService.getSelectedTenant();
+    if (selected?.tenantId === tenantId && selected.tenantSlug?.trim()) {
+      return selected.tenantSlug.trim();
+    }
+
+    const { db } = await import('@modules/database/config');
+    const { tb_tenant, tb_user_tenant_local } = await import('../db/schema/usuario');
+    const { eq, and } = await import('drizzle-orm');
+
+    const rows = await db
+      .select({ slug: tb_tenant.slug })
+      .from(tb_tenant)
+      .where(and(
+        eq(tb_tenant.id_t, tenantId),
+        eq(tb_tenant.habilitado, true),
+      ))
+      .limit(1);
+
+    const slug = rows[0]?.slug?.trim();
+    if (slug) return slug;
+
+    const localRows = await db
+      .select({ tenantSlug: tb_user_tenant_local.tenantSlug })
+      .from(tb_user_tenant_local)
+      .where(eq(tb_user_tenant_local.tenantId, tenantId))
+      .limit(1);
+
+    const localSlug = localRows[0]?.tenantSlug?.trim();
+    return localSlug || null;
+  } catch {
+    return null;
+  }
+};
+
+export const syncTenantBoundaryFromApi = async (
+  tenantId: number,
+  options: Pick<BoundaryResolutionOptions, 'requireAreaBoundary'> = {}
+): Promise<GeoJsonLike | null> => {
+  try {
+    const tenantSlug = await getTenantSlugById(tenantId);
+    if (!tenantSlug) return null;
+
+    const { fetchTenantBoundary } = await import('@modules/auth/data/authService');
+    const boundaryGeoJson = await fetchTenantBoundary(tenantSlug);
+    if (!boundaryGeoJson) return null;
+
+    const parsed = normalizeBoundaryForUse(
+      parseBoundaryGeoJson(boundaryGeoJson as any),
+      options.requireAreaBoundary === true
+    );
+    if (!parsed) return null;
+
+    const { db } = await import('@modules/database/config');
+    const { tb_tenant, tb_user_tenant_local } = await import('../db/schema/usuario');
+    const { eq } = await import('drizzle-orm');
+    const boundaryJsonString = JSON.stringify(boundaryGeoJson);
+
+    // Actualiza tb_tenant (tenants del seed) y tb_user_tenant_local en paralelo.
+    // tb_user_tenant_local cubre tenants que no existen en tb_tenant (no están en el seed).
+    await Promise.all([
+      db.update(tb_tenant)
+        .set({ boundary_geojson: boundaryJsonString })
+        .where(eq(tb_tenant.id_t, tenantId)),
+      db.update(tb_user_tenant_local)
+        .set({ boundary_geojson: boundaryJsonString })
+        .where(eq(tb_user_tenant_local.tenantId, tenantId)),
+    ]);
+
+    return parsed;
+  } catch {
+    return null;
+  }
+};
+
+const getLocalTenantMapConfigById = async (
+  tenantId: number,
+  options: Pick<BoundaryResolutionOptions, 'requireAreaBoundary'> = {}
+): Promise<TenantMapConfig | null> => {
+  try {
+    const { db } = await import('@modules/database/config');
+    const { tb_tenant } = await import('../db/schema/usuario');
+    const { eq, and } = await import('drizzle-orm');
+
+    const rows = await db
+      .select({
+        id_t: tb_tenant.id_t,
+        slug: tb_tenant.slug,
+        nombre: tb_tenant.nombre,
+        center_lng: tb_tenant.center_lng,
+        center_lat: tb_tenant.center_lat,
+        bounds_sw_lng: tb_tenant.bounds_sw_lng,
+        bounds_sw_lat: tb_tenant.bounds_sw_lat,
+        bounds_ne_lng: tb_tenant.bounds_ne_lng,
+        bounds_ne_lat: tb_tenant.bounds_ne_lat,
+        boundary_geojson: tb_tenant.boundary_geojson,
+        fecha_actualizo: tb_tenant.fecha_actualizo,
+      })
+      .from(tb_tenant)
+      .where(and(
+        eq(tb_tenant.id_t, tenantId),
+        eq(tb_tenant.habilitado, true),
+      ))
+      .limit(1);
+
+    const row = rows[0];
+    if (!row) return null;
+
+    const boundaryGeoJson = normalizeBoundaryForUse(
+      parseBoundaryGeoJson(row.boundary_geojson ?? null),
+      options.requireAreaBoundary === true
+    );
+    const center = normalizeCenter(
+      [row.center_lng ?? null, row.center_lat ?? null],
+      boundaryGeoJson
+    );
+    const bounds = normalizeBounds(
+      [
+        [row.bounds_sw_lng ?? null, row.bounds_sw_lat ?? null],
+        [row.bounds_ne_lng ?? null, row.bounds_ne_lat ?? null],
+      ],
+      boundaryGeoJson
+    );
+
+    return {
+      tenantId: row.id_t,
+      tenantSlug: row.slug || `tenant-${row.id_t}`,
+      tenantName: row.nombre || `Tenant ${row.id_t}`,
+      center,
+      bounds,
+      boundaryGeoJson,
+      mapVersion: row.fecha_actualizo || `tenant-${row.id_t}`,
+      packName: getTenantOfflinePackName(row.slug, row.id_t),
+    };
+  } catch {
+    return null;
+  }
+};
+
+interface CurrentTenantMapConfigOptions {
+  allowDefaultFallback?: boolean;
+}
+
+export const getCurrentTenantMapConfig = async (
+  options: CurrentTenantMapConfigOptions = {}
+): Promise<TenantMapConfig> => {
+  const allowDefaultFallback = options.allowDefaultFallback !== false;
+  const strictTenantBoundary = !allowDefaultFallback;
+  const [selected, selectedTenantId, publicMode] = await Promise.all([
+    StorageService.getSelectedTenant(),
+    StorageService.getSelectedTenantId(),
+    StorageService.getPublicMode(),
+  ]);
+
+  if (selected && selectedTenantId && selected.tenantId !== selectedTenantId) {
+    console.warn(
+      `[tenantMapConfig] selectedTenant mismatch. selectedTenantId=${selectedTenantId}, selectedTenant.tenantId=${selected.tenantId}`
+    );
+    if (publicMode) {
+      return allowDefaultFallback ? getDefaultTenantMapConfig() : getUnresolvedTenantMapConfig(selectedTenantId);
+    }
+    const localConfig = await getLocalTenantMapConfigById(selectedTenantId, {
+      requireAreaBoundary: strictTenantBoundary,
+    });
+    if (localConfig) return localConfig;
+    return allowDefaultFallback ? getDefaultTenantMapConfig() : getUnresolvedTenantMapConfig(selectedTenantId);
   }
 
-  let boundaryGeoJson = parseBoundaryGeoJson(selected.boundaryGeoJson);
+  if (!selected) {
+    if (publicMode) {
+      return allowDefaultFallback ? getDefaultTenantMapConfig() : getUnresolvedTenantMapConfig(selectedTenantId);
+    }
+    if (selectedTenantId) {
+      const localConfig = await getLocalTenantMapConfigById(selectedTenantId, {
+        requireAreaBoundary: strictTenantBoundary,
+      });
+      if (localConfig) return localConfig;
+    }
+    return allowDefaultFallback ? getDefaultTenantMapConfig() : getUnresolvedTenantMapConfig(selectedTenantId);
+  }
+
+  let boundaryGeoJson = normalizeBoundaryForUse(
+    parseBoundaryGeoJson(selected.boundaryGeoJson),
+    strictTenantBoundary
+  );
 
   // Detectar si el tenant tiene bounds válidos almacenados
   const rawBounds = selected.bounds;
@@ -230,8 +465,11 @@ export const getCurrentTenantMapConfig = async (): Promise<TenantMapConfig> => {
   let bounds = normalizeBounds(selected.bounds, boundaryGeoJson);
 
   // Fallback local cuando no hay boundary persistido en storage.
-  if (!boundaryGeoJson && selected.tenantId) {
-    const localBoundary = await getLocalBoundaryForTenant(selected.tenantId);
+  if (!publicMode && !boundaryGeoJson && selected.tenantId) {
+    const localBoundary = await getLocalBoundaryForTenant(selected.tenantId, {
+      allowCantonFallback: allowDefaultFallback,
+      requireAreaBoundary: strictTenantBoundary,
+    });
     if (localBoundary) {
       if (localBoundary.boundaryGeoJson) boundaryGeoJson = localBoundary.boundaryGeoJson;
       if (!hasTenantBounds && localBoundary.bounds) bounds = localBoundary.bounds;

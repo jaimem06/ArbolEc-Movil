@@ -11,7 +11,7 @@ import { isAdmin } from '@modules/auth/data/authService';
 // ... imports
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
 
-export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPickImage, onDeletePhoto, useOnlineCatalogs = false, section }: any) {
+export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPickImage, onDeletePhoto, useOnlineCatalogs = false, onFieldLayout }: any) {
   const {
     loading, error,
     familyOptions, specieOptions, allSpecieOptions, commonNameOptions, allCommonNameOptions,
@@ -106,7 +106,7 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
   // Auto-selección inversa: si solo hay una especie para un nombre común (ya está cubierto por lookupSpecieByCommonName)
 
   const renderPhotoSection = () => (
-    <SectionCard title="Fotografías del Árbol" icon="photo-camera" subtitle={`${(form.photoUris || []).length} foto(s) agregada(s)`} section={section}>
+    <SectionCard title="Fotografías del Árbol" icon="photo-camera" subtitle={`${(form.photoUris || []).length} foto(s) agregada(s)`}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.md, alignItems: 'center', paddingVertical: spacing.xs }}>
         {(form.photoUris || []).map((uri: string, index: number) => (
           <View key={uri} style={{ position: 'relative' }}>
@@ -226,7 +226,7 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
   return (
     <View style={{ flex: 1, gap: spacing.lg }}>
       {renderPhotoSection()}
-      <SectionCard title="Información General" icon="nature" subtitle="Datos de identificación del árbol" section={section}>
+      <SectionCard title="Información General" icon="nature" subtitle="Datos de identificación del árbol">
         {/* Familia y Especie - Already in Row, keep it */}
         <Row>
           <Col>

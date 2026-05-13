@@ -2,7 +2,7 @@
   "expo": {
     "owner": "j41m3-06",
     "version": "1.0.0",
-    "name": "ArbolEc",
+    "name": "Árbol Ec",
     "orientation": "default",
     "icon": "./assets/logo-arbol-ec.png",
     "userInterfaceStyle": "light",
@@ -22,7 +22,7 @@
         "backgroundColor": "#ffffff"
       },
       "edgeToEdgeEnabled": true,
-      "package": "com.j41m306.app",
+      "package": "ec.arbolec.app",
       "permissions": ["CAMERA"]
     },
     "web": {
@@ -38,7 +38,15 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Permite que ArbolEc acceda a la cámara para escanear códigos QR."
+          "cameraPermission": "Permite que Árbol Ec acceda a la cámara para escanear códigos QR."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/logo-arbol-ec.png",
+          "color": "#2E7D32",
+          "defaultChannel": "catalog-updates"
         }
       ]
     ],

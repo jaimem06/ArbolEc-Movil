@@ -12,100 +12,171 @@ export const LoginScreenStyles = StyleSheet.create({
     height: '100%',
   },
 
-  container: {
+  overlay: {
     flex: 1,
+    backgroundColor: 'transparent', // Sin sombra de fondo
     justifyContent: 'center',
-    paddingHorizontal: wp(7),
-    paddingVertical: hp(3),
+    paddingHorizontal: wp(8),
+  },
+
+  container: {
+    width: '100%',
+    alignItems: 'center',
   },
 
   logoWrapper: {
     alignItems: 'center',
-    marginBottom: hp(4),
+    marginBottom: hp(3),
   },
 
   logo: {
-    width: wp(42),
-    height: wp(42),
+    width: wp(40),
+    height: wp(40),
     resizeMode: 'contain',
   },
 
+  headerWrapper: {
+    alignItems: 'center',
+    marginBottom: hp(4),
+  },
+
+  formWrapper: {
+    width: '100%',
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    padding: wp(4),
+    borderRadius: borderRadius.lg,
+  },
 
   inputContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: hp(6),
-    marginBottom: spacing?.sm ?? 8,
-    borderRadius: borderRadius.md ?? 12,
-    paddingHorizontal: wp(3.5),
-    backgroundColor: 'rgba(255,255,255,0.9)',
-    borderWidth: 1,
-    borderColor: 'rgba(15,15,15,0.06)',
+    minHeight: hp(6.5),
+    marginBottom: spacing.md,
+    borderRadius: borderRadius.md,
+    paddingHorizontal: wp(4),
+    backgroundColor: colors.background.input,
+    ...shadows.sm,
   },
 
   inputIcon: {
-    marginRight: wp(2),
-    opacity: 0.7,
+    marginRight: wp(3),
+    opacity: 0.8,
   },
 
   inputText: {
     flex: 1,
-    color: colors?.text?.dark || '#222',
+    color: colors.text.dark,
     fontSize: wp(4),
-    fontFamily: typography?.fontFamily?.primary,
+    fontFamily: typography.fontFamily.primary,
+    fontWeight: '500',
   },
 
   placeholderText: {
-    color: colors?.text?.medium || '#777',
+    color: colors.text.medium,
+  },
+
+  optionsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 4,
+    marginBottom: hp(4),
+    paddingHorizontal: 4,
+  },
+
+  checkboxContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+
+  checkboxIcon: {
+    width: 20,
+    height: 20,
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.8)',
+    borderRadius: borderRadius.sm,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    marginRight: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  checkboxIconChecked: {
+    backgroundColor: colors.primary.green,
+    borderColor: colors.primary.green,
+  },
+
+  checkboxLabel: {
+    fontSize: wp(3.5),
+    color: colors.text.white,
+    fontFamily: typography.fontFamily.primary,
+    fontWeight: '600',
+  },
+
+  forgotPasswordLink: {
+    fontSize: wp(3.5),
+    color: colors.primary.green,
+    fontWeight: '700',
+    fontFamily: typography.fontFamily.primary,
+    textDecorationLine: 'underline',
   },
 
   buttonContainer: {
-    marginTop: hp(1.5),
     width: '100%',
   },
 
   button: {
-    backgroundColor: colors?.primary?.dark || '#1E3B4F',
-    borderRadius: borderRadius.lg ?? 16,
+    backgroundColor: colors.primary.dark,
+    borderRadius: borderRadius.full,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: hp(6.2),
-    ...(shadows?.sm || {}),
+    minHeight: hp(6.2), // Reducido tamaño
+    paddingHorizontal: 20,
+    ...shadows.md,
   },
 
   buttonText: {
-    color: colors?.primary?.green || '#B8F28A',
+    color: colors.primary.green,
     fontSize: wp(4.2),
-    fontWeight: typography?.fontWeight?.bold || '700',
-    fontFamily: typography?.fontFamily?.primary,
-    letterSpacing: 0.3,
+    fontWeight: '800',
+    fontFamily: typography.fontFamily.primary,
+    marginRight: 10,
+    letterSpacing: 0.5,
   },
 
-  linksRow: {
+  footerWrapper: {
+    marginTop: hp(6),
+    alignItems: 'center',
+  },
+
+  footerText: {
+    fontSize: wp(3.5),
+    color: colors.text.white,
+    fontFamily: typography.fontFamily.primary,
+    marginBottom: hp(2),
+    fontWeight: '500',
+  },
+
+  demoButton: {
     flexDirection: 'row',
-    justifyContent: 'center',
-    width: '100%',
-    marginTop: hp(2.2),
+    alignItems: 'center',
+    backgroundColor: 'rgba(30, 59, 79, 0.6)',
+    paddingVertical: 10,
+    paddingHorizontal: 20,
+    borderRadius: borderRadius.lg,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.2)',
   },
 
-  linkButtonLeft: { marginRight: wp(3) },
-  linkButtonRight: {},
-
-  linkText: {
-    color: colors?.primary?.dark || '#1E3B4F',
-    fontSize: wp(3.6),
-    fontFamily: typography?.fontFamily?.primary,
-    textDecorationLine: 'underline',
+  demoIcon: {
+    marginRight: 10,
   },
 
-  linkTextLight: {
-    color: colors?.text?.white || '#fff',
-    fontSize: wp(3.6),
-    textDecorationLine: 'underline',
-    fontWeight: typography?.fontWeight?.medium || '600',
-    fontFamily: typography?.fontFamily?.primary,
-    textShadowColor: 'rgba(30,59,79,0.25)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 2,
+  demoButtonText: {
+    fontSize: wp(3.8),
+    color: colors.primary.white,
+    fontWeight: '700',
+    fontFamily: typography.fontFamily.primary,
   },
 });

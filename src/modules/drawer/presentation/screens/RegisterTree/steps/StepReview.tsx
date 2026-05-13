@@ -36,59 +36,71 @@ const toSafeText = (value: unknown): string => {
 
 const isEmptyValue = (value: string) => value.trim() === '';
 
-// --- Componente: Fila de Información Individual (ALTA VISIBILIDAD) ---
-const InfoRow = React.memo(({ field, isTablet }: { field: ReviewField; isTablet?: boolean }) => {
-  const safeValue = field.value?.trim() ? field.value : '—';
-  const isMissing = field.required && isEmptyValue(field.value);
+const getDynamicItemWidth = (contentLength: number, isTablet?: boolean) => {
+  if (contentLength > 56) return '100%';
+  if (contentLength > 30) return isTablet ? '48%' : '100%';
+  return isTablet ? '31.8%' : '48.5%';
+};
+
+const InfoRow = ({ label, value, isTablet, isMissing, isEven }: { label: string; value: string | undefined, isTablet?: boolean; isMissing?: boolean; isEven?: boolean }) => {
+  const safeValue = value?.trim() ? value : '—';
+  const contentLength = `${label}${safeValue}`.length;
+  const dynamicWidth = getDynamicItemWidth(contentLength, isTablet);
+  const isLongContent = contentLength > 56;
+  const isDarkBg = isEven;
 
   return (
-    <View style={styles.infoRow}>
-      <Text style={[styles.label, isTablet && styles.labelTablet, field.highlight && styles.labelHighlight]}>
-        {field.label}
+    <View style={[
+      styles.infoRow,
+      { width: dynamicWidth as any },
+      isDarkBg && styles.infoRowDark,
+      isLongContent && { width: '100%' }
+    ]}>
+      <Text style={[styles.label, isTablet && styles.labelTablet]}>
+        {label}
       </Text>
       <View style={styles.valueRow}>
-        {isMissing && <MaterialIcons name="error" size={16} color={colors.status.error} style={{ marginRight: 4, marginTop: 2 }} />}
-        <Text 
-            style={[
-                styles.value, 
-                isTablet && styles.valueTablet, 
-                isMissing && styles.valueMissing, 
-                field.highlight && styles.valueHighlight
-            ]}
+        {isMissing && <MaterialIcons name="error" size={14} color={colors.status.error} style={{ marginRight: 4, marginTop: 1 }} />}
+        <Text
+          style={[
+            styles.value,
+            isTablet && styles.valueTablet,
+            isMissing && styles.valueMissing
+          ]}
+          numberOfLines={isLongContent ? undefined : 1}
         >
           {safeValue}
         </Text>
       </View>
     </View>
   );
-});
+};
 
-// --- Componente: Tarjeta de Sección con Grid (VERSIÓN COMPACTA CON COLOR) ---
+// --- Componente: Tarjeta de Sección con Grid (VERSIÓN MEJORADA) ---
 const ReviewSectionCard = ({ section, isTablet, missingCount }: { section: ReviewSection; isTablet?: boolean; missingCount: number }) => (
-  <View style={[styles.compactCard, { backgroundColor: section.bgColor, borderLeftColor: section.color }]}>
+  <View style={[styles.compactCard, { borderLeftColor: section.color }]}>
     <View style={styles.sectionHeader}>
       <View style={styles.headerLeft}>
-        <MaterialIcons name={section.icon} size={isTablet ? 22 : 18} color={section.color} />
-        <Text style={[styles.sectionTitle, { color: section.color }, isTablet && { fontSize: 18 }]}>{section.title}</Text>
+        <MaterialIcons name={section.icon} size={isTablet ? 20 : 18} color={section.color} />
+        <Text style={[styles.sectionTitle, { color: section.color }]}>{section.title}</Text>
       </View>
       {missingCount > 0 && (
         <View style={styles.errorBadge}>
-          <Text style={styles.errorBadgeText}>{missingCount} FALTAN</Text>
+          <Text style={styles.errorBadgeText}>{missingCount} PENDIENTES</Text>
         </View>
       )}
     </View>
 
     <View style={styles.gridContainer}>
-      {section.fields.map((field) => (
-        <View 
-            key={field.key} 
-            style={[
-                styles.gridItem, 
-                { width: (field.highlight || field.value.length > 25) ? '100%' : (isTablet ? '33.33%' : '50%') }
-            ]}
-        >
-          <InfoRow field={field} isTablet={isTablet} />
-        </View>
+      {section.fields.map((field, idx) => (
+        <InfoRow
+          key={field.key}
+          label={field.label}
+          value={field.value}
+          isTablet={isTablet}
+          isMissing={field.required && isEmptyValue(field.value)}
+          isEven={idx % 2 !== 0}
+        />
       ))}
     </View>
   </View>
@@ -108,8 +120,6 @@ export default function StepReview({ form }: StepReviewProps) {
       bgColor: '#F0F7FF',
       fields: [
         { key: 'sitio', label: 'Nombre del Sitio', value: toSafeText(form.sitio), required: true, highlight: true },
-        { key: 'seccion', label: 'Sección/Zona', value: toSafeText(form.seccion), required: false },
-        { key: 'parroquia', label: 'Parroquia', value: toSafeText(form.parroquia), required: false },
         { key: 'lat', label: 'Latitud', value: toSafeText(form.lat), required: true },
         { key: 'lng', label: 'Longitud', value: toSafeText(form.lng), required: true },
         { key: 'altitud', label: 'Altitud', value: form.altitud ? `${form.altitud} msnm` : '', required: false },
@@ -160,6 +170,7 @@ export default function StepReview({ form }: StepReviewProps) {
       bgColor: '#FFF8F0',
       fields: [
         { key: 'fitosanitario.copa', label: 'Estado Copa', value: toSafeText(form.fitosanitario?.copa), required: true, highlight: true },
+        { key: 'fito.tipoEnf', label: 'Tipo Enfermedad', value: toSafeText(form.tipoEnfermedad), required: false },
         { key: 'fito.raiz', label: 'Salud Raíz', value: toSafeText(form.fitosanitario?.raiz), required: false },
         { key: 'fito.fuste', label: 'Salud Fuste', value: toSafeText(form.fitosanitario?.fuste), required: false },
         { key: 'fito.ramas', label: 'Salud Ramas', value: toSafeText(form.fitosanitario?.ramas), required: false },
@@ -280,7 +291,7 @@ export default function StepReview({ form }: StepReviewProps) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    gap: spacing.xs,
+    gap: spacing.sm,
   },
   statusBanner: {
     flexDirection: 'row',
@@ -323,20 +334,23 @@ const styles = StyleSheet.create({
     fontWeight: '900',
   },
   cardsWrapper: {
-    gap: 1, 
+    gap: spacing.sm,
     paddingBottom: spacing['5xl'],
-    backgroundColor: '#D1D9E0',
   },
   compactCard: {
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: spacing.md,
     paddingVertical: spacing.md,
-    borderLeftWidth: 5, // Acento de color lateral
+    backgroundColor: '#fff',
+    borderLeftWidth: 4,
+    borderRadius: borderRadius.md,
+    marginBottom: spacing.sm,
+    ...shadows.sm,
   },
   sectionHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: spacing.base,
+    marginBottom: spacing.xs,
   },
   headerLeft: {
     flexDirection: 'row',
@@ -345,7 +359,7 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     fontSize: 15,
-    fontWeight: '900',
+    fontWeight: '800',
     textTransform: 'uppercase',
   },
   errorBadge: {
@@ -362,51 +376,44 @@ const styles = StyleSheet.create({
   gridContainer: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-  },
-  gridItem: {
-    paddingRight: spacing.xs,
-    marginBottom: spacing.sm,
+    justifyContent: 'space-between',
+    paddingTop: spacing.xs,
   },
   infoRow: {
-    flexDirection: 'column',
-    gap: 2,
+    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    borderRadius: borderRadius.sm,
+    marginBottom: 2,
+  },
+  infoRowDark: {
+    backgroundColor: 'rgba(0,0,0,0.02)',
   },
   label: {
     color: colors.text.medium,
     fontWeight: '700',
     textTransform: 'uppercase',
-    fontSize: 10,
+    fontSize: 9,
     letterSpacing: 0.3,
   },
-  labelHighlight: {
-    color: colors.primary.dark,
-    fontSize: 11,
-  },
   labelTablet: {
-    fontSize: 12,
+    fontSize: 11,
   },
   valueRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
+    marginTop: -2,
   },
   value: {
     color: colors.text.dark,
     fontWeight: '700',
-    fontSize: 16, 
-    lineHeight: 20,
-  },
-  valueHighlight: {
-    fontWeight: '900',
-    fontSize: 18,
-    color: '#000',
+    fontSize: 14,
   },
   valueMissing: {
     color: colors.status.error,
-    fontWeight: '900',
-    fontSize: 14,
+    fontWeight: '800',
   },
   valueTablet: {
-    fontSize: 19,
+    fontSize: 17,
   },
   observationBox: {
     backgroundColor: 'rgba(0,0,0,0.03)',
@@ -416,8 +423,8 @@ const styles = StyleSheet.create({
   },
   observationText: {
     color: colors.text.dark,
-    lineHeight: 20,
-    fontSize: 14,
+    lineHeight: 18,
+    fontSize: 13,
     fontWeight: '500',
   }
 });

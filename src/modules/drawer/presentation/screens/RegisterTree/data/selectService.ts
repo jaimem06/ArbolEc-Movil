@@ -1,18 +1,18 @@
 import { API_CONFIG } from '../../../../../../config/apiConfig';
 
 // --- API responses (campos reales de la API)
-interface FamilyResponse { id_f: number; nombre: string; habilitado?: any; }
-interface SpecieResponse { id_e: number; nombre_cientifico: string; idFamilia: number; habilitado?: any; }
-interface PseudonymApiItem { id_ps: number; nombre_comun: string; idEspecie: number; habilitado?: { type?: string; data?: number[] } | number | boolean | null; }
+interface FamilyResponse { id_f: number; nombre: string; habilitado?: any; estado_validacion?: string; }
+interface SpecieResponse { id_e: number; nombre_cientifico: string; idFamilia: number; habilitado?: any; estado_validacion?: string; }
+interface PseudonymApiItem { id_ps: number; nombre_comun: string; idEspecie: number; habilitado?: { type?: string; data?: number[] } | number | boolean | null; estado_validacion?: string; }
 interface SiteResponse { id_s: number; nombre: string; tipo: string; acronimoSitio: string; seccion: string; idParroquia: number; }
 interface CategoryResponse { id_ctg: number; nombre: string; habilitado?: any; }
 interface CategoryTypeResponse { id_ctgT: number; key: string; descripcion: string; enum: string; habilitado?: any; }
 interface MetaFeatureResponse { id_mc: number; key: string; nombre: string; tipo_dato: string; u_medida: string; habilitado?: any; }
 // --- App models
-export interface Family { id: number; name: string; }
-export interface Specie { id: number; scientificName: string; familyId: number; }
+export interface Family { id: number; name: string; estadoValidacion?: string; }
+export interface Specie { id: number; scientificName: string; familyId: number; estadoValidacion?: string; }
 export interface Parish { id: number; name: string; }
-export interface CommonName { id: number; name: string; specieId: number; }
+export interface CommonName { id: number; name: string; specieId: number; estadoValidacion?: string; }
 
 export interface Category {
   id: number;
@@ -72,7 +72,11 @@ export const fetchFamilies = async (): Promise<Family[]> => {
   try {
     const data = await validateResponse(await fetch(API_CONFIG.TAXONOMY.FAMILY), 'familias');
     if (!data.res || !Array.isArray(data.res)) throw new Error('Formato de respuesta inválido para familias');
-    return data.res.map((f: FamilyResponse) => ({ id: f.id_f, name: f.nombre }));
+    return data.res.map((f: FamilyResponse) => ({ 
+      id: f.id_f, 
+      name: f.nombre,
+      estadoValidacion: f.estado_validacion,
+    }));
   } catch (e) { return handleFetchError('familias')(e); }
 };
 
@@ -84,6 +88,7 @@ export const fetchSpecies = async (): Promise<Specie[]> => {
       id: s.id_e,
       scientificName: s.nombre_cientifico,
       familyId: s.idFamilia,
+      estadoValidacion: s.estado_validacion,
     }));
   } catch (e) { return handleFetchError('especies')(e); }
 };
@@ -115,10 +120,16 @@ export const fetchCommonNames = async (): Promise<CommonName[]> => {
         name: x.nombreComun ?? x.nombre_comun,
         specieId: x.id_especie ?? x.idEspecie,
         enabled: Array.isArray(x?.habilitado?.data) ? x.habilitado.data[0] : 1, // fallback si no viene
+        estadoValidacion: x.estado_validacion,
       }))
       .filter((x) => x.enabled === 1 && x.id != null && x.name && x.specieId != null);
 
-    return normalized.map(({ id, name, specieId }) => ({ id, name, specieId }));
+    return normalized.map(({ id, name, specieId, estadoValidacion }) => ({ 
+      id, 
+      name, 
+      specieId,
+      estadoValidacion,
+    }));
   } catch (e) {
     console.error('Full error in fetchCommonNames:', e);
     return handleFetchError('nombres comunes')(e);

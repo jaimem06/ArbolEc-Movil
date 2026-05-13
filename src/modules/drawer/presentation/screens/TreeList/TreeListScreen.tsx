@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -7,15 +7,18 @@ import {
   ActivityIndicator,
   StyleSheet,
   RefreshControl,
-  SafeAreaView,
+  ImageBackground,
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
-import { spacing, typography, borderRadius } from '@styles/theme';
+import { colors, spacing, globalTextStyles, globalComponentStyles } from '@styles/theme';
 import { fetchTreeData, TreeDataItem, TreeFilters } from './data/treeListService';
 import TreeCard from './components/TreeCard';
 import FilterModal from './components/FilterModal';
 import ScreenHeader from '@components/ScreenHeader';
-import { scale } from '@styles/utils';
+import { StorageService } from '@utils/storage';
+import { decodeJWT } from '@modules/auth/data/authService';
+
+const backgroundImage = require('@assets/backgrounds/screen_list.png');
 
 interface TreeListScreenProps {
   navigation: any;
@@ -32,6 +35,10 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
   const [hasMore, setHasMore] = useState(true);
   const [filters, setFilters] = useState<TreeFilters>({});
   const [filterModalVisible, setFilterModalVisible] = useState(false);
+  const [isTestMode, setIsTestMode] = useState(false);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const [testModeStartDate, setTestModeStartDate] = useState<Date | null>(null);
+  const [testModeEndDate, setTestModeEndDate] = useState<Date | null>(null);
   const ITEMS_PER_PAGE = 20;
 
   // Load initial data
@@ -52,6 +59,7 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
         setTrees(prev => [...prev, ...response.resultALL]);
       }
 
+      // Check if there are more items to load
       setHasMore(response.resultALL.length === ITEMS_PER_PAGE);
       
     } catch (err: any) {
@@ -64,6 +72,34 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
       setLoadingMore(false);
       setRefreshing(false);
     }
+  }, []);
+
+  // Load test mode flag, current user ID and test session date range
+  useEffect(() => {
+    const loadSessionInfo = async () => {
+      const publicMode = await StorageService.getPublicMode();
+      setIsTestMode(publicMode);
+      if (publicMode) {
+        const [token, startIso, endIso] = await Promise.all([
+          StorageService.getToken(),
+          StorageService.getTestModeStartDate(),
+          StorageService.getTestModeEndDate(),
+        ]);
+        if (token) {
+          const decoded = decodeJWT(token);
+          setCurrentUserId(decoded?.user?.id ?? null);
+        }
+        if (startIso) {
+          const d = new Date(startIso);
+          if (!isNaN(d.getTime())) setTestModeStartDate(d);
+        }
+        if (endIso) {
+          const d = new Date(endIso);
+          if (!isNaN(d.getTime())) setTestModeEndDate(d);
+        }
+      }
+    };
+    loadSessionInfo();
   }, []);
 
   useEffect(() => {
@@ -101,305 +137,311 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
     loadTrees(1, {});
   }, [loadTrees]);
 
-  const activeFilterCount = Object.keys(filters).length;
-  const hasActiveFilters = activeFilterCount > 0;
+  const hasActiveFilters = Object.keys(filters).length > 0;
 
   const handleEditTree = useCallback((item: TreeDataItem) => {
     navigation.navigate('EditTree', { treeData: item, treeId: item.code });
   }, [navigation]);
 
-  const renderItem = useCallback(({ item }: { item: TreeDataItem }) => (
-    <TreeCard item={item} onEdit={handleEditTree} />
-  ), [handleEditTree]);
-
-  const filterButton = useMemo(() => (
-    <TouchableOpacity
-      onPress={() => setFilterModalVisible(true)}
-      style={styles.filterBtn}
-      activeOpacity={0.7}
+  const renderHeader = () => (
+    <ScreenHeader
+      title="Inventario de Árboles"
+      onToggleDrawer={onToggleDrawer}
+      icon="list-alt"
+      rightAction={
+        <TouchableOpacity
+          onPress={() => setFilterModalVisible(true)}
+          style={styles.filterButton}
+        >
+          <MaterialIcons
+            name="filter-list"
+            size={24}
+            color={hasActiveFilters ? colors.primary.green : colors.text.primary}
+          />
+          {hasActiveFilters && <View style={styles.filterBadge} />}
+        </TouchableOpacity>
+      }
     >
-      <MaterialIcons
-        name="tune"
-        size={22}
-        color={hasActiveFilters ? '#1E293B' : '#64748B'}
-      />
       {hasActiveFilters && (
-        <View style={styles.filterBadge}>
-          <Text style={styles.filterBadgeText}>{activeFilterCount}</Text>
+        <View style={styles.activeFiltersContainer}>
+          <View style={styles.activeFiltersContent}>
+            <MaterialIcons name="info" size={16} color={colors.primary.green} />
+            <Text style={styles.activeFiltersText}>
+              Filtros activos ({Object.keys(filters).length})
+            </Text>
+          </View>
+          <TouchableOpacity onPress={handleClearFilters}>
+            <Text style={styles.clearFiltersText}>Limpiar</Text>
+          </TouchableOpacity>
         </View>
       )}
-    </TouchableOpacity>
-  ), [hasActiveFilters, activeFilterCount]);
+    </ScreenHeader>
+  );
 
-  const renderFooter = useCallback(() => {
-    if (!loadingMore) return <View style={styles.listFooter} />;
+  const renderItem = ({ item }: { item: TreeDataItem }) => {
+    let canEdit = true;
+    if (isTestMode) {
+      // Condición 1: el árbol debe haber sido registrado por el usuario actual
+      const registeredByCurrentUser = currentUserId !== null && item.registeredByUserId === currentUserId;
+
+      // Condición 2: el árbol debe haber sido registrado dentro del periodo activo de pruebas
+      let withinTestPeriod = true;
+      if (item.dateLog && (testModeStartDate || testModeEndDate)) {
+        const treeDate = new Date(item.dateLog);
+        if (!isNaN(treeDate.getTime())) {
+          if (testModeStartDate && treeDate < testModeStartDate) withinTestPeriod = false;
+          if (testModeEndDate && treeDate > testModeEndDate) withinTestPeriod = false;
+        }
+      }
+
+      canEdit = registeredByCurrentUser && withinTestPeriod;
+    }
+    return <TreeCard item={item} onEdit={canEdit ? handleEditTree : undefined} />;
+  };
+
+  const renderFooter = () => {
+    if (!loadingMore) return null;
     return (
       <View style={styles.loadingMore}>
-        <ActivityIndicator size="small" color="#64748B" />
-        <Text style={styles.loadingMoreText}>Cargando más registros...</Text>
+        <ActivityIndicator size="small" color={colors.primary.green} />
+        <Text style={styles.loadingMoreText}>Cargando más árboles...</Text>
       </View>
     );
-  }, [loadingMore]);
+  };
 
-  const renderEmpty = useCallback(() => {
+  const renderEmpty = () => {
     if (loading) return null;
     return (
       <View style={styles.emptyContainer}>
-        <View style={styles.emptyIconCircle}>
-          <MaterialIcons
-            name={hasActiveFilters ? 'search-off' : 'park'}
-            size={scale(40)}
-            color="#CBD5E1"
-          />
-        </View>
+        <MaterialIcons
+          name={hasActiveFilters ? 'filter-list-off' : 'park'}
+          size={64}
+          color={colors.text.secondary}
+        />
         <Text style={styles.emptyTitle}>
-          {hasActiveFilters ? 'Sin resultados' : 'Lista vacía'}
+          {hasActiveFilters ? 'No se encontraron árboles' : 'No hay árboles disponibles'}
         </Text>
         <Text style={styles.emptySubtitle}>
           {hasActiveFilters
-            ? 'No encontramos árboles que coincidan con tu búsqueda.'
-            : 'No hay registros de árboles disponibles en este momento.'}
+            ? 'Intenta ajustar los filtros de búsqueda'
+            : 'Los datos se cargarán cuando estén disponibles'}
         </Text>
         {hasActiveFilters && (
           <TouchableOpacity
-            style={styles.clearBtn}
+            style={styles.clearFiltersButton}
             onPress={handleClearFilters}
           >
-            <Text style={styles.clearBtnText}>Restablecer Filtros</Text>
+            <Text style={styles.clearFiltersButtonText}>Limpiar Filtros</Text>
           </TouchableOpacity>
         )}
       </View>
     );
-  }, [loading, hasActiveFilters, handleClearFilters]);
+  };
 
   return (
-    <SafeAreaView style={styles.container}>
-      <ScreenHeader
-        title="Inventario de Árboles"
-        onToggleDrawer={onToggleDrawer}
-        icon="list-alt"
-        rightAction={filterButton}
-        backgroundColor="#FFFFFF"
-        titleColor="#0F172A"
-      />
+    <ImageBackground source={backgroundImage} style={styles.backgroundImage} resizeMode="cover">
+      <View style={[globalComponentStyles.container, { backgroundColor: 'transparent' }]}>
+        {renderHeader()}
 
-      {hasActiveFilters && (
-        <View style={styles.activeFiltersRow}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.activeFiltersScroll}>
-            <View style={styles.filterPill}>
-              <MaterialIcons name="filter-list" size={14} color="#475569" />
-              <Text style={styles.filterPillText}>Filtros activos</Text>
-            </View>
-            <TouchableOpacity style={styles.clearAllLink} onPress={handleClearFilters}>
-              <Text style={styles.clearAllLinkText}>Limpiar todo</Text>
+        {error && (
+          <View style={styles.errorContainer}>
+            <MaterialIcons name="error-outline" size={24} color={colors.status.error} />
+            <Text style={styles.errorText}>{error}</Text>
+            <TouchableOpacity
+              style={styles.retryButton}
+              onPress={() => loadTrees(1, filters)}
+            >
+              <Text style={styles.retryButtonText}>Reintentar</Text>
             </TouchableOpacity>
-          </ScrollView>
-        </View>
-      )}
+          </View>
+        )}
 
-      {error && (
-        <View style={styles.errorBanner}>
-          <MaterialIcons name="error-outline" size={20} color="#991B1B" />
-          <Text style={styles.errorText}>{error}</Text>
-          <TouchableOpacity onPress={() => loadTrees(1, filters)}>
-            <Text style={styles.retryText}>Reintentar</Text>
-          </TouchableOpacity>
-        </View>
-      )}
+        {loading && page === 1 ? (
+          <View style={styles.loadingContainer}>
+            <ActivityIndicator size="large" color={colors.primary.green} />
+            <Text style={styles.loadingText}>Cargando árboles...</Text>
+          </View>
+        ) : (
+          <FlatList
+            data={trees}
+            renderItem={renderItem}
+            keyExtractor={(item, index) => `${item.code}-${index}`}
+            contentContainerStyle={styles.listContent}
+            onEndReached={handleLoadMore}
+            onEndReachedThreshold={0.5}
+            ListFooterComponent={renderFooter}
+            ListEmptyComponent={renderEmpty}
+            showsVerticalScrollIndicator={false}
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={onRefresh}
+                colors={[colors.primary.green]}
+                tintColor={colors.primary.green}
+              />
+            }
+          />
+        )}
 
-      {loading && page === 1 ? (
-        <View style={styles.centerContainer}>
-          <ActivityIndicator size="large" color="#1E293B" />
-          <Text style={styles.loadingText}>Sincronizando registros...</Text>
-        </View>
-      ) : (
-        <FlatList
-          data={trees}
-          renderItem={renderItem}
-          keyExtractor={(item, index) => `${item.code}-${index}`}
-          contentContainerStyle={styles.listContent}
-          onEndReached={handleLoadMore}
-          onEndReachedThreshold={0.5}
-          ListFooterComponent={renderFooter}
-          ListEmptyComponent={renderEmpty}
-          showsVerticalScrollIndicator={false}
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={onRefresh}
-              tintColor="#1E293B"
-            />
-          }
+        <FilterModal
+          visible={filterModalVisible}
+          onClose={() => setFilterModalVisible(false)}
+          onApply={handleApplyFilters}
+          initialFilters={filters}
         />
-      )}
-
-      <FilterModal
-        visible={filterModalVisible}
-        onClose={() => setFilterModalVisible(false)}
-        onApply={handleApplyFilters}
-        initialFilters={filters}
-      />
-    </SafeAreaView>
+      </View>
+    </ImageBackground>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  backgroundImage: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
   },
-  filterBtn: {
-    width: 40,
-    height: 40,
-    justifyContent: 'center',
+  headerContainer: {
+    backgroundColor: colors.primary.dark,
+  },
+  safeArea: {
+    backgroundColor: colors.primary.dark,
+  },
+  header: {
+    flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 20,
-    backgroundColor: '#F8FAFC',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
+  },
+  menuButton: {
+    padding: spacing.xs,
+  },
+  headerCenter: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  headerSubtitle: {
+    fontSize: 12,
+    color: colors.text.secondary,
+    marginTop: 2,
+  },
+  filterButton: {
+    padding: spacing.xs,
+    position: 'relative',
   },
   filterBadge: {
     position: 'absolute',
-    top: 6,
-    right: 6,
-    minWidth: 16,
-    height: 16,
-    borderRadius: 8,
-    backgroundColor: '#0F172A',
-    justifyContent: 'center',
+    top: 4,
+    right: 4,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: colors.primary.green,
+  },
+  activeFiltersContainer: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 4,
-  },
-  filterBadgeText: {
-    color: '#FFFFFF',
-    fontSize: 9,
-    fontWeight: 'bold',
-  },
-  activeFiltersRow: {
-    backgroundColor: '#F8FAFC',
-    borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
+    backgroundColor: 'rgba(160, 230, 126, 0.15)',
+    paddingHorizontal: spacing.lg,
     paddingVertical: spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(160, 230, 126, 0.3)',
   },
-  activeFiltersScroll: {
-    paddingHorizontal: spacing.xl,
-    alignItems: 'center',
-    gap: spacing.md,
-  },
-  filterPill: {
+  activeFiltersContent: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: spacing.md,
-    paddingVertical: 6,
-    borderRadius: borderRadius.full,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    gap: 6,
+    gap: spacing.xs,
   },
-  filterPillText: {
-    fontSize: 12,
-    color: '#475569',
+  activeFiltersText: {
+    fontSize: 13,
+    color: colors.primary.green,
+    fontWeight: '500',
+  },
+  clearFiltersText: {
+    fontSize: 13,
+    color: colors.primary.green,
     fontWeight: '600',
-  },
-  clearAllLinkText: {
-    fontSize: 12,
-    color: '#64748B',
-    fontWeight: 'bold',
     textDecorationLine: 'underline',
   },
   listContent: {
+    paddingVertical: spacing.sm,
     flexGrow: 1,
   },
-  centerContainer: {
+  loadingContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    padding: spacing.xl,
+    gap: spacing.md,
   },
   loadingText: {
-    marginTop: spacing.md,
-    fontSize: typography.fontSize.sm,
-    color: '#64748B',
-    fontWeight: '500',
+    fontSize: 14,
+    color: colors.text.secondary,
   },
   loadingMore: {
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
-    paddingVertical: spacing.xl,
+    paddingVertical: spacing.lg,
     gap: spacing.sm,
   },
   loadingMoreText: {
-    fontSize: 12,
-    color: '#94A3B8',
-    fontWeight: '500',
+    fontSize: 13,
+    color: colors.text.secondary,
   },
-  listFooter: {
-    height: spacing.xl,
-  },
-  errorBanner: {
-    flexDirection: 'row',
+  errorContainer: {
+    margin: spacing.lg,
+    padding: spacing.lg,
+    backgroundColor: '#FFEBEE',
+    borderRadius: 8,
     alignItems: 'center',
-    backgroundColor: '#FEF2F2',
-    padding: spacing.md,
-    margin: spacing.md,
-    borderRadius: borderRadius.lg,
-    borderWidth: 1,
-    borderColor: '#FEE2E2',
     gap: spacing.sm,
   },
   errorText: {
-    flex: 1,
-    fontSize: 13,
-    color: '#991B1B',
+    fontSize: 14,
+    color: '#C62828',
+    textAlign: 'center',
   },
-  retryText: {
-    fontSize: 13,
-    color: '#991B1B',
-    fontWeight: 'bold',
-    textDecorationLine: 'underline',
+  retryButton: {
+    marginTop: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
+    backgroundColor: '#E74C3C',
+    borderRadius: 8,
+  },
+  retryButtonText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#FFFFFF',
   },
   emptyContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    padding: spacing['4xl'],
-    marginTop: scale(60),
-  },
-  emptyIconCircle: {
-    width: scale(80),
-    height: scale(80),
-    borderRadius: scale(40),
-    backgroundColor: '#F8FAFC',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: spacing.xl,
+    padding: spacing.xl,
+    gap: spacing.md,
   },
   emptyTitle: {
-    fontSize: typography.fontSize.lg,
-    fontWeight: 'bold',
-    color: '#0F172A',
-    marginBottom: spacing.sm,
+    fontSize: 18,
+    fontWeight: '600',
+    color: colors.text.primary,
+    textAlign: 'center',
   },
   emptySubtitle: {
     fontSize: 14,
-    color: '#64748B',
+    color: colors.text.secondary,
     textAlign: 'center',
     lineHeight: 20,
-    marginBottom: spacing['2xl'],
   },
-  clearBtn: {
-    paddingHorizontal: spacing.xl,
+  clearFiltersButton: {
+    marginTop: spacing.md,
+    paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
-    backgroundColor: '#1E293B',
-    borderRadius: borderRadius.full,
+    backgroundColor: colors.primary.green,
+    borderRadius: 8,
   },
-  clearBtnText: {
+  clearFiltersButtonText: {
     fontSize: 14,
-    fontWeight: 'bold',
+    fontWeight: '600',
     color: '#FFFFFF',
-  },
-  clearAllLink: {
-    paddingVertical: 4,
   },
 });
 

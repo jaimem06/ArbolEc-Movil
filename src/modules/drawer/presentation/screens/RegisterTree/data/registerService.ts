@@ -402,6 +402,7 @@ export const buildInconveniencesBody = (
 
   // 2. Multi-select Fields (with keyPrefix)
   const multiSelectFields: { formField: string; formValue: string; keyPrefix: string }[] = [
+    { formField: 'tipoEnfermedad', formValue: formData.tipoEnfermedad, keyPrefix: 'enfTipo' },
     { formField: 'enfermedades', formValue: formData.enfermedades, keyPrefix: 'enf' },
     { formField: 'ubicEnfermedades', formValue: formData.ubicEnfermedades, keyPrefix: 'enfUbic' },
     { formField: 'plagas', formValue: formData.plagas, keyPrefix: 'plg' },

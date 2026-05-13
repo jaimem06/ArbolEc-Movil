@@ -7,13 +7,10 @@ import {
   TouchableOpacity,
   StyleSheet,
   ScrollView,
-  KeyboardAvoidingView,
-  Platform,
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
-import { spacing, borderRadius, shadows, typography } from '@styles/theme';
+import { colors, spacing, borderRadius, shadows } from '@styles/theme';
 import { TreeFilters } from '../data/treeListService';
-import { scale } from '@styles/utils';
 
 interface FilterModalProps {
   visible: boolean;
@@ -38,6 +35,8 @@ export default function FilterModal({
     setEspecie('');
     setSitio('');
     setSection('');
+    onApply({});
+    onClose();
   };
 
   const handleApply = () => {
@@ -52,7 +51,7 @@ export default function FilterModal({
     onClose();
   };
 
-  const hasFilters = codigo || especie || sitio || section;
+  const hasFilters = Boolean(codigo || especie || sitio || section);
 
   return (
     <Modal
@@ -61,39 +60,42 @@ export default function FilterModal({
       animationType="slide"
       onRequestClose={onClose}
     >
-      <KeyboardAvoidingView 
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.modalOverlay}
-      >
+      <View style={styles.modalOverlay}>
         <View style={styles.modalContent}>
-          {/* Pull Handle */}
-          <View style={styles.pullHandle} />
-
           {/* Header */}
           <View style={styles.header}>
-            <Text style={styles.headerTitle}>Filtros de Búsqueda</Text>
+            <Text style={styles.headerTitle}>Filtrar Árboles</Text>
             <TouchableOpacity onPress={onClose} style={styles.closeButton}>
-              <MaterialIcons name="close" size={20} color="#64748B" />
+              <MaterialIcons name="close" size={24} color={colors.text.primary} />
             </TouchableOpacity>
           </View>
 
-          <ScrollView style={styles.scrollContent} showsVerticalScrollIndicator={false}>
+          <ScrollView style={styles.scrollContent}>
             {/* Code Filter */}
             <View style={styles.inputContainer}>
-              <Text style={styles.label}>Código del Árbol</Text>
+              <Text style={styles.label}>Código</Text>
               <View style={styles.inputWrapper}>
-                <MaterialIcons name="qr-code" size={18} color="#64748B" />
+                <MaterialIcons
+                  name="qr-code"
+                  size={20}
+                  color={colors.text.secondary}
+                  style={styles.inputIcon}
+                />
                 <TextInput
                   style={styles.input}
                   placeholder="Ej: AAME.S1.1"
-                  placeholderTextColor="#94A3B8"
+                  placeholderTextColor={colors.text.secondary}
                   value={codigo}
                   onChangeText={setCodigo}
                   autoCapitalize="characters"
                 />
                 {codigo ? (
                   <TouchableOpacity onPress={() => setCodigo('')}>
-                    <MaterialIcons name="cancel" size={18} color="#CBD5E1" />
+                    <MaterialIcons
+                      name="clear"
+                      size={20}
+                      color={colors.text.secondary}
+                    />
                   </TouchableOpacity>
                 ) : null}
               </View>
@@ -101,20 +103,29 @@ export default function FilterModal({
 
             {/* Species Filter */}
             <View style={styles.inputContainer}>
-              <Text style={styles.label}>Especie Científica</Text>
+              <Text style={styles.label}>Especie (Nombre Científico)</Text>
               <View style={styles.inputWrapper}>
-                <MaterialIcons name="nature" size={18} color="#64748B" />
+                <MaterialIcons
+                  name="eco"
+                  size={20}
+                  color={colors.text.secondary}
+                  style={styles.inputIcon}
+                />
                 <TextInput
                   style={styles.input}
                   placeholder="Ej: Chionanthus pubescens"
-                  placeholderTextColor="#94A3B8"
+                  placeholderTextColor={colors.text.secondary}
                   value={especie}
                   onChangeText={setEspecie}
                   autoCapitalize="words"
                 />
                 {especie ? (
                   <TouchableOpacity onPress={() => setEspecie('')}>
-                    <MaterialIcons name="cancel" size={18} color="#CBD5E1" />
+                    <MaterialIcons
+                      name="clear"
+                      size={20}
+                      color={colors.text.secondary}
+                    />
                   </TouchableOpacity>
                 ) : null}
               </View>
@@ -122,20 +133,29 @@ export default function FilterModal({
 
             {/* Site Filter */}
             <View style={styles.inputContainer}>
-              <Text style={styles.label}>Ubicación / Sitio</Text>
+              <Text style={styles.label}>Sitio</Text>
               <View style={styles.inputWrapper}>
-                <MaterialIcons name="place" size={18} color="#64748B" />
+                <MaterialIcons
+                  name="location-on"
+                  size={20}
+                  color={colors.text.secondary}
+                  style={styles.inputIcon}
+                />
                 <TextInput
                   style={styles.input}
                   placeholder="Ej: Av. Alonso de Mercadillo"
-                  placeholderTextColor="#94A3B8"
+                  placeholderTextColor={colors.text.secondary}
                   value={sitio}
                   onChangeText={setSitio}
                   autoCapitalize="words"
                 />
                 {sitio ? (
                   <TouchableOpacity onPress={() => setSitio('')}>
-                    <MaterialIcons name="cancel" size={18} color="#CBD5E1" />
+                    <MaterialIcons
+                      name="clear"
+                      size={20}
+                      color={colors.text.secondary}
+                    />
                   </TouchableOpacity>
                 ) : null}
               </View>
@@ -145,24 +165,35 @@ export default function FilterModal({
             <View style={styles.inputContainer}>
               <Text style={styles.label}>Sección</Text>
               <View style={styles.inputWrapper}>
-                <MaterialIcons name="layers" size={18} color="#64748B" />
+                <MaterialIcons
+                  name="map"
+                  size={20}
+                  color={colors.text.secondary}
+                  style={styles.inputIcon}
+                />
                 <TextInput
                   style={styles.input}
                   placeholder="Ej: Primera"
-                  placeholderTextColor="#94A3B8"
+                  placeholderTextColor={colors.text.secondary}
                   value={section}
                   onChangeText={setSection}
                   autoCapitalize="words"
                 />
                 {section ? (
                   <TouchableOpacity onPress={() => setSection('')}>
-                    <MaterialIcons name="cancel" size={18} color="#CBD5E1" />
+                    <MaterialIcons
+                      name="clear"
+                      size={20}
+                      color={colors.text.secondary}
+                    />
                   </TouchableOpacity>
                 ) : null}
               </View>
             </View>
 
-            <View style={styles.spacer} />
+            <Text style={styles.helpText}>
+              Los filtros buscan coincidencias parciales en los campos correspondientes.
+            </Text>
           </ScrollView>
 
           {/* Action Buttons */}
@@ -170,21 +201,33 @@ export default function FilterModal({
             <TouchableOpacity
               style={[styles.button, styles.clearButton]}
               onPress={handleClear}
-              activeOpacity={0.7}
+              disabled={!hasFilters}
             >
-              <Text style={styles.buttonText}>Limpiar</Text>
+              <MaterialIcons
+                name="clear-all"
+                size={20}
+                color={hasFilters ? colors.text.primary : colors.text.secondary}
+              />
+              <Text
+                style={[
+                  styles.buttonText,
+                  !hasFilters && styles.buttonTextDisabled,
+                ]}
+              >
+                Limpiar
+              </Text>
             </TouchableOpacity>
 
             <TouchableOpacity
               style={[styles.button, styles.applyButton]}
               onPress={handleApply}
-              activeOpacity={0.8}
             >
+              <MaterialIcons name="check" size={20} color="#FFFFFF" />
               <Text style={styles.applyButtonText}>Aplicar Filtros</Text>
             </TouchableOpacity>
           </View>
         </View>
-      </KeyboardAvoidingView>
+      </View>
     </Modal>
   );
 }
@@ -192,104 +235,102 @@ export default function FilterModal({
 const styles = StyleSheet.create({
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.4)',
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
     justifyContent: 'flex-end',
   },
   modalContent: {
-    backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: borderRadius['2xl'],
-    borderTopRightRadius: borderRadius['2xl'],
-    maxHeight: '85%',
+    backgroundColor: colors.background.card,
+    borderTopLeftRadius: borderRadius.xl,
+    borderTopRightRadius: borderRadius.xl,
+    maxHeight: '80%',
     ...shadows.lg,
-  },
-  pullHandle: {
-    width: 40,
-    height: 4,
-    backgroundColor: '#E2E8F0',
-    borderRadius: 2,
-    alignSelf: 'center',
-    marginTop: spacing.sm,
   },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: spacing.xl,
-    paddingTop: spacing.lg,
-    paddingBottom: spacing.md,
+    padding: spacing.lg,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border.light,
   },
   headerTitle: {
-    fontSize: typography.fontSize.lg,
-    fontWeight: typography.fontWeight.bold,
-    color: '#0F172A',
+    fontSize: 20,
+    fontWeight: 'bold',
+    color: colors.text.primary,
   },
   closeButton: {
     padding: spacing.xs,
   },
   scrollContent: {
-    paddingHorizontal: spacing.xl,
+    padding: spacing.lg,
   },
   inputContainer: {
-    marginBottom: spacing.xl,
+    marginBottom: spacing.md,
   },
   label: {
-    fontSize: typography.fontSize.xs,
-    fontWeight: typography.fontWeight.bold,
-    color: '#64748B',
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.text.primary,
     marginBottom: spacing.sm,
-    textTransform: 'uppercase',
-    letterSpacing: 1,
   },
   inputWrapper: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F8FAFC',
-    borderRadius: borderRadius.lg,
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    borderRadius: borderRadius.md,
     paddingHorizontal: spacing.md,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: colors.border.light,
+  },
+  inputIcon: {
+    marginRight: spacing.sm,
   },
   input: {
     flex: 1,
-    paddingVertical: spacing.lg,
-    paddingHorizontal: spacing.sm,
-    fontSize: typography.fontSize.base,
-    color: '#0F172A',
-    fontFamily: typography.fontFamily.primary,
+    paddingVertical: spacing.md,
+    fontSize: 16,
+    color: colors.text.primary,
   },
-  spacer: {
-    height: spacing.xl,
+  helpText: {
+    fontSize: 12,
+    color: colors.text.secondary,
+    fontStyle: 'italic',
+    marginTop: spacing.sm,
+    marginBottom: spacing.xl,
   },
   buttonContainer: {
     flexDirection: 'row',
-    padding: spacing.xl,
+    padding: spacing.lg,
     gap: spacing.md,
     borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
-    backgroundColor: '#FFFFFF',
+    borderTopColor: colors.border.light,
   },
   button: {
     flex: 1,
-    paddingVertical: spacing.lg,
-    borderRadius: borderRadius.full,
+    height: 48,
+    borderRadius: 24,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: spacing.xs,
   },
   clearButton: {
-    backgroundColor: '#F1F5F9',
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
   },
   applyButton: {
-    backgroundColor: '#1E293B',
+    backgroundColor: colors.primary.green,
   },
   buttonText: {
-    fontSize: typography.fontSize.base,
-    fontWeight: typography.fontWeight.bold,
-    color: '#475569',
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.text.primary,
+  },
+  buttonTextDisabled: {
+    color: colors.text.secondary,
   },
   applyButtonText: {
-    fontSize: typography.fontSize.base,
-    fontWeight: typography.fontWeight.bold,
+    fontSize: 14,
+    fontWeight: 'bold',
     color: '#FFFFFF',
   },
 });
-

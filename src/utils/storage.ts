@@ -10,6 +10,11 @@ const STORAGE_KEYS = {
   SELECTED_CANTON: 'selectedCanton',
   SELECTED_TENANT_FILTER: 'selectedTenantFilter',
   TENANT_PREPARATION_META: 'tenantPreparationMeta',
+  TENANT_PREPARATION_META_PREFIX: 'tenantPreparationMeta:',
+  PUBLIC_MODE: 'isPublicMode',
+  EVENT_ID: 'eventId',
+  EVENT_END_DATE: 'eventEndDate',
+  EVENT_START_DATE: 'eventStartDate',
 };
 
 export interface UserData {
@@ -144,6 +149,14 @@ export const StorageService = {
     await clearMapCaches();
   },
 
+  async clearAllCachesExceptAuth(): Promise<void> {
+    await clearMapCaches();
+    await AsyncStorage.multiRemove([
+      STORAGE_KEYS.OFFLINE_MAP_VERSION,
+      STORAGE_KEYS.TENANT_PREPARATION_META,
+    ]);
+  },
+
   async getSelectedTenant(): Promise<SelectedTenant | null> {
     const raw = await AsyncStorage.getItem(STORAGE_KEYS.SELECTED_TENANT);
     if (!raw) return null;
@@ -163,21 +176,37 @@ export const StorageService = {
   },
 
   async saveTenantPreparationMeta(meta: TenantPreparationMeta): Promise<void> {
-    await AsyncStorage.setItem(STORAGE_KEYS.TENANT_PREPARATION_META, JSON.stringify(meta));
+    const serialized = JSON.stringify(meta);
+    await AsyncStorage.multiSet([
+      [STORAGE_KEYS.TENANT_PREPARATION_META, serialized],
+      [`${STORAGE_KEYS.TENANT_PREPARATION_META_PREFIX}${meta.tenantId}`, serialized],
+    ]);
   },
 
-  async getTenantPreparationMeta(): Promise<TenantPreparationMeta | null> {
-    const raw = await AsyncStorage.getItem(STORAGE_KEYS.TENANT_PREPARATION_META);
+  async getTenantPreparationMeta(tenantId?: number | null): Promise<TenantPreparationMeta | null> {
+    const tenantKey = tenantId
+      ? `${STORAGE_KEYS.TENANT_PREPARATION_META_PREFIX}${tenantId}`
+      : STORAGE_KEYS.TENANT_PREPARATION_META;
+    const raw = await AsyncStorage.getItem(tenantKey);
     if (!raw) return null;
     try {
-      return JSON.parse(raw) as TenantPreparationMeta;
+      const parsed = JSON.parse(raw) as TenantPreparationMeta;
+      if (tenantId && parsed.tenantId !== tenantId) return null;
+      return parsed;
     } catch {
       return null;
     }
   },
 
-  async removeTenantPreparationMeta(): Promise<void> {
-    await AsyncStorage.removeItem(STORAGE_KEYS.TENANT_PREPARATION_META);
+  async removeTenantPreparationMeta(tenantId?: number | null): Promise<void> {
+    if (tenantId) {
+      await AsyncStorage.multiRemove([
+        STORAGE_KEYS.TENANT_PREPARATION_META,
+        `${STORAGE_KEYS.TENANT_PREPARATION_META_PREFIX}${tenantId}`,
+      ]);
+    } else {
+      await AsyncStorage.removeItem(STORAGE_KEYS.TENANT_PREPARATION_META);
+    }
   },
 
   // Inicio selector (país/cantón/tenant)
@@ -237,6 +266,81 @@ export const StorageService = {
     return { countryId, cantonSlug, tenantSlug };
   },
 
+  // Public Mode
+  async savePublicMode(value: boolean): Promise<void> {
+    await AsyncStorage.setItem(STORAGE_KEYS.PUBLIC_MODE, value ? 'true' : 'false');
+  },
+
+  async getPublicMode(): Promise<boolean> {
+    const val = await AsyncStorage.getItem(STORAGE_KEYS.PUBLIC_MODE);
+    return val === 'true';
+  },
+
+  async removePublicMode(): Promise<void> {
+    await AsyncStorage.removeItem(STORAGE_KEYS.PUBLIC_MODE);
+  },
+
+  // Event / Test Session
+  async saveEventId(eventId: number): Promise<void> {
+    await AsyncStorage.setItem(STORAGE_KEYS.EVENT_ID, String(eventId));
+  },
+
+  async getEventId(): Promise<number | null> {
+    const val = await AsyncStorage.getItem(STORAGE_KEYS.EVENT_ID);
+    return val !== null ? parseInt(val, 10) : null;
+  },
+
+  async removeEventId(): Promise<void> {
+    await AsyncStorage.removeItem(STORAGE_KEYS.EVENT_ID);
+  },
+
+  // Test session end date (compat: eventEndDate)
+  async saveEventEndDate(isoDate: string): Promise<void> {
+    await AsyncStorage.setItem(STORAGE_KEYS.EVENT_END_DATE, isoDate);
+  },
+
+  async getEventEndDate(): Promise<string | null> {
+    return await AsyncStorage.getItem(STORAGE_KEYS.EVENT_END_DATE);
+  },
+
+  // Test session start date (compat: eventStartDate)
+  async saveEventStartDate(isoDate: string): Promise<void> {
+    await AsyncStorage.setItem(STORAGE_KEYS.EVENT_START_DATE, isoDate);
+  },
+
+  async getEventStartDate(): Promise<string | null> {
+    return await AsyncStorage.getItem(STORAGE_KEYS.EVENT_START_DATE);
+  },
+
+  // Aliases for test mode semantics
+  async saveTestSessionId(testSessionId: number): Promise<void> {
+    await this.saveEventId(testSessionId);
+  },
+
+  async getTestSessionId(): Promise<number | null> {
+    return await this.getEventId();
+  },
+
+  async removeTestSessionId(): Promise<void> {
+    await this.removeEventId();
+  },
+
+  async saveTestModeEndDate(isoDate: string): Promise<void> {
+    await this.saveEventEndDate(isoDate);
+  },
+
+  async getTestModeEndDate(): Promise<string | null> {
+    return await this.getEventEndDate();
+  },
+
+  async saveTestModeStartDate(isoDate: string): Promise<void> {
+    await this.saveEventStartDate(isoDate);
+  },
+
+  async getTestModeStartDate(): Promise<string | null> {
+    return await this.getEventStartDate();
+  },
+
   // Clear all
   async clearAll(): Promise<void> {
     await clearMapCaches();
@@ -250,6 +354,10 @@ export const StorageService = {
       STORAGE_KEYS.SELECTED_TENANT_FILTER,
       STORAGE_KEYS.TENANT_PREPARATION_META,
       STORAGE_KEYS.OFFLINE_MAP_VERSION,
+      STORAGE_KEYS.PUBLIC_MODE,
+      STORAGE_KEYS.EVENT_ID,
+      STORAGE_KEYS.EVENT_END_DATE,
+      STORAGE_KEYS.EVENT_START_DATE,
     ]);
   },
 };

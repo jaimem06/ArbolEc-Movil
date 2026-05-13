@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -6,18 +6,39 @@ import {
   ScrollView,
   RefreshControl,
   ImageBackground,
+  Modal,
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors, globalComponentStyles } from '@styles/theme';
 import { useFocusEffect } from '@react-navigation/native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useScreenDimensions } from '../../hooks/useScreenDimensions';
 import ScreenHeader from '@components/ScreenHeader';
-import { DashboardData, DashboardFilters, fetchDashboardData } from '@utils/mapService';
+import {
+  DashboardData,
+  DashboardFilters,
+  TreeLocation,
+  LocalDraftStats,
+  fetchDashboardData,
+  fetchLocalDraftLocations,
+  fetchLocalDraftStats,
+  getCachedDashboardData,
+  isTenantDashboardLocalReady,
+} from '@utils/mapService';
 import { StorageService } from '@utils/storage';
 import MapComponent from '@components/MapComponent/MapComponent';
 import Loader from '@components/Loader/Loader';
 import Mapbox from '@rnmapbox/maps';
 import { createStyles, lightStyles } from './InicioScreen.styles';
+import { useMapStore, CameraState } from '@store/index';
+import PublicMapSelectorBar from '@modules/map/presentation/components/PublicMapSelectorBar';
+import {
+  PublicMapSelectorService,
+  type PublicCantonOption,
+  type PublicCountryOption,
+  type PublicMapSelectorData,
+  type PublicTenantOption,
+} from '@modules/map/data/publicMapSelectorService';
 import StatsDonutSection from '@components/StatsDonutSection';
 import Animated, {
   useAnimatedStyle,
@@ -81,76 +102,202 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
   const [refreshing, setRefreshing] = useState(false);
   const [tenantName, setTenantName] = useState<string | null>(null);
 
+  const [localDraftLocations, setLocalDraftLocations] = useState<TreeLocation[]>([]);
+  const [localDraftStats, setLocalDraftStats] = useState<LocalDraftStats | null>(null);
   const [currentMapStyle, setCurrentMapStyle] = useState(MAP_STYLES[0].url);
   const [mapInteractive, setMapInteractive] = useState(false);
   
-  // OPTIMIZACIÓN: Solo montar el mapa cuando el acordeón se abra por primera vez
-  const [mapWasOpened, setMapWasOpened] = useState(false);
+  const { inventoryCameraState, setInventoryCameraState } = useMapStore();
+  const modalInitialCameraRef = useRef<CameraState | null>(null);
+  const dashboardDataRef = useRef<DashboardData | null>(null);
+
+  // Selector state
+  const [isPublicMapMode, setIsPublicMapMode] = useState(false);
+  const [selectorData, setSelectorData] = useState<PublicMapSelectorData>({ countries: [], cantons: [] });
+  const [selectorLoading, setSelectorLoading] = useState(false);
+  const [selectedCountryIso2, setSelectedCountryIso2] = useState<string | null>(null);
+  const [selectedCantonSlug, setSelectedCantonSlug] = useState<string | null>(null);
+  const [selectedTenantSlug, setSelectedTenantSlug] = useState<string | null>(null);
 
   // Accordion state
   const isMapOpen = useSharedValue(false);
   const styles = useMemo(() => createStyles(isTablet), [isTablet]);
 
-  const loadData = useCallback(async (showLoader: boolean = true) => {
+  const publicCantons = useMemo(
+    () => PublicMapSelectorService.getCantonsByCountry(selectorData.cantons, selectedCountryIso2),
+    [selectorData.cantons, selectedCountryIso2]
+  );
+
+  const publicTenants = useMemo(
+    () => PublicMapSelectorService.getTenantsForCanton(selectorData.cantons, selectedCantonSlug),
+    [selectorData.cantons, selectedCantonSlug]
+  );
+
+  const loadData = useCallback(async (showLoader: boolean = true, forceRefresh: boolean = false) => {
     try {
-      // Solo mostrar loader si no tenemos datos previos (Instant-load feel)
-      if (showLoader && !data) setLoading(true);
-      
-      const selectedTenant = await StorageService.getSelectedTenant();
+      const [selectedTenant, publicMode, selection] = await Promise.all([
+        StorageService.getSelectedTenant(),
+        StorageService.getPublicMode(),
+        StorageService.getInicioTenantSelection(),
+      ]);
+
       setTenantName(selectedTenant?.tenantName ?? null);
+      const isPublic = publicMode || !selectedTenant;
+      setIsPublicMapMode(isPublic);
+
+      const tenantId = selectedTenant?.tenantId ?? null;
+      
+      // Manejo de caché
+      const localTenantReady = tenantId ? await isTenantDashboardLocalReady(tenantId) : false;
+      const cachedDashboardData = forceRefresh || isPublic || (tenantId && !localTenantReady)
+        ? null
+        : getCachedDashboardData(tenantId);
+
+      if (cachedDashboardData) {
+        dashboardDataRef.current = cachedDashboardData;
+        setData(cachedDashboardData);
+      } else if (showLoader && !dashboardDataRef.current) {
+        setLoading(true);
+      }
       
       const filters: DashboardFilters = {
-        countryId: null,
-        cantonSlug: null,
-        tenantSlug: selectedTenant?.tenantSlug ?? null,
-        tenantId: selectedTenant?.tenantId ?? null,
+        countryId: isPublic ? null : null, // El backend public usa slugs
+        cantonSlug: isPublic ? (selectedCantonSlug ?? selection.cantonSlug) : null,
+        tenantSlug: isPublic ? (selectedTenantSlug ?? selection.tenantSlug) : (selectedTenant?.tenantSlug ?? null),
+        tenantId: isPublic ? null : tenantId,
       };
       
-      const dashboardData = await fetchDashboardData(filters);
+      const [dashboardData, draftLocations, draftStats] = await Promise.all([
+        fetchDashboardData(filters, { forceRefresh }),
+        fetchLocalDraftLocations(tenantId),
+        fetchLocalDraftStats(tenantId),
+      ]);
+
+      dashboardDataRef.current = dashboardData;
       setData(dashboardData);
+      setLocalDraftLocations(draftLocations);
+      setLocalDraftStats(draftStats);
     } catch (error) {
       console.error('Error loading dashboard:', error);
     } finally {
-      setLoading(false);
+      if (showLoader) setLoading(false);
     }
-  }, [data]);
+  }, [selectedCantonSlug, selectedTenantSlug]);
+
+  const loadPublicSelectorData = useCallback(async () => {
+    setSelectorLoading(true);
+    try {
+      const [data, selection] = await Promise.all([
+        PublicMapSelectorService.fetchSelectorData(),
+        StorageService.getInicioTenantSelection(),
+      ]);
+      setSelectorData(data);
+      setSelectedCountryIso2(selection.countryIso2 || 'EC');
+      setSelectedCantonSlug(selection.cantonSlug || 'loja');
+      setSelectedTenantSlug(selection.tenantSlug);
+    } catch (error) {
+      console.warn('[InicioScreen] No se pudieron cargar selectores públicos:', error);
+    } finally {
+      setSelectorLoading(false);
+    }
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
-      void loadData();
-    }, [loadData])
+      let mounted = true;
+      (async () => {
+        const publicMode = await StorageService.getPublicMode();
+        const selectedTenant = await StorageService.getSelectedTenant();
+        if (mounted && (publicMode || !selectedTenant)) {
+          await loadPublicSelectorData();
+        }
+        if (mounted) {
+          void loadData();
+        }
+      })();
+      return () => { mounted = false; };
+    }, [loadData, loadPublicSelectorData])
   );
+
+  const handlePublicCountrySelect = useCallback((country: PublicCountryOption) => {
+    setSelectedCountryIso2(country.iso2);
+    const nextCantons = PublicMapSelectorService.getCantonsByCountry(selectorData.cantons, country.iso2);
+    const nextCanton = PublicMapSelectorService.findDefaultCanton(nextCantons) || nextCantons[0];
+    if (nextCanton) {
+      handlePublicCantonSelect(nextCanton);
+    }
+  }, [selectorData.cantons]);
+
+  const handlePublicCantonSelect = useCallback((canton: PublicCantonOption) => {
+    setSelectedCantonSlug(canton.slug);
+    setSelectedTenantSlug(null);
+    void StorageService.saveInicioTenantSelection({
+      countryIso2: selectedCountryIso2 || 'EC',
+      cantonSlug: canton.slug,
+      tenantSlug: null,
+    });
+  }, [selectedCountryIso2]);
+
+  const handlePublicTenantSelect = useCallback((tenant: PublicTenantOption | null) => {
+    setSelectedTenantSlug(tenant?.slug ?? null);
+    void StorageService.saveInicioTenantSelection({
+      countryIso2: selectedCountryIso2 || 'EC',
+      cantonSlug: selectedCantonSlug || 'loja',
+      tenantSlug: tenant?.slug ?? null,
+    });
+  }, [selectedCountryIso2, selectedCantonSlug]);
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await loadData(false);
+    if (isPublicMapMode) {
+      await loadPublicSelectorData();
+    }
+    await loadData(false, true);
     setRefreshing(false);
   };
 
   const toggleMap = () => {
-    const nextState = !isMapOpen.value;
-    isMapOpen.value = nextState;
-    if (nextState && !mapWasOpened) {
-      setMapWasOpened(true);
-    }
+    isMapOpen.value = !isMapOpen.value;
   };
 
+  const hasStats = Boolean(
+    data !== null &&
+    ((data.meta?.totalTrees ?? 0) + (localDraftStats?.totalTrees ?? 0)) > 0
+  );
+
+  const mapLocations = useMemo<TreeLocation[]>(
+    () => [...(data?.locations ?? []), ...localDraftLocations],
+    [data?.locations, localDraftLocations]
+  );
+
+  const mergedSpeciesCounts = useMemo(() => {
+    const counts: Record<string, number> = { ...(data?.meta?.speciesCounts ?? {}) };
+    for (const [species, count] of Object.entries(localDraftStats?.speciesCounts ?? {})) {
+      counts[species] = (counts[species] ?? 0) + count;
+    }
+    return counts;
+  }, [data?.meta?.speciesCounts, localDraftStats?.speciesCounts]);
+
   const statsData = useMemo(() => {
-    if (!data?.meta) return null;
+    const serverMeta = data?.meta;
+    const localStats = localDraftStats;
+    const localTotal = localStats?.totalTrees ?? 0;
+    if (!serverMeta && localTotal === 0) return null;
+
     return {
-      verifiedTrees: data.meta.verifiedTrees || 0,
-      unverifiedTrees: data.meta.unverifiedTrees || 0,
-      aliveTrees: data.meta.aliveTrees || 0,
-      deadTrees: data.meta.deadTrees || 0,
-      totalTrees: data.meta.totalTrees || 0,
-      totalSpecies: data.meta.totalSpecies || 0,
+      totalTrees: (serverMeta?.totalTrees ?? 0) + localTotal,
+      aliveTrees: (serverMeta?.aliveTrees ?? 0) + (localStats?.aliveTrees ?? 0),
+      deadTrees: (serverMeta?.deadTrees ?? 0) + (localStats?.deadTrees ?? 0),
+      verifiedTrees: (serverMeta?.verifiedTrees ?? 0) + (localStats?.verifiedTrees ?? 0),
+      unverifiedTrees: (serverMeta?.unverifiedTrees ?? 0) + (localStats?.unverifiedTrees ?? 0),
+      totalSpecies: Object.keys(mergedSpeciesCounts).length,
     };
-  }, [data?.meta]);
+  }, [data?.meta, localDraftStats, mergedSpeciesCounts]);
 
   const topSpeciesData = useMemo(() => {
-    if (!data?.meta?.speciesCounts) return undefined;
+    if (Object.keys(mergedSpeciesCounts).length === 0 || !hasStats) return undefined;
 
-    return Object.entries(data.meta.speciesCounts)
+    return Object.entries(mergedSpeciesCounts)
       .sort(([, a], [, b]) => b - a)
       .slice(0, 5)
       .map(([label, value], index) => {
@@ -161,36 +308,81 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
           colors.status.warning,
           colors.pointsMap.unverified,
         ];
-        return {
-          label,
-          value,
-          color: palette[index % palette.length]
-        };
+        return { label, value, color: palette[index % palette.length] };
       });
-  }, [data?.meta?.speciesCounts]);
+  }, [mergedSpeciesCounts, hasStats]);
 
-  // Secciones memoizadas para evitar re-renders del árbol de componentes
-  const renderStats = useMemo(() => (
-    <StatsDonutSection
-      data={statsData}
-      isTablet={isTablet}
-      icon="bar-chart"
-    />
-  ), [statsData, isTablet]);
+  const renderMapStyleSelector = (isFullscreen: boolean = false) => (
+    <View style={[lightStyles.mapHeader, isFullscreen && lightStyles.mapHeaderFullscreen]}>
+      <View style={[lightStyles.styleSelector, isFullscreen && lightStyles.styleSelectorFullscreen]}>
+        {MAP_STYLES.map((style) => (
+          <TouchableOpacity
+            key={style.id}
+            onPress={() => setCurrentMapStyle(style.url)}
+            style={[
+              lightStyles.styleButton,
+              currentMapStyle === style.url && lightStyles.styleButtonActive,
+            ]}
+          >
+            <Text style={[
+              lightStyles.styleButtonText,
+              currentMapStyle === style.url && lightStyles.styleButtonTextActive,
+            ]}>
+              {style.name}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </View>
 
-  const renderTopSpecies = useMemo(() => topSpeciesData && (
-    <StatsDonutSection
-      isTablet={isTablet}
-      title="Top 5 Especies:"
-      icon="tree"
-      iconType="community"
-      layout="column"
-      centerLabel="En el Top5"
-      cols={1}
-      showTotalBadge={false}
-      genericData={topSpeciesData}
-    />
-  ), [topSpeciesData, isTablet]);
+      {isFullscreen && (
+        <TouchableOpacity
+          onPress={() => setMapInteractive(false)}
+          style={lightStyles.mapCloseButton}
+        >
+          <MaterialIcons name="close" size={22} color={colors.primary.white} />
+        </TouchableOpacity>
+      )}
+    </View>
+  );
+
+  const mapContent = (
+    <>
+      {renderMapStyleSelector()}
+
+      <View style={[styles.mapContainer, lightStyles.mapContainerShadow]}>
+        <MapComponent
+          loadTrees={true}
+          showTreeDetails={true}
+          data={mapLocations}
+          mapStyle={currentMapStyle}
+          initialCenter={inventoryCameraState?.center}
+          initialZoom={inventoryCameraState?.zoom ?? 15}
+          initialBearing={inventoryCameraState?.bearing}
+          initialPitch={inventoryCameraState?.pitch}
+          animationMode="none"
+          loadingEnabled={false}
+          scrollEnabled={false}
+          zoomEnabled={false}
+          rotateEnabled={false}
+          pitchEnabled={false}
+        />
+
+        <TouchableOpacity
+          activeOpacity={0.9}
+          onPress={() => {
+            modalInitialCameraRef.current = inventoryCameraState;
+            setMapInteractive(true);
+          }}
+          style={lightStyles.mapOverlay}
+        >
+          <View style={lightStyles.mapActivateButton}>
+            <MaterialIcons name="touch-app" size={22} color={colors.primary.white} />
+            <Text style={lightStyles.mapActivateText}>Activar Mapa</Text>
+          </View>
+        </TouchableOpacity>
+      </View>
+    </>
+  );
 
   return (
     <ImageBackground source={backgroundImage} style={{ flex: 1 }} resizeMode="cover">
@@ -201,20 +393,39 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
           icon="park"
         />
 
+        {isPublicMapMode && (
+          <PublicMapSelectorBar
+            countries={selectorData.countries}
+            cantons={publicCantons}
+            tenants={publicTenants}
+            selectedCountryIso2={selectedCountryIso2}
+            selectedCantonSlug={selectedCantonSlug}
+            selectedTenantSlug={selectedTenantSlug}
+            loading={selectorLoading}
+            onSelectCountry={handlePublicCountrySelect}
+            onSelectCanton={handlePublicCantonSelect}
+            onSelectTenant={handlePublicTenantSelect}
+          />
+        )}
+
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary.dark} />}
           showsVerticalScrollIndicator={false}
           scrollEnabled={!mapInteractive}
         >
-          {loading && !data ? (
+          {loading && !refreshing && !data ? (
             <View style={lightStyles.loadingContainer}>
               <Loader />
               <Text style={lightStyles.loadingText}>Cargando datos...</Text>
             </View>
-          ) : (
+          ) : hasStats ? (
             <>
-              {renderStats}
+              <StatsDonutSection
+                data={statsData}
+                isTablet={isTablet}
+                icon="bar-chart"
+              />
 
               <View style={styles.mapSection}>
                 <TouchableOpacity onPress={toggleMap} activeOpacity={0.7}>
@@ -232,77 +443,72 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
 
                 <AccordionItem isExpanded={isMapOpen} viewKey="mapAccordion">
                   <View style={{ paddingTop: 10 }}>
-                    <View style={lightStyles.mapHeader}>
-                      <View style={lightStyles.styleSelector}>
-                        {MAP_STYLES.map((style) => (
-                          <TouchableOpacity
-                            key={style.id}
-                            onPress={() => setCurrentMapStyle(style.url)}
-                            style={[
-                              lightStyles.styleButton,
-                              currentMapStyle === style.url && lightStyles.styleButtonActive
-                            ]}
-                          >
-                            <Text style={[
-                              lightStyles.styleButtonText,
-                              currentMapStyle === style.url && lightStyles.styleButtonTextActive
-                            ]}>
-                              {style.name}
-                            </Text>
-                          </TouchableOpacity>
-                        ))}
-                      </View>
-                    </View>
-
-                    <View style={[styles.mapContainer, lightStyles.mapContainerShadow]}>
-                      {/* OPTIMIZACIÓN: Solo se monta si el usuario abrió el mapa al menos una vez */}
-                      {mapWasOpened ? (
-                         <MapComponent
-                            loadTrees={true}
-                            showTreeDetails={true}
-                            data={data?.locations}
-                            mapStyle={currentMapStyle}
-                            initialZoom={15}
-                            loadingEnabled={false}
-                        />
-                      ) : (
-                        <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.2)' }}>
-                            <Text style={{ color: '#fff' }}>Cargando motor de mapas...</Text>
-                        </View>
-                      )}
-
-                      {!mapInteractive && (
-                        <TouchableOpacity
-                          activeOpacity={0.9}
-                          onPress={() => setMapInteractive(true)}
-                          style={lightStyles.mapOverlay}
-                        >
-                          <View style={lightStyles.mapActivateButton}>
-                            <MaterialIcons name="touch-app" size={22} color={colors.primary.white} />
-                            <Text style={lightStyles.mapActivateText}>
-                              Activar Mapa
-                            </Text>
-                          </View>
-                        </TouchableOpacity>
-                      )}
-
-                      {mapInteractive && (
-                        <TouchableOpacity
-                          onPress={() => setMapInteractive(false)}
-                          style={lightStyles.mapCloseButton}
-                        >
-                          <MaterialIcons name="close" size={22} color={colors.primary.white} />
-                        </TouchableOpacity>
-                      )}
-                    </View>
+                    {mapContent}
                   </View>
                 </AccordionItem>
               </View>
 
-              {renderTopSpecies}
+              {topSpeciesData && (
+                <StatsDonutSection
+                  isTablet={isTablet}
+                  title="Top 5 Especies:"
+                  icon="tree"
+                  iconType="community"
+                  layout="column"
+                  centerLabel="En el Top5"
+                  cols={1}
+                  showTotalBadge={false}
+                  genericData={topSpeciesData}
+                />
+              )}
             </>
+          ) : (
+            <View style={styles.mapSection}>
+              <View style={lightStyles.sectionTitleContainer}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <MaterialIcons name="map" size={22} color="#fff" />
+                  <Text style={lightStyles.sectionTitle}>Mapa del Inventario</Text>
+                </View>
+              </View>
+              <View style={{ paddingTop: 10 }}>
+                {mapContent}
+              </View>
+            </View>
           )}
         </ScrollView>
+
+        <Modal
+          visible={mapInteractive}
+          animationType="fade"
+          transparent={false}
+          onRequestClose={() => setMapInteractive(false)}
+        >
+          <View style={lightStyles.mapFullscreenModal}>
+            <View style={lightStyles.mapFullscreenContainer}>
+              <MapComponent
+                loadTrees={true}
+                showTreeDetails={true}
+                data={mapLocations}
+                mapStyle={currentMapStyle}
+                initialCenter={modalInitialCameraRef.current?.center}
+                initialZoom={modalInitialCameraRef.current?.zoom ?? 15}
+                initialBearing={modalInitialCameraRef.current?.bearing}
+                initialPitch={modalInitialCameraRef.current?.pitch}
+                animationMode={modalInitialCameraRef.current ? 'none' : 'flyTo'}
+                onCameraIdle={setInventoryCameraState}
+                loadingEnabled={false}
+                scrollEnabled={true}
+                zoomEnabled={true}
+                rotateEnabled={true}
+                pitchEnabled={true}
+              />
+            </View>
+
+            <SafeAreaView edges={['top']} style={lightStyles.mapFullscreenTopBar} pointerEvents="box-none">
+              {renderMapStyleSelector(true)}
+            </SafeAreaView>
+          </View>
+        </Modal>
       </View>
     </ImageBackground>
   );

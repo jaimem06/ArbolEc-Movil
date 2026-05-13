@@ -1,5 +1,5 @@
-import React, { useMemo, useState, useEffect, useCallback } from 'react';
-import { View, Text, TouchableOpacity, ImageBackground, useWindowDimensions } from 'react-native';
+import React, { useMemo, useState, useEffect, useCallback, useRef } from 'react';
+import { View, Text, TouchableOpacity, ImageBackground, useWindowDimensions, Modal, ScrollView, InteractionManager } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { CollabProvider, useCollabForm } from '../../../../../services/CollabProvider';
 import CollabSessionModal from './components/CollabSessionModal';
@@ -9,6 +9,7 @@ import { useSelector } from '@legendapp/state/react';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { SuccessAlert, ErrorAlert, WarningAlert, ConfirmationAlert, showAlert } from '@components/Alerts';
 import { useFocusEffect } from '@react-navigation/native';
+import NetInfo from '@react-native-community/netinfo';
 import HeaderBar from './components/HeaderBar';
 import Stepper from './components/Stepper';
 import SelectModal from './components/SelectModal';
@@ -32,20 +33,35 @@ import { saveLocalTree, saveSyncedLocalTree, updateLocalTree } from './data/loca
 import { submitFullRegistration } from './data/registerService';
 import { hasInternetConnection } from '../../../../../utils/networkService';
 import { useScreenDimensions } from '../../hooks/useScreenDimensions';
+import { createRegisterTreeScreenStyles } from './RegisterTreeScreen.styles';
+import { getCurrentTenantMapConfig, syncTenantBoundaryFromApi } from '@utils/tenantMapConfig';
+import { isPointInsideBoundary, isValidLngLat } from '@utils/geoBoundaryUtils';
+import { invalidateDashboardCache } from '@utils/mapService';
+import { StorageService } from '@utils/storage';
+import { useMapStore } from '@store/index';
 
 const backgroundImage = require('@assets/backgrounds/screen_register.png');
+
+type RequiredFieldConfig = {
+  keyPath: string;
+  label: string;
+  step: number;
+  isMissing?: (source: RegisterTreeForm) => boolean;
+};
 
 function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
   const localTreeId: number | undefined = route?.params?.localTreeId;
   const initialData = route?.params?.initialData;
   const isEditMode = !!localTreeId;
 
+  const { setInventoryCameraState } = useMapStore();
   // Para pasar funciones de lookup al modal
   const {
     lookupFamilyBySpecie,
     lookupSpecieByCommonName
   } = useStep1Selects({}, true); // true: usar online para asegurar catálogo completo
   const { isTablet } = useScreenDimensions();
+  const styles = useMemo(() => createRegisterTreeScreenStyles(isTablet), [isTablet]);
   const [step, setStep] = useState(0);
   const stepItems = useMemo(
     () => [
@@ -77,6 +93,11 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
     []
   );
   const total = stepItems.length;
+  const scrollRef = useRef<any>(null);
+  const fieldLayoutsRef = useRef<Record<number, Record<string, number>>>({});
+  const pendingNavigationRef = useRef<RequiredFieldConfig | null>(null);
+  const [missingFields, setMissingFields] = useState<RequiredFieldConfig[]>([]);
+  const [missingFieldsOpen, setMissingFieldsOpen] = useState(false);
 
   const defaultForm: RegisterTreeForm = {
     familia: '', especie: '', nombreComun: '', sitio: '',
@@ -88,7 +109,7 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
     alturaComercial: '', copaNS: '', copaEO: '', follaje: '', madurez: '', floracion: '', fructificacion: '',
     rectitud: '', espacioCrec: '',
     fitosanitario: { raiz: '', fuste: '', corteza: '', ramas: '', hojas: '', cima: '', copa: '' },
-    enfermedades: '', ubicEnfermedades: '', plagas: '', ubicPlagas: '', problemasFisicos: '',
+    tipoEnfermedad: '', enfermedades: '', ubicEnfermedades: '', plagas: '', ubicPlagas: '', problemasFisicos: '',
     riesgos: { caida: '', construcciones: '', circulacion: '', redesAereas: '', danoRaices: '', otros: '' },
     acciones: '',
   };
@@ -113,8 +134,51 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
 
   const setF = useNestedSetter(setForm);
 
-  const next = useCallback(() => setStep(s => Math.min(s + 1, total - 1)), [total]);
   const prev = useCallback(() => setStep(s => Math.max(s - 1, 0)), []);
+
+  const scrollToPosition = useCallback((y: number) => {
+    const scrollTarget = Math.max(y, 0);
+    if (scrollRef.current?.scrollTo) {
+      scrollRef.current.scrollTo({ y: scrollTarget, animated: true });
+      return;
+    }
+    if (scrollRef.current?.getScrollResponder) {
+      const responder = scrollRef.current.getScrollResponder();
+      responder?.scrollTo?.({ y: scrollTarget, animated: true });
+    }
+  }, []);
+
+  const registerFieldLayout = useCallback((stepIndex: number, fieldKey: string, y: number) => {
+    fieldLayoutsRef.current[stepIndex] = {
+      ...(fieldLayoutsRef.current[stepIndex] || {}),
+      [fieldKey]: y,
+    };
+  }, []);
+
+  const scrollToField = useCallback((targetStep: number, fieldKey: string) => {
+    const stepLayouts = fieldLayoutsRef.current[targetStep] || {};
+    const y = stepLayouts[fieldKey];
+    if (typeof y !== 'number') return false;
+
+    const topOffset = isTablet ? 28 : 20;
+    scrollToPosition(y - topOffset);
+    return true;
+  }, [isTablet, scrollToPosition]);
+
+  const handleGoToField = useCallback((field: RequiredFieldConfig) => {
+    setMissingFieldsOpen(false);
+
+    if (step !== field.step) {
+      pendingNavigationRef.current = field;
+      setStep(field.step);
+      return;
+    }
+
+    const couldScroll = scrollToField(field.step, field.keyPath);
+    if (!couldScroll) {
+      scrollToPosition(0);
+    }
+  }, [step, scrollToField, scrollToPosition]);
 
   // Alerta de error de cámara
   const [cameraErrorAlert, setCameraErrorAlert] = useState(false);
@@ -124,16 +188,124 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
   const [picker, setPicker] = useState<PickerState>({ open: false });
 
   const [selectedLocation, setSelectedLocation] = useState<[number, number] | null>(null);
-  // Estados para alertas personalizadas
-  const [errorAlert, setErrorAlert] = useState<string | null>(null);
-  const [successAlert, setSuccessAlert] = useState<{ title: string; message: string } | null>(null);
   const [confirmRegister, setConfirmRegister] = useState(false);
   const [mapVisible, setMapVisible] = useState(false);
   const [useOnlineCatalogs, setUseOnlineCatalogs] = useState<boolean | null>(null);
   const [isLocating, setIsLocating] = useState(false);
-  
+
   const [collabModalVisible, setCollabModalVisible] = useState(false);
   const { role } = useCollabStore();
+
+  const resolveActiveBoundaryGeoJson = useCallback(async () => {
+    const tenantConfig = await getCurrentTenantMapConfig({ allowDefaultFallback: false });
+
+    if (!tenantConfig.tenantId) {
+      return {
+        ok: false as const,
+        message: 'No hay un tenant activo válido. Activa un tenant antes de capturar la ubicación.',
+      };
+    }
+
+    let boundaryGeoJson = tenantConfig.boundaryGeoJson;
+    if (!boundaryGeoJson) {
+      boundaryGeoJson = await syncTenantBoundaryFromApi(tenantConfig.tenantId, {
+        requireAreaBoundary: true,
+      });
+    }
+
+    if (!boundaryGeoJson) {
+      return {
+        ok: false as const,
+        message: 'No se pudo validar la ubicación porque el tenant activo no tiene un boundary_geojson poligonal configurado.',
+      };
+    }
+
+    return {
+      ok: true as const,
+      tenantConfig,
+      boundaryGeoJson,
+    };
+  }, []);
+
+  const validateLocationAgainstActiveBoundary = useCallback(async (
+    location: [number, number],
+    outsideMessage = 'La ubicación no se encuentra dentro de los límites permitidos para el registro.',
+  ) => {
+    if (!isValidLngLat(location)) {
+      return {
+        ok: false as const,
+        message: 'Las coordenadas capturadas no son válidas.',
+      };
+    }
+
+    const boundaryResult = await resolveActiveBoundaryGeoJson();
+    if (!boundaryResult.ok) return boundaryResult;
+
+    const isInsideBoundary = isPointInsideBoundary(location, boundaryResult.boundaryGeoJson);
+    if (!isInsideBoundary) {
+      return {
+        ok: false as const,
+        message: outsideMessage,
+      };
+    }
+
+    return { ok: true as const };
+  }, [resolveActiveBoundaryGeoJson]);
+
+  const validateCurrentFormLocation = useCallback(async () => {
+    const latRaw = String(form.lat ?? '').trim();
+    const lngRaw = String(form.lng ?? '').trim();
+
+    if (!latRaw && !lngRaw) {
+      return { ok: true as const };
+    }
+
+    if (!latRaw || !lngRaw) {
+      return {
+        ok: false as const,
+        message: 'Latitud y longitud deben estar completas para validar la ubicación.',
+      };
+    }
+
+    const lat = Number(latRaw);
+    const lng = Number(lngRaw);
+
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      return {
+        ok: false as const,
+        message: 'Latitud y longitud deben ser números válidos.',
+      };
+    }
+
+    return validateLocationAgainstActiveBoundary(
+      [lng, lat],
+      'Las coordenadas del formulario están fuera de los límites permitidos para el registro.',
+    );
+  }, [form.lat, form.lng, validateLocationAgainstActiveBoundary]);
+
+  const nextWithLocationValidation = useCallback(async () => {
+    if (step === 0) {
+      const locationValidation = await validateCurrentFormLocation();
+      if (locationValidation.ok === false) {
+        setErrorAlert((locationValidation as any).message);
+        return;
+      }
+    }
+
+    setStep(s => Math.min(s + 1, total - 1));
+  }, [step, total, validateCurrentFormLocation]);
+
+  const handleStepPress = useCallback(async (targetStep: number) => {
+    if (step === 0 && targetStep > 0) {
+      const locationValidation = await validateCurrentFormLocation();
+      if (locationValidation.ok === false) {
+        setErrorAlert((locationValidation as any).message);
+        return;
+      }
+    }
+
+    setStep(targetStep);
+  }, [step, validateCurrentFormLocation]);
 
   useFocusEffect(
     useCallback(() => {
@@ -148,11 +320,16 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
 
       void checkConnectivity();
 
-      return () => {
-        mounted = false;
-      };
-    }, [])
-  );
+      const unsubscribeNetInfo = NetInfo.addEventListener(state => {
+        const isOnline = Boolean(state.isConnected) && state.isInternetReachable !== false;
+        if (mounted) setUseOnlineCatalogs(isOnline);
+      });
+return () => {
+  mounted = false;
+  unsubscribeNetInfo();
+};
+}, [])
+);
 
   // OPTIMIZACIÓN: Detectar ubicación automáticamente al abrir por primera vez (solo si es nuevo registro)
   useEffect(() => {
@@ -161,23 +338,46 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
     }
   }, []);
 
-  const handleRegister = useCallback(async () => {
+  const handleRegister = async () => {
     setConfirmRegister(false);
     setIsSubmitting(true);
+    let didSave = false;
     try {
+      const locationValidation = await validateCurrentFormLocation();
+      if (locationValidation.ok === false) {
+        setErrorAlert((locationValidation as any).message);
+        return;
+      }
+
       if (isEditMode && localTreeId) {
         // Local edit mode: update existing record
         const isOnline = await hasInternetConnection();
         await updateLocalTree(localTreeId, form);
+        didSave = true;
         if (isOnline) {
           try {
             await submitFullRegistration(form);
-            setSuccessAlert({ title: 'Éxito', message: 'Los cambios se guardaron y sincronizaron con el servidor.' });
+            showAlert({
+              variant: 'success',
+              title: 'Éxito',
+              message: 'Los cambios se guardaron y sincronizaron con el servidor.',
+              onClose: () => navigation.navigate('MyRecords'),
+            });
           } catch {
-            setSuccessAlert({ title: 'Cambios Guardados', message: 'Los cambios se guardaron localmente. Se sincronizarán cuando haya conexión.' });
+            showAlert({
+              variant: 'success',
+              title: 'Cambios Guardados',
+              message: 'Los cambios se guardaron localmente. Se sincronizarán cuando haya conexión.',
+              onClose: () => navigation.navigate('MyRecords'),
+            });
           }
         } else {
-          setSuccessAlert({ title: 'Cambios Guardados', message: 'Los cambios se guardaron localmente. Se sincronizarán cuando haya conexión.' });
+          showAlert({
+            variant: 'success',
+            title: 'Cambios Guardados',
+            message: 'Los cambios se guardaron localmente. Se sincronizarán cuando haya conexión.',
+            onClose: () => navigation.navigate('MyRecords'),
+          });
         }
         return;
       }
@@ -186,63 +386,113 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
       if (isOnline) {
         try {
           const result = await submitFullRegistration(form);
+          didSave = true;
           try {
             await saveSyncedLocalTree(form);
-            setSuccessAlert({
+            showAlert({
+              variant: 'success',
               title: 'Éxito',
               message: `${result} También se guardó en auditoría local como sincronizado.`,
+              onClose: () => navigation.navigate('MyRecords'),
             });
           } catch {
-            setSuccessAlert({
+            showAlert({
+              variant: 'success',
               title: 'Éxito',
               message: `${result} El registro remoto fue exitoso, pero no se pudo guardar la auditoría local.`,
+              onClose: () => navigation.navigate('MyRecords'),
             });
           }
         } catch (apiError: any) {
           // Server failed, save locally
           await saveLocalTree(form);
-          setSuccessAlert({
+          didSave = true;
+          showAlert({
+            variant: 'success',
             title: 'Guardado Localmente',
-            message: `Error del servidor: ${apiError.message}. El árbol se sincronizará cuando haya conexión.`
+            message: `Error del servidor: ${apiError.message}. El árbol se sincronizará cuando haya conexión.`,
+            onClose: () => navigation.navigate('MyRecords'),
           });
         }
       } else {
         // No connection, save locally
         await saveLocalTree(form);
-        setSuccessAlert({ title: 'Guardado Localmente', message: 'Sin conexión a internet. El árbol se sincronizará cuando haya conexión.' });
+        didSave = true;
+        showAlert({
+          variant: 'success',
+          title: 'Guardado Localmente',
+          message: 'Sin conexión a internet. El árbol se sincronizará cuando haya conexión.',
+          onClose: () => navigation.navigate('MyRecords'),
+        });
       }
     } catch (error: any) {
       console.error('Error en registro de árbol:', error);
-      setErrorAlert(`No se pudo guardar el árbol: ${error.message}`);
+      showAlert({
+        variant: 'error',
+        title: 'Error de registro',
+        message: `No se pudo guardar el árbol: ${error.message}`,
+      });
     } finally {
+      if (didSave) {
+        const tenantId = await StorageService.getSelectedTenantId();
+        invalidateDashboardCache(tenantId);
+      }
       setIsSubmitting(false);
     }
-  }, [isEditMode, localTreeId, form]);
+  };
 
-  const confirmMapLocation = useCallback((center?: [number, number]): void => {
+  const confirmMapLocation = async (center?: [number, number]): Promise<void> => {
     if (center) {
+      const validation = await validateLocationAgainstActiveBoundary(
+        center,
+        'La ubicación seleccionada está fuera de los límites permitidos para el registro institucional.',
+      );
+      if (validation.ok === false) {
+        showAlert({
+          variant: 'warning',
+          title: 'Fuera de límite',
+          message: (validation as any).message,
+        });
+        return;
+      }
       setF('lat', String(center[1]).substring(0, 24));
       setF('lng', String(center[0]).substring(0, 24));
       setSelectedLocation(center);
     }
-    setMapVisible(false);
-  }, [setF]);
+    InteractionManager.runAfterInteractions(() => {
+      setMapVisible(false);
+    });
+  };
+
+  const handleCloseMapModal = useCallback(() => {
+    InteractionManager.runAfterInteractions(() => {
+      setMapVisible(false);
+    });
+  }, []);
 
   useEffect(() => {
     const lat = parseFloat(form.lat);
     const lng = parseFloat(form.lng);
 
-    if (!isNaN(lat) && !isNaN(lng)) {
-      setSelectedLocation([lng, lat]);
+    const nextLocation: [number, number] = [lng, lat];
+    if (isValidLngLat(nextLocation)) {
+      setSelectedLocation(nextLocation);
+      return;
     }
+
+    setSelectedLocation(null);
   }, [form.lat, form.lng]);
 
-  const getCurrentLocation = useCallback(async () => {
+  const getCurrentLocation = async () => {
     setIsLocating(true);
     try {
       const { status } = await Location.requestForegroundPermissionsAsync();
       if (status !== 'granted') {
-        setErrorAlert('Permiso de ubicación denegado');
+        showAlert({
+          variant: 'error',
+          title: 'Permiso denegado',
+          message: 'Se necesita permiso para acceder a la ubicación.',
+        });
         return;
       }
 
@@ -250,18 +500,49 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
         accuracy: Location.Accuracy.BestForNavigation,
       });
 
+      const capturedLocation: [number, number] = [coords.longitude, coords.latitude];
+      const validation = await validateLocationAgainstActiveBoundary(
+        capturedLocation,
+        'La ubicación GPS actual no se encuentra dentro de los límites permitidos para el registro institucional.',
+      );
+      
+      if (validation.ok === false) {
+        showAlert({
+          variant: 'warning',
+          title: 'Fuera de límite',
+          message: (validation as any).message,
+        });
+        return;
+      }
+
       const limitedLat = String(coords.latitude).substring(0, 24);
       const limitedLng = String(coords.longitude).substring(0, 24);
       const altitude = coords.altitude !== null ? String(Math.round(coords.altitude)) : '';
 
+      const nextCoords: [number, number] = [parseFloat(limitedLng), parseFloat(limitedLat)];
+      
+      setInventoryCameraState({
+        center: nextCoords,
+        zoom: 18,
+        pitch: 0,
+        bearing: 0,
+      });
+
       setF('lat', limitedLat);
       setF('lng', limitedLng);
       setF('altitud', altitude);
-      setSelectedLocation([parseFloat(limitedLng), parseFloat(limitedLat)]);
+      setSelectedLocation(nextCoords);
+    } catch (error) {
+      console.error('Error obteniendo ubicación GPS:', error);
+      showAlert({
+        variant: 'error',
+        title: 'Error GPS',
+        message: 'No se pudo obtener la ubicación GPS actual.',
+      });
     } finally {
       setIsLocating(false);
     }
-  }, [setF]);
+  };
 
   const handleTakePhoto = useCallback(async () => {
     // Verificar si el módulo nativo está disponible
@@ -272,7 +553,11 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
 
     const { status } = await ImagePicker.requestCameraPermissionsAsync();
     if (status !== 'granted') {
-      setErrorAlert('Se necesita permiso para acceder a la cámara.');
+      showAlert({
+        variant: 'error',
+        title: 'Permiso denegado',
+        message: 'Se necesita permiso para acceder a la cámara.',
+      });
       return;
     }
 
@@ -294,7 +579,11 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
   const handlePickImage = useCallback(async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== 'granted') {
-      setErrorAlert('Se necesita permiso para acceder a la galería.');
+      showAlert({
+        variant: 'error',
+        title: 'Permiso denegado',
+        message: 'Se necesita permiso para acceder a la galería.',
+      });
       return;
     }
     const result = await ImagePicker.launchImageLibraryAsync({
@@ -312,63 +601,108 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
     try {
       if (isEditMode && localTreeId) {
         await updateLocalTree(localTreeId, form);
-        setSuccessAlert({ title: 'Cambios Guardados', message: 'Los cambios se han guardado localmente.' });
+        showAlert({
+          variant: 'success',
+          title: 'Cambios Guardados',
+          message: 'Los cambios se han guardado localmente.',
+        });
       } else {
         await saveLocalTree(form);
-        setSuccessAlert({ title: 'Borrador Guardado', message: 'Los datos se han guardado localmente.' });
+        showAlert({
+          variant: 'success',
+          title: 'Borrador Guardado',
+          message: 'Los datos se han guardado localmente.',
+        });
       }
     } catch (error) {
       console.error('Error saving draft:', error);
-      setErrorAlert('No se pudo guardar los cambios.');
+      showAlert({
+        variant: 'error',
+        title: 'Error',
+        message: 'No se pudo guardar los cambios.',
+      });
     }
   }, [isEditMode, localTreeId, form]);
 
-  const handleSubmit = useCallback(() => {
-    const requiredFields: { keyPath: string; label: string }[] = [
-      { keyPath: 'familia', label: 'Familia' },
-      { keyPath: 'especie', label: 'Especie' },
-      { keyPath: 'nombreComun', label: 'Nombre común' },
-      { keyPath: 'colector', label: 'Colector' },
-      { keyPath: 'lat', label: 'Latitud' },
-      { keyPath: 'lng', label: 'Longitud' },
-      { keyPath: 'sitio', label: 'Sitio' },
-      { keyPath: 'alturaTotal', label: 'Altura total' },
-      { keyPath: 'circunferencia', label: 'Circunferencia' },
-      { keyPath: 'diametro', label: 'Diámetro' },
-      { keyPath: 'alturaComercial', label: 'Altura comercial' },
-      { keyPath: 'copaNS', label: 'Copa N-S' },
-      { keyPath: 'copaEO', label: 'Copa E-O' },
-      { keyPath: 'follaje', label: 'Follaje' },
-      { keyPath: 'fitosanitario.copa', label: 'Estado de copa' },
-      { keyPath: 'madurez', label: 'Madurez' },
-      { keyPath: 'floracion', label: 'Floración' },
-      { keyPath: 'fructificacion', label: 'Fructificación' },
-      { keyPath: 'rectitud', label: 'Rectitud' },
-      { keyPath: 'espacioCrec', label: 'Espacio de crecimiento' },
+  const handleSubmit = async () => {
+    const requiredFields: RequiredFieldConfig[] = [
+      { keyPath: 'lat', label: 'Latitud', step: 0 },
+      { keyPath: 'lng', label: 'Longitud', step: 0 },
+      { keyPath: 'sitio', label: 'Sitio', step: 0 },
+      { keyPath: 'familia', label: 'Familia', step: 1 },
+      { keyPath: 'especie', label: 'Especie', step: 1 },
+      { keyPath: 'nombreComun', label: 'Nombre común', step: 1 },
+      { keyPath: 'colector', label: 'Colector', step: 1 },
+      { keyPath: 'alturaTotal', label: 'Altura total', step: 2 },
+      { keyPath: 'circunferencia', label: 'Circunferencia', step: 2 },
+      { keyPath: 'diametro', label: 'Diámetro', step: 2 },
+      { keyPath: 'alturaComercial', label: 'Altura comercial', step: 2 },
+      { keyPath: 'copaNS', label: 'Copa N-S', step: 2 },
+      { keyPath: 'copaEO', label: 'Copa E-O', step: 2 },
+      { keyPath: 'follaje', label: 'Follaje', step: 2 },
+      { keyPath: 'fitosanitario.copa', label: 'Estado de copa', step: 2 },
+      { keyPath: 'madurez', label: 'Madurez', step: 2 },
+      { keyPath: 'floracion', label: 'Floración', step: 2 },
+      { keyPath: 'fructificacion', label: 'Fructificación', step: 2 },
+      { keyPath: 'rectitud', label: 'Rectitud', step: 2 },
+      { keyPath: 'espacioCrec', label: 'Espacio de crecimiento', step: 2 },
+      {
+        keyPath: 'riesgos',
+        label: 'Riesgos Potenciales',
+        step: 4,
+        isMissing: (source: RegisterTreeForm) => {
+          const riskValues = source?.riesgos;
+          if (!riskValues) return true;
+
+          const requiredRiskKeys: Array<keyof RegisterTreeForm['riesgos']> = [
+            'caida',
+            'construcciones',
+            'circulacion',
+            'redesAereas',
+            'danoRaices',
+          ];
+
+          return requiredRiskKeys.some((riskKey) => {
+            const riskValue = riskValues[riskKey];
+            return typeof riskValue !== 'string' || riskValue.trim() === '';
+          });
+        },
+      },
     ];
 
     const getValueByPath = (source: any, path: string) =>
       path.split('.').reduce((current, key) => (current == null ? undefined : current[key]), source);
 
-    const missing = requiredFields.filter(({ keyPath }) => {
+    const missing = requiredFields.filter(({ keyPath, isMissing }) => {
+      if (isMissing) {
+        return isMissing(form);
+      }
+
       const v = getValueByPath(form, keyPath);
       if (v === null || v === undefined) return true;
       if (typeof v === 'string') return v.toString().trim() === '';
       if (Array.isArray(v)) return v.length === 0;
       return false;
-    }).map((field) => field.label);
+    });
 
     if (missing.length > 0) {
+      setMissingFields(missing);
+      setMissingFieldsOpen(true);
+      return;
+    }
+
+    const locationValidation = await validateCurrentFormLocation();
+    if (locationValidation.ok === false) {
       showAlert({
-        title: 'Datos incompletos',
-        message: `Faltan campos obligatorios: ${missing.join(', ')}`,
         variant: 'warning',
+        title: 'Ubicación inválida',
+        message: (locationValidation as any).message,
       });
       return;
     }
 
     setConfirmRegister(true);
-  }, [form]);
+  };
 
 
   // Tabs del paso 3
@@ -377,19 +711,28 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
   // Altura dinámica del footer:
   const { height } = useWindowDimensions();
   const footerHeight = height < 700 ? 60 : 70;
+  const missingByStep = useMemo(() => {
+    return stepItems
+      .map((item, stepIndex) => ({
+        stepIndex,
+        stepLabel: item.label,
+        fields: missingFields.filter(field => field.step === stepIndex),
+      }))
+      .filter(group => group.fields.length > 0);
+  }, [missingFields, stepItems]);
 
   return (
     <ImageBackground source={backgroundImage} style={globalComponentStyles.container} resizeMode="cover">
-      <HeaderBar 
-        onMenu={onToggleDrawer} 
-        onBack={() => navigation.goBack()} 
+      <HeaderBar
+        onMenu={onToggleDrawer}
+        onBack={() => navigation.goBack()}
         title={isEditMode ? 'Editar Árbol Local' : 'Registro de Árbol'}
         rightAction={
           <TouchableOpacity onPress={() => setCollabModalVisible(true)} style={{ marginRight: spacing.md }}>
-            <MaterialCommunityIcons 
-              name="account-group" 
-              size={24} 
-              color={role !== 'none' ? colors.primary.green : colors.primary.white} 
+            <MaterialCommunityIcons
+              name="account-group"
+              size={24}
+              color={role !== 'none' ? colors.primary.green : colors.primary.white}
             />
           </TouchableOpacity>
         }
@@ -398,9 +741,9 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
         step={step}
         total={total}
         stepItems={stepItems}
-        onSwipeNext={next}
+        onSwipeNext={nextWithLocationValidation}
         onSwipePrev={prev}
-        onStepPress={(index) => setStep(index)}
+        onStepPress={handleStepPress}
       />
 
       <View style={{
@@ -437,6 +780,7 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
       </View>
 
       <KeyboardAwareScrollView
+        ref={scrollRef}
         style={{
           flex: 1,
           width: '100%',
@@ -459,18 +803,35 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
             getCurrentLocation={getCurrentLocation}
             useOnlineCatalogs={useOnlineCatalogs === true}
             isEditMode={isEditMode}
-            section="location"
+            onFieldLayout={(fieldKey: string, y: number) => registerFieldLayout(0, fieldKey, y)}
           />
         )}
-        {step === 1 && <StepGeneral form={form} setPicker={setPicker} setF={setF} onTakePhoto={handleTakePhoto} onPickImage={handlePickImage} onDeletePhoto={handleDeletePhoto} useOnlineCatalogs={useOnlineCatalogs === true} section="general" />}
+        {step === 1 && (
+          <StepGeneral
+            form={form}
+            setPicker={setPicker}
+            setF={setF}
+            onTakePhoto={handleTakePhoto}
+            onPickImage={handlePickImage}
+            onDeletePhoto={handleDeletePhoto}
+            useOnlineCatalogs={useOnlineCatalogs === true}
+            onFieldLayout={(fieldKey: string, y: number) => registerFieldLayout(1, fieldKey, y)}
+          />
+        )}
         {step === 2 && (
-          <StepAdvanceMeasurement form={form} setF={setF} setPicker={setPicker} useOnlineCatalogs={useOnlineCatalogs === true} section="measurements" />
+          <StepAdvanceMeasurement
+            form={form}
+            setF={setF}
+            setPicker={setPicker}
+            useOnlineCatalogs={useOnlineCatalogs === true}
+            onFieldLayout={(fieldKey: string, y: number) => registerFieldLayout(2, fieldKey, y)}
+          />
         )}
         {step === 3 && (
-          <StepPhytosanitary form={form} setF={setF} setPicker={setPicker} setForm={setForm} useOnlineCatalogs={useOnlineCatalogs === true} section="phytosanitary" />
+          <StepPhytosanitary form={form} setF={setF} setPicker={setPicker} setForm={setForm} useOnlineCatalogs={useOnlineCatalogs === true} />
         )}
         {step === 4 && (
-          <StepRisks form={form} setF={setF} setPicker={setPicker} setForm={setForm} useOnlineCatalogs={useOnlineCatalogs === true} section="risks" />
+          <StepRisks form={form} setF={setF} setPicker={setPicker} setForm={setForm} useOnlineCatalogs={useOnlineCatalogs === true} />
         )}
         {step === 5 && (
           <StepReview form={form} />
@@ -482,7 +843,7 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
         step={step}
         totalSteps={total}
         onPrevious={prev}
-        onNext={next}
+        onNext={nextWithLocationValidation}
         onSaveDraft={handleSaveDraft}
         onSubmit={handleSubmit}
         disabled={isSubmitting}
@@ -499,11 +860,77 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
       />
       <MapModal
         visible={mapVisible}
-        onClose={() => setMapVisible(false)}
+        onClose={handleCloseMapModal}
         selectedLocation={selectedLocation}
         onConfirm={confirmMapLocation}
         form={form}
       />
+
+      <Modal
+        transparent
+        visible={missingFieldsOpen}
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setMissingFieldsOpen(false)}
+      >
+        <View style={globalComponentStyles.overlay}>
+          <View style={[globalComponentStyles.modal, styles.missingModalContainer]}>
+            <Text style={styles.missingModalTitle}>
+              Campos obligatorios incompletos
+            </Text>
+            <Text style={styles.missingModalDescription}>
+              Selecciona “Ir a campo” para navegar al lugar exacto que falta completar.
+            </Text>
+
+            <ScrollView
+              style={{ flexGrow: 0 }}
+              contentContainerStyle={styles.missingListContent}
+              showsVerticalScrollIndicator={false}
+            >
+              {missingByStep.map(group => (
+                <View
+                  key={`missing-step-${group.stepIndex}`}
+                  style={styles.missingStepCard}
+                >
+                  <Text style={styles.missingStepTitle}>
+                    {group.stepLabel}
+                  </Text>
+
+                  {group.fields.map(field => (
+                    <View
+                      key={`missing-field-${group.stepIndex}-${field.keyPath}`}
+                      style={styles.missingFieldRow}
+                    >
+                      <Text style={styles.missingFieldText}>
+                        • {field.label}
+                      </Text>
+                      <TouchableOpacity
+                        onPress={() => handleGoToField(field)}
+                        activeOpacity={0.8}
+                        style={styles.goToFieldButton}
+                      >
+                        <Text style={styles.goToFieldButtonText}>
+                          Ir a campo
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  ))}
+                </View>
+              ))}
+            </ScrollView>
+
+            <View style={styles.missingModalFooter}>
+              <TouchableOpacity
+                onPress={() => setMissingFieldsOpen(false)}
+                activeOpacity={0.85}
+                style={styles.closeModalButton}
+              >
+                <Text style={styles.closeModalButtonText}>Entendido</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       {/* Alerta de Error de cámara */}
       <ErrorAlert
@@ -512,32 +939,6 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
         message="El módulo de cámara no está disponible. Asegúrate de haber reconstruido tu app de desarrollo después de instalar expo-image-picker."
         onClose={() => setCameraErrorAlert(false)}
       />
-      {/* Alerta de error general */}
-      {errorAlert && (
-        <ErrorAlert
-          visible={!!errorAlert}
-          title="Error"
-          message={errorAlert}
-          onClose={() => setErrorAlert(null)}
-        />
-      )}
-      {/* Alerta de éxito */}
-      {successAlert && (
-        <SuccessAlert
-          visible={!!successAlert}
-          title={successAlert.title}
-          message={successAlert.message}
-          onClose={() => {
-            const title = successAlert.title;
-            setSuccessAlert(null);
-            if (isEditMode && (title === 'Éxito' || title === 'Cambios Guardados')) {
-              navigation.navigate('MyRecords');
-            } else if (!isEditMode && (title === 'Éxito' || title === 'Guardado Localmente')) {
-              navigation.navigate('MyRecords');
-            }
-          }}
-        />
-      )}
       {/* Confirmación de registro */}
       {confirmRegister && (
         <ConfirmationAlert

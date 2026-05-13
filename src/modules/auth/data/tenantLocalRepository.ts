@@ -317,4 +317,46 @@ export const TenantLocalRepository = {
       mapVersion: row.fecha_actualizo || null,
     }));
   },
+
+  async saveCurrentUserAssignments(tenants: Tenant[]): Promise<void> {
+    const userId = await resolveCurrentUserId();
+    if (!userId || !Array.isArray(tenants) || tenants.length === 0) return;
+
+    const values = [] as Array<typeof tb_user_tenant_local.$inferInsert>;
+    for (const tenant of tenants) {
+      let geoInfo = await getGeoInfoByTenantId(tenant.tenantId);
+      if (!geoInfo.cantonId) {
+        geoInfo = await getGeoInfoByCantonName(tenant.cantonName);
+      }
+
+      values.push({
+        userId,
+        tenantId: tenant.tenantId,
+        tenantSlug: tenant.tenantSlug,
+        tenantName: tenant.tenantName,
+        cantonId: geoInfo.cantonId,
+        cantonSlug: geoInfo.cantonSlug,
+        cantonName: geoInfo.cantonName ?? tenant.cantonName ?? null,
+        countryId: geoInfo.countryId,
+        isPrimary: Boolean(tenant.isPrimary),
+        center_lng: tenant.center?.[0] ?? null,
+        center_lat: tenant.center?.[1] ?? null,
+        zoom: tenant.zoom ?? null,
+        bounds_sw_lng: tenant.bounds?.[0]?.[0] ?? null,
+        bounds_sw_lat: tenant.bounds?.[0]?.[1] ?? null,
+        bounds_ne_lng: tenant.bounds?.[1]?.[0] ?? null,
+        bounds_ne_lat: tenant.bounds?.[1]?.[1] ?? null,
+        boundary_geojson: null,
+        mapVersion: tenant.mapVersion ?? null,
+        lastSyncedAt: new Date().toISOString(),
+      });
+    }
+
+    await db.transaction(async (tx) => {
+      await tx.delete(tb_user_tenant_local).where(eq(tb_user_tenant_local.userId, userId));
+      if (values.length > 0) {
+        await tx.insert(tb_user_tenant_local).values(values);
+      }
+    });
+  },
 };

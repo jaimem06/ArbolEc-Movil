@@ -87,3 +87,6 @@ yarn-error.*
 
 # iOS
 /ios
+
+# Metadata for security scanning tools
+bom.json

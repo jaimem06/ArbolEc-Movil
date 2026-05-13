@@ -11,6 +11,8 @@ const DATABASE_NAME = "arbolec.db";
 export let expoDb = openDatabaseSync(DATABASE_NAME);
 export let db = drizzle(expoDb, { schema });
 
+export const getDb = () => db;
+
 export const initializeDatabase = async () => {
   const dbDir = FileSystem.documentDirectory + 'SQLite';
   if (!(await FileSystem.getInfoAsync(dbDir)).exists) {

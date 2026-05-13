@@ -1,5 +1,5 @@
 import React, { useMemo, useEffect, useState, useRef } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, LayoutChangeEvent } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import SectionCard from '../../components/SectionCard';
 import { Row, Col, Label, Input, Select } from '../../components/FormPrimitives';
@@ -11,6 +11,7 @@ import { RegisterTreeForm } from '../../types';
 import SliderInput from '../../components/SliderInput';
 import { useStepLocationSelects } from '../../hooks/useStepLocationSelects';
 import { getLocalTrees } from '../../data/localTreeService';
+import { useMapStore } from '@store/slices/mapSlice';
 
 import { useScreenDimensions } from '../../../../hooks/useScreenDimensions';
 import { styles } from './StepLocation.styles';
@@ -25,8 +26,8 @@ interface StepLocationProps {
   getCurrentLocation: () => void;
   useOnlineCatalogs: boolean;
   isEditMode?: boolean;
-  section?: string;
-  }
+  onFieldLayout?: (fieldKey: string, y: number) => void;
+}
 
 
 function useDebouncedValue<T>(value: T, delay: number): T {
@@ -39,9 +40,10 @@ function useDebouncedValue<T>(value: T, delay: number): T {
 }
 
 export default function StepLocation({
-  form, setF, setPicker, setMapVisible, mapVisible = false, getCurrentLocation, useOnlineCatalogs = false, isEditMode = false, section
+  form, setF, setPicker, setMapVisible, mapVisible = false, getCurrentLocation, useOnlineCatalogs = false, isEditMode = false, onFieldLayout
 }: StepLocationProps) {
   const { isTablet } = useScreenDimensions();
+  const { inventoryCameraState } = useMapStore();
   const { loading: loadingSites, error: errorSites, siteOptions } = useStepLocationSelects(useOnlineCatalogs);
 
   // Ref para cancelar operaciones async cuando el componente se desmonta
@@ -108,7 +110,7 @@ export default function StepLocation({
 
   return (
     <View style={styles.container}>
-      <SectionCard title="Ubicación Geográfica" icon="location-on" subtitle="Coordenadas y datos del sitio" section={section}>
+      <SectionCard title="Ubicación Geográfica" icon="location-on" subtitle="Coordenadas y datos del sitio">
         {/* --- LABEL Y BOTÓN GPS --- */}
         <View style={styles.locationSection}>
           <View style={styles.headerRow}>
@@ -137,8 +139,10 @@ export default function StepLocation({
               <>
                 <MapComponent
                   mapStyle={OFFLINE_MAP_CONFIG.STYLE_URL}
-                  initialCenter={previewCenter}
-                  initialZoom={18}
+                  initialCenter={inventoryCameraState?.center || previewCenter}
+                  initialZoom={inventoryCameraState?.zoom || 18}
+                  initialPitch={inventoryCameraState?.pitch || 0}
+                  initialBearing={inventoryCameraState?.bearing || 0}
                   maxZoomLevel={OFFLINE_MAP_CONFIG.MAX_ZOOM}
                   containerStyle={{ flex: 1 }}
                   loadTrees={true}
@@ -195,7 +199,7 @@ export default function StepLocation({
           </View>
         </View>
         <Row>
-          <Col>
+          <Col onLayout={(e: LayoutChangeEvent) => onFieldLayout?.('lat', e.nativeEvent.layout.y)}>
             <Label text="Latitud" required={true} />
             <Input
               value={form.lat}
@@ -204,7 +208,7 @@ export default function StepLocation({
               keyboardType="numeric"
             />
           </Col>
-          <Col>
+          <Col onLayout={(e: LayoutChangeEvent) => onFieldLayout?.('lng', e.nativeEvent.layout.y)}>
             <Label text="Longitud" required={true} />
             <Input
               value={form.lng}
@@ -230,7 +234,7 @@ export default function StepLocation({
 
         {/* --- DATOS DEL SITIO --- */}
         <Row title="Datos del Sitio">
-          <Col>
+          <Col onLayout={(e: LayoutChangeEvent) => onFieldLayout?.('sitio', e.nativeEvent.layout.y)}>
             <Label text="Sitio" required={true} />
             <Select
               value={form.sitioLabel || ''}

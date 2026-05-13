@@ -66,7 +66,7 @@ const PHYTOSANITARY_LAYOUT = [
   ['cima'],
 ] as const;
 
-export default function StepPhytosanitary({ form, setF, setPicker, setForm, useOnlineCatalogs = false, section }: any) {
+export default function StepPhytosanitary({ form, setF, setPicker, setForm, useOnlineCatalogs = false }: any) {
   const [categoryData, setCategoryData] = useState<Record<number, { isMultiField: boolean; data: any }>>({});
   const [loading, setLoading] = useState(true);
   const [multiPicker, setMultiPicker] = useState<PickerState>({ open: false });
@@ -180,7 +180,7 @@ export default function StepPhytosanitary({ form, setF, setPicker, setForm, useO
   return (
     <View style={{ flex: 1, gap: spacing.lg }}>
       {/* Enfermedades */}
-      <SectionCard title="Enfermedades" icon="bug-report" subtitle="Presencia y ubicación de enfermedades" section={section}>
+      <SectionCard title="Enfermedades" icon="bug-report" subtitle="Presencia y ubicación de enfermedades">
         <Row>
           <Col>
             <Label text="Presencia de enfermedades" />
@@ -214,7 +214,7 @@ export default function StepPhytosanitary({ form, setF, setPicker, setForm, useO
       </SectionCard>
 
       {/* Plagas */}
-      <SectionCard title="Plagas" icon="pest-control" subtitle="Presencia y ubicación de plagas" section={section}>
+      <SectionCard title="Plagas" icon="pest-control" subtitle="Presencia y ubicación de plagas">
         <Row>
           <Col>
             <Label text="Presencia de plagas" />
@@ -252,7 +252,6 @@ export default function StepPhytosanitary({ form, setF, setPicker, setForm, useO
         title="Estado Fitosanitario"
         icon="healing"
         subtitle="Condición de las partes del árbol"
-        section={section}
         right={
           <TouchableOpacity
             onPress={markAllAsGood}

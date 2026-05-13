@@ -18,7 +18,11 @@ module.exports = function (api) {
           '@store': './src/store',
           '@styles': './src/styles',
           '@utils': './src/utils',
-          '@assets': './src/assets'
+          '@assets': './src/assets',
+          '@config': './src/config',
+          '@db': './src/db',
+          '@sync': './src/sync',
+          '@services': './src/services'
         }
       }],
       ['inline-import', { extensions: ['.sql'] }],

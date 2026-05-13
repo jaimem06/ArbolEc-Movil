@@ -13,18 +13,22 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors, spacing, typography, borderRadius, shadows } from '@styles/theme';
-import { SelectedTenant, StorageService } from '@utils/storage';
+import { StorageService } from '@utils/storage';
 import {
   activateTenant,
   fetchMyTenants,
   Tenant,
 } from '@modules/auth/data/authService';
+import {
+  TenantPreparationProgress,
+  TenantPreparationService,
+} from '@modules/auth/data/tenantPreparationService';
 import { TenantLocalRepository, TenantSelectorOption } from '@modules/auth/data/tenantLocalRepository';
 import HeaderBar from './RegisterTree/components/HeaderBar';
 import { hasInternetConnection } from '../../../../utils/networkService';
-import { OfflineMapService, OFFLINE_MAP_CONFIG } from '@utils/offlineMapService';
-import { preloadTenantLocationsForOffline } from '@utils/mapService';
-import { getCurrentTenantMapConfig } from '@utils/tenantMapConfig';
+import { TenantPreparationProgressView } from './SettingsScreen/components/TenantPreparationProgressView';
+import { isTenantDashboardLocalReady } from '@utils/mapService';
+import { showAlert, showConfirm } from '@components/Alerts/alertService';
 
 interface SettingsScreenProps {
   navigation: any;
@@ -35,19 +39,6 @@ interface SettingsScreenProps {
   };
   onToggleDrawer?: () => void;
 }
-
-const normalizeTenantForStorage = (tenant: Tenant): SelectedTenant => ({
-  tenantId: tenant.tenantId,
-  tenantSlug: tenant.tenantSlug,
-  tenantName: tenant.tenantName,
-  cantonName: tenant.cantonName,
-  isPrimary: tenant.isPrimary,
-  center: tenant.center ?? null,
-  zoom: tenant.zoom ?? null,
-  bounds: tenant.bounds ?? null,
-  boundaryGeoJson: null,
-  mapVersion: tenant.mapVersion ?? null,
-});
 
 const mapLocalSelectorOptionToTenant = (item: TenantSelectorOption): Tenant => ({
   tenantId: item.tenantId,
@@ -65,43 +56,64 @@ const mapLocalSelectorOptionToTenant = (item: TenantSelectorOption): Tenant => (
 export default function SettingsScreen({ navigation, route, onToggleDrawer }: SettingsScreenProps) {
   const insets = useSafeAreaInsets();
   const requiredTenantSetup = route?.params?.requiredTenantSetup === true;
+  
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [activeTenantId, setActiveTenantId] = useState<number | null>(null);
   const [activating, setActivating] = useState<number | null>(null);
   const [preparing, setPreparing] = useState<number | null>(null);
+  const [preparationProgress, setPreparationProgress] = useState<TenantPreparationProgress | null>(null);
   const [loading, setLoading] = useState(true);
   const [isOffline, setIsOffline] = useState(false);
+  const [isPublicMode, setIsPublicMode] = useState(false);
   const [lastPreparedAt, setLastPreparedAt] = useState<string | null>(null);
 
   const loadTenants = useCallback(async () => {
     setLoading(true);
     try {
-      const [currentTenantId, selectedTenant, preparationMeta, online] = await Promise.all([
+      const [currentTenantId, selectedTenant, online, publicMode] = await Promise.all([
         StorageService.getSelectedTenantId(),
         StorageService.getSelectedTenant(),
-        StorageService.getTenantPreparationMeta(),
         hasInternetConnection(),
+        StorageService.getPublicMode(),
       ]);
 
-      setActiveTenantId(selectedTenant?.tenantId ?? currentTenantId);
-      setLastPreparedAt(preparationMeta?.preparedAt ?? null);
+      const resolvedTenantId = selectedTenant?.tenantId ?? currentTenantId;
+      const preparationMeta = resolvedTenantId 
+        ? await TenantPreparationService.getPreparationMeta(resolvedTenantId) 
+        : null;
+      
+      const localTenantReady = resolvedTenantId 
+        ? await isTenantDashboardLocalReady(resolvedTenantId) 
+        : false;
+
+      setIsPublicMode(publicMode);
+      setActiveTenantId(resolvedTenantId);
+      setLastPreparedAt(localTenantReady ? (preparationMeta?.preparedAt ?? null) : null);
       setIsOffline(!online);
+
+      // En modo pruebas/público no se cargan ni muestran otros tenants
+      if (publicMode) {
+        if (selectedTenant) {
+          setTenants([selectedTenant as unknown as Tenant]);
+        }
+        return;
+      }
 
       if (online) {
         const result = await fetchMyTenants();
         if (result.length > 0) {
           setTenants(result);
+          await TenantLocalRepository.saveCurrentUserAssignments(result).catch(() => {});
         } else {
           const localAssignments = await TenantLocalRepository.listSelectorTenants();
           setTenants(localAssignments.map(mapLocalSelectorOptionToTenant));
         }
-        await TenantLocalRepository.refreshCurrentUserAssignments().catch(() => {});
       } else {
         const localAssignments = await TenantLocalRepository.listSelectorTenants();
         setTenants(localAssignments.map(mapLocalSelectorOptionToTenant));
       }
     } catch (error) {
-      console.error('Error loading tenants:', error);
+      console.error('[SettingsScreen] Error loading tenants:', error);
     } finally {
       setLoading(false);
     }
@@ -114,47 +126,38 @@ export default function SettingsScreen({ navigation, route, onToggleDrawer }: Se
   );
 
   const prepareTenantOffline = useCallback(async (tenant: Tenant) => {
-    const online = await hasInternetConnection();
-    if (!online) {
-      throw new Error('Necesitas conexión a internet para preparar el tenant.');
-    }
-
     setPreparing(tenant.tenantId);
+    setPreparationProgress(null);
+
     try {
-      await StorageService.saveSelectedTenant(normalizeTenantForStorage(tenant));
-      const mapConfig = await getCurrentTenantMapConfig();
-
-      await OfflineMapService.prepareTenantOffline({
-        tenantId: tenant.tenantId,
-        slug: tenant.tenantSlug,
-        center: mapConfig.center,
-        bounds: mapConfig.bounds,
-        boundaryGeoJson: mapConfig.boundaryGeoJson || undefined,
-        version: mapConfig.mapVersion || OFFLINE_MAP_CONFIG.VERSION,
+      const result = await TenantPreparationService.prepareForField(tenant, {
+        onProgress: (p) => setPreparationProgress(p),
       });
-
-      const locationsCount = await preloadTenantLocationsForOffline(tenant.tenantId);
-      const preparedAt = new Date().toISOString();
-      await StorageService.saveTenantPreparationMeta({
-        tenantId: tenant.tenantId,
-        preparedAt,
-        mapPackVersion: String(mapConfig.mapVersion || OFFLINE_MAP_CONFIG.VERSION),
-        locationsCacheVersion: `${tenant.tenantId}-${locationsCount}-${preparedAt}`,
-      });
-      setLastPreparedAt(preparedAt);
+      setLastPreparedAt(result.preparedAt);
+      return result;
+    } catch (error: any) {
+      console.error('[SettingsScreen] Error preparing tenant:', error);
+      if (!preparationProgress || preparationProgress.stage !== 'error') {
+        setPreparationProgress({
+          stage: 'error',
+          label: 'Error en la preparación',
+          detail: error?.message || 'Ocurrió un error inesperado.',
+        });
+      }
     } finally {
       setPreparing(null);
     }
-  }, []);
+  }, [preparationProgress]);
 
   const handleSelectTenant = async (tenant: Tenant) => {
-    if (tenant.tenantId === activeTenantId) return;
+    if (tenant.tenantId === activeTenantId || activating !== null || preparing !== null) return;
 
     if (isOffline) {
-      Alert.alert(
-        'Sin conexión',
-        'Necesitas conexión a internet para activar un tenant.',
-      );
+      showAlert({
+        variant: 'warning',
+        title: 'Sin conexión',
+        message: 'Necesitas conexión a internet para activar un tenant.',
+      });
       return;
     }
 
@@ -162,15 +165,30 @@ export default function SettingsScreen({ navigation, route, onToggleDrawer }: Se
     try {
       const result = await activateTenant(tenant.tenantId);
       if (result?.token) {
-        await StorageService.clearMapDataCaches();
+        await StorageService.clearAllCachesExceptAuth();
         setActiveTenantId(tenant.tenantId);
+        
+        // Preparar automáticamente al cambiar
         await prepareTenantOffline(tenant);
-        navigation.navigate('Inicio');
+        
+        showAlert({
+          variant: 'success',
+          title: 'Tenant Activado',
+          message: `Se ha activado correctamente: ${tenant.tenantName}`,
+        });
       } else {
-        Alert.alert('Error', 'No se pudo activar el tenant. Verifica tus permisos.');
+        showAlert({
+          variant: 'error',
+          title: 'Error',
+          message: 'No se pudo activar el tenant. Verifica tus permisos.',
+        });
       }
     } catch (error: any) {
-      Alert.alert('Error', error?.message || 'Ocurrió un error al activar/preparar el tenant.');
+      showAlert({
+        variant: 'error',
+        title: 'Error',
+        message: error?.message || 'Ocurrió un error al activar el tenant.',
+      });
     } finally {
       setActivating(null);
     }
@@ -180,6 +198,7 @@ export default function SettingsScreen({ navigation, route, onToggleDrawer }: Se
     () => tenants.find((t) => t.tenantId === activeTenantId),
     [tenants, activeTenantId]
   );
+  
   const mustSetupTenant = requiredTenantSetup && !activeTenantId;
 
   const renderTenantItem = ({ item }: { item: Tenant }) => {
@@ -189,10 +208,14 @@ export default function SettingsScreen({ navigation, route, onToggleDrawer }: Se
 
     return (
       <TouchableOpacity
-        style={[styles.tenantItem, isActive && styles.tenantItemActive, isBlocked && styles.tenantItemBlocked]}
+        style={[
+          styles.tenantItem, 
+          isActive && styles.tenantItemActive, 
+          isBlocked && styles.tenantItemBlocked
+        ]}
         onPress={() => handleSelectTenant(item)}
         activeOpacity={0.7}
-        disabled={activating !== null || preparing !== null || isOffline}
+        disabled={isBlocked || isOffline || isPublicMode}
       >
         <View style={styles.tenantIcon}>
           <MaterialIcons
@@ -208,7 +231,7 @@ export default function SettingsScreen({ navigation, route, onToggleDrawer }: Se
           {item.cantonName ? (
             <Text style={styles.tenantSubtitle}>{item.cantonName}</Text>
           ) : null}
-          {item.isPrimary ? (
+          {item.isPrimary && !isPublicMode ? (
             <View style={styles.primaryBadge}>
               <Text style={styles.primaryBadgeText}>Principal</Text>
             </View>
@@ -219,9 +242,9 @@ export default function SettingsScreen({ navigation, route, onToggleDrawer }: Se
             <ActivityIndicator size="small" color={colors.primary.green} />
           ) : isActive ? (
             <MaterialIcons name="check-circle" size={22} color={colors.primary.green} />
-          ) : (
+          ) : !isPublicMode ? (
             <MaterialIcons name="radio-button-unchecked" size={22} color={colors.text.secondary} />
-          )}
+          ) : null}
         </View>
       </TouchableOpacity>
     );
@@ -235,12 +258,14 @@ export default function SettingsScreen({ navigation, route, onToggleDrawer }: Se
         onMenu={() => onToggleDrawer?.()}
         onBack={() => {
           if (mustSetupTenant) {
-            Alert.alert('Tenant requerido', 'Debes activar un tenant para continuar.');
+            showAlert({
+              variant: 'warning',
+              title: 'Tenant requerido',
+              message: 'Debes activar un tenant para continuar.',
+            });
             return;
           }
-          if (navigation?.canGoBack?.()) {
-            navigation.goBack();
-          }
+          navigation.goBack();
         }}
       />
 
@@ -261,7 +286,7 @@ export default function SettingsScreen({ navigation, route, onToggleDrawer }: Se
         <View style={styles.activeTenantCard}>
           <MaterialIcons name="domain" size={20} color={colors.primary.green} />
           <View style={styles.activeTenantInfo}>
-            <Text style={styles.activeTenantLabel}>Tenant activo</Text>
+            <Text style={styles.activeTenantLabel}>{isPublicMode ? 'Sesión de Pruebas' : 'Tenant activo'}</Text>
             <Text style={styles.activeTenantName}>
               {activeTenant ? activeTenant.tenantName : 'Sin tenant seleccionado'}
             </Text>
@@ -294,6 +319,12 @@ export default function SettingsScreen({ navigation, route, onToggleDrawer }: Se
             </Text>
           </TouchableOpacity>
 
+          {preparationProgress && (
+            <View style={{ marginTop: spacing.md }}>
+              <TenantPreparationProgressView progress={preparationProgress} />
+            </View>
+          )}
+
           <Text style={styles.prepareMetaText}>
             {lastPreparedAt
               ? `Última preparación: ${new Date(lastPreparedAt).toLocaleString()}`
@@ -303,7 +334,9 @@ export default function SettingsScreen({ navigation, route, onToggleDrawer }: Se
 
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>
-            {isOffline ? 'Tenants locales (solo lectura)' : 'Tus tenants disponibles'}
+            {isPublicMode 
+              ? 'Detalles de la sesión' 
+              : isOffline ? 'Tenants locales (solo lectura)' : 'Tus tenants disponibles'}
           </Text>
 
           {loading ? (
@@ -330,7 +363,13 @@ export default function SettingsScreen({ navigation, route, onToggleDrawer }: Se
           )}
         </View>
 
-        {isOffline && !loading && tenants.length > 0 && (
+        {isPublicMode && (
+          <Text style={styles.offlineNote}>
+            Estás en modo demo. Los datos registrados son temporales.
+          </Text>
+        )}
+
+        {isOffline && !loading && tenants.length > 0 && !isPublicMode && (
           <Text style={styles.offlineNote}>
             Modo offline: tenant en solo lectura. Conéctate para cambiar y preparar tenant.
           </Text>

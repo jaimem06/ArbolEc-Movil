@@ -550,13 +550,39 @@ export const lightStyles = StyleSheet.create({
     color: colors.primary.white,
   },
   mapCloseButton: {
-    position: 'absolute',
-    top: spacing.md,
-    right: spacing.md,
-    backgroundColor: colors.primary.dark,
+    backgroundColor: `${colors.primary.dark}E6`,
     borderRadius: borderRadius.full,
     padding: spacing.sm,
     ...shadows.md,
+  },
+  mapFullscreenModal: {
+    flex: 1,
+    backgroundColor: colors.background.dark,
+  },
+  mapFullscreenContainer: {
+    flex: 1,
+    width: '100%',
+    height: '100%',
+    backgroundColor: colors.background.dark,
+  },
+  mapFullscreenTopBar: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.sm,
+    zIndex: 40,
+  },
+  mapHeaderFullscreen: {
+    marginBottom: 0,
+    paddingHorizontal: 0,
+    width: '100%',
+  },
+  styleSelectorFullscreen: {
+    backgroundColor: `${colors.primary.white}E6`,
+    flex: 1,
+    marginRight: spacing.sm,
   },
   speciesHeader: {
     marginBottom: spacing.md,

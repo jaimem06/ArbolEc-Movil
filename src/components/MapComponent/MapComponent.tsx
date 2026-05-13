@@ -11,6 +11,7 @@ import {
   getCurrentTenantMapConfig,
   getDefaultTenantMapConfig,
   TENANT_BOUNDARY_LAYER_STYLES,
+  syncTenantBoundaryFromApi,
 } from '@utils/tenantMapConfig';
 import { MapComponentStyles as styles } from './MapComponentStyles';
 
@@ -34,8 +35,11 @@ interface MapComponentProps {
   lightingPreset?: LightingPreset;
   initialCenter?: [number, number];
   initialZoom?: number;
+  initialBearing?: number;
+  initialPitch?: number;
   onTreePress?: (treeId: string) => void;
   onTreeCountChange?: (count: number) => void;
+  onCameraIdle?: (state: { center: [number, number]; zoom: number; pitch: number; bearing: number }) => void;
   userLocation?: [number, number] | null;
   containerStyle?: any;
   showTreeDetails?: boolean;
@@ -50,6 +54,7 @@ interface MapComponentProps {
   rotateEnabled?: boolean;
   minZoomLevel?: number;
   maxZoomLevel?: number;
+  boundaryGeoJson?: any;
 }
 
 // ---- estilos memoizados para layers (evita objetos nuevos cada render)
@@ -85,8 +90,11 @@ const MapComponent = React.memo(({
   lightingPreset = 'day',
   initialCenter,
   initialZoom = 12,
+  initialBearing = 0,
+  initialPitch = 0,
   onTreePress,
   onTreeCountChange,
+  onCameraIdle,
   userLocation,
   containerStyle,
   showTreeDetails = true,
@@ -101,6 +109,7 @@ const MapComponent = React.memo(({
   rotateEnabled = true,
   minZoomLevel,
   maxZoomLevel,
+  boundaryGeoJson: propBoundaryGeoJson,
 }: MapComponentProps) => {
   const [trees, setTrees] = useState<TreeLocation[]>([]);
   const [loading, setLoading] = useState(true);
@@ -114,10 +123,32 @@ const MapComponent = React.memo(({
   const [tenantBoundaryGeoJson, setTenantBoundaryGeoJson] = useState<any>(
     DEFAULT_TENANT_MAP_CONFIG.boundaryGeoJson
   );
+  type BoundaryLoadState = 'loading' | 'ready' | 'empty';
+  const [boundaryLoadState, setBoundaryLoadState] = useState<BoundaryLoadState>(
+    DEFAULT_TENANT_MAP_CONFIG.boundaryGeoJson ? 'ready' : 'loading'
+  );
 
   const cameraRef = useRef<Mapbox.Camera>(null);
   const mapReadyOnceRef = useRef(false);
   const initialCenterSetRef = useRef(false);
+
+  const currentCameraStateRef = useRef({
+    center: initialCenter || tenantCenter || INITIAL_COORDINATE,
+    zoom: initialZoom,
+    pitch: initialPitch,
+    bearing: initialBearing,
+  });
+
+  const onCameraChanged = useCallback((e: any) => {
+    if (e.properties && e.geometry) {
+      currentCameraStateRef.current = {
+        center: e.geometry.coordinates,
+        zoom: e.properties.zoom,
+        pitch: e.properties.pitch,
+        bearing: e.properties.heading,
+      };
+    }
+  }, []);
 
   // Animar la cámara cuando initialCenter cambia, pero solo después del primer render
   useEffect(() => {
@@ -226,21 +257,40 @@ const MapComponent = React.memo(({
 
   useEffect(() => {
     let mounted = true;
+    setBoundaryLoadState('loading');
 
     (async () => {
-      const tenantMapConfig = await getCurrentTenantMapConfig();
+      const config = await getCurrentTenantMapConfig();
       if (!mounted) return;
 
-      setTenantCenter(tenantMapConfig.center);
-      setTenantBoundaryGeoJson(tenantMapConfig.boundaryGeoJson);
-    })().catch((err) => {
-      console.warn('[MapComponent] Failed to load tenant map config:', err);
+      setTenantCenter(config.center);
+
+      if (config.boundaryGeoJson) {
+        setTenantBoundaryGeoJson(config.boundaryGeoJson);
+        setBoundaryLoadState('ready');
+        return;
+      }
+
+      if (config.tenantId) {
+        const apiBoundary = await syncTenantBoundaryFromApi(config.tenantId);
+        if (!mounted) return;
+        if (apiBoundary) {
+          setTenantBoundaryGeoJson(apiBoundary);
+          setBoundaryLoadState('ready');
+        } else {
+          setBoundaryLoadState('empty');
+        }
+      } else {
+        setBoundaryLoadState('empty');
+      }
+    })().catch(() => {
+      if (mounted) setBoundaryLoadState('empty');
     });
 
     return () => {
       mounted = false;
     };
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- GeoJSON memoizado
   const shapeSourceData: FeatureCollection<Point, any> = useMemo(
@@ -299,13 +349,13 @@ const MapComponent = React.memo(({
     }
   }, [userLocation, flyToLocation, isMapReady, is3DStyle]);
 
-  const handleMapIdle = useCallback((event?: any) => {
+  const handleMapIdle = useCallback(async (event?: any) => {
     const zoom = event?.properties?.zoom;
     if (
+      cameraRef.current &&
       typeof zoom === 'number' &&
       typeof minZoomLevel === 'number' &&
-      zoom < minZoomLevel &&
-      cameraRef.current
+      zoom < minZoomLevel
     ) {
       cameraRef.current.setCamera({
         zoomLevel: minZoomLevel,
@@ -314,18 +364,23 @@ const MapComponent = React.memo(({
       return;
     }
     if (
+      cameraRef.current &&
       typeof zoom === 'number' &&
       typeof maxZoomLevel === 'number' &&
-      zoom > maxZoomLevel &&
-      cameraRef.current
+      zoom > maxZoomLevel
     ) {
       cameraRef.current.setCamera({
         zoomLevel: maxZoomLevel,
         animationDuration: 0,
       });
     }
+
     setIsMapReady(true);
-  }, [maxZoomLevel]);
+
+    if (onCameraIdle) {
+      onCameraIdle(currentCameraStateRef.current);
+    }
+  }, [maxZoomLevel, minZoomLevel, onCameraIdle]);
 
   return (
     <View style={[styles.container, containerStyle]} onLayout={() => setLayoutReady(true)}>
@@ -355,6 +410,17 @@ const MapComponent = React.memo(({
           }
         }}
       >
+        {loadingEnabled && boundaryLoadState === 'loading' && (
+          <View style={styles.chipOverlay} pointerEvents="none">
+            <Text style={styles.chipText}>Cargando límite…</Text>
+          </View>
+        )}
+
+        {loadingEnabled && loadTrees && loading && trees.length === 0 && (
+          <View style={styles.chipOverlay} pointerEvents="none">
+            <Text style={styles.chipText}>Cargando árboles…</Text>
+          </View>
+        )}
         {layoutReady && (
           <Mapbox.MapView
             style={styles.map}
@@ -365,6 +431,7 @@ const MapComponent = React.memo(({
             pitchEnabled={pitchEnabled ?? is3DStyle}
             logoEnabled={false}
             attributionEnabled={false}
+            onCameraChanged={onCameraChanged}
             onMapIdle={handleMapIdle}
             onDidFinishRenderingMapFully={() => {
               if (!mapReadyOnceRef.current) {
@@ -388,7 +455,8 @@ const MapComponent = React.memo(({
               ref={cameraRef}
               zoomLevel={is3DStyle ? 16 : initialZoom}
               centerCoordinate={initialCenter || tenantCenter || INITIAL_COORDINATE}
-              pitch={is3DStyle ? 60 : 0}
+              pitch={is3DStyle ? 60 : initialPitch}
+              heading={initialBearing}
               animationMode={animationMode === 'none' ? 'moveTo' : animationMode}
               animationDuration={animationMode === 'none' ? 0 : 2000}
             />
@@ -419,7 +487,6 @@ const MapComponent = React.memo(({
                 key="trees-3d"
                 shape={shapeSourceData}
                 onPress={handleTreePress}
-                models={{ tree: TREE_MODEL }}
               >
                 <Mapbox.ModelLayer
                   id="treeModels"

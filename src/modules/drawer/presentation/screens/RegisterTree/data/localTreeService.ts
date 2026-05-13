@@ -48,6 +48,7 @@ interface LocalInconveniences {
   rsgoInterfCirculacion?: string;
   rsgoRedesElectricas?: string;
   rsgoInfraestructura?: string;
+  tipoEnfermedad?: string;
   enfermedades?: string;
   ubicEnfermedades?: string;
   plagas?: string;
@@ -210,6 +211,7 @@ const mapFormToInconveniences = (form: RegisterTreeForm): LocalInconveniences =>
   rsgoInterfCirculacion: form.riesgos?.circulacion,
   rsgoRedesElectricas: form.riesgos?.redesAereas,
   rsgoInfraestructura: form.riesgos?.danoRaices,
+  tipoEnfermedad: form.tipoEnfermedad,
   enfermedades: form.enfermedades,
   ubicEnfermedades: form.ubicEnfermedades,
   plagas: form.plagas,
@@ -523,6 +525,7 @@ export const syncLocalTree = async (id: number): Promise<void> => {
         cima: inconveniences.calidadCima || '',
         copa: inconveniences.calidadCopa || '',
       },
+      tipoEnfermedad: inconveniences.tipoEnfermedad || '',
       enfermedades: inconveniences.enfermedades || '',
       ubicEnfermedades: inconveniences.ubicEnfermedades || '',
       plagas: inconveniences.plagas || '',

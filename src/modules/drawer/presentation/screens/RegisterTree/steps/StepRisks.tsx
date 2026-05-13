@@ -69,7 +69,7 @@ const MOBILE_RISK_LAYOUT = [
 ] as const;
 
 
-export default function StepRisks({ form, setF, setPicker, setForm, useOnlineCatalogs = false, section }: any) {
+export default function StepRisks({ form, setF, setPicker, setForm, useOnlineCatalogs = false }: any) {
   const [categoryData, setCategoryData] = useState<Record<number, { isMultiField: boolean; data: any }>>({});
   const [loading, setLoading] = useState(true);
   const { isTablet } = useScreenDimensions();
@@ -211,7 +211,6 @@ export default function StepRisks({ form, setF, setPicker, setForm, useOnlineCat
         title="Riesgos Potenciales"
         icon="warning"
         subtitle="Evaluación de riesgos y amenazas"
-        section={section}
         right={
           <TouchableOpacity
             onPress={markAllAsLow}
@@ -230,7 +229,7 @@ export default function StepRisks({ form, setF, setPicker, setForm, useOnlineCat
       </SectionCard>
 
       {/* Problemas Físicos */}
-      <SectionCard title="Problemas Físicos" icon="report-problem" subtitle="Daños y defectos estructurales" section={section}>
+      <SectionCard title="Problemas Físicos" icon="report-problem" subtitle="Daños y defectos estructurales">
         <Label text="Tipo de problema físico" />
         <Select
           value={form.problemasFisicos}
@@ -252,7 +251,7 @@ export default function StepRisks({ form, setF, setPicker, setForm, useOnlineCat
       </SectionCard>
 
       {/* Acciones Recomendadas */}
-      <SectionCard title="Acciones Recomendadas" icon="build" subtitle="Medidas de manejo y corrección" section={section}>
+      <SectionCard title="Acciones Recomendadas" icon="build" subtitle="Medidas de manejo y corrección">
         <Label text="Acciones recomendadas" />
         <Select
           value={form.acciones}

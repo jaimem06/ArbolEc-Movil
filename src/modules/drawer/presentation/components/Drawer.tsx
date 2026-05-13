@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { View, Text, TouchableOpacity, ScrollView, Image, Animated, PanResponder, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
@@ -21,8 +21,10 @@ export default function CustomDrawer({ navigation, isOpen, onClose, currentRoute
   const { width: screenWidth, isTablet } = useScreenDimensions();
   const [userData, setUserData] = useState<UserData | null>(null);
   const [recordsCount, setRecordsCount] = useState(0);
-  const [slideAnim] = useState(new Animated.Value(-400)); // Increased offset for wider drawer
-  const [fadeAnim] = useState(new Animated.Value(0));
+
+  const slideAnim = useRef(new Animated.Value(-400)).current;
+  const fadeAnim = useRef(new Animated.Value(0)).current;
+
   const [hasActiveTenant, setHasActiveTenant] = useState(true);
 
   // Estados para alertas personalizadas
@@ -30,34 +32,36 @@ export default function CustomDrawer({ navigation, isOpen, onClose, currentRoute
   const [logoutConfirmAlert, setLogoutConfirmAlert] = useState(false);
   const [logoutErrorAlert, setLogoutErrorAlert] = useState(false);
 
-  const panResponder = PanResponder.create({
-    onStartShouldSetPanResponder: () => true,
-    onMoveShouldSetPanResponder: (_, gestureState) => gestureState.dx < -10,
-    onPanResponderMove: (_, gestureState) => {
-      if (gestureState.dx < 0) slideAnim.setValue(gestureState.dx);
-    },
-    onPanResponderRelease: (_, gestureState) => {
-      if (gestureState.dx < -100 || gestureState.vx < -0.5) {
-        closeDrawer();
-      } else {
-        Animated.spring(slideAnim, {
-          toValue: 0,
-          useNativeDriver: true,
-          tension: 65,
-          friction: 11,
-        }).start();
-      }
-    },
-  });
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: (_, gestureState) => gestureState.dx < -10,
+      onPanResponderMove: (_, gestureState) => {
+        if (gestureState.dx < 0) slideAnim.setValue(gestureState.dx);
+      },
+      onPanResponderRelease: (_, gestureState) => {
+        if (gestureState.dx < -100 || gestureState.vx < -0.5) {
+          closeDrawer();
+        } else {
+          Animated.spring(slideAnim, {
+            toValue: 0,
+            useNativeDriver: true,
+            tension: 65,
+            friction: 11,
+          }).start();
+        }
+      },
+    })
+  ).current;
 
-  const closeDrawer = () => {
+  function closeDrawer() {
     // Determine closed value based on drawer width (approx)
     const closedValue = isTablet ? -400 : -300;
     Animated.parallel([
       Animated.timing(slideAnim, { toValue: closedValue, duration: 250, useNativeDriver: true }),
       Animated.timing(fadeAnim, { toValue: 0, duration: 200, useNativeDriver: true }),
     ]).start(() => onClose());
-  };
+  }
 
   useEffect(() => {
     let mounted = true;

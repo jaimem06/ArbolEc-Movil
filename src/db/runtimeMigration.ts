@@ -19,6 +19,10 @@ import {
   tb_caracteristica_local,
   tb_inconveniente_local,
 } from './schema/local_drafts';
+import { tb_familia } from './schema/familia';
+import { tb_especie } from './schema/especie';
+import { tb_pseudonimo } from './schema/extras';
+import { tb_public_tree_location_cache } from './schema/publicCache';
 
 // Types
 interface ColumnInfo {
@@ -38,6 +42,7 @@ interface ExpectedColumn {
 interface SchemaDiff {
   tableName: string;
   missingColumns: ExpectedColumn[];
+  shouldCreate?: boolean;
 }
 
 // All local tables that should be synchronized
@@ -46,6 +51,10 @@ const LOCAL_TABLES = [
   tb_arbol_local,
   tb_caracteristica_local,
   tb_inconveniente_local,
+  tb_familia,
+  tb_especie,
+  tb_pseudonimo,
+  tb_public_tree_location_cache,
 ];
 
 /**
@@ -57,11 +66,16 @@ const mapDrizzleTypeToSQLite = (drizzleType: string): string => {
     'SQLiteInteger': 'INTEGER',
     'SQLiteReal': 'REAL',
     'SQLiteBlob': 'BLOB',
+    'real': 'REAL',
+    'text': 'TEXT',
+    'integer': 'INTEGER',
+    'boolean': 'INTEGER',
   };
 
-  // Buscar coincidencia parcial
+  // Buscar coincidencia parcial (case insensitive)
+  const normalized = drizzleType.toLowerCase();
   for (const [key, value] of Object.entries(typeMap)) {
-    if (drizzleType.includes(key)) {
+    if (normalized.includes(key.toLowerCase())) {
       return value;
     }
   }
@@ -114,10 +128,13 @@ const calculateSchemaDiff = (
     const expectedColumns = getExpectedColumns(table);
     const actualColumnNames = getActualColumns(db, tableName);
 
-    // Si la tabla no existe, no intentamos agregar columnas
-    // (debería ser creada por la migración inicial de Drizzle)
+    // Si la tabla no existe, marcamos para creación
     if (actualColumnNames.length === 0) {
-      console.log(`[Schema Sync] Table ${tableName} not found, skipping...`);
+      diffs.push({
+        tableName,
+        missingColumns: expectedColumns,
+        shouldCreate: true,
+      });
       continue;
     }
 
@@ -130,6 +147,7 @@ const calculateSchemaDiff = (
       diffs.push({
         tableName,
         missingColumns,
+        shouldCreate: false,
       });
     }
   }
@@ -138,34 +156,48 @@ const calculateSchemaDiff = (
 };
 
 /**
- * Aplica las columnas faltantes a la base de datos
+ * Aplica las columnas faltantes o crea tablas a la base de datos
  */
 const applyMissingColumns = (
   db: SQLite.SQLiteDatabase,
   diffs: SchemaDiff[]
 ): number => {
-  let columnsAdded = 0;
+  let actionsPerformed = 0;
 
   for (const diff of diffs) {
-    for (const column of diff.missingColumns) {
+    if (diff.shouldCreate) {
       try {
-        const sql = `ALTER TABLE ${diff.tableName} ADD COLUMN ${column.name} ${column.sqlType}`;
-        console.log(`[Schema Sync] Executing: ${sql}`);
+        const columnsSql = diff.missingColumns
+          .map(c => `${c.name} ${c.sqlType}${c.name.includes('Key') || c.name === 'id_f' || c.name === 'id_e' || c.name === 'id_ps' ? ' PRIMARY KEY' : ''}`)
+          .join(', ');
+        const sql = `CREATE TABLE IF NOT EXISTS ${diff.tableName} (${columnsSql})`;
+        console.log(`[Schema Sync] Creating table: ${sql}`);
         db.execSync(sql);
-        columnsAdded++;
-        console.log(`[Schema Sync] ✓ Added column ${column.name} to ${diff.tableName}`);
-      } catch (error: any) {
-        // Si la columna ya existe (race condition), ignorar
-        if (error.message?.includes('duplicate column name')) {
-          console.log(`[Schema Sync] Column ${column.name} already exists in ${diff.tableName}`);
-        } else {
-          console.error(`[Schema Sync] ✗ Failed to add column ${column.name} to ${diff.tableName}:`, error);
+        actionsPerformed++;
+        console.log(`[Schema Sync] ✓ Created table ${diff.tableName}`);
+      } catch (error) {
+        console.error(`[Schema Sync] ✗ Failed to create table ${diff.tableName}:`, error);
+      }
+    } else {
+      for (const column of diff.missingColumns) {
+        try {
+          const sql = `ALTER TABLE ${diff.tableName} ADD COLUMN ${column.name} ${column.sqlType}`;
+          console.log(`[Schema Sync] Executing: ${sql}`);
+          db.execSync(sql);
+          actionsPerformed++;
+          console.log(`[Schema Sync] ✓ Added column ${column.name} to ${diff.tableName}`);
+        } catch (error: any) {
+          if (error.message?.includes('duplicate column name')) {
+            console.log(`[Schema Sync] Column ${column.name} already exists in ${diff.tableName}`);
+          } else {
+            console.error(`[Schema Sync] ✗ Failed to add column ${column.name} to ${diff.tableName}:`, error);
+          }
         }
       }
     }
   }
 
-  return columnsAdded;
+  return actionsPerformed;
 };
 
 /**
