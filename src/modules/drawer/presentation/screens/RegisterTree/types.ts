@@ -17,6 +17,11 @@ export type RegisterTreeForm = {
   photoUris?: string[];
   referencia_ubicacion?: string;
   prioridadAtencion?: string;
+  codigoTemporal?: string;
+  codigoFinal?: string;
+  googleCode?: string;
+  googleCodeSuffix?: string;
+  codeMode?: string;
 
   // IDs internos para cascadas
   familiaId?: number; especieId?: number; nombreComunId?: number;

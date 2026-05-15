@@ -39,7 +39,14 @@ export const tb_arbol_local = sqliteTable("tb_arbol_local", {
   referencia_ubicacion: text("referencia_ubicacion"),
   prioridadAtencion: text("prioridadAtencion"),
   modoCodigoPlusCode: integer("modoCodigoPlusCode", { mode: "boolean" }).default(true),
+  codigoTemporal: text("codigoTemporal"),
+  codigoFinal: text("codigoFinal"),
+  googleCode: text("googleCode"),
+  googleCodeSuffix: text("googleCodeSuffix"),
+  codeMode: text("codeMode").default("PLUS_CODE"),
   tenantId: integer("tenantId"),
+  remoteTreeId: text("remoteTreeId"),
+  syncStatus: text("syncStatus").default("pending_full"),
 });
 
 export const tb_caracteristica_local = sqliteTable("tb_caracteristica_local", {
