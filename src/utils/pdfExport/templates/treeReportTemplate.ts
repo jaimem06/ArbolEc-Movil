@@ -7,6 +7,22 @@ import { PdfExportConfig, PdfSection } from '../types';
 import { generateBaseTemplate } from './baseTemplate';
 import { imagesToBase64, getLogoBase64, getHeaderLogoBase64 } from '../imageUtils';
 
+const normalizePdfValue = (value: unknown): string | undefined => {
+  if (value === null || value === undefined) return undefined;
+  const normalized = String(value).trim();
+  return normalized ? normalized : undefined;
+};
+
+const withUnit = (value: unknown, unit: string): string | undefined => {
+  const normalized = normalizePdfValue(value);
+  return normalized ? `${normalized}${unit}` : undefined;
+};
+
+const normalizePdfImages = (uris?: unknown[] | null): string[] =>
+  Array.isArray(uris)
+    ? uris.map(normalizePdfValue).filter((uri): uri is string => Boolean(uri))
+    : [];
+
 /**
  * Convierte el formulario de registro de árbol a configuración de PDF
  */
@@ -16,110 +32,110 @@ export const buildTreeReportConfig = (form: RegisterTreeForm): PdfExportConfig =
     {
       title: 'Ubicación',
       rows: [
-        { label: 'Sitio', value: form.sitio },
-        { label: 'Referencia', value: form.referencia_ubicacion },
-        { label: 'Prioridad', value: form.prioridadAtencion },
-        { label: 'Latitud', value: form.lat },
-        { label: 'Longitud', value: form.lng },
-        { label: 'Altitud', value: form.altitud ? `${form.altitud} msnm` : undefined },
+        { label: 'Sitio', value: normalizePdfValue(form.sitio) },
+        { label: 'Referencia', value: normalizePdfValue(form.referencia_ubicacion) },
+        { label: 'Prioridad', value: normalizePdfValue(form.prioridadAtencion) },
+        { label: 'Latitud', value: normalizePdfValue(form.lat) },
+        { label: 'Longitud', value: normalizePdfValue(form.lng) },
+        { label: 'Altitud', value: withUnit(form.altitud, ' msnm') },
       ],
     },
     // Sección: Información General
     {
       title: 'Información General',
       rows: [
-        { label: 'Familia', value: form.familia },
-        { label: 'Especie', value: form.especie },
-        { label: 'Nombre Común', value: form.nombreComun },
-        { label: 'Estado Actual', value: form.estadoActual },
-        { label: 'Estado Registro', value: form.estadoRegistro },
-        { label: 'Colector', value: form.colector },
-        { label: 'Comentarios', value: form.comentario },
+        { label: 'Familia', value: normalizePdfValue(form.familia) },
+        { label: 'Especie', value: normalizePdfValue(form.especie) },
+        { label: 'Nombre Común', value: normalizePdfValue(form.nombreComun) },
+        { label: 'Estado Actual', value: normalizePdfValue(form.estadoActual) },
+        { label: 'Estado Registro', value: normalizePdfValue(form.estadoRegistro) },
+        { label: 'Colector', value: normalizePdfValue(form.colector) },
+        { label: 'Comentarios', value: normalizePdfValue(form.comentario) },
       ],
     },
     // Sección: Medidas
     {
       title: 'Medidas',
       rows: [
-        { label: 'Altura Total', value: form.alturaTotal ? `${form.alturaTotal} m` : undefined },
-        { label: 'Altura Comercial', value: form.alturaComercial ? `${form.alturaComercial} m` : undefined },
-        { label: 'Circunferencia Fuste', value: form.circunferencia ? `${form.circunferencia} cm` : undefined },
-        { label: 'Diámetro', value: form.diametro ? `${form.diametro} cm` : undefined },
-        { label: 'Copa N-S', value: form.copaNS ? `${form.copaNS} m` : undefined },
-        { label: 'Copa E-O', value: form.copaEO ? `${form.copaEO} m` : undefined },
-        { label: 'Follaje', value: form.follaje ? `${form.follaje}%` : undefined },
-        { label: 'Madurez', value: form.madurez },
-        { label: 'Floración', value: form.floracion },
-        { label: 'Fructificación', value: form.fructificacion },
-        { label: 'Rectitud', value: form.rectitud },
-        { label: 'Espacio Crecimiento', value: form.espacioCrec },
+        { label: 'Altura Total', value: withUnit(form.alturaTotal, ' m') },
+        { label: 'Altura Comercial', value: withUnit(form.alturaComercial, ' m') },
+        { label: 'Circunferencia Fuste', value: withUnit(form.circunferencia, ' cm') },
+        { label: 'Diámetro', value: withUnit(form.diametro, ' cm') },
+        { label: 'Copa N-S', value: withUnit(form.copaNS, ' m') },
+        { label: 'Copa E-O', value: withUnit(form.copaEO, ' m') },
+        { label: 'Follaje', value: withUnit(form.follaje, '%') },
+        { label: 'Madurez', value: normalizePdfValue(form.madurez) },
+        { label: 'Floración', value: normalizePdfValue(form.floracion) },
+        { label: 'Fructificación', value: normalizePdfValue(form.fructificacion) },
+        { label: 'Rectitud', value: normalizePdfValue(form.rectitud) },
+        { label: 'Espacio Crecimiento', value: normalizePdfValue(form.espacioCrec) },
       ],
     },
     // Sección: Estado Fitosanitario
     {
       title: 'Estado Fitosanitario',
       rows: [
-        { label: 'Raíz', value: form.fitosanitario?.raiz },
-        { label: 'Fuste', value: form.fitosanitario?.fuste },
-        { label: 'Corteza', value: form.fitosanitario?.corteza },
-        { label: 'Ramas', value: form.fitosanitario?.ramas },
-        { label: 'Hojas', value: form.fitosanitario?.hojas },
-        { label: 'Copa', value: form.fitosanitario?.copa },
-        { label: 'Cima', value: form.fitosanitario?.cima },
+        { label: 'Raíz', value: normalizePdfValue(form.fitosanitario?.raiz) },
+        { label: 'Fuste', value: normalizePdfValue(form.fitosanitario?.fuste) },
+        { label: 'Corteza', value: normalizePdfValue(form.fitosanitario?.corteza) },
+        { label: 'Ramas', value: normalizePdfValue(form.fitosanitario?.ramas) },
+        { label: 'Hojas', value: normalizePdfValue(form.fitosanitario?.hojas) },
+        { label: 'Copa', value: normalizePdfValue(form.fitosanitario?.copa) },
+        { label: 'Cima', value: normalizePdfValue(form.fitosanitario?.cima) },
       ],
     },
     // Sección: Enfermedades y Plagas
     {
       title: 'Enfermedades y Plagas',
       rows: [
-        { label: 'Enfermedades', value: form.enfermedades },
-        { label: 'Tipo Enfermedad', value: form.tipoEnfermedad },
-        { label: 'Ubicación Enfermedades', value: form.ubicEnfermedades },
-        { label: 'Plagas', value: form.plagas },
-        { label: 'Ubicación Plagas', value: form.ubicPlagas },
+        { label: 'Enfermedades', value: normalizePdfValue(form.enfermedades) },
+        { label: 'Tipo Enfermedad', value: normalizePdfValue(form.tipoEnfermedad) },
+        { label: 'Ubicación Enfermedades', value: normalizePdfValue(form.ubicEnfermedades) },
+        { label: 'Plagas', value: normalizePdfValue(form.plagas) },
+        { label: 'Ubicación Plagas', value: normalizePdfValue(form.ubicPlagas) },
       ],
     },
     // Sección: Problemas Físicos
     {
       title: 'Problemas Físicos',
       rows: [
-        { label: 'Problemas Físicos', value: form.problemasFisicos },
+        { label: 'Problemas Físicos', value: normalizePdfValue(form.problemasFisicos) },
       ],
     },
     // Sección: Riesgos Potenciales
     {
       title: 'Riesgos Potenciales',
       rows: [
-        { label: 'Caída de Ramas', value: form.riesgos?.caida },
-        { label: 'Afect. Construcciones', value: form.riesgos?.construcciones },
-        { label: 'Interf. Circulación', value: form.riesgos?.circulacion },
-        { label: 'Interf. Redes Aéreas', value: form.riesgos?.redesAereas },
-        { label: 'Daño por Raíces', value: form.riesgos?.danoRaices },
-        { label: 'Otros Riesgos', value: form.riesgos?.otros },
+        { label: 'Caída de Ramas', value: normalizePdfValue(form.riesgos?.caida) },
+        { label: 'Afect. Construcciones', value: normalizePdfValue(form.riesgos?.construcciones) },
+        { label: 'Interf. Circulación', value: normalizePdfValue(form.riesgos?.circulacion) },
+        { label: 'Interf. Redes Aéreas', value: normalizePdfValue(form.riesgos?.redesAereas) },
+        { label: 'Daño por Raíces', value: normalizePdfValue(form.riesgos?.danoRaices) },
+        { label: 'Otros Riesgos', value: normalizePdfValue(form.riesgos?.otros) },
       ],
     },
     // Sección: Acciones Recomendadas
     {
       title: 'Acciones Recomendadas',
       rows: [
-        { label: 'Acciones', value: form.acciones },
+        { label: 'Acciones', value: normalizePdfValue(form.acciones) },
       ],
     },
   ];
 
   // Filtrar secciones vacías (todas las filas sin valor)
   const filteredSections = sections.filter(section => 
-    section.rows.some(row => row.value && row.value.trim() !== '')
+    section.rows.some(row => Boolean(row.value))
   );
 
   return {
     title: 'Registro de Árbol',
-    subtitle: form.nombreComun || form.especie || 'Sin identificar',
+    subtitle: normalizePdfValue(form.nombreComun) || normalizePdfValue(form.especie) || 'Sin identificar',
     sections: filteredSections,
     footer: 'Plataforma para el registro, monitoreo, salud, riesgos y servicios ambientales de los árboles urbanos - Ecuador',
     generatedDate: new Date(),
-    registeredBy: form.colector,
-    images: form.photoUris || [],
+    registeredBy: normalizePdfValue(form.colector),
+    images: normalizePdfImages(form.photoUris),
   };
 };
 

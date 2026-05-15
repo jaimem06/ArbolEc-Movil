@@ -74,7 +74,7 @@ export const generateAndSharePdf = async (
   if (result.success && result.uri) {
     const shared = await sharePdf(result.uri, dialogTitle);
     if (!shared) {
-      return { ...result, error: 'No se pudo compartir el PDF' };
+      return { ...result, success: false, error: 'No se pudo compartir el PDF' };
     }
   }
   
