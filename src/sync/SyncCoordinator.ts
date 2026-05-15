@@ -14,6 +14,7 @@ import { CategoryRepository } from './repositories/CategoryRepository'
 import { CategoryTypeRepository } from './repositories/CategoryTypeRepository'
 import { TenantTreeRepository } from './repositories/TenantTreeRepository'
 import NetInfo from '@react-native-community/netinfo'
+import { ensureOfflinePreparationSchema } from '@modules/database/config'
 
 const repositories = [
   new FamilyRepository(),
@@ -80,6 +81,8 @@ export const SyncCoordinator = {
       }
       return []
     }
+
+    ensureOfflinePreparationSchema()
 
     const manifestStartedAt = Date.now()
     options.onProgress?.({ phase: 'manifest' })

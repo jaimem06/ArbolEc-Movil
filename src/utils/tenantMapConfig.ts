@@ -174,10 +174,11 @@ const getLocalBoundaryForTenant = async (
   const requireAreaBoundary = options.requireAreaBoundary === true;
 
   try {
-    const { db } = await import('@modules/database/config');
+    const { getDb } = await import('@modules/database/config');
     const { tb_tenant, tb_user_tenant_local } = await import('../db/schema/usuario');
     const { tb_canton, tb_canton_tenant } = await import('../db/schema/geografia');
     const { eq, and, desc, asc } = await import('drizzle-orm');
+    const db = getDb();
 
     const tenantRows = await db
       .select({
@@ -274,9 +275,10 @@ const getTenantSlugById = async (tenantId: number): Promise<string | null> => {
       return selected.tenantSlug.trim();
     }
 
-    const { db } = await import('@modules/database/config');
+    const { getDb } = await import('@modules/database/config');
     const { tb_tenant, tb_user_tenant_local } = await import('../db/schema/usuario');
     const { eq, and } = await import('drizzle-orm');
+    const db = getDb();
 
     const rows = await db
       .select({ slug: tb_tenant.slug })
@@ -321,9 +323,10 @@ export const syncTenantBoundaryFromApi = async (
     );
     if (!parsed) return null;
 
-    const { db } = await import('@modules/database/config');
+    const { getDb } = await import('@modules/database/config');
     const { tb_tenant, tb_user_tenant_local } = await import('../db/schema/usuario');
     const { eq } = await import('drizzle-orm');
+    const db = getDb();
     const boundaryJsonString = JSON.stringify(boundaryGeoJson);
 
     // Actualiza tb_tenant (tenants del seed) y tb_user_tenant_local en paralelo.
@@ -348,9 +351,10 @@ const getLocalTenantMapConfigById = async (
   options: Pick<BoundaryResolutionOptions, 'requireAreaBoundary'> = {}
 ): Promise<TenantMapConfig | null> => {
   try {
-    const { db } = await import('@modules/database/config');
+    const { getDb } = await import('@modules/database/config');
     const { tb_tenant } = await import('../db/schema/usuario');
     const { eq, and } = await import('drizzle-orm');
+    const db = getDb();
 
     const rows = await db
       .select({

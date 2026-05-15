@@ -1,4 +1,4 @@
-import { openDatabaseSync } from "expo-sqlite";
+import { openDatabaseSync, type SQLiteDatabase } from "expo-sqlite";
 import { drizzle } from "drizzle-orm/expo-sqlite";
 import * as FileSystem from 'expo-file-system';
 import { Asset } from 'expo-asset';
@@ -14,6 +14,334 @@ export let db = drizzle(expoDb, { schema });
 export function getDb() {
   return db;
 }
+
+// Repairs partial SQLite installs before catalog/tree sync touches these tables.
+export const ensureOfflinePreparationSchema = (database: SQLiteDatabase = expoDb): void => {
+  const schemaSql = `
+      CREATE TABLE IF NOT EXISTS tb_familia (
+        id_f INTEGER PRIMARY KEY AUTOINCREMENT,
+        nombre TEXT NOT NULL,
+        habilitado INTEGER DEFAULT 1,
+        estado_validacion TEXT DEFAULT 'verificado'
+      );
+
+      CREATE TABLE IF NOT EXISTS tb_especie (
+        id_e INTEGER PRIMARY KEY AUTOINCREMENT,
+        nombre_cientifico TEXT NOT NULL,
+        clasificador TEXT,
+        idFamilia INTEGER NOT NULL,
+        habilitado INTEGER DEFAULT 1,
+        estado_validacion TEXT DEFAULT 'verificado',
+        FOREIGN KEY (idFamilia) REFERENCES tb_familia (id_f)
+      );
+
+      CREATE UNIQUE INDEX IF NOT EXISTS nombre_cientifico ON tb_especie (nombre_cientifico);
+      CREATE INDEX IF NOT EXISTS idFamilia ON tb_especie (idFamilia);
+
+      CREATE TABLE IF NOT EXISTS tb_pseudonimo (
+        id_ps INTEGER PRIMARY KEY AUTOINCREMENT,
+        nombre_comun TEXT NOT NULL,
+        idEspecie INTEGER NOT NULL,
+        habilitado INTEGER DEFAULT 1,
+        estado_validacion TEXT DEFAULT 'verificado',
+        FOREIGN KEY (idEspecie) REFERENCES tb_especie (id_e)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_pseudonimo_idEspecie ON tb_pseudonimo (idEspecie);
+
+      CREATE TABLE IF NOT EXISTS tb_categoria (
+        id_ctg INTEGER PRIMARY KEY AUTOINCREMENT,
+        nombre TEXT NOT NULL,
+        habilitado INTEGER DEFAULT 1
+      );
+
+      CREATE TABLE IF NOT EXISTS tb_tipo_categoria (
+        id_ctgT INTEGER PRIMARY KEY AUTOINCREMENT,
+        idCategoria INTEGER NOT NULL,
+        key TEXT,
+        descripcion TEXT NOT NULL,
+        enum TEXT,
+        habilitado INTEGER DEFAULT 1,
+        FOREIGN KEY (idCategoria) REFERENCES tb_categoria (id_ctg)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_tipo_categoria_idCategoria ON tb_tipo_categoria (idCategoria);
+
+      CREATE TABLE IF NOT EXISTS tb_provincia (
+        id_pv INTEGER PRIMARY KEY AUTOINCREMENT,
+        nombre TEXT NOT NULL,
+        idPais INTEGER NOT NULL DEFAULT 1,
+        habilitado INTEGER NOT NULL DEFAULT 1
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_provincia_idPais ON tb_provincia (idPais);
+
+      CREATE TABLE IF NOT EXISTS tb_canton (
+        id_ca INTEGER PRIMARY KEY AUTOINCREMENT,
+        nombre TEXT NOT NULL,
+        slug TEXT,
+        idProvincia INTEGER NOT NULL,
+        habilitado INTEGER NOT NULL DEFAULT 1,
+        center_lng REAL,
+        center_lat REAL,
+        zoom INTEGER DEFAULT 12,
+        bounds_sw_lng REAL,
+        bounds_sw_lat REAL,
+        bounds_ne_lng REAL,
+        bounds_ne_lat REAL,
+        boundary_geojson TEXT,
+        FOREIGN KEY (idProvincia) REFERENCES tb_provincia (id_pv)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_canton_idProvincia ON tb_canton (idProvincia);
+      CREATE INDEX IF NOT EXISTS idx_canton_slug ON tb_canton (slug);
+
+      CREATE TABLE IF NOT EXISTS tb_canton_tenant (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id_canton INTEGER NOT NULL,
+        id_tenant INTEGER NOT NULL,
+        orden INTEGER NOT NULL DEFAULT 0,
+        es_principal INTEGER NOT NULL DEFAULT 0,
+        habilitado INTEGER NOT NULL DEFAULT 1,
+        fecha_registro TEXT,
+        FOREIGN KEY (id_canton) REFERENCES tb_canton (id_ca)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_canton_tenant_canton ON tb_canton_tenant (id_canton);
+      CREATE INDEX IF NOT EXISTS idx_canton_tenant_tenant ON tb_canton_tenant (id_tenant);
+
+      CREATE TABLE IF NOT EXISTS tb_parroquia (
+        id_pa INTEGER PRIMARY KEY AUTOINCREMENT,
+        nombre TEXT NOT NULL,
+        idCanton INTEGER NOT NULL,
+        tipo TEXT,
+        habilitado INTEGER DEFAULT 1,
+        FOREIGN KEY (idCanton) REFERENCES tb_canton (id_ca)
+      );
+
+      CREATE INDEX IF NOT EXISTS fk_parroquia_canton ON tb_parroquia (idCanton);
+
+      CREATE TABLE IF NOT EXISTS tb_tenant (
+        id_t INTEGER PRIMARY KEY AUTOINCREMENT,
+        slug TEXT NOT NULL,
+        nombre TEXT NOT NULL,
+        nombre_completo TEXT,
+        codigo TEXT,
+        center_lng REAL NOT NULL,
+        center_lat REAL NOT NULL,
+        zoom INTEGER DEFAULT 12,
+        bounds_sw_lng REAL NOT NULL,
+        bounds_sw_lat REAL NOT NULL,
+        bounds_ne_lng REAL NOT NULL,
+        bounds_ne_lat REAL NOT NULL,
+        boundary_geojson TEXT,
+        orden INTEGER DEFAULT 0,
+        habilitado INTEGER DEFAULT 1,
+        fecha_registro TEXT,
+        fecha_actualizo TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS tb_sitio (
+        id_s INTEGER PRIMARY KEY AUTOINCREMENT,
+        nombre TEXT NOT NULL,
+        habilitado INTEGER DEFAULT 1
+      );
+
+      CREATE TABLE IF NOT EXISTS tb_tipo_sitio (
+        id_ts INTEGER PRIMARY KEY AUTOINCREMENT,
+        nombre TEXT NOT NULL,
+        slug TEXT NOT NULL,
+        prefijo TEXT,
+        descripcion TEXT,
+        icono TEXT,
+        habilitado INTEGER DEFAULT 1,
+        por_defecto INTEGER DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS tb_tipo_zona (
+        id_tz INTEGER PRIMARY KEY AUTOINCREMENT,
+        nombre TEXT NOT NULL,
+        slug TEXT NOT NULL,
+        prefijo TEXT,
+        descripcion TEXT,
+        icono TEXT,
+        habilitado INTEGER DEFAULT 1,
+        por_defecto INTEGER DEFAULT 0,
+        categoria TEXT,
+        color TEXT DEFAULT '#9E9E9E'
+      );
+
+      CREATE TABLE IF NOT EXISTS tb_sitio_tenant (
+        id_st INTEGER PRIMARY KEY AUTOINCREMENT,
+        idSitio INTEGER NOT NULL,
+        tenantId INTEGER NOT NULL,
+        idTipoZona INTEGER NOT NULL,
+        idTipoSitio INTEGER,
+        acronimoSitio TEXT NOT NULL,
+        habilitado INTEGER DEFAULT 1,
+        FOREIGN KEY (idSitio) REFERENCES tb_sitio (id_s)
+      );
+
+      CREATE TABLE IF NOT EXISTS tb_sitio_seccion (
+        id_ss INTEGER PRIMARY KEY AUTOINCREMENT,
+        idSitioTenant INTEGER NOT NULL,
+        codigo TEXT NOT NULL,
+        acronimoSeccion TEXT NOT NULL,
+        nombre TEXT,
+        boundary_geojson TEXT,
+        center_lng REAL,
+        center_lat REAL,
+        area_m2 REAL,
+        fill_color TEXT DEFAULT '#3388ff',
+        orden INTEGER DEFAULT 0,
+        habilitado INTEGER DEFAULT 1,
+        FOREIGN KEY (idSitioTenant) REFERENCES tb_sitio_tenant (id_st)
+      );
+
+      CREATE TABLE IF NOT EXISTS tb_usuario (
+        id_u TEXT PRIMARY KEY,
+        nombre TEXT NOT NULL DEFAULT '',
+        apellido TEXT NOT NULL DEFAULT '',
+        email TEXT NOT NULL DEFAULT '',
+        celular TEXT,
+        contrasena TEXT NOT NULL DEFAULT '',
+        estado_solicitud TEXT NOT NULL DEFAULT 'pendiente',
+        habilitado INTEGER DEFAULT 0,
+        fecha_registro INTEGER DEFAULT (strftime('%s', 'now')),
+        fecha_actualizo INTEGER,
+        foto TEXT,
+        idTipoSolicitado TEXT,
+        idRol TEXT NOT NULL DEFAULT '',
+        tenantId INTEGER,
+        aprobado_por TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS tb_arbol (
+        idInterno INTEGER PRIMARY KEY AUTOINCREMENT,
+        id_a TEXT NOT NULL,
+        codigo TEXT,
+        verificacionCodigo TEXT,
+        codigoCorregido TEXT,
+        colectorRegistro TEXT NOT NULL,
+        idEspecie INTEGER NOT NULL,
+        idSitioSeccion INTEGER NOT NULL,
+        comentario TEXT,
+        referencia_ubicacion TEXT,
+        biomasaCalculada REAL,
+        biomasaActualizadaEn TEXT,
+        biomasaValida INTEGER DEFAULT 0,
+        foto TEXT,
+        idUsuarioHabilito TEXT NOT NULL,
+        fechaRegistro INTEGER DEFAULT (strftime('%s', 'now')),
+        habilitado INTEGER DEFAULT 1,
+        vivo INTEGER DEFAULT 1,
+        arbolVerificado INTEGER DEFAULT 0,
+        fecha_actualizo INTEGER,
+        reason_deleted TEXT,
+        deleted_at TEXT,
+        idAdminDeshabilito TEXT,
+        tenantId INTEGER,
+        idParroquia INTEGER,
+        googleCode TEXT,
+        googleCodeSuffix TEXT,
+        codeMode TEXT DEFAULT 'PLUS_CODE',
+        prioridadAtencion TEXT,
+        FOREIGN KEY (idEspecie) REFERENCES tb_especie (id_e),
+        FOREIGN KEY (idSitioSeccion) REFERENCES tb_sitio_seccion (id_ss)
+      );
+
+      CREATE UNIQUE INDEX IF NOT EXISTS id_a_UNIQUE ON tb_arbol (id_a);
+      CREATE UNIQUE INDEX IF NOT EXISTS codigo_UNIQUE ON tb_arbol (codigo);
+      CREATE INDEX IF NOT EXISTS idx_arbol_idEspecie ON tb_arbol (idEspecie);
+      CREATE INDEX IF NOT EXISTS idx_arbol_idSitioSeccion ON tb_arbol (idSitioSeccion);
+      CREATE INDEX IF NOT EXISTS idx_arbol_tenant_habilitado ON tb_arbol (tenantId, habilitado);
+
+      CREATE TABLE IF NOT EXISTS tb_meta_caracteristica (
+        id_mc INTEGER PRIMARY KEY AUTOINCREMENT,
+        key TEXT NOT NULL,
+        nombre TEXT NOT NULL,
+        tipo_dato TEXT NOT NULL,
+        u_medida TEXT,
+        habilitado INTEGER DEFAULT 1
+      );
+
+      CREATE UNIQUE INDEX IF NOT EXISTS key ON tb_meta_caracteristica (key);
+
+      CREATE TABLE IF NOT EXISTS tb_caracteristica (
+        id_c INTEGER PRIMARY KEY AUTOINCREMENT,
+        idArbol TEXT NOT NULL,
+        idMetaCaracteristica INTEGER NOT NULL,
+        valor TEXT NOT NULL,
+        colectorRegistro TEXT,
+        fecha_registro INTEGER DEFAULT (strftime('%s', 'now')),
+        verificado INTEGER DEFAULT 0,
+        idUsuarioVerifico TEXT,
+        habilitado INTEGER DEFAULT 1,
+        FOREIGN KEY (idArbol) REFERENCES tb_arbol (id_a),
+        FOREIGN KEY (idMetaCaracteristica) REFERENCES tb_meta_caracteristica (id_mc)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_caracteristica_idArbol ON tb_caracteristica (idArbol);
+      CREATE INDEX IF NOT EXISTS idx_caracteristica_meta ON tb_caracteristica (idMetaCaracteristica);
+      CREATE INDEX IF NOT EXISTS idx_caracteristica_arbol_meta_habilitado
+        ON tb_caracteristica (idArbol, idMetaCaracteristica, habilitado);
+
+      CREATE TABLE IF NOT EXISTS tb_inconveniente (
+        id_i INTEGER PRIMARY KEY AUTOINCREMENT,
+        idArbol TEXT NOT NULL,
+        idTipoCategoria INTEGER NOT NULL,
+        inforExtra TEXT,
+        fecha_registro INTEGER DEFAULT (strftime('%s', 'now')),
+        habilitado INTEGER DEFAULT 1,
+        FOREIGN KEY (idArbol) REFERENCES tb_arbol (id_a),
+        FOREIGN KEY (idTipoCategoria) REFERENCES tb_tipo_categoria (id_ctgT)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_inconveniente_idArbol ON tb_inconveniente (idArbol);
+      CREATE INDEX IF NOT EXISTS idx_inconveniente_idTipoCategoria ON tb_inconveniente (idTipoCategoria);
+
+      CREATE TABLE IF NOT EXISTS tb_user_tenant_local (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        userId TEXT NOT NULL,
+        tenantId INTEGER NOT NULL,
+        tenantSlug TEXT NOT NULL,
+        tenantName TEXT NOT NULL,
+        cantonId INTEGER,
+        cantonSlug TEXT,
+        cantonName TEXT,
+        countryId INTEGER,
+        isPrimary INTEGER NOT NULL DEFAULT 0,
+        center_lng REAL,
+        center_lat REAL,
+        zoom INTEGER,
+        bounds_sw_lng REAL,
+        bounds_sw_lat REAL,
+        bounds_ne_lng REAL,
+        bounds_ne_lat REAL,
+        boundary_geojson TEXT,
+        mapVersion TEXT,
+        lastSyncedAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+      );
+
+      CREATE UNIQUE INDEX IF NOT EXISTS uk_user_tenant_local_user_tenant
+        ON tb_user_tenant_local (userId, tenantId);
+      CREATE INDEX IF NOT EXISTS idx_user_tenant_local_user ON tb_user_tenant_local (userId);
+      CREATE INDEX IF NOT EXISTS idx_user_tenant_local_canton ON tb_user_tenant_local (cantonSlug);
+    `;
+
+  let failedStatements = 0;
+  for (const statement of schemaSql.split(';').map((item) => item.trim()).filter(Boolean)) {
+    try {
+      database.execSync(`${statement};`);
+    } catch {
+      failedStatements += 1;
+    }
+  }
+
+  if (failedStatements > 0) {
+    console.warn(`[Database] ${failedStatements} sentencia(s) del guard offline no se pudieron aplicar.`);
+  }
+};
 
 export const initializeDatabase = async () => {
   const dbDir = FileSystem.documentDirectory + 'SQLite';
@@ -52,6 +380,7 @@ export const initializeDatabase = async () => {
 
   try {
     expoDb.execSync("PRAGMA foreign_keys = ON;");
+    ensureOfflinePreparationSchema(expoDb);
 
     // Migration: detectar esquema antiguo (idSitio sin idSitioSeccion) y forzar re-seed
     try {
@@ -79,6 +408,7 @@ export const initializeDatabase = async () => {
 
     // Seed de datos iniciales (se ejecuta si tb_arbol no existe o está vacía)
     await seedDatabase(expoDb);
+    ensureOfflinePreparationSchema(expoDb);
 
     // Asegura columnas agregadas a catálogos taxonómicos sin reinstalar la app.
     try {
@@ -241,6 +571,8 @@ export const initializeDatabase = async () => {
         prioridadAtencion TEXT,
         modoCodigoPlusCode INTEGER DEFAULT 1,
         tenantId INTEGER,
+        remoteTreeId TEXT,
+        syncStatus TEXT DEFAULT 'pending_full',
 
         FOREIGN KEY (idSitio) REFERENCES tb_sitio_local (id_s)
       );
@@ -261,6 +593,8 @@ export const initializeDatabase = async () => {
         { name: 'prioridadAtencion', def: 'TEXT' },
         { name: 'modoCodigoPlusCode', def: 'INTEGER DEFAULT 1' },
         { name: 'tenantId', def: 'INTEGER' },
+        { name: 'remoteTreeId', def: 'TEXT' },
+        { name: 'syncStatus', def: `TEXT DEFAULT 'pending_full'` },
       ];
       for (const col of missingColumns) {
         if (!existingCols.has(col.name)) {
