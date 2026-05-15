@@ -10,10 +10,67 @@ import {
   tb_familia,
 } from '../../../../../../db/schema';
 import { RegisterTreeForm } from '../types';
-import { submitFullRegistration } from './registerService';
+import {
+  isPendingPhotoUploadError,
+  registerTreePhotos,
+  submitFullRegistration,
+  type SubmitFullRegistrationResult,
+} from './registerService';
 import { desc, eq, sql, lt, and } from 'drizzle-orm';
 import * as FileSystem from 'expo-file-system';
 import { StorageService } from '@utils/storage';
+import { generatePlusCodeFromStrings } from '@utils/plusCode';
+
+export type LocalTreeSyncStatus = 'pending_full' | 'pending_photos' | 'synced';
+
+const SYNC_STATUS_PENDING_FULL: LocalTreeSyncStatus = 'pending_full';
+const SYNC_STATUS_PENDING_PHOTOS: LocalTreeSyncStatus = 'pending_photos';
+const SYNC_STATUS_SYNCED: LocalTreeSyncStatus = 'synced';
+
+type TreeCodePayload = Pick<
+  SubmitFullRegistrationResult,
+  'codigoTemporal' | 'codigoFinal' | 'codigo' | 'googleCode' | 'googleCodeSuffix' | 'codeMode'
+>;
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+const cleanCode = (value?: string | null): string | null => {
+  if (!value) return null;
+  const code = String(value).trim();
+  return code ? code.toUpperCase() : null;
+};
+
+const isTechnicalUuidCode = (value?: string | null): boolean =>
+  Boolean(value && UUID_PATTERN.test(String(value).trim()));
+
+const resolveTreeCodes = (
+  form: RegisterTreeForm,
+  codePayload?: Partial<TreeCodePayload> | null,
+): Required<TreeCodePayload> => {
+  const codigoTemporal = cleanCode(
+    codePayload?.codigoTemporal ||
+    form.codigoTemporal ||
+    generatePlusCodeFromStrings(form.lat, form.lng)
+  );
+  const googleCode = cleanCode(codePayload?.googleCode || form.googleCode);
+  const googleCodeSuffix = cleanCode(codePayload?.googleCodeSuffix || form.googleCodeSuffix);
+  const codigo = cleanCode(codePayload?.codigo);
+  const codigoFinal = cleanCode(
+    codePayload?.codigoFinal ||
+    form.codigoFinal ||
+    (googleCode ? `${googleCode}${googleCodeSuffix || ''}` : null) ||
+    codigo
+  );
+
+  return {
+    codigoTemporal,
+    codigoFinal,
+    codigo: codigoFinal || codigoTemporal,
+    googleCode,
+    googleCodeSuffix,
+    codeMode: cleanCode(codePayload?.codeMode || form.codeMode) || 'PLUS_CODE',
+  };
+};
 
 interface LocalFeatures {
   altitud?: string;
@@ -229,17 +286,33 @@ const safeJsonParse = <T>(jsonString: string | null): T | null => {
   }
 };
 
+const normalizeSyncStatus = (
+  syncStatus?: string | null,
+  synced?: boolean | number | null
+): LocalTreeSyncStatus => {
+  if (syncStatus === SYNC_STATUS_PENDING_PHOTOS || syncStatus === SYNC_STATUS_SYNCED) {
+    return syncStatus;
+  }
+  if (synced === true || synced === 1) return SYNC_STATUS_SYNCED;
+  return SYNC_STATUS_PENDING_FULL;
+};
+
+const stringifyPhotoUris = (photoUris: string[]): string | null =>
+  photoUris.length > 0 ? JSON.stringify(photoUris) : null;
+
 const saveLocalTreeWithSyncStatus = async (
   form: RegisterTreeForm,
-  synced: boolean
+  syncStatus: LocalTreeSyncStatus,
+  remoteTreeId?: string | null,
+  codePayload?: Partial<TreeCodePayload> | null,
 ): Promise<void> => {
+  const synced = syncStatus === SYNC_STATUS_SYNCED;
+  const resolvedCodes = resolveTreeCodes(form, codePayload);
   const [persistedPhotoUris, tenantId] = await Promise.all([
     persistLocalPhotoUris(form.photoUris),
     StorageService.getSelectedTenantId(),
   ]);
-  const storedPhotoValue = persistedPhotoUris.length > 0
-    ? JSON.stringify(persistedPhotoUris)
-    : null;
+  const storedPhotoValue = stringifyPhotoUris(persistedPhotoUris);
 
   await getDb().transaction(async (tx) => {
       const treeUUID = generateUUID();
@@ -258,7 +331,7 @@ const saveLocalTreeWithSyncStatus = async (
 
       await tx.insert(tb_arbol_local).values({
         id_a: treeUUID,
-        codigo: treeUUID,
+        codigo: resolvedCodes.codigoFinal || resolvedCodes.codigoTemporal || treeUUID,
         colectorRegistro: form.colector,
         idEspecie: form.especieId || 0,
         idSitio: site.id,
@@ -276,7 +349,14 @@ const saveLocalTreeWithSyncStatus = async (
         referencia_ubicacion: form.referencia_ubicacion || null,
         prioridadAtencion: form.prioridadAtencion || null,
         modoCodigoPlusCode: true,
+        codigoTemporal: resolvedCodes.codigoTemporal,
+        codigoFinal: resolvedCodes.codigoFinal,
+        googleCode: resolvedCodes.googleCode,
+        googleCodeSuffix: resolvedCodes.googleCodeSuffix,
+        codeMode: resolvedCodes.codeMode,
         tenantId: tenantId ?? null,
+        remoteTreeId: remoteTreeId || null,
+        syncStatus,
       });
 
       await tx.insert(tb_caracteristica_local).values({
@@ -294,11 +374,36 @@ const saveLocalTreeWithSyncStatus = async (
 };
 
 export const saveLocalTree = async (form: RegisterTreeForm): Promise<void> => {
-  await saveLocalTreeWithSyncStatus(form, false);
+  await saveLocalTreeWithSyncStatus(form, SYNC_STATUS_PENDING_FULL);
 };
 
-export const saveSyncedLocalTree = async (form: RegisterTreeForm): Promise<void> => {
-  await saveLocalTreeWithSyncStatus(form, true);
+export const savePhotoUploadPendingTree = async (
+  form: RegisterTreeForm,
+  remoteTreeId: string,
+  pendingPhotoUris?: string[] | null,
+  codePayload?: Partial<TreeCodePayload> | null,
+): Promise<void> => {
+  const formWithPendingPhotos = {
+    ...form,
+    photoUris: pendingPhotoUris?.length ? pendingPhotoUris : form.photoUris,
+  };
+  await saveLocalTreeWithSyncStatus(formWithPendingPhotos, SYNC_STATUS_PENDING_PHOTOS, remoteTreeId, codePayload);
+};
+
+export const saveSyncedLocalTree = async (
+  form: RegisterTreeForm,
+  remoteResult?: string | SubmitFullRegistrationResult | null,
+): Promise<void> => {
+  const remoteTreeId = typeof remoteResult === 'string'
+    ? remoteResult
+    : remoteResult?.treeId ?? null;
+
+  await saveLocalTreeWithSyncStatus(
+    form,
+    SYNC_STATUS_SYNCED,
+    remoteTreeId,
+    typeof remoteResult === 'object' ? remoteResult : null,
+  );
 };
 
 const resolveTenantId = async (tenantId?: number | null): Promise<number | null> => {
@@ -334,6 +439,13 @@ export const getLocalTrees = async (tenantId?: number | null) => {
       totalSincronizaciones: tb_arbol_local.totalSincronizaciones,
       referencia_ubicacion: tb_arbol_local.referencia_ubicacion,
       prioridadAtencion: tb_arbol_local.prioridadAtencion,
+      codigoTemporal: tb_arbol_local.codigoTemporal,
+      codigoFinal: tb_arbol_local.codigoFinal,
+      googleCode: tb_arbol_local.googleCode,
+      googleCodeSuffix: tb_arbol_local.googleCodeSuffix,
+      codeMode: tb_arbol_local.codeMode,
+      remoteTreeId: tb_arbol_local.remoteTreeId,
+      syncStatus: tb_arbol_local.syncStatus,
       especie: tb_especie.nombre_cientifico,
       familia: tb_familia.nombre,
       featuresJson: tb_caracteristica_local.contenido,
@@ -352,6 +464,7 @@ export const getLocalTrees = async (tenantId?: number | null) => {
       const features = safeJsonParse<LocalFeatures>(t.featuresJson) || {};
       const inconveniences = safeJsonParse<LocalInconveniences>(t.inconveniencesJson) || {};
       const photoUris = parseStoredPhotoUris(t.foto);
+      const syncStatus = normalizeSyncStatus(t.syncStatus, t.sincronizado);
 
       const uiFeatures = {
         altitud: features.altitud,
@@ -390,11 +503,30 @@ export const getLocalTrees = async (tenantId?: number | null) => {
         riesgoOtros: inconveniences.riesgoOtros,
       };
 
+      const storedCode = cleanCode(t.acronimo);
+      const storedDisplayCode = storedCode && !isTechnicalUuidCode(storedCode) ? storedCode : null;
+      const canTreatStoredAsFinal = syncStatus === SYNC_STATUS_SYNCED || syncStatus === SYNC_STATUS_PENDING_PHOTOS;
+      const codigoTemporal = cleanCode(t.codigoTemporal) ||
+        generatePlusCodeFromStrings(features.lat, features.lng) ||
+        (!canTreatStoredAsFinal ? storedDisplayCode : null);
+      const codigoFinal = cleanCode(t.codigoFinal) ||
+        (canTreatStoredAsFinal ? storedDisplayCode : null);
+      const displayCode = codigoFinal || codigoTemporal || storedDisplayCode || undefined;
+
       const mappedTree = {
         ...t,
         ...uiFeatures,
+        acronimo: displayCode,
+        codigoTemporal: codigoTemporal || undefined,
+        codigoFinal: codigoFinal || undefined,
+        googleCode: cleanCode(t.googleCode) || undefined,
+        googleCodeSuffix: cleanCode(t.googleCodeSuffix) || undefined,
+        codeMode: cleanCode(t.codeMode) || 'PLUS_CODE',
         foto: photoUris[0] || undefined,
         photoUris,
+        remoteTreeId: t.remoteTreeId || undefined,
+        syncStatus,
+        sincronizado: syncStatus === SYNC_STATUS_SYNCED,
         especie: t.especie || t.especieNombreLocal || undefined,
         familia: t.familia || t.familiaNombreLocal || undefined,
         nombreComun: t.nombreComunLocal || 'Sin nombre común',
@@ -457,6 +589,14 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       especieNombreLocal: tb_arbol_local.especie_nombre,
       referencia_ubicacion: tb_arbol_local.referencia_ubicacion,
       prioridadAtencion: tb_arbol_local.prioridadAtencion,
+      codigoTemporal: tb_arbol_local.codigoTemporal,
+      codigoFinal: tb_arbol_local.codigoFinal,
+      googleCode: tb_arbol_local.googleCode,
+      googleCodeSuffix: tb_arbol_local.googleCodeSuffix,
+      codeMode: tb_arbol_local.codeMode,
+      remoteTreeId: tb_arbol_local.remoteTreeId,
+      syncStatus: tb_arbol_local.syncStatus,
+      sincronizado: tb_arbol_local.sincronizado,
       sitioNombre: tb_sitio_local.nombre,
       especieNombre: tb_especie.nombre_cientifico,
       familiaNombre: tb_familia.nombre,
@@ -476,6 +616,42 @@ export const syncLocalTree = async (id: number): Promise<void> => {
     if (!tree) throw new Error("Tree not found");
 
     const photoUris = (await resolveSyncPhotoUris(tree.foto)).slice(0, MAX_LOCAL_PHOTOS);
+    const syncStatus = normalizeSyncStatus(tree.syncStatus, tree.sincronizado);
+
+    if (syncStatus === SYNC_STATUS_PENDING_PHOTOS) {
+      if (!tree.remoteTreeId) {
+        throw new Error('El árbol remoto no está identificado para reintentar fotos.');
+      }
+      if (photoUris.length === 0) {
+        throw new Error('No hay fotos locales disponibles para completar la sincronización.');
+      }
+
+      try {
+        await registerTreePhotos(tree.remoteTreeId, photoUris);
+      } catch (error) {
+        if (isPendingPhotoUploadError(error)) {
+          await getDb().update(tb_arbol_local)
+            .set({
+              foto: stringifyPhotoUris(error.pendingPhotoUris.length > 0 ? error.pendingPhotoUris : photoUris),
+              fechaActualizacion: sql`(datetime('now', 'localtime'))`,
+            })
+            .where(eq(tb_arbol_local.idInterno, id));
+        }
+        throw error;
+      }
+
+      await getDb().update(tb_arbol_local)
+        .set({
+          sincronizado: true,
+          syncStatus: SYNC_STATUS_SYNCED,
+          fechaSincronizacion: sql`(datetime('now', 'localtime'))`,
+          fechaActualizacion: sql`(datetime('now', 'localtime'))`,
+          totalSincronizaciones: sql`COALESCE(${tb_arbol_local.totalSincronizaciones}, 0) + 1`
+        })
+        .where(eq(tb_arbol_local.idInterno, id));
+
+      return;
+    }
 
     const features = safeJsonParse<LocalFeatures>(tree.featuresJson) || {};
     const inconveniences = safeJsonParse<LocalInconveniences>(tree.inconveniencesJson) || {};
@@ -498,6 +674,11 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       especieId: isNewTaxonomy ? undefined : tree.idEspecie,
       referencia_ubicacion: tree.referencia_ubicacion || '',
       prioridadAtencion: tree.prioridadAtencion || '',
+      codigoTemporal: cleanCode(tree.codigoTemporal) || generatePlusCodeFromStrings(features.lat, features.lng),
+      codigoFinal: cleanCode(tree.codigoFinal) || '',
+      googleCode: cleanCode(tree.googleCode) || '',
+      googleCodeSuffix: cleanCode(tree.googleCodeSuffix) || '',
+      codeMode: cleanCode(tree.codeMode) || 'PLUS_CODE',
 
       altitud: features.altitud || '',
       lat: features.lat || '',
@@ -541,11 +722,44 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       acciones: inconveniences.acciones || '',
     };
 
-    await submitFullRegistration(formData, { requirePhotoUpload: true });
+    let remoteTreeId: string | null = null;
+    let registrationResult: SubmitFullRegistrationResult | null = null;
+    try {
+      const result = await submitFullRegistration(formData, { requirePhotoUpload: photoUris.length > 0 });
+      registrationResult = result;
+      remoteTreeId = result.treeId;
+    } catch (error) {
+      if (isPendingPhotoUploadError(error)) {
+        await getDb().update(tb_arbol_local)
+          .set({
+            foto: stringifyPhotoUris(error.pendingPhotoUris.length > 0 ? error.pendingPhotoUris : photoUris),
+            remoteTreeId: error.treeId,
+            codigo: error.codigoFinal || error.codigoTemporal || tree.codigo,
+            codigoTemporal: error.codigoTemporal || formData.codigoTemporal || null,
+            codigoFinal: error.codigoFinal || null,
+            googleCode: error.googleCode || null,
+            googleCodeSuffix: error.googleCodeSuffix || null,
+            codeMode: error.codeMode || 'PLUS_CODE',
+            syncStatus: SYNC_STATUS_PENDING_PHOTOS,
+            sincronizado: false,
+            fechaActualizacion: sql`(datetime('now', 'localtime'))`,
+          })
+          .where(eq(tb_arbol_local.idInterno, id));
+      }
+      throw error;
+    }
 
     await getDb().update(tb_arbol_local)
       .set({
         sincronizado: true,
+        remoteTreeId,
+        codigo: registrationResult?.codigoFinal || registrationResult?.codigoTemporal || tree.codigo,
+        codigoTemporal: registrationResult?.codigoTemporal || formData.codigoTemporal || null,
+        codigoFinal: registrationResult?.codigoFinal || null,
+        googleCode: registrationResult?.googleCode || null,
+        googleCodeSuffix: registrationResult?.googleCodeSuffix || null,
+        codeMode: registrationResult?.codeMode || 'PLUS_CODE',
+        syncStatus: SYNC_STATUS_SYNCED,
         fechaSincronizacion: sql`(datetime('now', 'localtime'))`,
         fechaActualizacion: sql`(datetime('now', 'localtime'))`,
         totalSincronizaciones: sql`COALESCE(${tb_arbol_local.totalSincronizaciones}, 0) + 1`
@@ -568,12 +782,18 @@ export const updateLocalTree = async (id: number, form: RegisterTreeForm): Promi
   const [tree] = await getDb().select({
       id_a: tb_arbol_local.id_a,
       idSitio: tb_arbol_local.idSitio,
+      syncStatus: tb_arbol_local.syncStatus,
+      sincronizado: tb_arbol_local.sincronizado,
     }).from(tb_arbol_local).where(eq(tb_arbol_local.idInterno, id));
 
     if (!tree) throw new Error('Local tree not found');
+    if (normalizeSyncStatus(tree.syncStatus, tree.sincronizado) === SYNC_STATUS_PENDING_PHOTOS) {
+      throw new Error('Este registro ya existe en el servidor y solo tiene fotos pendientes. Sincroniza las fotos antes de editarlo.');
+    }
 
     const mappedFeatures = mapFormToFeatures(form);
     const mappedInconveniences = mapFormToInconveniences(form);
+    const resolvedCodes = resolveTreeCodes(form);
     const persistedPhotoUris = await persistNewLocalPhotoUris(form.photoUris);
     const storedPhotoValue = persistedPhotoUris.length > 0
       ? JSON.stringify(persistedPhotoUris)
@@ -589,17 +809,25 @@ export const updateLocalTree = async (id: number, form: RegisterTreeForm): Promi
           colectorRegistro: form.colector,
           idEspecie: form.especieId || 0,
           comentario: form.comentario,
+          codigo: resolvedCodes.codigoTemporal || resolvedCodes.codigo || tree.id_a,
           foto: storedPhotoValue,
           vivo: form.estadoActual === 'Vivo',
           arbolVerificado: form.estadoRegistro === 'Verificado',
           nombre_comun: form.nombreComun || null,
           sincronizado: false,
+          remoteTreeId: null,
+          syncStatus: SYNC_STATUS_PENDING_FULL,
           fechaSincronizacion: null,
           fechaActualizacion: sql`(datetime('now', 'localtime'))`,
           familia_nombre: !form.familiaId ? form.familia : null,
           especie_nombre: !form.especieId ? form.especie : null,
           referencia_ubicacion: form.referencia_ubicacion || null,
           prioridadAtencion: form.prioridadAtencion || null,
+          codigoTemporal: resolvedCodes.codigoTemporal,
+          codigoFinal: null,
+          googleCode: null,
+          googleCodeSuffix: null,
+          codeMode: resolvedCodes.codeMode,
         })
         .where(eq(tb_arbol_local.idInterno, id));
 

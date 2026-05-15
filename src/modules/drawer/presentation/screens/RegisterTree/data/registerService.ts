@@ -45,12 +45,23 @@ interface SpecieApiResponse {
   };
 }
 
-interface RegisterCompleteApiResponse {
-  action: string;
-  tree: { id: string; codigo?: string; googleCode?: string | null } | string;
+interface RegisterCompleteTreeObject {
+  id?: string | number;
+  id_a?: string | number;
+  treeId?: string | number;
+  codigo?: string | null;
+  code?: string | null;
+  googleCode?: string | null;
+  googleCodeSuffix?: string | null;
+  codeMode?: string | null;
 }
 
-interface UploadedPhoto {
+interface RegisterCompleteApiResponse {
+  action: string;
+  tree: RegisterCompleteTreeObject | string;
+}
+
+export interface UploadedPhoto {
   id_tp: number;
   idArbol: string;
   filename: string;
@@ -61,7 +72,7 @@ interface UploadedPhoto {
   createdAt: string;
 }
 
-interface TreePhotosUploadResponse {
+export interface TreePhotosUploadResponse {
   saved: boolean;
   message: string;
   photos: UploadedPhoto[];
@@ -69,7 +80,155 @@ interface TreePhotosUploadResponse {
 
 const DEFAULT_ZONE_TYPE_ID = 1;       // idTipoZona (from web payload reference)
 const DEFAULT_SITE_TYPE_ID = 5;       // idTipoSitio (from web payload reference)
-const MAX_PHOTOS_PER_REQUEST = 6;
+export const MAX_TREE_PHOTOS = 6;
+
+const toCodeText = (value: unknown): string | null => {
+  if (value === null || value === undefined) return null;
+  const text = String(value).trim();
+  return text ? text.toUpperCase() : null;
+};
+
+const buildCodigoFinal = (
+  googleCode?: string | null,
+  googleCodeSuffix?: string | null,
+  codigo?: string | null,
+  codigoTemporal?: string | null,
+): string | null => {
+  const normalizedGoogleCode = toCodeText(googleCode);
+  const normalizedSuffix = toCodeText(googleCodeSuffix);
+
+  if (normalizedGoogleCode) {
+    return `${normalizedGoogleCode}${normalizedSuffix || ''}`;
+  }
+
+  return toCodeText(codigo) || toCodeText(codigoTemporal);
+};
+
+const parseRegisterCompleteTree = (
+  tree: RegisterCompleteApiResponse['tree'],
+  codigoTemporal?: string | null,
+): Pick<
+  SubmitFullRegistrationResult,
+  'treeId' | 'codigoTemporal' | 'codigoFinal' | 'codigo' | 'googleCode' | 'googleCodeSuffix' | 'codeMode'
+> => {
+  if (typeof tree === 'string') {
+    const treeId = String(tree).trim();
+    return {
+      treeId,
+      codigoTemporal: toCodeText(codigoTemporal),
+      codigoFinal: toCodeText(codigoTemporal),
+      codigo: null,
+      googleCode: null,
+      googleCodeSuffix: null,
+      codeMode: 'PLUS_CODE',
+    };
+  }
+
+  const treeId = String(tree?.id ?? tree?.id_a ?? tree?.treeId ?? '').trim();
+  const codigo = toCodeText(tree?.codigo ?? tree?.code);
+  const googleCode = toCodeText(tree?.googleCode);
+  const googleCodeSuffix = toCodeText(tree?.googleCodeSuffix);
+  const normalizedTemporal = toCodeText(codigoTemporal);
+  const codigoFinal = buildCodigoFinal(googleCode, googleCodeSuffix, codigo, normalizedTemporal);
+
+  return {
+    treeId,
+    codigoTemporal: normalizedTemporal,
+    codigoFinal,
+    codigo,
+    googleCode,
+    googleCodeSuffix,
+    codeMode: toCodeText(tree?.codeMode) || 'PLUS_CODE',
+  };
+};
+
+export interface SubmitFullRegistrationResult {
+  treeId: string;
+  codigoTemporal: string | null;
+  codigoFinal: string | null;
+  codigo: string | null;
+  googleCode: string | null;
+  googleCodeSuffix: string | null;
+  codeMode: string | null;
+  message: string;
+  expectedPhotoCount: number;
+  confirmedPhotoCount: number;
+  photoUpload: TreePhotosUploadResponse | null;
+}
+
+type PendingPhotoUploadErrorArgs = {
+  treeId: string;
+  codigoTemporal?: string | null;
+  codigoFinal?: string | null;
+  codigo?: string | null;
+  googleCode?: string | null;
+  googleCodeSuffix?: string | null;
+  codeMode?: string | null;
+  expectedPhotoCount: number;
+  confirmedPhotoCount: number;
+  pendingPhotoUris: string[];
+  message?: string;
+  cause?: unknown;
+};
+
+export class PendingPhotoUploadError extends Error {
+  treeId: string;
+  codigoTemporal: string | null;
+  codigoFinal: string | null;
+  codigo: string | null;
+  googleCode: string | null;
+  googleCodeSuffix: string | null;
+  codeMode: string | null;
+  expectedPhotoCount: number;
+  confirmedPhotoCount: number;
+  pendingPhotoUris: string[];
+  cause?: unknown;
+
+  constructor({
+    treeId,
+    codigoTemporal,
+    codigoFinal,
+    codigo,
+    googleCode,
+    googleCodeSuffix,
+    codeMode,
+    expectedPhotoCount,
+    confirmedPhotoCount,
+    pendingPhotoUris,
+    message,
+    cause,
+  }: PendingPhotoUploadErrorArgs) {
+    super(
+      message ||
+      `El árbol ${treeId} fue creado, pero solo se confirmaron ${confirmedPhotoCount} de ${expectedPhotoCount} foto(s).`
+    );
+    this.name = 'PendingPhotoUploadError';
+    this.treeId = treeId;
+    this.codigoTemporal = codigoTemporal || null;
+    this.codigoFinal = codigoFinal || null;
+    this.codigo = codigo || null;
+    this.googleCode = googleCode || null;
+    this.googleCodeSuffix = googleCodeSuffix || null;
+    this.codeMode = codeMode || null;
+    this.expectedPhotoCount = expectedPhotoCount;
+    this.confirmedPhotoCount = confirmedPhotoCount;
+    this.pendingPhotoUris = pendingPhotoUris;
+    this.cause = cause;
+  }
+}
+
+export const isPendingPhotoUploadError = (error: unknown): error is PendingPhotoUploadError =>
+  error instanceof PendingPhotoUploadError ||
+  Boolean(
+    error &&
+    typeof error === 'object' &&
+    (error as any).name === 'PendingPhotoUploadError' &&
+    typeof (error as any).treeId === 'string'
+  );
+
+export const getUploadablePhotoUris = (photoUris?: string[] | null): string[] =>
+  Array.from(new Set((photoUris || []).map((uri) => String(uri || '').trim()).filter(Boolean)))
+    .slice(0, MAX_TREE_PHOTOS);
 
 const getMimeTypeFromUri = (uri: string): string => {
   const normalized = uri.toLowerCase();
@@ -304,9 +463,7 @@ export const registerTreePhotos = async (
     throw new Error('Token de autenticación no encontrado.');
   }
 
-  const photosToUpload = photoUris
-    .filter((uri) => !!uri)
-    .slice(0, MAX_PHOTOS_PER_REQUEST);
+  const photosToUpload = getUploadablePhotoUris(photoUris);
 
   if (photosToUpload.length === 0) return null;
 
@@ -336,13 +493,37 @@ export const registerTreePhotos = async (
 
   if (!response.ok) {
     const errorBody = await response.text();
-    throw new Error(`Error de API (${response.status}): ${errorBody || response.statusText}`);
+    throw new PendingPhotoUploadError({
+      treeId,
+      expectedPhotoCount: photosToUpload.length,
+      confirmedPhotoCount: 0,
+      pendingPhotoUris: photosToUpload,
+      message: `Error de API (${response.status}) al subir fotos: ${errorBody || response.statusText}`,
+    });
   }
 
-  const payload = (await response.json()) as TreePhotosUploadResponse;
+  let payload: TreePhotosUploadResponse;
+  try {
+    payload = (await response.json()) as TreePhotosUploadResponse;
+  } catch (error) {
+    throw new PendingPhotoUploadError({
+      treeId,
+      expectedPhotoCount: photosToUpload.length,
+      confirmedPhotoCount: 0,
+      pendingPhotoUris: photosToUpload,
+      message: 'El servidor respondió, pero no confirmó el guardado de imágenes del árbol.',
+      cause: error,
+    });
+  }
   const savedPhotosCount = Array.isArray(payload?.photos) ? payload.photos.length : 0;
-  if (photosToUpload.length > 0 && savedPhotosCount === 0) {
-    throw new Error('El servidor no confirmó el guardado de imágenes del árbol.');
+  if (savedPhotosCount !== photosToUpload.length) {
+    const pendingStart = Math.min(Math.max(savedPhotosCount, 0), photosToUpload.length);
+    throw new PendingPhotoUploadError({
+      treeId,
+      expectedPhotoCount: photosToUpload.length,
+      confirmedPhotoCount: savedPhotosCount,
+      pendingPhotoUris: photosToUpload.slice(pendingStart),
+    });
   }
 
   return payload;
@@ -465,9 +646,10 @@ export const buildInconveniencesBody = (
 export const submitFullRegistration = async (
   formData: RegisterTreeForm,
   options?: { requirePhotoUpload?: boolean }
-): Promise<string> => {
+): Promise<SubmitFullRegistrationResult> => {
   try {
     const headers = await getAuthHeaders();
+    const uploadablePhotoUris = getUploadablePhotoUris(formData.photoUris);
 
     // 1. Get category types (needed to build inconveniences body)
     const categoryTypesRes = await fetchCategoryTypes(headers);
@@ -531,9 +713,13 @@ export const submitFullRegistration = async (
       { method: 'POST', body: JSON.stringify(completeBody) },
       headers
     );
-    const rawTree = completeResponse.tree;
-    const treeId = typeof rawTree === 'object' ? String(rawTree.id) : rawTree;
+    const registrationCodes = parseRegisterCompleteTree(
+      completeResponse.tree,
+      formData.codigoTemporal,
+    );
+    const treeId = registrationCodes.treeId;
     if (!treeId) throw new Error('No se pudo obtener el ID del árbol.');
+    const { treeId: _registrationTreeId, ...registrationCodePayload } = registrationCodes;
 
     // 6. Register Pseudonym (Optional)
     if (!formData.nombreComunId && formData.nombreComun && formData.especie) {
@@ -546,13 +732,55 @@ export const submitFullRegistration = async (
     }
 
     // 7. Upload photos
-    const photoUpload = registerTreePhotos(treeId, formData.photoUris || []);
-    const requirePhotoUpload = options?.requirePhotoUpload === true && (formData.photoUris || []).length > 0;
-    await (requirePhotoUpload ? photoUpload : photoUpload.catch(() => null));
+    const requirePhotoUpload = options?.requirePhotoUpload === true && uploadablePhotoUris.length > 0;
+    let photoUpload: TreePhotosUploadResponse | null = null;
+    if (uploadablePhotoUris.length > 0) {
+      try {
+        photoUpload = await registerTreePhotos(treeId, uploadablePhotoUris);
+      } catch (photoError) {
+        if (requirePhotoUpload) {
+          if (isPendingPhotoUploadError(photoError)) {
+            throw new PendingPhotoUploadError({
+              treeId,
+              ...registrationCodePayload,
+              expectedPhotoCount: photoError.expectedPhotoCount,
+              confirmedPhotoCount: photoError.confirmedPhotoCount,
+              pendingPhotoUris: photoError.pendingPhotoUris,
+              message: photoError.message,
+              cause: photoError.cause || photoError,
+            });
+          }
+          throw new PendingPhotoUploadError({
+            treeId,
+            ...registrationCodePayload,
+            expectedPhotoCount: uploadablePhotoUris.length,
+            confirmedPhotoCount: 0,
+            pendingPhotoUris: uploadablePhotoUris,
+            cause: photoError,
+          });
+        }
+      }
+    }
 
-    return `Árbol ${treeId} registrado exitosamente.`;
+    const confirmedPhotoCount = Array.isArray(photoUpload?.photos) ? photoUpload.photos.length : 0;
+    return {
+      treeId,
+      codigoTemporal: registrationCodes.codigoTemporal,
+      codigoFinal: registrationCodes.codigoFinal,
+      codigo: registrationCodes.codigo,
+      googleCode: registrationCodes.googleCode,
+      googleCodeSuffix: registrationCodes.googleCodeSuffix,
+      codeMode: registrationCodes.codeMode,
+      message: `Árbol ${treeId} registrado exitosamente.`,
+      expectedPhotoCount: uploadablePhotoUris.length,
+      confirmedPhotoCount,
+      photoUpload,
+    };
   } catch (error: any) {
     console.error('Error en registro de árbol:', error.message);
+    if (isPendingPhotoUploadError(error)) {
+      throw error;
+    }
     throw new Error(error.message || 'Ocurrió un error durante el registro.');
   }
 };

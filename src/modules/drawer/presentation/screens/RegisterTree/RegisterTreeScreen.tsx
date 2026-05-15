@@ -23,8 +23,14 @@ import { useNestedSetter } from './useNestedSetter';
 
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
-import { saveLocalTree, saveSyncedLocalTree, updateLocalTree } from './data/localTreeService';
-import { submitFullRegistration } from './data/registerService';
+import {
+  saveLocalTree,
+  savePhotoUploadPendingTree,
+  saveSyncedLocalTree,
+  syncLocalTree,
+  updateLocalTree
+} from './data/localTreeService';
+import { isPendingPhotoUploadError, MAX_TREE_PHOTOS, submitFullRegistration } from './data/registerService';
 import { hasInternetConnection } from '../../../../../utils/networkService';
 import { useScreenDimensions } from '../../hooks/useScreenDimensions';
 import { createRegisterTreeScreenStyles } from './RegisterTreeScreen.styles';
@@ -32,6 +38,7 @@ import { getCurrentTenantMapConfig, syncTenantBoundaryFromApi } from '@utils/ten
 import { isPointInsideBoundary, isValidLngLat } from '@utils/geoBoundaryUtils';
 import { invalidateDashboardCache } from '@utils/mapService';
 import { StorageService } from '@utils/storage';
+import { generatePlusCodeFromStrings } from '@utils/plusCode';
 
 const backgroundImage = require('@assets/backgrounds/screen_register.png');
 
@@ -96,6 +103,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
     estadoActual: 'Vivo', estadoRegistro: 'No verificado', colector: '', comentario: '',
     photoUris: [],
     referencia_ubicacion: '', prioridadAtencion: '',
+    codigoTemporal: '', codigoFinal: '', googleCode: '', googleCodeSuffix: '', codeMode: 'PLUS_CODE',
     familiaId: undefined, especieId: undefined, nombreComunId: undefined,
     altitud: '', lat: '', lng: '', circunferencia: '', diametro: '', alturaTotal: '',
     alturaComercial: '', copaNS: '', copaEO: '', follaje: '', madurez: '', floracion: '', fructificacion: '',
@@ -116,6 +124,21 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [localTreeId]);
+
+  useEffect(() => {
+    const codigoTemporal = generatePlusCodeFromStrings(form.lat, form.lng);
+    setForm(prev => {
+      if (prev.codigoTemporal === codigoTemporal && prev.codeMode === 'PLUS_CODE') {
+        return prev;
+      }
+
+      return {
+        ...prev,
+        codigoTemporal,
+        codeMode: 'PLUS_CODE',
+      };
+    });
+  }, [form.lat, form.lng]);
 
   const setF = useNestedSetter(setForm);
 
@@ -175,6 +198,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
   const [selectedLocation, setSelectedLocation] = useState<[number, number] | null>(null);
   // Estados para alertas personalizadas
   const [errorAlert, setErrorAlert] = useState<string | null>(null);
+  const [warningAlert, setWarningAlert] = useState<{ title: string; message: string } | null>(null);
   const [successAlert, setSuccessAlert] = useState<{ title: string; message: string } | null>(null);
   const [confirmRegister, setConfirmRegister] = useState(false);
 
@@ -341,10 +365,17 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
         didSave = true;
         if (isOnline) {
           try {
-            await submitFullRegistration(form);
+            await syncLocalTree(localTreeId);
             setSuccessAlert({ title: 'Éxito', message: 'Los cambios se guardaron y sincronizaron con el servidor.' });
-          } catch {
-            setSuccessAlert({ title: 'Cambios Guardados', message: 'Los cambios se guardaron localmente. Se sincronizarán cuando haya conexión.' });
+          } catch (syncError: any) {
+            if (isPendingPhotoUploadError(syncError)) {
+              setWarningAlert({
+                title: 'Fotos pendientes',
+                message: `El árbol se creó en el servidor, pero falta confirmar ${syncError.pendingPhotoUris.length || syncError.expectedPhotoCount - syncError.confirmedPhotoCount} foto(s). Reintenta la sincronización desde Mis Registros.`,
+              });
+            } else {
+              setSuccessAlert({ title: 'Cambios Guardados', message: 'Los cambios se guardaron localmente. Se sincronizarán cuando haya conexión.' });
+            }
           }
         } else {
           setSuccessAlert({ title: 'Cambios Guardados', message: 'Los cambios se guardaron localmente. Se sincronizarán cuando haya conexión.' });
@@ -355,22 +386,32 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
       const isOnline = await hasInternetConnection();
       if (isOnline) {
         try {
-          const result = await submitFullRegistration(form);
+          const hasPhotos = (form.photoUris || []).length > 0;
+          const result = await submitFullRegistration(form, { requirePhotoUpload: hasPhotos });
           didSave = true;
           try {
-            await saveSyncedLocalTree(form);
+            await saveSyncedLocalTree(form, result);
             setSuccessAlert({
               title: 'Éxito',
-              message: `${result} También se guardó en auditoría local como sincronizado.`,
+              message: `${result.message} También se guardó en auditoría local como sincronizado.`,
             });
           } catch {
             setSuccessAlert({
               title: 'Éxito',
-              message: `${result} El registro remoto fue exitoso, pero no se pudo guardar la auditoría local.`,
+              message: `${result.message} El registro remoto fue exitoso, pero no se pudo guardar la auditoría local.`,
             });
           }
         } catch (apiError: any) {
-          // Server failed, save locally
+          if (isPendingPhotoUploadError(apiError)) {
+            await savePhotoUploadPendingTree(form, apiError.treeId, apiError.pendingPhotoUris, apiError);
+            didSave = true;
+            setWarningAlert({
+              title: 'Fotos pendientes',
+              message: `El árbol se creó en el servidor, pero falta confirmar ${apiError.pendingPhotoUris.length || apiError.expectedPhotoCount - apiError.confirmedPhotoCount} foto(s). Reintenta la sincronización desde Mis Registros.`,
+            });
+            return;
+          }
+
           await saveLocalTree(form);
           didSave = true;
           setSuccessAlert({
@@ -504,6 +545,11 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
   };
 
   const handleTakePhoto = async () => {
+    if ((form.photoUris || []).length >= MAX_TREE_PHOTOS) {
+      setErrorAlert(`Puedes agregar máximo ${MAX_TREE_PHOTOS} fotos por árbol.`);
+      return;
+    }
+
     // Verificar si el módulo nativo está disponible
     if (!ImagePicker.launchCameraAsync) {
       setCameraErrorAlert(true);
@@ -532,6 +578,13 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
   };
 
   const handlePickImage = async () => {
+    const currentCount = (form.photoUris || []).length;
+    const availableSlots = MAX_TREE_PHOTOS - currentCount;
+    if (availableSlots <= 0) {
+      setErrorAlert(`Puedes agregar máximo ${MAX_TREE_PHOTOS} fotos por árbol.`);
+      return;
+    }
+
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== 'granted') {
       setErrorAlert('Se necesita permiso para acceder a la galería.');
@@ -540,11 +593,15 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
     const result = await ImagePicker.launchImageLibraryAsync({
       quality: 0.5,
       allowsMultipleSelection: true,
-      selectionLimit: 5,
+      selectionLimit: availableSlots,
     });
     if (!result.canceled && result.assets && result.assets.length > 0) {
       const newUris = result.assets.map(asset => asset.uri);
-      setForm(prev => ({ ...prev, photoUris: [...(prev.photoUris || []), ...newUris] }));
+      const acceptedUris = newUris.slice(0, availableSlots);
+      if (acceptedUris.length < newUris.length) {
+        setErrorAlert(`Solo se agregaron ${acceptedUris.length} foto(s). El máximo permitido es ${MAX_TREE_PHOTOS}.`);
+      }
+      setForm(prev => ({ ...prev, photoUris: [...(prev.photoUris || []), ...acceptedUris] }));
     }
   };
 
@@ -874,6 +931,20 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
           title="Error"
           message={errorAlert}
           onClose={() => setErrorAlert(null)}
+        />
+      )}
+      {warningAlert && (
+        <WarningAlert
+          visible={!!warningAlert}
+          title={warningAlert.title}
+          message={warningAlert.message}
+          onClose={() => {
+            const title = warningAlert.title;
+            setWarningAlert(null);
+            if (title === 'Fotos pendientes') {
+              navigation.replace('MyRecords');
+            }
+          }}
         />
       )}
       {/* Alerta de éxito */}

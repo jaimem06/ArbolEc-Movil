@@ -5,6 +5,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { RegisterTreeForm, PickerState } from '../screens/RegisterTree/types';
 import { useNestedSetter } from '../screens/RegisterTree/useNestedSetter';
 import { saveLocalTree } from '../screens/RegisterTree/data/localTreeService';
+import { MAX_TREE_PHOTOS } from '../screens/RegisterTree/data/registerService';
 import { registerTree, updateTree, checkForConflicts, TreeServerData, ConflictData } from '../screens/TreeList/data/TreeApiService';
 import { hasInternetConnection } from '../../../../utils/networkService';
 
@@ -54,6 +55,7 @@ const defaultForm: RegisterTreeForm = {
   estadoActual: 'Vivo', estadoRegistro: 'No verificado', colector: '', comentario: '',
   photoUris: [],
   referencia_ubicacion: '', prioridadAtencion: '',
+  codigoTemporal: '', codigoFinal: '', googleCode: '', googleCodeSuffix: '', codeMode: 'PLUS_CODE',
   familiaId: undefined, especieId: undefined, nombreComunId: undefined,
   altitud: '', lat: '', lng: '', circunferencia: '', diametro: '', alturaTotal: '',
   alturaComercial: '', copaNS: '', copaEO: '', follaje: '', madurez: '', floracion: '', fructificacion: '',
@@ -132,6 +134,10 @@ export function useTreeForm(options: UseTreeFormOptions = {}): UseTreeFormReturn
 
   // Photo handling
   const handleTakePhoto = useCallback(async () => {
+    if ((form.photoUris || []).length >= MAX_TREE_PHOTOS) {
+      showAlert({ title: 'Límite de fotos', message: `Puedes agregar máximo ${MAX_TREE_PHOTOS} fotos por árbol.`, variant: 'warning' });
+      return;
+    }
     if (!ImagePicker.launchCameraAsync) {
       setCameraErrorAlert(true);
       return;
@@ -149,9 +155,16 @@ export function useTreeForm(options: UseTreeFormOptions = {}): UseTreeFormReturn
     if (!result.canceled && result.assets && result.assets.length > 0) {
       setForm(prev => ({ ...prev, photoUris: [...(prev.photoUris || []), result.assets[0].uri] }));
     }
-  }, []);
+  }, [form.photoUris]);
 
   const handlePickImage = useCallback(async () => {
+    const currentCount = (form.photoUris || []).length;
+    const availableSlots = MAX_TREE_PHOTOS - currentCount;
+    if (availableSlots <= 0) {
+      showAlert({ title: 'Límite de fotos', message: `Puedes agregar máximo ${MAX_TREE_PHOTOS} fotos por árbol.`, variant: 'warning' });
+      return;
+    }
+
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== 'granted') {
       showAlert({ title: 'Permiso Denegado', message: 'Se necesita permiso para acceder a la galería.', variant: 'error' });
@@ -162,13 +175,13 @@ export function useTreeForm(options: UseTreeFormOptions = {}): UseTreeFormReturn
       aspect: [3, 4],
       quality: 0.5,
       allowsMultipleSelection: true,
-      selectionLimit: 5,
+      selectionLimit: availableSlots,
     });
     if (!result.canceled && result.assets && result.assets.length > 0) {
-      const newUris = result.assets.map(asset => asset.uri);
+      const newUris = result.assets.map(asset => asset.uri).slice(0, availableSlots);
       setForm(prev => ({ ...prev, photoUris: [...(prev.photoUris || []), ...newUris] }));
     }
-  }, []);
+  }, [form.photoUris]);
 
   const handleDeletePhoto = useCallback((uri: string) => {
     setForm(prev => ({ ...prev, photoUris: (prev.photoUris || []).filter(item => item !== uri) }));
