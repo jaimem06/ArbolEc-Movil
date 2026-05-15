@@ -1,31 +1,48 @@
-import { Platform, StyleSheet } from 'react-native';
+import { Dimensions, Platform, StyleSheet } from 'react-native';
 
-import { borderRadius, colors, spacing, typography } from '@styles/theme';
+import { colors, typography } from '@styles/theme';
 import { scale } from '@styles/utils';
+
+const { width } = Dimensions.get('window');
+const isTabletWidth = width >= 600;
+
+const boundedScale = (size: number, max = size * 1.18): number =>
+  Math.min(scale(size), max);
+
+const selectorMaxWidth = isTabletWidth ? boundedScale(430, 460) : undefined;
+const modalMaxWidth = isTabletWidth ? boundedScale(520, 560) : undefined;
 
 export const styles = StyleSheet.create({
   container: {
     position: 'absolute',
-    top: Platform.select({ ios: scale(88), android: scale(84), default: scale(84) }),
-    left: scale(spacing.md),
-    right: scale(spacing.md),
+    top: Platform.select({
+      ios: boundedScale(88, 96),
+      android: boundedScale(84, 92),
+      default: boundedScale(84, 92),
+    }),
+    left: boundedScale(12, 16),
+    right: boundedScale(12, 16),
     zIndex: 35,
+    alignItems: 'center',
   },
   selectorRow: {
+    width: '100%',
+    maxWidth: selectorMaxWidth,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: scale(spacing.sm),
+    gap: boundedScale(4, 6),
   },
   chip: {
     flex: 1,
-    minHeight: scale(38),
+    minWidth: 0,
+    minHeight: boundedScale(34, 38),
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: scale(spacing.xs),
-    paddingHorizontal: scale(spacing.sm),
-    paddingVertical: scale(spacing.sm),
-    borderRadius: scale(borderRadius.base),
+    gap: boundedScale(3, 5),
+    paddingHorizontal: boundedScale(8, 10),
+    paddingVertical: boundedScale(6, 7),
+    borderRadius: boundedScale(8, 10),
     borderWidth: 1,
     borderColor: 'rgba(160, 230, 126, 0.28)',
     backgroundColor: colors.secondary.darkOverlay,
@@ -35,21 +52,24 @@ export const styles = StyleSheet.create({
   },
   chipText: {
     flexShrink: 1,
+    minWidth: 0,
     color: colors.text.primary,
     fontFamily: typography.fontFamily.primary,
-    fontSize: scale(typography.fontSize.sm),
+    fontSize: boundedScale(12, 14),
     fontWeight: typography.fontWeight.semibold,
     textAlign: 'center',
   },
   offlineChip: {
-    marginTop: scale(spacing.sm),
-    minHeight: scale(34),
+    width: '100%',
+    maxWidth: selectorMaxWidth,
+    marginTop: boundedScale(6, 8),
+    minHeight: boundedScale(34, 38),
     flexDirection: 'row',
     alignItems: 'center',
-    gap: scale(spacing.sm),
-    paddingHorizontal: scale(spacing.md),
-    paddingVertical: scale(spacing.sm),
-    borderRadius: scale(borderRadius.base),
+    gap: boundedScale(6, 8),
+    paddingHorizontal: boundedScale(10, 12),
+    paddingVertical: boundedScale(6, 8),
+    borderRadius: boundedScale(8, 10),
     borderWidth: 1,
     borderColor: 'rgba(255, 209, 102, 0.45)',
     backgroundColor: 'rgba(45, 51, 31, 0.9)',
@@ -59,19 +79,19 @@ export const styles = StyleSheet.create({
     minWidth: 0,
     color: '#FFE7A1',
     fontFamily: typography.fontFamily.primary,
-    fontSize: scale(typography.fontSize.sm),
+    fontSize: boundedScale(12, 14),
     fontWeight: typography.fontWeight.medium,
-    lineHeight: scale(16),
+    lineHeight: boundedScale(16, 18),
   },
   retryButton: {
-    minHeight: scale(30),
+    minHeight: boundedScale(30, 34),
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: scale(spacing.xs),
-    paddingHorizontal: scale(spacing.sm),
-    paddingVertical: scale(spacing.xs),
-    borderRadius: scale(borderRadius.sm),
+    gap: boundedScale(3, 4),
+    paddingHorizontal: boundedScale(8, 10),
+    paddingVertical: boundedScale(4, 5),
+    borderRadius: boundedScale(6, 8),
     backgroundColor: '#FFD166',
   },
   retryButtonDisabled: {
@@ -80,7 +100,7 @@ export const styles = StyleSheet.create({
   retryButtonText: {
     color: '#203013',
     fontFamily: typography.fontFamily.primary,
-    fontSize: scale(typography.fontSize.sm),
+    fontSize: boundedScale(12, 14),
     fontWeight: typography.fontWeight.bold,
   },
   modalOverlay: {
@@ -89,36 +109,39 @@ export const styles = StyleSheet.create({
     backgroundColor: 'rgba(0, 0, 0, 0.45)',
   },
   modalContent: {
+    width: '100%',
+    maxWidth: modalMaxWidth,
+    alignSelf: 'center',
     maxHeight: '68%',
-    paddingTop: scale(spacing.lg),
-    paddingHorizontal: scale(spacing.lg),
-    paddingBottom: scale(spacing['2xl']),
-    borderTopLeftRadius: scale(borderRadius.md),
-    borderTopRightRadius: scale(borderRadius.md),
+    paddingTop: boundedScale(16, 20),
+    paddingHorizontal: boundedScale(16, 20),
+    paddingBottom: boundedScale(24, 30),
+    borderTopLeftRadius: boundedScale(10, 14),
+    borderTopRightRadius: boundedScale(10, 14),
     backgroundColor: colors.background.dark,
   },
   modalTitle: {
     color: colors.text.primary,
     fontFamily: typography.fontFamily.primary,
-    fontSize: scale(typography.fontSize.lg),
+    fontSize: boundedScale(16, 18),
     fontWeight: typography.fontWeight.bold,
-    marginBottom: scale(spacing.md),
+    marginBottom: boundedScale(12, 14),
   },
   list: {
     width: '100%',
   },
   listContent: {
-    gap: scale(spacing.sm),
+    gap: boundedScale(6, 8),
   },
   listItem: {
-    minHeight: scale(52),
+    minHeight: boundedScale(46, 54),
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: scale(spacing.md),
-    paddingHorizontal: scale(spacing.md),
-    paddingVertical: scale(spacing.sm),
-    borderRadius: scale(borderRadius.base),
+    gap: boundedScale(10, 12),
+    paddingHorizontal: boundedScale(12, 14),
+    paddingVertical: boundedScale(8, 10),
+    borderRadius: boundedScale(8, 10),
     borderWidth: 1,
     borderColor: colors.border.light,
     backgroundColor: colors.primary.dark,
@@ -129,24 +152,25 @@ export const styles = StyleSheet.create({
   },
   listItemTextGroup: {
     flex: 1,
+    minWidth: 0,
   },
   listItemTitle: {
     color: colors.text.primary,
     fontFamily: typography.fontFamily.primary,
-    fontSize: scale(typography.fontSize.base),
+    fontSize: boundedScale(14, 16),
     fontWeight: typography.fontWeight.semibold,
   },
   listItemSubtitle: {
-    marginTop: scale(2),
+    marginTop: boundedScale(2, 3),
     color: colors.text.secondary,
     fontFamily: typography.fontFamily.primary,
-    fontSize: scale(typography.fontSize.sm),
+    fontSize: boundedScale(12, 14),
   },
   emptyText: {
     color: colors.text.secondary,
     fontFamily: typography.fontFamily.primary,
-    fontSize: scale(typography.fontSize.base),
-    paddingVertical: scale(spacing['2xl']),
+    fontSize: boundedScale(14, 16),
+    paddingVertical: boundedScale(24, 30),
     textAlign: 'center',
   },
 });
