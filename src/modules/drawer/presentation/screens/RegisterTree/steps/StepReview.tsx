@@ -121,6 +121,7 @@ export default function StepReview({ form }: StepReviewProps) {
       title: 'Paso 1 · Ubicación Geográfica',
       icon: 'location-on',
       fields: [
+        { key: 'codigoTemporal', label: 'Código temporal', value: toSafeText(form.codigoTemporal), required: false },
         { key: 'lat', label: 'Latitud', value: toSafeText(form.lat), required: true },
         { key: 'lng', label: 'Longitud', value: toSafeText(form.lng), required: true },
         { key: 'altitud', label: 'Altitud', value: toSafeText(form.altitud), required: false },

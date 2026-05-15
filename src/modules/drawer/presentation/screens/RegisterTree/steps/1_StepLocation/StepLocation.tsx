@@ -286,6 +286,24 @@ export default function StepLocation({
               </View>
             )}
           </View>
+          <View style={styles.temporaryCodeField}>
+            <View style={styles.temporaryCodeLabelRow}>
+              <MaterialIcons
+                name="tag"
+                size={isTablet ? 22 : 16}
+                color={colors.primary.dark}
+              />
+              <Text style={[styles.temporaryCodeLabel, isTablet && styles.temporaryCodeLabelTablet]}>
+                Código temporal
+              </Text>
+            </View>
+            <Text
+              style={[styles.temporaryCodeValue, isTablet && styles.temporaryCodeValueTablet]}
+              numberOfLines={1}
+            >
+              {form.codigoTemporal || 'Se generará al elegir ubicación'}
+            </Text>
+          </View>
         </View>
         <Row>
           <Col onLayout={handleFieldLayout('lat')}>
