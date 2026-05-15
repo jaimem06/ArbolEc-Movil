@@ -98,6 +98,7 @@ export default function LoginScreen() {
 
       // 6. Guardar token
       await StorageService.saveToken(loginResponse.token)
+      await StorageService.savePublicMode(false)
       const tokenTenantId = getTenantIdFromRawToken(loginResponse.token)
       if (tokenTenantId) {
         await StorageService.saveSelectedTenantId(tokenTenantId)

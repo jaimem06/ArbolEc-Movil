@@ -67,6 +67,10 @@ export default function CustomDrawer({
   }, [])
 
   useEffect(() => {
+    StorageService.getPublicMode().then(setIsPublicMode)
+  }, [])
+
+  useEffect(() => {
     const startPolling = async () => {
       const publicMode = await StorageService.getPublicMode()
       if (!publicMode) return
