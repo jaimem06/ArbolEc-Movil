@@ -74,6 +74,11 @@ export const cardStyles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.status.warning,
   },
+  badgeFotosPendientes: {
+    backgroundColor: colors.primary.white,
+    borderWidth: 1,
+    borderColor: colors.status.info,
+  },
   badgeSincronizadoText: {
     fontSize: 10,
     fontWeight: '700',
@@ -83,6 +88,11 @@ export const cardStyles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '700',
     color: colors.status.warningDark,
+  },
+  badgeFotosPendientesText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.status.infoDark,
   },
   contentContainer: {
     paddingTop: spacing.md,
@@ -120,10 +130,22 @@ export const cardStyles = StyleSheet.create({
   },
   infoRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
+    gap: spacing.sm,
   },
   infoColumn: {
     flex: 1,
+    minWidth: 0,
+  },
+  infoColumnCode: {
+    flexBasis: '100%',
+  },
+  infoColumnHalf: {
+    flexBasis: '47%',
+  },
+  infoColumnTablet: {
+    flexBasis: '31%',
   },
   infoLabel: {
     fontSize: 9,
@@ -622,4 +644,3 @@ export const syncSettingsStyles = StyleSheet.create({
     fontSize: typography.fontSize.sm,
   },
 });
-

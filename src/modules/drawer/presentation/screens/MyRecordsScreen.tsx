@@ -192,6 +192,28 @@ const RecordItem = React.memo(({ item, onDelete, onSync, onEdit, isSyncing }: { 
     return `${raw} ${unit}`;
   };
 
+  const isPendingPhotos = item.syncStatus === 'pending_photos';
+  const isSynced = item.syncStatus === 'synced' || item.sincronizado;
+  const badgeStyle = isSynced
+    ? cardStyles.badgeSincronizado
+    : isPendingPhotos
+      ? cardStyles.badgeFotosPendientes
+      : cardStyles.badgePendiente;
+  const badgeTextStyle = isSynced
+    ? cardStyles.badgeSincronizadoText
+    : isPendingPhotos
+      ? cardStyles.badgeFotosPendientesText
+      : cardStyles.badgePendienteText;
+  const badgeIcon = isSynced ? 'check-circle' : isPendingPhotos ? 'add-photo-alternate' : 'schedule';
+  const badgeColor = isSynced
+    ? colors.status.successDark
+    : isPendingPhotos
+      ? colors.status.infoDark
+      : colors.status.warningDark;
+  const badgeLabel = isSynced ? 'Sincronizado' : isPendingPhotos ? 'Fotos pendientes' : 'Pendiente';
+  const displayTreeCode = item.codigoFinal || item.codigoTemporal || item.acronimo || '—';
+  const treeCodeLabel = item.codigoFinal ? 'CÓDIGO FINAL' : 'CÓDIGO TEMPORAL';
+
   const toggleExpand = () => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setExpanded(!expanded);
@@ -209,10 +231,10 @@ const RecordItem = React.memo(({ item, onDelete, onSync, onEdit, isSyncing }: { 
           </View>
         )}
 
-        <View pointerEvents="none" style={[cardStyles.badgeContainer, item.sincronizado ? cardStyles.badgeSincronizado : cardStyles.badgePendiente]}>
-          <MaterialIcons name={item.sincronizado ? "check-circle" : "schedule"} size={12} color={item.sincronizado ? colors.status.successDark : colors.status.warningDark} />
-          <Text style={item.sincronizado ? cardStyles.badgeSincronizadoText : cardStyles.badgePendienteText}>
-            {item.sincronizado ? 'Sincronizado' : 'Pendiente'}
+        <View pointerEvents="none" style={[cardStyles.badgeContainer, badgeStyle]}>
+          <MaterialIcons name={badgeIcon} size={12} color={badgeColor} />
+          <Text style={badgeTextStyle}>
+            {badgeLabel}
           </Text>
         </View>
       </View>
@@ -231,7 +253,16 @@ const RecordItem = React.memo(({ item, onDelete, onSync, onEdit, isSyncing }: { 
             <View style={[cardStyles.minimalDivider, isTablet && cardStyles.minimalDividerTablet]} />
 
             <View style={cardStyles.infoRow}>
-              <View style={cardStyles.infoColumn}>
+              <View style={[cardStyles.infoColumn, cardStyles.infoColumnCode, isTablet && cardStyles.infoColumnTablet]}>
+                <Text style={[cardStyles.infoLabel, isTablet && cardStyles.infoLabelTablet]}>{treeCodeLabel}</Text>
+                <View style={cardStyles.infoValueContainer}>
+                  <MaterialIcons name="tag" size={isTablet ? 16 : 14} color={colors.text.dark} />
+                  <Text style={[cardStyles.infoValue, isTablet && cardStyles.infoValueTablet]} numberOfLines={1}>
+                    {displayTreeCode}
+                  </Text>
+                </View>
+              </View>
+              <View style={[cardStyles.infoColumn, cardStyles.infoColumnHalf, isTablet && cardStyles.infoColumnTablet]}>
                 <Text style={[cardStyles.infoLabel, isTablet && cardStyles.infoLabelTablet]}>UBICACIÓN</Text>
                 <View style={cardStyles.infoValueContainer}>
                   <MaterialIcons name="place" size={isTablet ? 16 : 14} color={colors.text.dark} />
@@ -240,7 +271,7 @@ const RecordItem = React.memo(({ item, onDelete, onSync, onEdit, isSyncing }: { 
                   </Text>
                 </View>
               </View>
-              <View style={cardStyles.infoColumn}>
+              <View style={[cardStyles.infoColumn, cardStyles.infoColumnHalf, isTablet && cardStyles.infoColumnTablet]}>
                 <Text style={[cardStyles.infoLabel, isTablet && cardStyles.infoLabelTablet]}>FECHA</Text>
                 <View style={cardStyles.infoValueContainer}>
                   <MaterialIcons name="event" size={isTablet ? 16 : 14} color={colors.text.dark} />
@@ -258,12 +289,12 @@ const RecordItem = React.memo(({ item, onDelete, onSync, onEdit, isSyncing }: { 
               <TouchableOpacity onPress={() => onDelete(item.id)} style={[cardStyles.actionIconBtn, cardStyles.actionDelete]}>
                 <MaterialIcons name="delete-outline" size={18} color={colors.status.errorDark} />
               </TouchableOpacity>
-              {!item.sincronizado && (
+              {!isSynced && !isPendingPhotos && (
                 <TouchableOpacity onPress={() => onEdit(item)} style={[cardStyles.actionIconBtn, cardStyles.actionEdit]}>
                   <MaterialIcons name="edit" size={18} color={colors.status.infoDark} />
                 </TouchableOpacity>
               )}
-              {!item.sincronizado && (
+              {!isSynced && (
                 <TouchableOpacity onPress={() => onSync(item.id)} disabled={isSyncing}
                   style={[cardStyles.actionIconBtn, cardStyles.actionSync, isSyncing && { opacity: 0.5 }]}>
                   <MaterialIcons name="sync" size={18} color={isSyncing ? colors.text.medium : colors.status.successDark} />
@@ -381,7 +412,7 @@ const RecordItem = React.memo(({ item, onDelete, onSync, onEdit, isSyncing }: { 
             </Text>
             <View style={[expandedStyles.statusBadge, isTablet && expandedStyles.statusBadgeTablet]}>
               <Text style={[expandedStyles.statusText, isTablet && expandedStyles.statusTextTablet]}>
-                {item.sincronizado ? 'SINCRONIZADO' : 'PENDIENTE DE SINCRONIZACIÓN'}
+                {isSynced ? 'SINCRONIZADO' : isPendingPhotos ? 'FOTOS PENDIENTES' : 'PENDIENTE DE SINCRONIZACIÓN'}
               </Text>
             </View>
           </View>
@@ -475,6 +506,11 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
     photoUris: item.photoUris || [],
     referencia_ubicacion: item.referencia_ubicacion || '',
     prioridadAtencion: item.prioridadAtencion || '',
+    codigoTemporal: item.codigoTemporal || '',
+    codigoFinal: item.codigoFinal || '',
+    googleCode: item.googleCode || '',
+    googleCodeSuffix: item.googleCodeSuffix || '',
+    codeMode: item.codeMode || 'PLUS_CODE',
     familiaId: undefined,
     especieId: item.idEspecie !== 0 ? item.idEspecie : undefined,
     nombreComunId: undefined,
