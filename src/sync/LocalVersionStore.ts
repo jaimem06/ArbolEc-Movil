@@ -3,6 +3,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 const STORAGE_KEY = '@arbolec:sync_versions'
 const TREE_CONTRACT_KEY = '@arbolec:sync_contract:trees'
 const TREE_CONTRACT_VERSION = 'tenant_locations_v5'
+const FK_CHAIN_CONTRACT_KEY = '@arbolec:sync_contract:fk_chain'
+const FK_CHAIN_CONTRACT_VERSION = 'v1'
+const FK_CHAIN_RESOURCES = ['families', 'species', 'sites', 'site_tenants', 'site_sections', 'trees']
 const SCOPED_RESOURCE_SEPARATOR = ':'
 
 export interface ResourceVersion {
@@ -37,6 +40,15 @@ export const LocalVersionStore = {
         await AsyncStorage.setItem(TREE_CONTRACT_KEY, TREE_CONTRACT_VERSION)
       }
 
+      const fkChainContract = await AsyncStorage.getItem(FK_CHAIN_CONTRACT_KEY)
+      if (fkChainContract !== FK_CHAIN_CONTRACT_VERSION) {
+        for (const resource of FK_CHAIN_RESOURCES) {
+          deleteResourceVersions(versions, resource)
+        }
+        await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(versions))
+        await AsyncStorage.setItem(FK_CHAIN_CONTRACT_KEY, FK_CHAIN_CONTRACT_VERSION)
+      }
+
       return versions
     } catch {
       return {}
@@ -55,6 +67,14 @@ export const LocalVersionStore = {
   async invalidate(resourceName: string): Promise<void> {
     const all = await LocalVersionStore.getAll()
     deleteResourceVersions(all, resourceName)
+    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(all))
+  },
+
+  async invalidateResources(resources: string[]): Promise<void> {
+    const all = await LocalVersionStore.getAll()
+    for (const resource of resources) {
+      deleteResourceVersions(all, resource)
+    }
     await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(all))
   },
 

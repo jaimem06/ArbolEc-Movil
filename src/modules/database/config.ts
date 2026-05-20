@@ -182,6 +182,9 @@ export const ensureOfflinePreparationSchema = (database: SQLiteDatabase = expoDb
         FOREIGN KEY (idSitio) REFERENCES tb_sitio (id_s)
       );
 
+      CREATE INDEX IF NOT EXISTS idx_sitio_tenant_tenant ON tb_sitio_tenant (tenantId);
+      CREATE INDEX IF NOT EXISTS idx_sitio_tenant_sitio ON tb_sitio_tenant (idSitio);
+
       CREATE TABLE IF NOT EXISTS tb_sitio_seccion (
         id_ss INTEGER PRIMARY KEY AUTOINCREMENT,
         idSitioTenant INTEGER NOT NULL,
@@ -197,6 +200,8 @@ export const ensureOfflinePreparationSchema = (database: SQLiteDatabase = expoDb
         habilitado INTEGER DEFAULT 1,
         FOREIGN KEY (idSitioTenant) REFERENCES tb_sitio_tenant (id_st)
       );
+
+      CREATE INDEX IF NOT EXISTS idx_sitio_seccion_sitio_tenant ON tb_sitio_seccion (idSitioTenant);
 
       CREATE TABLE IF NOT EXISTS tb_usuario (
         id_u TEXT PRIMARY KEY,

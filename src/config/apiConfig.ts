@@ -133,5 +133,7 @@ export const API_CONFIG = {
   SYNC: {
     MANIFEST: `${API_BASE_URL}/sync/manifest`,
     PUSH_TOKEN: `${API_BASE_URL}/app-user/push-token`,
+    SITE_TENANTS: `${API_BASE_URL}/sync/site-tenants`,
+    SITE_SECTIONS: `${API_BASE_URL}/sync/site-sections`,
   },
 };

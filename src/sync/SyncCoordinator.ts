@@ -10,6 +10,8 @@ import { SpeciesRepository } from './repositories/SpeciesRepository'
 import { FamilyRepository } from './repositories/FamilyRepository'
 import { PseudonymRepository } from './repositories/PseudonymRepository'
 import { SiteRepository } from './repositories/SiteRepository'
+import { SiteTenantRepository } from './repositories/SiteTenantRepository'
+import { SiteSectionRepository } from './repositories/SiteSectionRepository'
 import { CategoryRepository } from './repositories/CategoryRepository'
 import { CategoryTypeRepository } from './repositories/CategoryTypeRepository'
 import { TenantTreeRepository } from './repositories/TenantTreeRepository'
@@ -21,10 +23,21 @@ const repositories = [
   new SpeciesRepository(),
   new PseudonymRepository(),
   new SiteRepository(),
+  new SiteTenantRepository(),
+  new SiteSectionRepository(),
   new CategoryRepository(),
   new CategoryTypeRepository(),
   new TenantTreeRepository(),
 ]
+
+const RESOURCE_DEPENDENCIES: Record<string, string[]> = {
+  species:        ['families'],
+  pseudonyms:     ['species'],
+  site_tenants:   ['sites'],
+  site_sections:  ['site_tenants'],
+  category_types: ['categories'],
+  trees:          ['species', 'sites', 'site_tenants', 'site_sections'],
+}
 
 interface SyncTarget {
   repo: SyncableRepository<any, any>
@@ -96,6 +109,40 @@ export const SyncCoordinator = {
     }
     options.onProgress?.({ phase: 'planning', ms: Date.now() - manifestStartedAt })
 
+    // ── EXPANSIÓN DE SCOPE: incluir dependencias transitivas ──
+    // Si alguien llama sync(['trees']), expandir automáticamente para incluir prereqs.
+    // El orden de ejecución lo define el array repositories, no el scope expandido.
+    if (scope) {
+      const expanded = new Set(scope)
+      let changed = true
+      while (changed) {
+        changed = false
+        for (const resource of [...expanded]) {
+          const deps = RESOURCE_DEPENDENCIES[resource] ?? []
+          for (const dep of deps) {
+            if (!expanded.has(dep)) {
+              expanded.add(dep)
+              changed = true
+            }
+          }
+        }
+      }
+      scope = [...expanded]
+    }
+
+    // ── VALIDACIÓN TEMPRANA: prereqs de trees deben estar en el manifest ──
+    const syncIncludesTrees = !scope || scope.includes('trees')
+    if (syncIncludesTrees) {
+      const TREES_REQUIRED_IN_MANIFEST = ['species', 'sites', 'site_tenants', 'site_sections', 'trees']
+      const missingFromManifest = TREES_REQUIRED_IN_MANIFEST.filter(r => !manifest.resources[r])
+      if (missingFromManifest.length > 0) {
+        const errMsg = `Manifest incompleto: faltan recursos ${missingFromManifest.join(', ')}. Sync abortado.`
+        options.onProgress?.({ phase: 'manifest-error', error: errMsg })
+        if (options.throwOnUnavailable) throw new Error(errMsg)
+        return []
+      }
+    }
+
     const localVersions = await LocalVersionStore.getAll()
 
     const targets: SyncTarget[] = []
@@ -132,6 +179,28 @@ export const SyncCoordinator = {
       }
 
       try {
+        // ── BLOQUEO DE PREREQS: no ejecutar si un dep falló ──
+        const deps = RESOURCE_DEPENDENCIES[target.repo.resourceName] ?? []
+        const failedDep = deps
+          .map(dep => syncResults.find(r => r.resource === dep))
+          .find(r => r?.error)
+
+        if (failedDep) {
+          syncResults.push({
+            resource: target.repo.resourceName,
+            synced: 0,
+            skipped: false,
+            error: `Prereq fallido: ${failedDep.resource} — ${failedDep.error}`,
+          })
+          options.onProgress?.({
+            phase: 'resource-error',
+            ...progressBase,
+            error: `No se puede sincronizar ${target.repo.resourceName}: ${failedDep.resource} falló.`,
+          })
+          SyncEventBus.emit('sync:progress', { resource: target.repo.resourceName, done: index, total: targets.length })
+          continue
+        }
+
         options.onProgress?.({ phase: 'resource-start', ...progressBase })
         SyncEventBus.emit('sync:progress', {
           resource: target.repo.resourceName,

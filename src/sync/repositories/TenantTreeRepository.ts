@@ -1,6 +1,8 @@
 import { getDb } from '@modules/database/config'
 import { tb_arbol } from '@db/schema/arbol'
-import { tb_caracteristica } from '@db/schema/caracteristica'
+import { tb_caracteristica, tb_meta_caracteristica } from '@db/schema/caracteristica'
+import { tb_sitio_seccion } from '@db/schema/sitio'
+import { tb_especie } from '@db/schema/especie'
 import { sql, and, eq, inArray } from 'drizzle-orm'
 import { SyncableRepository, SyncRepositoryOptions } from '../SyncableRepository'
 import { API_CONFIG } from '@config/apiConfig'
@@ -160,6 +162,48 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
     if (records.length === 0 && !(options.isFullSync && selectedTenantId)) return
 
     await getDb().transaction(async (tx) => {
+      // ── GUARDIA FK: validar prereqs antes de cualquier modificación ──
+      // Solo sobre activeRecords: los inactivos hacen UPDATE habilitado=false, no INSERT.
+      // inArray con lista vacía genera IN () → SQL inválido en SQLite, evitar.
+      const activeRecordsForValidation = records.filter(r => r.habilitado && !r.deleted_at)
+
+      if (activeRecordsForValidation.length > 0) {
+        const uniqueSectionIds = [...new Set(activeRecordsForValidation.map(r => r.idSitioSeccion))]
+        const uniqueSpeciesIds  = [...new Set(activeRecordsForValidation.map(r => r.idEspecie))]
+
+        // Consultas secuenciales — no Promise.all: expo-sqlite puede ser frágil con concurrencia
+        const existingSections = await tx
+          .select({ id_ss: tb_sitio_seccion.id_ss })
+          .from(tb_sitio_seccion)
+          .where(inArray(tb_sitio_seccion.id_ss, uniqueSectionIds))
+
+        const existingSpecies = await tx
+          .select({ id_e: tb_especie.id_e })
+          .from(tb_especie)
+          .where(inArray(tb_especie.id_e, uniqueSpeciesIds))
+
+        const existingMeta = await tx
+          .select({ id_mc: tb_meta_caracteristica.id_mc })
+          .from(tb_meta_caracteristica)
+          .where(inArray(tb_meta_caracteristica.id_mc, COORD_AND_MEASURE_META_IDS))
+
+        const existingSectionIds = new Set(existingSections.map(s => s.id_ss))
+        const existingSpeciesIds  = new Set(existingSpecies.map(s => s.id_e))
+        const existingMetaIds     = new Set(existingMeta.map(m => m.id_mc))
+        const missingSections = uniqueSectionIds.filter(id => !existingSectionIds.has(id))
+        const missingSpecies  = uniqueSpeciesIds.filter(id => !existingSpeciesIds.has(id))
+        const missingMeta     = COORD_AND_MEASURE_META_IDS.filter(id => !existingMetaIds.has(id))
+
+        if (missingSections.length > 0 || missingSpecies.length > 0 || missingMeta.length > 0) {
+          const parts: string[] = []
+          if (missingSections.length) parts.push(`tb_sitio_seccion [${missingSections.join(', ')}]`)
+          if (missingSpecies.length)  parts.push(`tb_especie [${missingSpecies.join(', ')}]`)
+          if (missingMeta.length)     parts.push(`tb_meta_caracteristica [${missingMeta.join(', ')}]`)
+          throw new Error(`Sync incompleto: faltan ${parts.join(' y ')}.`)
+        }
+      }
+      // ────────────────────────────────────────────────────────────────────
+
       if (options.isFullSync && selectedTenantId) {
         const syncedTreeIds = new Set(records.map(record => record.id_a))
         const existingActiveRows = await tx

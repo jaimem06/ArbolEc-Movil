@@ -1,4 +1,4 @@
-import { sqliteTable, integer, text, real } from "drizzle-orm/sqlite-core";
+import { sqliteTable, integer, text, real, index } from "drizzle-orm/sqlite-core";
 
 // tb_sitio simplificado — el nuevo backend solo usa id_s y nombre
 export const tb_sitio = sqliteTable("tb_sitio", {
@@ -42,7 +42,10 @@ export const tb_sitio_tenant = sqliteTable("tb_sitio_tenant", {
   idTipoSitio: integer("idTipoSitio"),
   acronimoSitio: text("acronimoSitio", { length: 20 }).notNull(),
   habilitado: integer("habilitado", { mode: "boolean" }).default(true),
-});
+}, (table) => [
+  index("idx_sitio_tenant_tenant").on(table.tenantId),
+  index("idx_sitio_tenant_sitio").on(table.idSitio),
+]);
 
 // Secciones dentro de un sitio-tenant (referenciadas por tb_arbol.idSitioSeccion)
 export const tb_sitio_seccion = sqliteTable("tb_sitio_seccion", {
@@ -58,4 +61,6 @@ export const tb_sitio_seccion = sqliteTable("tb_sitio_seccion", {
   fill_color: text("fill_color", { length: 7 }).default("#3388ff"),
   orden: integer("orden").default(0),
   habilitado: integer("habilitado", { mode: "boolean" }).default(true),
-});
+}, (table) => [
+  index("idx_sitio_seccion_sitio_tenant").on(table.idSitioTenant),
+]);
