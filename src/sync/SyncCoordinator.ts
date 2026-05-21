@@ -133,7 +133,7 @@ export const SyncCoordinator = {
     // ── VALIDACIÓN TEMPRANA: prereqs de trees deben estar en el manifest ──
     const syncIncludesTrees = !scope || scope.includes('trees')
     if (syncIncludesTrees) {
-      const TREES_REQUIRED_IN_MANIFEST = ['species', 'sites', 'site_tenants', 'site_sections', 'trees']
+      const TREES_REQUIRED_IN_MANIFEST = ['families', 'species', 'sites', 'site_tenants', 'site_sections', 'trees']
       const missingFromManifest = TREES_REQUIRED_IN_MANIFEST.filter(r => !manifest.resources[r])
       if (missingFromManifest.length > 0) {
         const errMsg = `Manifest incompleto: faltan recursos ${missingFromManifest.join(', ')}. Sync abortado.`

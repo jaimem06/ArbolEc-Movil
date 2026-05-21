@@ -1,5 +1,5 @@
 import { API_CONFIG } from '../config/apiConfig';
-import { getDb } from '../modules/database/config';
+import { getDb, expoDb } from '../modules/database/config';
 import { tb_arbol, tb_especie, tb_sitio, tb_sitio_seccion, tb_sitio_tenant, tb_caracteristica, tb_inconveniente, tb_tipo_categoria, tb_familia, tb_pseudonimo } from '../db/schema';
 import { tb_arbol_local, tb_caracteristica_local, tb_sitio_local, tb_inconveniente_local } from '../db/schema/local_drafts';
 import { eq, and, inArray, sql } from 'drizzle-orm';
@@ -470,6 +470,91 @@ interface TenantLocationsPreloadOptions {
   failOnSyncError?: boolean;
 }
 
+async function validateTenantOfflineSync(tenantId: number): Promise<void> {
+  const safeTenantId = Number(tenantId);
+  if (!Number.isFinite(safeTenantId) || safeTenantId <= 0) {
+    throw new Error('Tenant inválido para validación offline');
+  }
+
+  // ── A) Versiones locales obligatorias ──
+  const [treeVersion, siteTenantVersion, siteSectionVersion] = await Promise.all([
+    LocalVersionStore.get(`trees:tenant:${safeTenantId}`),
+    LocalVersionStore.get(`site_tenants:tenant:${safeTenantId}`),
+    LocalVersionStore.get(`site_sections:tenant:${safeTenantId}`),
+  ]);
+  const missing: string[] = [];
+  if (!treeVersion)        missing.push('trees');
+  if (!siteTenantVersion)  missing.push('site_tenants');
+  if (!siteSectionVersion) missing.push('site_sections');
+  if (missing.length > 0) {
+    throw new Error(`Preparación incompleta: sin versión local para [${missing.join(', ')}]`);
+  }
+
+  // ── B) PRAGMA foreign_key_check — salud global de la DB, no bloquea ──
+  // Es global: puede incluir violaciones de otro tenant o tablas ajenas al tenant activo.
+  // El bloqueo real está en las queries tenant-scoped de la sección C.
+  const fkIssues = expoDb.getAllSync('PRAGMA foreign_key_check');
+  if (fkIssues.length > 0) {
+    console.warn(
+      `[validateTenantOfflineSync] PRAGMA foreign_key_check: ${fkIssues.length} violaciones en la DB (pueden ser ajenas al tenant ${safeTenantId})`
+    );
+  }
+
+  // ── C) Huérfanos semánticos — deben retornar 0 ──
+  const treesNoSpecies = expoDb.getFirstSync<{ c: number }>(
+    `SELECT COUNT(*) as c FROM tb_arbol
+     WHERE tenantId = ${safeTenantId} AND habilitado = 1 AND deleted_at IS NULL
+       AND NOT EXISTS (SELECT 1 FROM tb_especie WHERE id_e = tb_arbol.idEspecie)`
+  );
+  const treesNoSection = expoDb.getFirstSync<{ c: number }>(
+    `SELECT COUNT(*) as c FROM tb_arbol
+     WHERE tenantId = ${safeTenantId} AND habilitado = 1 AND deleted_at IS NULL
+       AND NOT EXISTS (SELECT 1 FROM tb_sitio_seccion WHERE id_ss = tb_arbol.idSitioSeccion)`
+  );
+  const stNoSite = expoDb.getFirstSync<{ c: number }>(
+    `SELECT COUNT(*) as c FROM tb_sitio_tenant
+     WHERE tenantId = ${safeTenantId} AND habilitado = 1
+       AND NOT EXISTS (SELECT 1 FROM tb_sitio WHERE id_s = tb_sitio_tenant.idSitio)`
+  );
+  const treesInvalidSectionTenant = expoDb.getFirstSync<{ c: number }>(
+    `SELECT COUNT(*) as c FROM tb_arbol a
+     INNER JOIN tb_sitio_seccion ss ON ss.id_ss = a.idSitioSeccion
+     LEFT JOIN tb_sitio_tenant st ON st.id_st = ss.idSitioTenant
+     WHERE a.tenantId = ${safeTenantId}
+       AND a.habilitado = 1
+       AND a.deleted_at IS NULL
+       AND (
+         ss.habilitado != 1
+         OR st.id_st IS NULL
+         OR st.tenantId != ${safeTenantId}
+         OR st.habilitado != 1
+       )`
+  );
+  const integrityErrs: string[] = [];
+  if ((treesNoSpecies?.c           ?? 0) > 0) integrityErrs.push(`${treesNoSpecies!.c} árboles sin especie`);
+  if ((treesNoSection?.c           ?? 0) > 0) integrityErrs.push(`${treesNoSection!.c} árboles sin sección`);
+  if ((stNoSite?.c                 ?? 0) > 0) integrityErrs.push(`${stNoSite!.c} site_tenants sin sitio`);
+  if ((treesInvalidSectionTenant?.c ?? 0) > 0) integrityErrs.push(`${treesInvalidSectionTenant!.c} árboles con sección de tenant incorrecto o deshabilitado`);
+  if (integrityErrs.length > 0) {
+    throw new Error(`Integridad FK incompleta: ${integrityErrs.join(', ')}`);
+  }
+
+  // ── D) Counts locales > 0 por tenant ──
+  // NOTA: manifest.count es GLOBAL (todos los tenants). Cuando el backend confirme
+  // manifest per-tenant, reemplazar > 0 por comparación exacta con versión.count.
+  const stCount = expoDb.getFirstSync<{ c: number }>(
+    `SELECT COUNT(*) as c FROM tb_sitio_tenant WHERE tenantId = ${safeTenantId} AND habilitado = 1`
+  );
+  const ssCount = expoDb.getFirstSync<{ c: number }>(
+    `SELECT COUNT(*) as c FROM tb_sitio_seccion ss
+     INNER JOIN tb_sitio_tenant st ON ss.idSitioTenant = st.id_st
+     WHERE st.tenantId = ${safeTenantId} AND ss.habilitado = 1`
+  );
+  if ((stCount?.c   ?? 0) === 0) throw new Error('No hay site_tenants locales para este tenant');
+  if ((ssCount?.c   ?? 0) === 0) throw new Error('No hay site_sections locales para este tenant');
+  // 0 árboles activos es estado válido: tenant en re-levantamiento o sin árboles activos aún.
+}
+
 export async function preloadTenantLocationsForOffline(
   tenantId: number,
   options: TenantLocationsPreloadOptions = {},
@@ -478,28 +563,41 @@ export async function preloadTenantLocationsForOffline(
     onProgress: options.onSyncProgress,
     throwOnUnavailable: options.failOnSyncError,
   });
-  const failedResult = results.find(result => result.error);
-  if (failedResult && options.failOnSyncError) {
-    throw new Error(`No se pudo sincronizar ${failedResult.resource}: ${failedResult.error}`);
-  }
 
   invalidateDashboardCache(tenantId);
-  const treeVersion = await LocalVersionStore.get(getTenantTreeVersionKey(tenantId));
-  if (!treeVersion) {
-    throw new Error('No se pudo confirmar la versión local de árboles para este tenant.');
+
+  try {
+    const failedResult = results.find(result => result.error);
+    if (failedResult && options.failOnSyncError) {
+      throw new Error(`No se pudo sincronizar ${failedResult.resource}: ${failedResult.error}`);
+    }
+
+    const treeVersion = await LocalVersionStore.get(getTenantTreeVersionKey(tenantId));
+    if (!treeVersion) {
+      throw new Error('No se pudo confirmar la versión local de árboles para este tenant.');
+    }
+
+    await validateTenantOfflineSync(tenantId);
+
+    const activeTreeCount = await countLocalActiveTrees(tenantId);
+    const dashboardData = await getDashboardDataForTenant(tenantId, { forceRefresh: true });
+    const mappableTreeCount = dashboardData.locations.length;
+
+    if (activeTreeCount >= 20 && mappableTreeCount < activeTreeCount * 0.5) {
+      throw new Error(
+        `La sincronización de árboles quedó incompleta: solo ${mappableTreeCount} de ${activeTreeCount} árboles tienen coordenadas válidas para el mapa offline.`
+      );
+    }
+
+    return mappableTreeCount;
+  } catch (error) {
+    // Invalidar versiones del FK chain para forzar full re-sync en el siguiente intento.
+    // No borra SQLite ni tablas _local; solo limpia claves en AsyncStorage.
+    await LocalVersionStore.invalidateResources([
+      'families', 'species', 'sites', 'site_tenants', 'site_sections', 'trees',
+    ]);
+    throw error;
   }
-
-  const activeTreeCount = await countLocalActiveTrees(tenantId);
-  const dashboardData = await getDashboardDataForTenant(tenantId, { forceRefresh: true });
-  const mappableTreeCount = dashboardData.locations.length;
-
-  if (activeTreeCount >= 20 && mappableTreeCount < activeTreeCount * 0.5) {
-    throw new Error(
-      `La sincronización de árboles quedó incompleta: solo ${mappableTreeCount} de ${activeTreeCount} árboles tienen coordenadas válidas para el mapa offline.`
-    );
-  }
-
-  return mappableTreeCount;
 }
 
 /**
