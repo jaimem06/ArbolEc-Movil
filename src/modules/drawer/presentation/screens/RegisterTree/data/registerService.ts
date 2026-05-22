@@ -1,7 +1,11 @@
 import { API_CONFIG } from '../../../../../../config/apiConfig';
-import SecureStorage from '@modules/auth/data/secureStorage';
 import { StorageService } from '@utils/storage';
+import SecureStorage from '@modules/auth/data/secureStorage';
+import { getAuthHeaders, apiFetch, type ApiHeaders } from '@utils/apiUtils';
+import { type ResolvedTreeCode } from '@utils/treeCodeResolver';
 import { RegisterTreeForm } from '../types';
+
+export { getAuthHeaders, type ApiHeaders };
 
 export interface MetaFeature {
   id_mc: number;
@@ -20,12 +24,6 @@ export interface CategoryType {
 }
 
 // --- API Response Interfaces ---
-
-interface ApiHeaders {
-  'Content-Type': 'application/json';
-  Authorization: string;
-  [key: string]: string;
-}
 
 interface FamilyApiResponse {
   message?: string;
@@ -59,6 +57,8 @@ interface RegisterCompleteTreeObject {
 interface RegisterCompleteApiResponse {
   action: string;
   tree: RegisterCompleteTreeObject | string;
+  codeConflictWarning?: string | null;
+  codigoFinal?: string | null;
 }
 
 export interface UploadedPhoto {
@@ -110,7 +110,7 @@ const parseRegisterCompleteTree = (
 ): Pick<
   SubmitFullRegistrationResult,
   'treeId' | 'codigoTemporal' | 'codigoFinal' | 'codigo' | 'googleCode' | 'googleCodeSuffix' | 'codeMode'
-> => {
+> & { codeConflictWarning: string | null } => {
   if (typeof tree === 'string') {
     const treeId = String(tree).trim();
     return {
@@ -121,6 +121,7 @@ const parseRegisterCompleteTree = (
       googleCode: null,
       googleCodeSuffix: null,
       codeMode: 'PLUS_CODE',
+      codeConflictWarning: null,
     };
   }
 
@@ -139,6 +140,7 @@ const parseRegisterCompleteTree = (
     googleCode,
     googleCodeSuffix,
     codeMode: toCodeText(tree?.codeMode) || 'PLUS_CODE',
+    codeConflictWarning: null,
   };
 };
 
@@ -150,6 +152,7 @@ export interface SubmitFullRegistrationResult {
   googleCode: string | null;
   googleCodeSuffix: string | null;
   codeMode: string | null;
+  codeConflictWarning: string | null;
   message: string;
   expectedPhotoCount: number;
   confirmedPhotoCount: number;
@@ -251,42 +254,6 @@ const getPhotoMetadata = (uri: string): { uri: string; mimeType: string } => ({
   uri,
   mimeType: getMimeTypeFromUri(uri),
 });
-
-// --- Auth & Fetch Helper ---
-
-const getAuthHeaders = async (): Promise<ApiHeaders> => {
-  const token = await SecureStorage.getToken();
-  if (!token) {
-    throw new Error('Token de autenticación no encontrado.');
-  }
-  return {
-    'Content-Type': 'application/json',
-    Authorization: `Bearer ${token}`,
-  };
-};
-
-const apiFetch = async <T>(
-  endpoint: string,
-  options: RequestInit = {},
-  headers: ApiHeaders
-): Promise<T> => {
-  const fullUrl = endpoint.startsWith('http') ? endpoint : `${API_CONFIG.BASE_URL}${endpoint}`;
-
-  const response = await fetch(fullUrl, {
-    ...options,
-    headers,
-  });
-
-  if (!response.ok) {
-    const errorBody = await response.text();
-    console.error(`[API Error] Status: ${response.status} URL: ${fullUrl} Body: ${errorBody}`);
-    throw new Error(
-      `Error de API (${response.status}): ${errorBody || response.statusText}`
-    );
-  }
-
-  return (await response.json()) as T;
-};
 
 // --- Metadata Functions ---
 
@@ -645,6 +612,7 @@ export const buildInconveniencesBody = (
 
 export const submitFullRegistration = async (
   formData: RegisterTreeForm,
+  freshCode: ResolvedTreeCode,
   options?: { requirePhotoUpload?: boolean }
 ): Promise<SubmitFullRegistrationResult> => {
   try {
@@ -706,6 +674,12 @@ export const submitFullRegistration = async (
       fructificacion: formData.fructificacion,
       fusteRectitud: formData.rectitud,
       espaciamiento: formData.espacioCrec,
+      // Código propuesto por el móvil — el backend valida y confirma
+      googleCode: freshCode.googleCode,
+      googleCodeSuffix: freshCode.googleCodeSuffix ?? undefined,
+      codigoFinal: freshCode.codigoFinal,
+      codigoTemporal: freshCode.googleCode,  // Plus Code base sin sufijo (backward compat)
+      pendingLocalOccupiedSuffixes: freshCode.pendingLocalOccupiedSuffixes,
     };
 
     const completeResponse = await apiFetch<RegisterCompleteApiResponse>(
@@ -715,11 +689,17 @@ export const submitFullRegistration = async (
     );
     const registrationCodes = parseRegisterCompleteTree(
       completeResponse.tree,
-      formData.codigoTemporal,
+      freshCode.googleCode,  // codigoTemporal = googleCode base (sin sufijo)
     );
+    // Preferir codigoFinal del root de la respuesta si el backend lo devuelve
+    if (completeResponse.codigoFinal && registrationCodes.codigoFinal == null) {
+      (registrationCodes as any).codigoFinal = completeResponse.codigoFinal;
+    }
+    // Leer codeConflictWarning del root de la respuesta
+    const codeConflictWarning = completeResponse.codeConflictWarning ?? null;
     const treeId = registrationCodes.treeId;
     if (!treeId) throw new Error('No se pudo obtener el ID del árbol.');
-    const { treeId: _registrationTreeId, ...registrationCodePayload } = registrationCodes;
+    const { treeId: _registrationTreeId, codeConflictWarning: _ccw, ...registrationCodePayload } = registrationCodes as typeof registrationCodes & { codeConflictWarning?: string | null };
 
     // 6. Register Pseudonym (Optional)
     if (!formData.nombreComunId && formData.nombreComun && formData.especie) {
@@ -771,6 +751,7 @@ export const submitFullRegistration = async (
       googleCode: registrationCodes.googleCode,
       googleCodeSuffix: registrationCodes.googleCodeSuffix,
       codeMode: registrationCodes.codeMode,
+      codeConflictWarning,
       message: `Árbol ${treeId} registrado exitosamente.`,
       expectedPhotoCount: uploadablePhotoUris.length,
       confirmedPhotoCount,

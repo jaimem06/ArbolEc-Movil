@@ -453,6 +453,10 @@ export const initializeDatabase = async () => {
         { name: 'reason_deleted', def: 'TEXT' },
         { name: 'deleted_at', def: 'TEXT' },
         { name: 'tenantId', def: 'INTEGER' },
+        { name: 'googleCode', def: 'TEXT' },
+        { name: 'googleCodeSuffix', def: 'TEXT' },
+        { name: 'codeMode', def: "TEXT DEFAULT 'PLUS_CODE'" },
+        { name: 'prioridadAtencion', def: 'TEXT' },
       ];
 
       for (const col of missingArbolCols) {
@@ -610,6 +614,7 @@ export const initializeDatabase = async () => {
         { name: 'tenantId', def: 'INTEGER' },
         { name: 'remoteTreeId', def: 'TEXT' },
         { name: 'syncStatus', def: `TEXT DEFAULT 'pending_full'` },
+        { name: 'codigoAnterior', def: 'TEXT' },
       ];
       for (const col of missingColumns) {
         if (!existingCols.has(col.name)) {

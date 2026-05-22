@@ -1,5 +1,5 @@
 import React, { useMemo, useEffect, useState, useRef, useCallback } from 'react'
-import { View, Text, TouchableOpacity, StyleSheet, LayoutChangeEvent, InteractionManager } from 'react-native'
+import { View, Text, TouchableOpacity, StyleSheet, LayoutChangeEvent, InteractionManager, ActivityIndicator } from 'react-native'
 import { useFocusEffect } from '@react-navigation/native'
 import { useMapStore } from '@store/index'
 import { MaterialIcons } from '@expo/vector-icons'
@@ -32,6 +32,9 @@ interface StepLocationProps {
   useOnlineCatalogs?: boolean
   isEditMode?: boolean
   onFieldLayout?: (fieldKey: string, y: number) => void
+  isResolvingCode?: boolean
+  codeConfirmedOnline?: boolean
+  codeConflictWarning?: string | null
 }
 
 function useDebouncedValue<T>(value: T, delay: number): T {
@@ -53,6 +56,9 @@ export default function StepLocation({
   useOnlineCatalogs = false,
   isEditMode = false,
   onFieldLayout,
+  isResolvingCode = false,
+  codeConfirmedOnline = false,
+  codeConflictWarning = null,
 }: StepLocationProps) {
   const { isTablet } = useScreenDimensions()
   const { inventoryCameraState } = useMapStore()
@@ -294,15 +300,46 @@ export default function StepLocation({
                 color={colors.primary.dark}
               />
               <Text style={[styles.temporaryCodeLabel, isTablet && styles.temporaryCodeLabelTablet]}>
-                Código temporal
+                Código del Árbol
               </Text>
+              <View style={{ flex: 1 }} />
+              {isResolvingCode ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                  <ActivityIndicator size="small" color={colors.primary.dark} />
+                  <Text style={[styles.temporaryCodeLabel, { fontWeight: '400', textTransform: 'none' }]}>
+                    Verificando...
+                  </Text>
+                </View>
+              ) : codeConfirmedOnline ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                  <MaterialIcons name="cloud-done" size={isTablet ? 18 : 14} color={colors.primary.dark} />
+                  <Text style={[styles.temporaryCodeLabel, { fontWeight: '400', textTransform: 'none' }]}>
+                    Confirmado
+                  </Text>
+                </View>
+              ) : form.codigoFinal ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                  <MaterialIcons name="cloud-off" size={isTablet ? 18 : 14} color={colors.text.medium} />
+                  <Text style={[styles.temporaryCodeLabel, { fontWeight: '400', textTransform: 'none', color: colors.text.medium }]}>
+                    Calculado offline
+                  </Text>
+                </View>
+              ) : null}
             </View>
             <Text
               style={[styles.temporaryCodeValue, isTablet && styles.temporaryCodeValueTablet]}
               numberOfLines={1}
             >
-              {form.codigoTemporal || 'Se generará al elegir ubicación'}
+              {form.codigoFinal || 'Se generará al elegir ubicación'}
             </Text>
+            {codeConflictWarning ? (
+              <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6, marginTop: 6 }}>
+                <MaterialIcons name="warning" size={14} color="#e67e22" style={{ marginTop: 2 }} />
+                <Text style={[styles.temporaryCodeLabel, { fontWeight: '400', textTransform: 'none', color: '#e67e22', flex: 1 }]}>
+                  {codeConflictWarning}
+                </Text>
+              </View>
+            ) : null}
           </View>
         </View>
         <Row>

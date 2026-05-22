@@ -117,6 +117,9 @@ export const API_CONFIG = {
 
     // New v2 unified registration endpoint
     REGISTER_COMPLETE: `${API_BASE_URL}/tree/register-complete`,
+
+    // Preview/validate Plus Code before registration
+    PREVIEW_GOOGLE_CODE: `${API_BASE_URL}/tree/preview-google-code`,
   },
 
   // Public Reports

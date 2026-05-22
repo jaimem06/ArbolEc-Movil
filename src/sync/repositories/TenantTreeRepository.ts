@@ -29,6 +29,9 @@ interface RemoteTree {
   lng: number | null
   dap: number | null
   ht: number | null
+  googleCode: string | null
+  googleCodeSuffix: string | null
+  codeMode: string | null
 }
 
 const CHUNK = 50
@@ -276,6 +279,9 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
                 reason_deleted: r.reason_deleted ?? null,
                 biomasaCalculada: r.biomasaCalculada ?? null,
                 biomasaValida: r.biomasaValida,
+                googleCode: r.googleCode ?? null,
+                googleCodeSuffix: r.googleCodeSuffix ?? null,
+                codeMode: r.codeMode ?? 'PLUS_CODE',
               })
               .where(eq(tb_arbol.id_a, r.id_a))
           }
@@ -310,6 +316,9 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
                     reason_deleted: r.reason_deleted ?? null,
                     biomasaCalculada: r.biomasaCalculada ?? null,
                     biomasaValida: r.biomasaValida,
+                    googleCode: r.googleCode ?? null,
+                    googleCodeSuffix: r.googleCodeSuffix ?? null,
+                    codeMode: r.codeMode ?? 'PLUS_CODE',
                   }
                 })
               )
@@ -331,6 +340,9 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
                   reason_deleted: sql`excluded.reason_deleted`,
                   biomasaCalculada: sql`excluded.biomasaCalculada`,
                   biomasaValida: sql`excluded.biomasaValida`,
+                  googleCode: sql`excluded.googleCode`,
+                  googleCodeSuffix: sql`excluded.googleCodeSuffix`,
+                  codeMode: sql`excluded.codeMode`,
                 },
               })
           }

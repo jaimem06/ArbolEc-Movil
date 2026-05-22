@@ -7,7 +7,7 @@ import { ErrorAlert, ConfirmationAlert } from '@components/Alerts';
 import { useFocusEffect } from '@react-navigation/native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors, spacing } from '@styles/theme';
-import { getLocalTrees, deleteLocalTree, syncLocalTree } from './RegisterTree/data/localTreeService';
+import { getLocalTrees, deleteLocalTree, syncLocalTree, markCodeChangeReviewed } from './RegisterTree/data/localTreeService';
 import { RegisterTreeForm } from './RegisterTree/types';
 import { useScreenDimensions } from '../hooks/useScreenDimensions';
 import HeaderBar from './RegisterTree/components/HeaderBar';
@@ -97,6 +97,60 @@ const StatsHeader = ({ totalCount, pendingCount, syncedCount, isTablet, autoSync
     </View>
   </View>
 );
+
+interface CodeChangedSectionProps {
+  records: any[];
+  isTablet: boolean;
+  onMarkReviewed: (id: number) => void;
+}
+
+const CodeChangedSection = ({ records, isTablet, onMarkReviewed }: CodeChangedSectionProps) => {
+  const [expanded, setExpanded] = useState(true);
+  if (records.length === 0) return null;
+
+  return (
+    <View style={{ marginHorizontal: spacing.md, marginTop: spacing.md, borderRadius: 10, overflow: 'hidden', borderWidth: 1.5, borderColor: '#e67e22', backgroundColor: '#fff8f0' }}>
+      <TouchableOpacity
+        onPress={() => {
+          LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+          setExpanded(v => !v);
+        }}
+        activeOpacity={0.8}
+        style={{ flexDirection: 'row', alignItems: 'center', padding: spacing.md, gap: spacing.sm }}
+      >
+        <MaterialIcons name="sync-problem" size={isTablet ? 22 : 18} color="#e67e22" />
+        <Text style={{ flex: 1, fontWeight: '700', fontSize: isTablet ? 16 : 13, color: '#c0392b' }}>
+          Códigos actualizados ({records.length})
+        </Text>
+        <MaterialIcons name={expanded ? 'expand-less' : 'expand-more'} size={isTablet ? 22 : 18} color="#e67e22" />
+      </TouchableOpacity>
+      {expanded && records.map(item => (
+        <View key={item.id} style={{ borderTopWidth: 1, borderTopColor: '#fde8d8', paddingHorizontal: spacing.md, paddingVertical: spacing.sm }}>
+          <Text style={{ fontSize: isTablet ? 13 : 11, color: colors.text.medium, marginBottom: 2 }}>
+            {item.especie || 'Árbol'} — {item.sitio || ''}
+          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <Text style={{ fontWeight: '600', fontSize: isTablet ? 14 : 12, color: colors.text.dark }}>
+              {item.codigoAnterior}
+            </Text>
+            <MaterialIcons name="arrow-forward" size={isTablet ? 16 : 12} color={colors.text.medium} />
+            <Text style={{ fontWeight: '700', fontSize: isTablet ? 14 : 12, color: '#27ae60' }}>
+              {item.codigoFinal || item.codigoTemporal || '—'}
+            </Text>
+          </View>
+          <TouchableOpacity
+            onPress={() => onMarkReviewed(item.id)}
+            activeOpacity={0.8}
+            style={{ marginTop: spacing.xs, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderColor: '#e67e22', borderRadius: 6, paddingHorizontal: spacing.sm, paddingVertical: 3 }}
+          >
+            <MaterialIcons name="check" size={14} color="#e67e22" />
+            <Text style={{ fontSize: isTablet ? 13 : 11, color: '#e67e22', fontWeight: '600' }}>Marcar como revisado</Text>
+          </TouchableOpacity>
+        </View>
+      ))}
+    </View>
+  );
+};
 
 const EmptyState = ({ onCreateNew, isTablet }: { onCreateNew: () => void; isTablet: boolean }) => (
   <View style={[emptyStateStyles.container, isTablet && emptyStateStyles.containerTablet]}>
@@ -559,6 +613,15 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
     navigation.navigate('RegisterTree', { localTreeId: item.id, initialData: mapToForm(item) });
   }, [navigation]);
 
+  const handleMarkReviewed = useCallback(async (id: number) => {
+    try {
+      await markCodeChangeReviewed(id);
+      await loadRecords();
+    } catch {
+      setErrorAlert('No se pudo marcar el cambio de código como revisado.');
+    }
+  }, [loadRecords]);
+
   const handleSync = useCallback(async (id: number) => {
     setManualSyncingId(id);
     try {
@@ -578,16 +641,24 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
     const totalCount = records.length;
     const syncedCount = records.filter((record) => !!record.sincronizado).length;
     const pendingCount = totalCount - syncedCount;
+    const codeChangedRecords = records.filter(r => !!r.codigoAnterior);
 
     return (
-      <StatsHeader
-        totalCount={totalCount}
-        pendingCount={pendingCount}
-        syncedCount={syncedCount}
-        isTablet={isTablet}
-        autoSync={autoSync}
-        onToggleSync={handleToggleSync}
-      />
+      <>
+        <StatsHeader
+          totalCount={totalCount}
+          pendingCount={pendingCount}
+          syncedCount={syncedCount}
+          isTablet={isTablet}
+          autoSync={autoSync}
+          onToggleSync={handleToggleSync}
+        />
+        <CodeChangedSection
+          records={codeChangedRecords}
+          isTablet={isTablet}
+          onMarkReviewed={handleMarkReviewed}
+        />
+      </>
     );
   };
 

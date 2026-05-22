@@ -20,6 +20,7 @@ import { desc, eq, sql, lt, and } from 'drizzle-orm';
 import * as FileSystem from 'expo-file-system';
 import { StorageService } from '@utils/storage';
 import { generatePlusCodeFromStrings } from '@utils/plusCode';
+import { resolveLocalTreeCode, type ResolvedTreeCode } from '@utils/treeCodeResolver';
 
 export type LocalTreeSyncStatus = 'pending_full' | 'pending_photos' | 'synced';
 
@@ -373,8 +374,17 @@ const saveLocalTreeWithSyncStatus = async (
     });
 };
 
-export const saveLocalTree = async (form: RegisterTreeForm): Promise<void> => {
-  await saveLocalTreeWithSyncStatus(form, SYNC_STATUS_PENDING_FULL);
+export const saveLocalTree = async (form: RegisterTreeForm, freshCode?: ResolvedTreeCode): Promise<void> => {
+  const resolved = freshCode ?? await resolveLocalTreeCode(form.lat, form.lng);
+  const codePayload = resolved ? {
+    codigoTemporal: resolved.googleCode,
+    codigoFinal: resolved.codigoFinal,
+    codigo: resolved.codigoFinal,
+    googleCode: resolved.googleCode,
+    googleCodeSuffix: resolved.googleCodeSuffix,
+    codeMode: 'PLUS_CODE',
+  } : undefined;
+  await saveLocalTreeWithSyncStatus(form, SYNC_STATUS_PENDING_FULL, null, codePayload);
 };
 
 export const savePhotoUploadPendingTree = async (
@@ -446,6 +456,7 @@ export const getLocalTrees = async (tenantId?: number | null) => {
       codeMode: tb_arbol_local.codeMode,
       remoteTreeId: tb_arbol_local.remoteTreeId,
       syncStatus: tb_arbol_local.syncStatus,
+      codigoAnterior: tb_arbol_local.codigoAnterior,
       especie: tb_especie.nombre_cientifico,
       familia: tb_familia.nombre,
       featuresJson: tb_caracteristica_local.contenido,
@@ -532,6 +543,7 @@ export const getLocalTrees = async (tenantId?: number | null) => {
         nombreComun: t.nombreComunLocal || 'Sin nombre común',
         referencia_ubicacion: t.referencia_ubicacion || undefined,
         prioridadAtencion: t.prioridadAtencion || undefined,
+        codigoAnterior: t.codigoAnterior ?? null,
         featuresJson: undefined,
         inconveniencesJson: undefined,
         nombreComunLocal: undefined,
@@ -722,10 +734,18 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       acciones: inconveniences.acciones || '',
     };
 
+    const freshCode = await resolveLocalTreeCode(formData.lat, formData.lng, id) ?? {
+      googleCode: formData.googleCode || '',
+      googleCodeSuffix: (formData.googleCodeSuffix || null) as string | null,
+      codigoFinal: formData.codigoFinal || formData.codigoTemporal || '',
+      allLocalOccupiedSuffixes: [] as (string | null)[],
+      pendingLocalOccupiedSuffixes: [] as (string | null)[],
+    };
+
     let remoteTreeId: string | null = null;
     let registrationResult: SubmitFullRegistrationResult | null = null;
     try {
-      const result = await submitFullRegistration(formData, { requirePhotoUpload: photoUris.length > 0 });
+      const result = await submitFullRegistration(formData, freshCode, { requirePhotoUpload: photoUris.length > 0 });
       registrationResult = result;
       remoteTreeId = result.treeId;
     } catch (error) {
@@ -749,6 +769,10 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       throw error;
     }
 
+    const codigoFinalBackend = registrationResult?.codigoFinal || null;
+    const codigoPropuesto = freshCode.codigoFinal || null;
+    const codeCambiado = codigoPropuesto && codigoFinalBackend && codigoFinalBackend !== codigoPropuesto;
+
     await getDb().update(tb_arbol_local)
       .set({
         sincronizado: true,
@@ -759,6 +783,7 @@ export const syncLocalTree = async (id: number): Promise<void> => {
         googleCode: registrationResult?.googleCode || null,
         googleCodeSuffix: registrationResult?.googleCodeSuffix || null,
         codeMode: registrationResult?.codeMode || 'PLUS_CODE',
+        codigoAnterior: codeCambiado ? codigoPropuesto : null,
         syncStatus: SYNC_STATUS_SYNCED,
         fechaSincronizacion: sql`(datetime('now', 'localtime'))`,
         fechaActualizacion: sql`(datetime('now', 'localtime'))`,
@@ -778,7 +803,7 @@ const persistNewLocalPhotoUris = async (photoUris?: string[] | null): Promise<st
   return results.filter((uri): uri is string => Boolean(uri));
 };
 
-export const updateLocalTree = async (id: number, form: RegisterTreeForm): Promise<void> => {
+export const updateLocalTree = async (id: number, form: RegisterTreeForm, codePayload: ResolvedTreeCode): Promise<void> => {
   const [tree] = await getDb().select({
       id_a: tb_arbol_local.id_a,
       idSitio: tb_arbol_local.idSitio,
@@ -809,7 +834,6 @@ export const updateLocalTree = async (id: number, form: RegisterTreeForm): Promi
           colectorRegistro: form.colector,
           idEspecie: form.especieId || 0,
           comentario: form.comentario,
-          codigo: resolvedCodes.codigoTemporal || resolvedCodes.codigo || tree.id_a,
           foto: storedPhotoValue,
           vivo: form.estadoActual === 'Vivo',
           arbolVerificado: form.estadoRegistro === 'Verificado',
@@ -823,11 +847,12 @@ export const updateLocalTree = async (id: number, form: RegisterTreeForm): Promi
           especie_nombre: !form.especieId ? form.especie : null,
           referencia_ubicacion: form.referencia_ubicacion || null,
           prioridadAtencion: form.prioridadAtencion || null,
-          codigoTemporal: resolvedCodes.codigoTemporal,
-          codigoFinal: null,
-          googleCode: null,
-          googleCodeSuffix: null,
-          codeMode: resolvedCodes.codeMode,
+          codigoTemporal: codePayload.googleCode ?? null,
+          codigoFinal: codePayload.codigoFinal ?? null,
+          googleCode: codePayload.googleCode ?? null,
+          googleCodeSuffix: codePayload.googleCodeSuffix ?? null,
+          codeMode: 'PLUS_CODE',
+          codigo: codePayload.codigoFinal ?? resolvedCodes.codigoTemporal ?? null,
         })
         .where(eq(tb_arbol_local.idInterno, id));
 
@@ -880,4 +905,35 @@ export const getPendingOtherTenantCount = async (activeTenantId: number): Promis
 export const cleanOldSyncedTrees = async (): Promise<void> => {
   // Función neutralizada: los árboles sincronizados ahora persisten localmente por solicitud del usuario
   return;
+};
+
+/** Registra el cambio de código post-sincronización para mostrarlo en "Códigos actualizados". */
+export const updateLocalTreeCodeChanged = async (
+  localTreeId: number,
+  payload: {
+    codigoAnterior: string;
+    googleCode: string;
+    googleCodeSuffix: string | null;
+    codigoFinal: string;
+  },
+): Promise<void> => {
+  await getDb()
+    .update(tb_arbol_local)
+    .set({
+      codigoAnterior: payload.codigoAnterior,
+      googleCode: payload.googleCode,
+      googleCodeSuffix: payload.googleCodeSuffix ?? null,
+      codigoFinal: payload.codigoFinal,
+      codigo: payload.codigoFinal,
+      fechaActualizacion: sql`(datetime('now', 'localtime'))`,
+    })
+    .where(eq(tb_arbol_local.idInterno, localTreeId));
+};
+
+/** Marca como revisado el cambio de código (limpia codigoAnterior). */
+export const markCodeChangeReviewed = async (localTreeId: number): Promise<void> => {
+  await getDb()
+    .update(tb_arbol_local)
+    .set({ codigoAnterior: null })
+    .where(eq(tb_arbol_local.idInterno, localTreeId));
 };

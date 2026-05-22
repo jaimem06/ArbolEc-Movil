@@ -38,7 +38,9 @@ import { getCurrentTenantMapConfig, syncTenantBoundaryFromApi } from '@utils/ten
 import { isPointInsideBoundary, isValidLngLat } from '@utils/geoBoundaryUtils';
 import { invalidateDashboardCache } from '@utils/mapService';
 import { StorageService } from '@utils/storage';
-import { generatePlusCodeFromStrings } from '@utils/plusCode';
+import { resolveLocalTreeCode, type ResolvedTreeCode } from '@utils/treeCodeResolver';
+import { validateCodeOnline } from '@utils/treeCodeValidator';
+import { getAuthHeaders } from '@utils/apiUtils';
 
 const backgroundImage = require('@assets/backgrounds/screen_register.png');
 
@@ -126,18 +128,74 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
   }, [localTreeId]);
 
   useEffect(() => {
-    const codigoTemporal = generatePlusCodeFromStrings(form.lat, form.lng);
-    setForm(prev => {
-      if (prev.codigoTemporal === codigoTemporal && prev.codeMode === 'PLUS_CODE') {
-        return prev;
-      }
+    const lat = form.lat;
+    const lng = form.lng;
 
-      return {
-        ...prev,
-        codigoTemporal,
-        codeMode: 'PLUS_CODE',
-      };
-    });
+    if (!lat || !lng) {
+      setIsResolvingCode(false);
+      setCodeConfirmedOnline(false);
+      setCodeConflictWarning(null);
+      return;
+    }
+
+    const requestId = ++codeResolveRequestRef.current;
+    let isMounted = true;
+    setIsResolvingCode(true);
+
+    (async () => {
+      try {
+        const excludeId = localTreeId ?? undefined;
+        const localCode = await resolveLocalTreeCode(lat, lng, excludeId);
+
+        if (!isMounted || requestId !== codeResolveRequestRef.current) return;
+
+        let serverCode = null;
+        if (localCode) {
+          const isOnline = await hasInternetConnection();
+          if (isOnline) {
+            try {
+              const headers = await getAuthHeaders();
+              serverCode = await validateCodeOnline(
+                lat, lng,
+                localCode.googleCodeSuffix,
+                localCode.pendingLocalOccupiedSuffixes,
+                headers,
+              );
+            } catch { /* falla silenciosa — usar código local */ }
+          }
+        }
+
+        if (!isMounted || requestId !== codeResolveRequestRef.current) return;
+
+        const mergedCode = serverCode
+          ? { ...serverCode, allLocalOccupiedSuffixes: localCode!.allLocalOccupiedSuffixes }
+          : localCode;
+
+        setCodeConfirmedOnline(serverCode !== null);
+        setCodeConflictWarning(serverCode?.codeConflictWarning ?? null);
+
+        if (mergedCode) {
+          setForm(prev => ({
+            ...prev,
+            googleCode: mergedCode.googleCode,
+            googleCodeSuffix: mergedCode.googleCodeSuffix ?? undefined,
+            codigoFinal: mergedCode.codigoFinal,
+            codigoTemporal: mergedCode.googleCode,
+          }));
+        }
+      } catch (err) {
+        console.warn('[RegisterTree] Error resolviendo código del árbol:', err);
+      } finally {
+        if (isMounted && requestId === codeResolveRequestRef.current) {
+          setIsResolvingCode(false);
+        }
+      }
+    })();
+
+    return () => {
+      isMounted = false;
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form.lat, form.lng]);
 
   const setF = useNestedSetter(setForm);
@@ -191,6 +249,10 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
   // Alerta de error de cámara
   const [cameraErrorAlert, setCameraErrorAlert] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isResolvingCode, setIsResolvingCode] = useState(false);
+  const [codeConfirmedOnline, setCodeConfirmedOnline] = useState(false);
+  const [codeConflictWarning, setCodeConflictWarning] = useState<string | null>(null);
+  const codeResolveRequestRef = useRef(0);
 
   // Picker modal
   const [picker, setPicker] = useState<PickerState>({ open: false });
@@ -347,6 +409,18 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
     };
   }, []);
 
+  const resolveFreshCode = async (localId?: number): Promise<ResolvedTreeCode> => {
+    const resolved = await resolveLocalTreeCode(form.lat, form.lng, localId);
+    if (resolved) return resolved;
+    return {
+      googleCode: form.googleCode || '',
+      googleCodeSuffix: (form.googleCodeSuffix || null) as string | null,
+      codigoFinal: form.codigoFinal || form.codigoTemporal || form.googleCode || '',
+      allLocalOccupiedSuffixes: [],
+      pendingLocalOccupiedSuffixes: [],
+    };
+  };
+
   const handleRegister = async () => {
     setConfirmRegister(false);
     setIsSubmitting(true);
@@ -359,9 +433,10 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
       }
 
       if (isEditMode && localTreeId) {
-        // Local edit mode: update existing record
+        // Local edit mode: resolver código fresco excluyendo el borrador actual
+        const freshCode = await resolveFreshCode(localTreeId);
         const isOnline = await hasInternetConnection();
-        await updateLocalTree(localTreeId, form);
+        await updateLocalTree(localTreeId, form, freshCode);
         didSave = true;
         if (isOnline) {
           try {
@@ -386,8 +461,27 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
       const isOnline = await hasInternetConnection();
       if (isOnline) {
         try {
+          // Pipeline pre-submit: resolver localmente + confirmar con servidor
+          const localFresh = await resolveFreshCode(localTreeId ?? undefined);
+          let finalFresh = localFresh;
+          try {
+            const headers = await getAuthHeaders();
+            const serverCode = await validateCodeOnline(
+              form.lat, form.lng,
+              localFresh.googleCodeSuffix,
+              localFresh.pendingLocalOccupiedSuffixes,
+              headers,
+            );
+            if (serverCode) {
+              finalFresh = { ...serverCode, allLocalOccupiedSuffixes: localFresh.allLocalOccupiedSuffixes };
+              if (serverCode.codeConflictWarning) {
+                setCodeConflictWarning(serverCode.codeConflictWarning);
+              }
+            }
+          } catch { /* usar código local si preview falla */ }
+
           const hasPhotos = (form.photoUris || []).length > 0;
-          const result = await submitFullRegistration(form, { requirePhotoUpload: hasPhotos });
+          const result = await submitFullRegistration(form, finalFresh, { requirePhotoUpload: hasPhotos });
           didSave = true;
           try {
             await saveSyncedLocalTree(form, result);
@@ -412,16 +506,18 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
             return;
           }
 
-          await saveLocalTree(form);
+          const freshCode = await resolveFreshCode(localTreeId ?? undefined);
+          await saveLocalTree(form, freshCode);
           didSave = true;
           setSuccessAlert({
             title: 'Guardado Localmente',
-            message: `Error del servidor: ${apiError.message}. El árbol se sincronizará cuando haya conexión.`
+            message: `Error del servidor: ${apiError.message}. El árbol se sincronizará cuando haya conexión.`,
           });
         }
       } else {
-        // No connection, save locally
-        await saveLocalTree(form);
+        // Sin conexión — guardar localmente
+        const freshCode = await resolveFreshCode(localTreeId ?? undefined);
+        await saveLocalTree(form, freshCode);
         didSave = true;
         setSuccessAlert({ title: 'Guardado Localmente', message: 'Sin conexión a internet. El árbol se sincronizará cuando haya conexión.' });
       }
@@ -613,11 +709,12 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
         return;
       }
 
+      const freshCode = await resolveFreshCode(isEditMode && localTreeId ? localTreeId : undefined);
       if (isEditMode && localTreeId) {
-        await updateLocalTree(localTreeId, form);
+        await updateLocalTree(localTreeId, form, freshCode);
         setSuccessAlert({ title: 'Cambios Guardados', message: 'Los cambios se han guardado localmente.' });
       } else {
-        await saveLocalTree(form);
+        await saveLocalTree(form, freshCode);
         setSuccessAlert({ title: 'Borrador Guardado', message: 'Los datos se han guardado localmente.' });
       }
     } catch (error) {
@@ -789,6 +886,9 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
             useOnlineCatalogs={useOnlineCatalogs === true}
             isEditMode={isEditMode}
             onFieldLayout={(fieldKey: string, y: number) => registerFieldLayout(0, fieldKey, y)}
+            isResolvingCode={isResolvingCode}
+            codeConfirmedOnline={codeConfirmedOnline}
+            codeConflictWarning={codeConflictWarning}
           />
         )}
         {step === 1 && (
