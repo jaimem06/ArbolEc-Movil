@@ -750,6 +750,8 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       remoteTreeId = result.treeId;
     } catch (error) {
       if (isPendingPhotoUploadError(error)) {
+        const codigoFinalPending = error.codigoFinal || null;
+        const codeCambiadoPending = freshCode.codigoFinal && codigoFinalPending && codigoFinalPending !== freshCode.codigoFinal;
         await getDb().update(tb_arbol_local)
           .set({
             foto: stringifyPhotoUris(error.pendingPhotoUris.length > 0 ? error.pendingPhotoUris : photoUris),
@@ -760,6 +762,7 @@ export const syncLocalTree = async (id: number): Promise<void> => {
             googleCode: error.googleCode || null,
             googleCodeSuffix: error.googleCodeSuffix || null,
             codeMode: error.codeMode || 'PLUS_CODE',
+            codigoAnterior: codeCambiadoPending ? freshCode.codigoFinal : null,
             syncStatus: SYNC_STATUS_PENDING_PHOTOS,
             sincronizado: false,
             fechaActualizacion: sql`(datetime('now', 'localtime'))`,

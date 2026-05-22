@@ -59,6 +59,8 @@ interface RegisterCompleteApiResponse {
   tree: RegisterCompleteTreeObject | string;
   codeConflictWarning?: string | null;
   codigoFinal?: string | null;
+  googleCode?: string | null;
+  googleCodeSuffix?: string | null;
 }
 
 export interface UploadedPhoto {
@@ -691,10 +693,12 @@ export const submitFullRegistration = async (
       completeResponse.tree,
       freshCode.googleCode,  // codigoTemporal = googleCode base (sin sufijo)
     );
-    // Preferir codigoFinal del root de la respuesta si el backend lo devuelve
-    if (completeResponse.codigoFinal && registrationCodes.codigoFinal == null) {
-      (registrationCodes as any).codigoFinal = completeResponse.codigoFinal;
-    }
+    // Los campos de código en el root de la respuesta son autoritativos — el backend los confirma.
+    // Siempre sobrescribir lo que parseRegisterCompleteTree extrajo del tree sub-objeto,
+    // porque el tree puede estar stale (árbol previo) o no tener googleCode en instancias viejas.
+    if (completeResponse.googleCode) (registrationCodes as any).googleCode = completeResponse.googleCode;
+    if (completeResponse.googleCodeSuffix !== undefined) (registrationCodes as any).googleCodeSuffix = completeResponse.googleCodeSuffix ?? null;
+    if (completeResponse.codigoFinal) (registrationCodes as any).codigoFinal = completeResponse.codigoFinal;
     // Leer codeConflictWarning del root de la respuesta
     const codeConflictWarning = completeResponse.codeConflictWarning ?? null;
     const treeId = registrationCodes.treeId;

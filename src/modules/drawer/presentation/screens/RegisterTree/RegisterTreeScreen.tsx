@@ -483,6 +483,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
           const hasPhotos = (form.photoUris || []).length > 0;
           const result = await submitFullRegistration(form, finalFresh, { requirePhotoUpload: hasPhotos });
           didSave = true;
+          if (result.codeConflictWarning) setCodeConflictWarning(result.codeConflictWarning);
           try {
             await saveSyncedLocalTree(form, result);
             setSuccessAlert({
