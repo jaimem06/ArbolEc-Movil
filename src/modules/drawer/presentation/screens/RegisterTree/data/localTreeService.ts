@@ -73,6 +73,26 @@ const resolveTreeCodes = (
   };
 };
 
+const suffixFromFinalCode = (
+  googleCode?: string | null,
+  codigoFinal?: string | null,
+): string | null => {
+  const base = cleanCode(googleCode);
+  const finalCode = cleanCode(codigoFinal);
+  if (!base || !finalCode || !finalCode.startsWith(base)) return null;
+
+  const suffix = finalCode.slice(base.length);
+  return cleanCode(suffix);
+};
+
+const buildFallbackTreeCode = (form: RegisterTreeForm): ResolvedTreeCode => ({
+  googleCode: form.googleCode || generatePlusCodeFromStrings(form.lat, form.lng) || '',
+  googleCodeSuffix: (form.googleCodeSuffix || null) as string | null,
+  codigoFinal: form.codigoFinal || form.codigoTemporal || form.googleCode || '',
+  allLocalOccupiedSuffixes: [],
+  pendingLocalOccupiedSuffixes: [],
+});
+
 interface LocalFeatures {
   altitud?: string;
   lng?: string;
@@ -306,7 +326,7 @@ const saveLocalTreeWithSyncStatus = async (
   syncStatus: LocalTreeSyncStatus,
   remoteTreeId?: string | null,
   codePayload?: Partial<TreeCodePayload> | null,
-): Promise<void> => {
+): Promise<number> => {
   const synced = syncStatus === SYNC_STATUS_SYNCED;
   const resolvedCodes = resolveTreeCodes(form, codePayload);
   const [persistedPhotoUris, tenantId] = await Promise.all([
@@ -315,7 +335,7 @@ const saveLocalTreeWithSyncStatus = async (
   ]);
   const storedPhotoValue = stringifyPhotoUris(persistedPhotoUris);
 
-  await getDb().transaction(async (tx) => {
+  const newTreeId = await getDb().transaction(async (tx) => {
       const treeUUID = generateUUID();
       const mappedFeatures = mapFormToFeatures(form);
       const mappedInconveniences = mapFormToInconveniences(form);
@@ -330,7 +350,11 @@ const saveLocalTreeWithSyncStatus = async (
         habilitado: true,
       }).returning({ id: tb_sitio_local.id_s });
 
-      await tx.insert(tb_arbol_local).values({
+      if (!site?.id) {
+        throw new Error('No se pudo obtener el ID del sitio local creado.');
+      }
+
+      const [newTree] = await tx.insert(tb_arbol_local).values({
         id_a: treeUUID,
         codigo: resolvedCodes.codigoFinal || resolvedCodes.codigoTemporal || treeUUID,
         colectorRegistro: form.colector,
@@ -358,7 +382,11 @@ const saveLocalTreeWithSyncStatus = async (
         tenantId: tenantId ?? null,
         remoteTreeId: remoteTreeId || null,
         syncStatus,
-      });
+      }).returning({ idInterno: tb_arbol_local.idInterno });
+
+      if (!newTree?.idInterno) {
+        throw new Error('No se pudo obtener el ID del árbol local creado.');
+      }
 
       await tx.insert(tb_caracteristica_local).values({
         idArbol: treeUUID,
@@ -371,11 +399,16 @@ const saveLocalTreeWithSyncStatus = async (
         contenido: JSON.stringify(mappedInconveniences),
         habilitado: true,
       });
+
+      return newTree.idInterno;
     });
+
+  return newTreeId;
 };
 
-export const saveLocalTree = async (form: RegisterTreeForm, freshCode?: ResolvedTreeCode): Promise<void> => {
-  const resolved = freshCode ?? await resolveLocalTreeCode(form.lat, form.lng);
+export const saveLocalTree = async (form: RegisterTreeForm, freshCode?: ResolvedTreeCode): Promise<number> => {
+  const tenantId = await StorageService.getSelectedTenantId();
+  const resolved = freshCode ?? await resolveLocalTreeCode(form.lat, form.lng, { tenantId });
   const codePayload = resolved ? {
     codigoTemporal: resolved.googleCode,
     codigoFinal: resolved.codigoFinal,
@@ -384,7 +417,7 @@ export const saveLocalTree = async (form: RegisterTreeForm, freshCode?: Resolved
     googleCodeSuffix: resolved.googleCodeSuffix,
     codeMode: 'PLUS_CODE',
   } : undefined;
-  await saveLocalTreeWithSyncStatus(form, SYNC_STATUS_PENDING_FULL, null, codePayload);
+  return await saveLocalTreeWithSyncStatus(form, SYNC_STATUS_PENDING_FULL, null, codePayload);
 };
 
 export const savePhotoUploadPendingTree = async (
@@ -609,6 +642,7 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       remoteTreeId: tb_arbol_local.remoteTreeId,
       syncStatus: tb_arbol_local.syncStatus,
       sincronizado: tb_arbol_local.sincronizado,
+      tenantId: tb_arbol_local.tenantId,
       sitioNombre: tb_sitio_local.nombre,
       especieNombre: tb_especie.nombre_cientifico,
       familiaNombre: tb_familia.nombre,
@@ -734,13 +768,34 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       acciones: inconveniences.acciones || '',
     };
 
-    const freshCode = await resolveLocalTreeCode(formData.lat, formData.lng, id) ?? {
-      googleCode: formData.googleCode || '',
-      googleCodeSuffix: (formData.googleCodeSuffix || null) as string | null,
-      codigoFinal: formData.codigoFinal || formData.codigoTemporal || '',
-      allLocalOccupiedSuffixes: [] as (string | null)[],
-      pendingLocalOccupiedSuffixes: [] as (string | null)[],
-    };
+    const tenantId = await resolveTenantId(tree.tenantId);
+    const storedGoogleCode = cleanCode(tree.googleCode) || cleanCode(tree.codigoTemporal);
+    const storedSuffix = cleanCode(tree.googleCodeSuffix) || suffixFromFinalCode(storedGoogleCode, tree.codigoFinal);
+    const locallyResolvedCode = await resolveLocalTreeCode(formData.lat, formData.lng, {
+      tenantId,
+      excludeDraftId: id,
+    });
+    const storedResolvedCode = storedGoogleCode
+      ? await resolveLocalTreeCode(formData.lat, formData.lng, {
+        tenantId,
+        excludeDraftId: id,
+        preferredGoogleCode: storedGoogleCode,
+        preferredSuffix: storedSuffix,
+      })
+      : null;
+    const freshCode = storedResolvedCode ?? locallyResolvedCode ?? buildFallbackTreeCode(formData);
+
+    if (__DEV__ && locallyResolvedCode && freshCode.googleCode !== locallyResolvedCode.googleCode) {
+      console.warn('[TreeCodeSync] Código base guardado difiere del cálculo local', {
+        localTreeId: id,
+        lat: formData.lat,
+        lng: formData.lng,
+        storedGoogleCode: freshCode.googleCode,
+        storedCodigoFinal: freshCode.codigoFinal,
+        localGoogleCode: locallyResolvedCode.googleCode,
+        localCodigoFinal: locallyResolvedCode.codigoFinal,
+      });
+    }
 
     let remoteTreeId: string | null = null;
     let registrationResult: SubmitFullRegistrationResult | null = null;

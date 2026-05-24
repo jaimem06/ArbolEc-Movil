@@ -432,7 +432,15 @@ export default function CustomDrawer({
                         )
                         return
                       }
-                      navigation.navigate(item.route)
+                      if (item.route === 'RegisterTree') {
+                        navigation.navigate('RegisterTree', {
+                          formSessionKey: String(Date.now()),
+                          localTreeId: undefined,
+                          initialData: undefined,
+                        });
+                      } else {
+                        navigation.navigate(item.route);
+                      }
                       closeDrawer()
                     }}
                     activeOpacity={0.7}>

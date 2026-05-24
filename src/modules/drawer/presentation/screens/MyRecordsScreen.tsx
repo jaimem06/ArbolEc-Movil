@@ -687,7 +687,7 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
               records.length === 0 && { flex: 1 },
               { paddingBottom: Math.max(insets.bottom, 24) + 80 }
             ]}
-            ListEmptyComponent={<EmptyState onCreateNew={() => navigation.navigate('RegisterTree')} isTablet={isTablet} />}
+            ListEmptyComponent={<EmptyState onCreateNew={() => navigation.navigate('RegisterTree', { formSessionKey: String(Date.now()), localTreeId: undefined, initialData: undefined })} isTablet={isTablet} />}
             refreshControl={
               <RefreshControl
                 refreshing={loading}
