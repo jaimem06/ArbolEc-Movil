@@ -1,4 +1,5 @@
 import React, { useMemo, useState, useEffect, useCallback, useRef } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import { View, Text, TouchableOpacity, ImageBackground, useWindowDimensions, Modal, ScrollView, InteractionManager } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
@@ -868,6 +869,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
     setMissingFieldsOpen(false);
     setCodeConflictWarning(null);
     setCodeConfirmedOnline(false);
+    setConfirmedOnlineCode(null);
     setConfirmRegister(false);
     setMapVisible(false);
     setPicker({ open: false });
@@ -876,6 +878,15 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
     pendingNavigationRef.current = null;
     scrollRef.current?.scrollTo?.({ y: 0, animated: false });
   }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!route?.params?.localTreeId) {
+        resetRegisterSession();
+      }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [route?.params?.localTreeId])
+  );
 
   useEffect(() => {
     const paramId = route?.params?.localTreeId;
