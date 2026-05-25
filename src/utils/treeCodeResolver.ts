@@ -14,11 +14,27 @@ export interface ResolvedTreeCode {
   pendingLocalOccupiedSuffixes: (string | null)[];
 }
 
+export interface ResolveLocalTreeCodeOptions {
+  tenantId?: number | null;
+  excludeDraftId?: number;
+  preferredGoogleCode?: string | null;
+  preferredSuffix?: string | null;
+}
+
 const VALID_SUFFIX_REGEX = /^[A-Z]$/;
 const SUFFIX_ORDER: (string | null)[] = [null, ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('')];
 
 const normalizeSuffix = (s: string | null | undefined): string | null =>
-  (s === null || s === undefined || s === '') ? null : s;
+  (s === null || s === undefined || s === '') ? null : String(s).trim().toUpperCase();
+
+const normalizeGoogleCode = (code: string | null | undefined): string | null => {
+  if (!code) return null;
+  const normalized = String(code).trim().toUpperCase();
+  return normalized ? normalized : null;
+};
+
+const isValidTenantId = (tenantId: number | null | undefined): tenantId is number =>
+  typeof tenantId === 'number' && Number.isFinite(tenantId) && tenantId > 0;
 
 const sanitizeSuffixes = (rows: { suf: string | null }[]): (string | null)[] =>
   rows
@@ -32,21 +48,52 @@ const sanitizeSuffixes = (rows: { suf: string | null }[]): (string | null)[] =>
 export const resolveLocalTreeCode = async (
   lat: string | number | null | undefined,
   lng: string | number | null | undefined,
-  excludeDraftId?: number,
+  options: ResolveLocalTreeCodeOptions = {},
 ): Promise<ResolvedTreeCode | null> => {
-  const googleCode = generatePlusCodeFromStrings(lat, lng);
+  const googleCode = normalizeGoogleCode(options.preferredGoogleCode) || generatePlusCodeFromStrings(lat, lng);
   if (!googleCode) return null;
 
   const db = getDb();
+  const tenantId = isValidTenantId(options.tenantId) ? options.tenantId : null;
+  const preferredSuffix = normalizeSuffix(options.preferredSuffix);
+
+  if (tenantId === null) {
+    const suffix = preferredSuffix !== null && VALID_SUFFIX_REGEX.test(preferredSuffix)
+      ? preferredSuffix
+      : null;
+
+    return {
+      googleCode,
+      googleCodeSuffix: suffix,
+      codigoFinal: `${googleCode}${suffix ?? ''}`,
+      allLocalOccupiedSuffixes: [],
+      pendingLocalOccupiedSuffixes: [],
+    };
+  }
 
   // ── árboles sincronizados ──
   // Primaria: árboles con googleCode normalizado
+  const syncedByCodeConditions: any[] = [
+    eq(tb_arbol.googleCode, googleCode),
+    eq(tb_arbol.habilitado, true),
+    isNull(tb_arbol.deleted_at),
+  ];
+  syncedByCodeConditions.push(eq(tb_arbol.tenantId, tenantId));
+
   const syncedByCode = await db
     .select({ suf: tb_arbol.googleCodeSuffix })
     .from(tb_arbol)
-    .where(eq(tb_arbol.googleCode, googleCode));
+    .where(and(...syncedByCodeConditions));
 
   // Fallback legacy: árboles sin googleCode cuyo codigo empieza con el baseCode
+  const legacyConditions: any[] = [
+    isNull(tb_arbol.googleCode),
+    like(tb_arbol.codigo, `${googleCode}%`),
+    eq(tb_arbol.habilitado, true),
+    isNull(tb_arbol.deleted_at),
+  ];
+  legacyConditions.push(eq(tb_arbol.tenantId, tenantId));
+
   const legacyRows = await db
     .select({
       suf: sql<string | null>`
@@ -56,10 +103,7 @@ export const resolveLocalTreeCode = async (
         END`,
     })
     .from(tb_arbol)
-    .where(and(
-      isNull(tb_arbol.googleCode),
-      like(tb_arbol.codigo, `${googleCode}%`),
-    ));
+    .where(and(...legacyConditions));
 
   const legacyValid = sanitizeSuffixes(legacyRows);
 
@@ -75,12 +119,14 @@ export const resolveLocalTreeCode = async (
     ne(tb_arbol_local.syncStatus, 'synced'),
   );
 
-  const draftByCodeConditions: ReturnType<typeof eq>[] = [
+  const draftByCodeConditions: any[] = [
     eq(tb_arbol_local.googleCode, googleCode),
     syncStatusFilter as any,
+    eq(tb_arbol_local.habilitado, true),
   ];
-  if (excludeDraftId !== undefined) {
-    draftByCodeConditions.push(ne(tb_arbol_local.idInterno, excludeDraftId) as any);
+  draftByCodeConditions.push(eq(tb_arbol_local.tenantId, tenantId));
+  if (options.excludeDraftId !== undefined) {
+    draftByCodeConditions.push(ne(tb_arbol_local.idInterno, options.excludeDraftId) as any);
   }
 
   const draftByCode = await db
@@ -97,9 +143,11 @@ export const resolveLocalTreeCode = async (
       like(tb_arbol_local.codigoTemporal, `${googleCode}%`),
     ),
     syncStatusFilter,
+    eq(tb_arbol_local.habilitado, true),
   ];
-  if (excludeDraftId !== undefined) {
-    draftLegacyConditions.push(ne(tb_arbol_local.idInterno, excludeDraftId));
+  draftLegacyConditions.push(eq(tb_arbol_local.tenantId, tenantId));
+  if (options.excludeDraftId !== undefined) {
+    draftLegacyConditions.push(ne(tb_arbol_local.idInterno, options.excludeDraftId));
   }
 
   const draftLegacyRows = await db
@@ -138,7 +186,9 @@ export const resolveLocalTreeCode = async (
   );
 
   const usedSet = new Set<string | null>(allLocalOccupiedSuffixes);
-  const suffix = SUFFIX_ORDER.find(s => !usedSet.has(s));
+  const suffix = preferredSuffix !== null && VALID_SUFFIX_REGEX.test(preferredSuffix) && !usedSet.has(preferredSuffix)
+    ? preferredSuffix
+    : SUFFIX_ORDER.find(s => !usedSet.has(s));
   if (suffix === undefined) {
     throw new Error('Cuadrante lleno (más de 26 árboles en ~3.5m²)');
   }
