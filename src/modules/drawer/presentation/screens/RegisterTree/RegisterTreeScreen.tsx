@@ -1,6 +1,5 @@
 import React, { useMemo, useState, useEffect, useCallback, useRef } from 'react';
-import { useFocusEffect } from '@react-navigation/native';
-import { View, Text, TouchableOpacity, ImageBackground, useWindowDimensions, Modal, ScrollView, InteractionManager } from 'react-native';
+import { View, Text, TouchableOpacity, ImageBackground, Modal, ScrollView, InteractionManager } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { SuccessAlert, ErrorAlert, WarningAlert, ConfirmationAlert } from '@components/Alerts';
@@ -60,6 +59,31 @@ const createDefaultForm = (): RegisterTreeForm => ({
   riesgos: { caida: '', construcciones: '', circulacion: '', redesAereas: '', danoRaices: '', otros: '' },
   acciones: '',
 });
+
+const hydrateForm = (initialData?: Partial<RegisterTreeForm> | null): RegisterTreeForm => {
+  const defaultForm = createDefaultForm();
+  if (!initialData) return defaultForm;
+
+  return {
+    ...defaultForm,
+    ...initialData,
+    fitosanitario: {
+      ...defaultForm.fitosanitario,
+      ...(initialData.fitosanitario ?? {}),
+    },
+    riesgos: {
+      ...defaultForm.riesgos,
+      ...(initialData.riesgos ?? {}),
+    },
+  };
+};
+
+const selectedLocationFromForm = (source: RegisterTreeForm): [number, number] | null => {
+  const lat = Number(source.lat);
+  const lng = Number(source.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  return [lng, lat];
+};
 
 type RequiredFieldConfig = {
   keyPath: string;
@@ -133,7 +157,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
   const [missingFieldsOpen, setMissingFieldsOpen] = useState(false);
 
   const [form, setForm] = useState<RegisterTreeForm>(
-    localTreeId && initialData ? { ...createDefaultForm(), ...initialData } : createDefaultForm()
+    () => (localTreeId && initialData ? hydrateForm(initialData) : createDefaultForm())
   );
 
 
@@ -280,7 +304,9 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
   // Picker modal
   const [picker, setPicker] = useState<PickerState>({ open: false });
 
-  const [selectedLocation, setSelectedLocation] = useState<[number, number] | null>(null);
+  const [selectedLocation, setSelectedLocation] = useState<[number, number] | null>(
+    () => (localTreeId && initialData ? selectedLocationFromForm(hydrateForm(initialData)) : null)
+  );
   // Estados para alertas personalizadas
   const [errorAlert, setErrorAlert] = useState<string | null>(null);
   const [warningAlert, setWarningAlert] = useState<{ title: string; message: string } | null>(null);
@@ -856,14 +882,10 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
   };
 
 
-  // Tabs del paso 3
-  const [tab, setTab] = useState(0);
-
   const resetRegisterSession = useCallback(() => {
     setForm(createDefaultForm());
     setActiveDraftId(undefined);
     setStep(0);
-    setTab(0);
     setSelectedLocation(null);
     setMissingFields([]);
     setMissingFieldsOpen(false);
@@ -879,31 +901,21 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
     scrollRef.current?.scrollTo?.({ y: 0, animated: false });
   }, []);
 
-  useFocusEffect(
-    useCallback(() => {
-      if (!route?.params?.localTreeId) {
-        resetRegisterSession();
-      }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [route?.params?.localTreeId])
-  );
-
   useEffect(() => {
     const paramId = route?.params?.localTreeId;
     const paramData = route?.params?.initialData;
     if (paramId && paramData) {
+      const hydratedForm = hydrateForm(paramData);
       resetRegisterSession();
       setActiveDraftId(paramId);
-      setForm({ ...createDefaultForm(), ...paramData });
+      setForm(hydratedForm);
+      setSelectedLocation(selectedLocationFromForm(hydratedForm));
     } else {
       resetRegisterSession();
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [route?.params?.localTreeId, route?.params?.formSessionKey]);
 
-  // Altura dinámica del footer:
-  const { height } = useWindowDimensions();
-  const footerHeight = height < 700 ? 60 : 70;
   const missingByStep = useMemo(() => {
     return stepItems
       .map((item, stepIndex) => ({

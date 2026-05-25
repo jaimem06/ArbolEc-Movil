@@ -58,6 +58,7 @@ export const resolveLocalTreeCode = async (
   const preferredSuffix = normalizeSuffix(options.preferredSuffix);
 
   if (tenantId === null) {
+    console.warn('[treeCodeResolver] Resolviendo sin tenant scope — riesgo de colisión de sufijo. tenantId recibido:', options.tenantId);
     const suffix = preferredSuffix !== null && VALID_SUFFIX_REGEX.test(preferredSuffix)
       ? preferredSuffix
       : null;
