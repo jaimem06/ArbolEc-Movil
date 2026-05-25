@@ -684,6 +684,18 @@ export const submitFullRegistration = async (
       pendingLocalOccupiedSuffixes: freshCode.pendingLocalOccupiedSuffixes,
     };
 
+    if (__DEV__) {
+      console.log('[TreeCodeRegister] Propuesta enviada a register-complete', {
+        lat: completeBody.lat,
+        lng: completeBody.lng,
+        googleCode: completeBody.googleCode,
+        googleCodeSuffix: completeBody.googleCodeSuffix ?? null,
+        codigoFinal: completeBody.codigoFinal,
+        codigoTemporal: completeBody.codigoTemporal,
+        pendingLocalOccupiedSuffixes: completeBody.pendingLocalOccupiedSuffixes,
+      });
+    }
+
     const completeResponse = await apiFetch<RegisterCompleteApiResponse>(
       API_CONFIG.TREE.REGISTER_COMPLETE,
       { method: 'POST', body: JSON.stringify(completeBody) },
@@ -699,6 +711,20 @@ export const submitFullRegistration = async (
     if (completeResponse.googleCode) (registrationCodes as any).googleCode = completeResponse.googleCode;
     if (completeResponse.googleCodeSuffix !== undefined) (registrationCodes as any).googleCodeSuffix = completeResponse.googleCodeSuffix ?? null;
     if (completeResponse.codigoFinal) (registrationCodes as any).codigoFinal = completeResponse.codigoFinal;
+
+    if (__DEV__) {
+      console.log('[TreeCodeRegister] Respuesta de register-complete', {
+        proposedGoogleCode: freshCode.googleCode,
+        proposedGoogleCodeSuffix: freshCode.googleCodeSuffix,
+        proposedCodigoFinal: freshCode.codigoFinal,
+        backendGoogleCode: registrationCodes.googleCode,
+        backendGoogleCodeSuffix: registrationCodes.googleCodeSuffix,
+        backendCodigoFinal: registrationCodes.codigoFinal,
+        rootGoogleCode: completeResponse.googleCode ?? null,
+        rootGoogleCodeSuffix: completeResponse.googleCodeSuffix ?? null,
+        rootCodigoFinal: completeResponse.codigoFinal ?? null,
+      });
+    }
     // Leer codeConflictWarning del root de la respuesta
     const codeConflictWarning = completeResponse.codeConflictWarning ?? null;
     const treeId = registrationCodes.treeId;
