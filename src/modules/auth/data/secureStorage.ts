@@ -1,15 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const TOKEN_KEY = 'userToken'; // Must match STORAGE_KEYS.TOKEN in storage.ts
+const TOKEN_KEY = 'user_session_data';
 
-/**
- * SecureStorage - Wrapper for token storage
- * Uses AsyncStorage for token persistence
- */
 const SecureStorage = {
-  /**
-   * Get the stored authentication token
-   */
   getToken: async (): Promise<string | null> => {
     try {
       return await AsyncStorage.getItem(TOKEN_KEY);

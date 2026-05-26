@@ -728,7 +728,7 @@ return () => {
         onBack={() => navigation.goBack()}
         title={isEditMode ? 'Editar Árbol Local' : 'Registro de Árbol'}
         rightAction={
-          <TouchableOpacity onPress={() => setCollabModalVisible(true)} style={{ marginRight: spacing.md }}>
+          <TouchableOpacity onPress={() => setCollabModalVisible(true)}>
             <MaterialCommunityIcons
               name="account-group"
               size={24}

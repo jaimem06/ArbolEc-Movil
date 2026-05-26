@@ -206,6 +206,7 @@ export default function StepLocation({
               onChangeText={(t: string) => setF('lat', t)}
               placeholder="Ingresa la latitud"
               keyboardType="numeric"
+              section="step-1"
             />
           </Col>
           <Col onLayout={(e: LayoutChangeEvent) => onFieldLayout?.('lng', e.nativeEvent.layout.y)}>
@@ -215,6 +216,7 @@ export default function StepLocation({
               onChangeText={(t: string) => setF('lng', t)}
               placeholder="Ingresa la longitud"
               keyboardType="numeric"
+              section="step-1"
             />
           </Col>
         </Row>
@@ -246,6 +248,7 @@ export default function StepLocation({
                 options: siteOptions,
                 allowAddNew: true,
               })}
+              section="step-1"
             />
           </Col>
         </Row>
@@ -259,6 +262,7 @@ export default function StepLocation({
               placeholder="Dato adicional para ubicar el Árbol"
               multiline
               numberOfLines={2}
+              section="step-1"
             />
           </Col>
         </Row>

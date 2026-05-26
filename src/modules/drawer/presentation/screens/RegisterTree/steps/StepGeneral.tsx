@@ -246,6 +246,7 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
                   ? [...familyOptions, { label: '+ Agregar nueva familia', value: '__ADD_NEW__' }]
                   : familyOptions,
               })}
+              section="step-2"
             />
           </Col>
           <Col>
@@ -268,6 +269,7 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
                 isAdminField: isUserAdmin,
                 parentId: form.familiaId,
               })}
+              section="step-2"
             />
           </Col>
         </Row>
@@ -293,6 +295,7 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
             isAdminField: isUserAdmin,
             parentId: form.especieId,
           })}
+          section="step-2"
         />
 
         {/* Colector - Full width always since Comment removed */}
@@ -302,6 +305,7 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
           onChangeText={(t: string) => setF('colector', t)}
           placeholder="Quién registró"
           editable={true}
+          section="step-2"
         />
 
         {/* Estado de Registro - Solo visible para administradores */}
@@ -319,6 +323,7 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
                   { label: 'No verificado', value: 'No verificado' },
                 ],
               })}
+              section="step-2"
             />
           </>
         )}

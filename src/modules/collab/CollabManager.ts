@@ -23,6 +23,7 @@ class CollabManager {
   private clientBuffer: string = ''; // Buffer for worker
   private onMessageReceived: ((msg: CollabMessage) => void) | null = null;
   private onConnectionStatusChange: ((connected: boolean) => void) | null = null;
+  private heartbeatInterval: any = null;
 
   private constructor() {}
 
@@ -42,6 +43,25 @@ class CollabManager {
   }
 
   private activePort: number = 8888;
+
+  // --- HEARTBEAT LOGIC ---
+  private startHeartbeat() {
+    this.stopHeartbeat();
+    this.heartbeatInterval = setInterval(() => {
+        if (this.role === 'master' && this.clients.size > 0) {
+            this.sendMessage({ type: 'HEARTBEAT' });
+        } else if (this.role === 'worker' && this.client) {
+            this.sendMessage({ type: 'HEARTBEAT' });
+        }
+    }, 10000); // Cada 10 segundos
+  }
+
+  private stopHeartbeat() {
+    if (this.heartbeatInterval) {
+        clearInterval(this.heartbeatInterval);
+        this.heartbeatInterval = null;
+    }
+  }
 
   // --- MASTER LOGIC (Server) ---
   public startMasterSession(host: string = '0.0.0.0', basePort: number = 8888) {
@@ -79,8 +99,14 @@ class CollabManager {
               });
             });
 
-            socket.on('error', () => this.cleanupClient(clientId));
-            socket.on('close', () => this.cleanupClient(clientId));
+            socket.on('error', (err) => {
+                console.error(`[Collab] Socket error for ${clientId}:`, err);
+                this.cleanupClient(clientId);
+            });
+            socket.on('close', () => {
+                console.log(`[Collab] Socket closed for ${clientId}`);
+                this.cleanupClient(clientId);
+            });
           });
 
           this.server.on('error', (err: any) => {
@@ -101,6 +127,7 @@ class CollabManager {
             this.activePort = port;
             console.log(`[Collab] Master server listening on ${host}:${port}`);
             this.onConnectionStatusChange?.(true);
+            this.startHeartbeat();
           });
 
         } catch (err) {
@@ -131,6 +158,7 @@ class CollabManager {
         console.log('[Collab] Connected to Master');
         this.onConnectionStatusChange?.(true);
         this.sendMessage({ type: 'JOIN', senderName: 'Worker Device' });
+        this.startHeartbeat();
       });
 
       this.client.on('data', (data: any) => {
@@ -158,6 +186,7 @@ class CollabManager {
         this.onConnectionStatusChange?.(false);
         this.role = 'none';
         this.clientBuffer = '';
+        this.stopHeartbeat();
       });
     } catch (err) {
       console.error('[Collab] Failed to join session:', err);
@@ -167,6 +196,8 @@ class CollabManager {
 
   // --- COMMON LOGIC ---
   private handleIncomingMessage(msg: CollabMessage, clientId?: string) {
+    if (msg.type === 'HEARTBEAT') return;
+
     if (this.role === 'master' && msg.type === 'STATE_UPDATE') {
       this.broadcast(msg, clientId);
     }
@@ -201,6 +232,7 @@ class CollabManager {
   }
 
   public stopSession() {
+    this.stopHeartbeat();
     if (this.server) {
       try { 
         this.server.close(); 

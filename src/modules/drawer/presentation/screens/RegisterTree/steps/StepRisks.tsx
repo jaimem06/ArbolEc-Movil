@@ -73,7 +73,6 @@ export default function StepRisks({ form, setF, setPicker, setForm, useOnlineCat
   const [categoryData, setCategoryData] = useState<Record<number, { isMultiField: boolean; data: any }>>({});
   const [loading, setLoading] = useState(true);
   const { isTablet } = useScreenDimensions();
-  const [multiPicker, setMultiPicker] = useState<PickerState>({ open: false });
 
   useEffect(() => {
     const loadCategoryTypes = async () => {
@@ -159,6 +158,7 @@ export default function StepRisks({ form, setF, setPicker, setForm, useOnlineCat
             value={form.riesgos?.otros}
             onChangeText={(t: string) => setF('riesgos.otros', t)}
             placeholder="Opcional"
+            section="step-5"
           />
         </Col>
       );
@@ -178,6 +178,7 @@ export default function StepRisks({ form, setF, setPicker, setForm, useOnlineCat
           onChange={(selected) => setF(`riesgos.${fieldConfig.formField}`, selected)}
           options={catalogData.options || []}
           fallbackLevels={['Bajo', 'Medio', 'Alto']}
+          section="step-5"
         />
       </Col>
     );
@@ -234,19 +235,21 @@ export default function StepRisks({ form, setF, setPicker, setForm, useOnlineCat
         <Select
           value={form.problemasFisicos}
           placeholder="Seleccionar tipo"
-          onPress={() => setMultiPicker({
+          onPress={() => setPicker({
             open: true,
             field: 'problemasFisicos',
             displayName: 'Problemas Físicos',
             options: createOptions(getSimpleOptions(6)),
             multiSelect: true
           })}
+          section="step-5"
         />
         <Label text="Prioridad de atención" />
         <TrafficLightSelector
           value={form.prioridadAtencion || ''}
           onChange={val => setF('prioridadAtencion', val)}
           fallbackLevels={['Baja', 'Media', 'Alta', 'Urgente']}
+          section="step-5"
         />
       </SectionCard>
 
@@ -256,22 +259,16 @@ export default function StepRisks({ form, setF, setPicker, setForm, useOnlineCat
         <Select
           value={form.acciones}
           placeholder="Seleccionar acción"
-          onPress={() => setMultiPicker({
+          onPress={() => setPicker({
             open: true,
             field: 'acciones',
             displayName: 'Acciones Recomendadas',
             options: createOptions(getSimpleOptions(8)),
             multiSelect: true
           })}
+          section="step-5"
         />
       </SectionCard>
-
-      <MultiSelectModal
-        picker={multiPicker}
-        setPicker={setMultiPicker}
-        setForm={setForm}
-        form={form}
-      />
     </View>
   );
 }

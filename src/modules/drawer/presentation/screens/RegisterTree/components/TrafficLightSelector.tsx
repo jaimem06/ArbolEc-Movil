@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
 import { colors, globalTextStyles } from '@styles/theme';
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
+import { useCollabStore } from '@store/slices/collabSlice';
 import { buildOrderedLevels, getTrafficTone, normalizeTrafficValue, withAlpha } from './trafficLightUtils';
 
 const toneColorMap = {
@@ -19,6 +20,7 @@ interface TrafficLightSelectorProps {
   levelOrder?: string[];
   dimAlpha?: number;
   columns?: 1 | 2 | 3 | 4;
+  section?: string;
 }
 
 const DEFAULT_DIM_ALPHA = 0.4;
@@ -31,8 +33,13 @@ export default function TrafficLightSelector({
   levelOrder,
   dimAlpha = DEFAULT_DIM_ALPHA,
   columns = 1,
+  section,
 }: TrafficLightSelectorProps) {
   const { isTablet } = useScreenDimensions();
+  const { locks, myName, role } = useCollabStore();
+  
+  const isLocked = role !== 'none' && section && locks[section] && locks[section] !== '' && locks[section] !== myName;
+
   const levels = React.useMemo(
     () => buildOrderedLevels(options, fallbackLevels, levelOrder),
     [options, fallbackLevels, levelOrder]
@@ -59,6 +66,8 @@ export default function TrafficLightSelector({
         overflow: 'visible',
         borderWidth: 1,
         borderColor: 'rgba(0,0,0,0.14)',
+        opacity: isLocked ? 0.6 : 1,
+        backgroundColor: isLocked ? 'rgba(0,0,0,0.05)' : 'transparent',
       }}
     >
       {levels.map((level, index) => {
@@ -79,7 +88,8 @@ export default function TrafficLightSelector({
           <TouchableOpacity
             key={`${normalizeTrafficValue(level)}-${index}`}
             activeOpacity={0.9}
-            onPress={() => onChange(level)}
+            onPress={() => !isLocked && onChange(level)}
+            disabled={isLocked}
             style={{
               flex: useMultiRow ? undefined : 1,
               width: useMultiRow ? itemWidthPercentage : undefined,

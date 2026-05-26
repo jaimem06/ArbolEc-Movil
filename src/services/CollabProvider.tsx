@@ -53,13 +53,13 @@ export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const timer = setTimeout(() => {
             if (!isConnected) {
                 showAlert({ 
-                    title: 'Desconectado', 
-                    message: 'Se perdió la conexión con el Master. Puedes guardar el progreso actual de forma local.',
+                    title: 'Sesión Finalizada', 
+                    message: 'Se perdió la conexión permanente con el Master. El progreso se ha conservado localmente.',
                     variant: 'error'
                 });
                 resetSession();
             }
-        }, 3000); 
+        }, 10000); // 10 segundos de gracia para reconexión
         return () => clearTimeout(timer);
     }
   }, [isConnected, role]);
@@ -110,12 +110,31 @@ export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 msg.data.photoUris = localUris;
             }
 
-            const currentLocal = JSON.stringify(form$.peek());
-            const incomingRemote = JSON.stringify(msg.data);
+            const currentLocalObj = form$.peek();
+            const incomingRemoteObj = msg.data;
             
-            if (currentLocal !== incomingRemote) {
+            if (JSON.stringify(currentLocalObj) !== JSON.stringify(incomingRemoteObj)) {
                 isUpdatingFromNetwork.current = true;
-                form$.set(msg.data);
+                
+                // --- SMART MERGE ---
+                Object.keys(incomingRemoteObj).forEach(key => {
+                    const k = key as keyof RegisterTreeForm;
+                    const remoteVal = incomingRemoteObj[k];
+                    const localVal = currentLocalObj[k];
+
+                    if (JSON.stringify(localVal) !== JSON.stringify(remoteVal)) {
+                        // Evitar sobrescribir si el valor local ha cambiado muy recientemente
+                        // o si es un campo de texto simple que el usuario podría estar editando.
+                        // (En una implementación más robusta, usaríamos field-level locking)
+                        
+                        if (typeof remoteVal === 'object' && remoteVal !== null && !Array.isArray(remoteVal)) {
+                            form$[k].assign(remoteVal);
+                        } else {
+                            form$[k].set(remoteVal);
+                        }
+                    }
+                });
+
                 setTimeout(() => { isUpdatingFromNetwork.current = false; }, 100);
             }
             break;

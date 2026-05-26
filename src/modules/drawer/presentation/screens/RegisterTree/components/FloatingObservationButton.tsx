@@ -1,16 +1,19 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, TouchableOpacity, StyleSheet, Modal, TextInput, Text, KeyboardAvoidingView, Platform, Pressable, Keyboard } from 'react-native';
+import { View, TouchableOpacity, StyleSheet, TextInput, Text, Platform, Pressable, Keyboard, Dimensions } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
   withSpring,
   withTiming,
+  runOnJS,
+  interpolate,
+  Extrapolation,
 } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { colors, spacing, borderRadius, globalTextStyles, shadows, typography } from '@styles/theme';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useWindowDimensions } from 'react-native';
+import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
 
 interface Props {
   value: string;
@@ -18,22 +21,81 @@ interface Props {
 }
 
 const BUBBLE_SIZE = 52;
-const SPRING_CONFIG = { damping: 15, stiffness: 120 };
+const SPRING_CONFIG = { damping: 20, stiffness: 150, mass: 0.8 };
+const { height: SCREEN_HEIGHT, width: SCREEN_WIDTH } = Dimensions.get('window');
+
+// Función auxiliar para cerrar el teclado de forma segura desde worklets
+const handleDismissKeyboard = () => {
+  Keyboard.dismiss();
+};
 
 export default function FloatingObservationButton({ value, onChange }: Props) {
-  const [modalVisible, setModalVisible] = useState(false);
+  const [isRendered, setIsRendered] = useState(false);
   const insets = useSafeAreaInsets();
-  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+  const { isTablet } = useScreenDimensions();
 
-  // Reanimated shared values for drag
-  const translateX = useSharedValue(screenWidth - BUBBLE_SIZE - spacing.md);
-  const translateY = useSharedValue(screenHeight - BUBBLE_SIZE - insets.bottom - 120);
-  const startX = useSharedValue(0);
-  const startY = useSharedValue(0);
+  // Shared values for the floating bubble
+  const bubbleX = useSharedValue(SCREEN_WIDTH - BUBBLE_SIZE - spacing.md);
+  const bubbleY = useSharedValue(SCREEN_HEIGHT - BUBBLE_SIZE - insets.bottom - 120);
+  const startBubbleX = useSharedValue(0);
+  const startBubbleY = useSharedValue(0);
 
-  // --- MANUAL KEYBOARD SYNC CORE ---
+  // Shared values for the bottom sheet
+  const sheetTranslateY = useSharedValue(SCREEN_HEIGHT);
+  const startSheetY = useSharedValue(0);
   const keyboardHeight = useSharedValue(0);
 
+  const FOOTER_APPROX_HEIGHT = (isTablet ? 65 : 60) + Math.max(24, insets.bottom);
+  const SHEET_MAX_HEIGHT = isTablet ? 700 : SCREEN_HEIGHT * 0.75;
+
+  // --- BUBBLE GESTURE ---
+  const TOP_LIMIT = insets.top + spacing.md;
+  const BOTTOM_LIMIT = SCREEN_HEIGHT - BUBBLE_SIZE - FOOTER_APPROX_HEIGHT - 20;
+  const LEFT_LIMIT = spacing.md;
+  const RIGHT_LIMIT = SCREEN_WIDTH - BUBBLE_SIZE - spacing.md;
+
+  const bubblePanGesture = Gesture.Pan()
+    .onStart(() => {
+      'worklet';
+      startBubbleX.value = bubbleX.value;
+      startBubbleY.value = bubbleY.value;
+    })
+    .onUpdate((e) => {
+      'worklet';
+      bubbleX.value = Math.max(0, Math.min(SCREEN_WIDTH - BUBBLE_SIZE, startBubbleX.value + e.translationX));
+      bubbleY.value = Math.max(TOP_LIMIT, Math.min(BOTTOM_LIMIT, startBubbleY.value + e.translationY));
+    })
+    .onEnd(() => {
+      'worklet';
+      const isLeft = bubbleX.value < SCREEN_WIDTH / 2 - BUBBLE_SIZE / 2;
+      bubbleX.value = withSpring(isLeft ? LEFT_LIMIT : RIGHT_LIMIT, SPRING_CONFIG);
+    });
+
+  const bubbleAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: bubbleX.value },
+      { translateY: bubbleY.value },
+    ],
+    opacity: withTiming(isRendered ? 0 : 1),
+    pointerEvents: isRendered ? 'none' : 'auto',
+  }));
+
+  // --- SHEET SYNC ---
+  const toggleSheet = (open: boolean) => {
+    if (open) {
+      setIsRendered(true);
+      sheetTranslateY.value = withSpring(0, SPRING_CONFIG);
+    } else {
+      handleDismissKeyboard();
+      sheetTranslateY.value = withSpring(SCREEN_HEIGHT, { ...SPRING_CONFIG, overshootClamping: true }, (finished) => {
+        if (finished) {
+          runOnJS(setIsRendered)(false);
+        }
+      });
+    }
+  };
+
+  // Keyboard management
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
     const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
@@ -53,58 +115,58 @@ export default function FloatingObservationButton({ value, onChange }: Props) {
       showSub.remove();
       hideSub.remove();
     };
-  }, []);
+  }, [keyboardHeight]);
 
-  const modalContainerStyle = useAnimatedStyle(() => ({
-    paddingBottom: keyboardHeight.value,
-  }));
-
-  // --- DRAG LOGIC ---
-  const MARGIN = spacing.md;
-  const TOP_LIMIT = insets.top + MARGIN;
-  const BOTTOM_LIMIT = screenHeight - BUBBLE_SIZE - insets.bottom - 110;
-  const LEFT_LIMIT = MARGIN;
-  const RIGHT_LIMIT = screenWidth - BUBBLE_SIZE - MARGIN;
-
-  const panGesture = Gesture.Pan()
-    .minPointers(1)
-    .minDistance(1)
+  const sheetPanGesture = Gesture.Pan()
     .onStart(() => {
       'worklet';
-      startX.value = translateX.value;
-      startY.value = translateY.value;
+      startSheetY.value = sheetTranslateY.value;
+      runOnJS(handleDismissKeyboard)();
     })
     .onUpdate((e) => {
       'worklet';
-      translateX.value = Math.max(0, Math.min(screenWidth - BUBBLE_SIZE, startX.value + e.translationX));
-      translateY.value = Math.max(TOP_LIMIT, Math.min(BOTTOM_LIMIT, startY.value + e.translationY));
+      const newTranslateY = startSheetY.value + e.translationY;
+      sheetTranslateY.value = Math.max(newTranslateY, -50);
     })
-    .onEnd(() => {
+    .onEnd((e) => {
       'worklet';
-      const isLeft = translateX.value < screenWidth / 2 - BUBBLE_SIZE / 2;
-      translateX.value = withSpring(isLeft ? LEFT_LIMIT : RIGHT_LIMIT, SPRING_CONFIG);
+      if (e.velocityY > 500 || sheetTranslateY.value > SHEET_MAX_HEIGHT / 3) {
+        runOnJS(toggleSheet)(false);
+      } else {
+        sheetTranslateY.value = withSpring(0, SPRING_CONFIG);
+      }
     });
 
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: translateX.value },
-      { translateY: translateY.value },
-    ],
-  }));
+  const sheetAnimatedStyle = useAnimatedStyle(() => {
+    const keyboardPadding = Math.max(0, keyboardHeight.value - FOOTER_APPROX_HEIGHT);
+    return {
+      transform: [{ translateY: sheetTranslateY.value }],
+      paddingBottom: Math.max(keyboardPadding, spacing.xl),
+    };
+  });
 
-  const handleClose = useCallback(() => {
-    Keyboard.dismiss();
-    setModalVisible(false);
-  }, []);
+  const backdropAnimatedStyle = useAnimatedStyle(() => {
+    const opacity = interpolate(
+      sheetTranslateY.value,
+      [0, SHEET_MAX_HEIGHT],
+      [1, 0],
+      Extrapolation.CLAMP
+    );
+    return {
+      opacity,
+      pointerEvents: isRendered ? 'auto' : 'none',
+      display: isRendered || opacity > 0 ? 'flex' : 'none',
+    };
+  });
 
   return (
     <>
-      <GestureDetector gesture={panGesture}>
-        <Animated.View style={[styles.bubbleContainer, animatedStyle]}>
+      <GestureDetector gesture={bubblePanGesture}>
+        <Animated.View style={[styles.bubbleContainer, bubbleAnimatedStyle]}>
           <TouchableOpacity
             style={styles.bubbleButton}
             activeOpacity={0.8}
-            onPress={() => setModalVisible(true)}
+            onPress={() => toggleSheet(true)}
           >
             <View style={styles.innerCircle}>
                 <MaterialIcons name="rate-review" size={26} color={colors.primary.white} />
@@ -114,51 +176,49 @@ export default function FloatingObservationButton({ value, onChange }: Props) {
         </Animated.View>
       </GestureDetector>
 
-      <Modal
-        visible={modalVisible}
-        transparent
-        animationType="slide"
-        onRequestClose={handleClose}
-        statusBarTranslucent={true}
+      <Animated.View style={[styles.backdrop, backdropAnimatedStyle]}>
+        <Pressable style={StyleSheet.absoluteFillObject} onPress={() => toggleSheet(false)} />
+      </Animated.View>
+
+      <Animated.View 
+        style={[
+          styles.sheetContainer, 
+          { maxHeight: SHEET_MAX_HEIGHT, bottom: FOOTER_APPROX_HEIGHT },
+          sheetAnimatedStyle
+        ]}
+        pointerEvents={isRendered ? 'auto' : 'none'}
       >
-        <Animated.View style={[styles.modalOverlay, modalContainerStyle]}>
-          <Pressable
-            style={StyleSheet.absoluteFillObject}
-            onPress={handleClose}
-          />
-          <Pressable
-            style={styles.modalContent}
-            onPress={e => e.stopPropagation()}
-          >
+        <GestureDetector gesture={sheetPanGesture}>
+          <View style={styles.sheetHeaderWrapper}>
+            <View style={styles.dragHandle} />
             <View style={styles.modalHeader}>
               <View style={styles.headerTitleRow}>
                 <MaterialIcons name="rate-review" size={24} color={colors.primary.dark} />
-                <Text style={styles.modalTitle}>Observaciones Generales</Text>
+                <Text style={styles.modalTitle}>Observaciones</Text>
               </View>
-              <TouchableOpacity
-                onPress={handleClose}
-                hitSlop={{ top: 15, bottom: 15, left: 15, right: 15 }}
-              >
-                <MaterialIcons name="close" size={24} color={colors.text.dark} />
+              <TouchableOpacity onPress={() => toggleSheet(false)} style={styles.closeButton}>
+                <MaterialIcons name="close" size={24} color={colors.text.secondary} />
               </TouchableOpacity>
             </View>
+          </View>
+        </GestureDetector>
 
-            <View style={styles.inputContainer}>
-              <TextInput
-                style={styles.input}
-                value={value}
-                onChangeText={onChange}
-                placeholder="Escribe tus notas de campo aquí..."
-                placeholderTextColor={colors.text.medium}
-                multiline
-                autoFocus={true}
-                textAlignVertical="top"
-                cursorColor={colors.primary.dark}
-              />
-            </View>
-          </Pressable>
-        </Animated.View>
-      </Modal>
+        <View style={styles.contentWrapper}>
+          <View style={styles.inputContainer}>
+            <TextInput
+              style={styles.input}
+              value={value}
+              onChangeText={onChange}
+              placeholder="Escribe tus notas de campo aquí..."
+              placeholderTextColor={colors.text.medium}
+              multiline
+              autoFocus={isRendered}
+              textAlignVertical="top"
+              cursorColor={colors.primary.dark}
+            />
+          </View>
+        </View>
+      </Animated.View>
     </>
   );
 }
@@ -204,40 +264,76 @@ const styles = StyleSheet.create({
     borderColor: colors.primary.white,
     zIndex: 10,
   },
-  modalOverlay: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    backgroundColor: 'transparent',
+  backdrop: {
+    position: 'absolute',
+    top: -SCREEN_HEIGHT,
+    bottom: -SCREEN_HEIGHT,
+    left: -SCREEN_WIDTH,
+    right: -SCREEN_WIDTH,
+    backgroundColor: 'rgba(21, 33, 43, 0.6)',
+    zIndex: 990,
   },
-  modalContent: {
+  sheetContainer: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    width: '100%',
     backgroundColor: colors.primary.white,
     borderTopLeftRadius: borderRadius['2xl'],
     borderTopRightRadius: borderRadius['2xl'],
-    padding: spacing.lg,
-    paddingBottom: Platform.OS === 'ios' ? spacing.xl + 10 : spacing.xl,
-    width: '100%',
-    borderTopWidth: 1,
-    borderLeftWidth: 1,
-    borderRightWidth: 1,
-    borderColor: '#E1E8ED',
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 0,
+    zIndex: 1000,
+    ...shadows.lg,
+    elevation: 20,
+    display: 'flex',
+    flexDirection: 'column',
+  },
+  sheetHeaderWrapper: {
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    backgroundColor: colors.primary.white,
+    borderTopLeftRadius: borderRadius['2xl'],
+    borderTopRightRadius: borderRadius['2xl'],
+  },
+  dragHandle: {
+    width: 40,
+    height: 5,
+    backgroundColor: '#D1D5DB',
+    borderRadius: 3,
+    alignSelf: 'center',
+    marginBottom: spacing.md,
   },
   modalHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: spacing.md,
-    paddingHorizontal: 2,
+    paddingBottom: spacing.xs,
   },
   headerTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
+    flex: 1,
   },
   modalTitle: {
     ...globalTextStyles.heading3,
-    color: colors.text.dark,
+    color: colors.primary.dark,
     fontSize: 18,
-    fontWeight: '700',
+    fontWeight: '800',
+  },
+  closeButton: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#F3F4F6',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  contentWrapper: {
+    flex: 1,
+    paddingHorizontal: spacing.lg,
   },
   inputContainer: {
     backgroundColor: '#F5F7F8',
@@ -245,11 +341,12 @@ const styles = StyleSheet.create({
     padding: spacing.xs,
     borderWidth: 1,
     borderColor: '#E1E8ED',
+    marginBottom: spacing.lg,
   },
   input: {
     color: colors.text.dark,
-    minHeight: 150,
-    maxHeight: 250,
+    minHeight: 120,
+    maxHeight: 200,
     padding: spacing.md,
     fontSize: 16,
     lineHeight: 22,
@@ -257,3 +354,4 @@ const styles = StyleSheet.create({
     fontFamily: typography.fontFamily.primary,
   },
 });
+

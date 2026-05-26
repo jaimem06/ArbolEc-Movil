@@ -24,24 +24,25 @@ export default function AddNewItemModal({ fieldName, onAdd, onCancel }: AddNewIt
         style={{
           flexDirection: 'row',
           alignItems: 'center',
-          backgroundColor: 'rgba(255, 255, 255, 0.08)',
-          borderRadius: borderRadius.full,
+          backgroundColor: '#F3F4F6',
+          borderRadius: borderRadius.md,
           paddingHorizontal: spacing.md,
           marginBottom: spacing.lg,
           borderWidth: 1,
-          borderColor: 'rgba(255, 255, 255, 0.1)',
+          borderColor: '#E5E7EB',
         }}
       >
         <TextInput
           placeholder={`Escribir ${fieldName}...`}
-          placeholderTextColor="rgba(255, 255, 255, 0.4)"
+          placeholderTextColor={colors.text.medium}
           value={newItemValue}
           onChangeText={setNewItemValue}
           style={{
             flex: 1,
-            paddingVertical: isTablet ? spacing.md : spacing.sm,
+            paddingVertical: isTablet ? spacing.md : spacing.md,
             fontSize: isTablet ? 18 : 16,
-            color: colors.text.white,
+            color: colors.text.dark,
+            fontWeight: '500',
           }}
           autoFocus
         />
@@ -52,26 +53,27 @@ export default function AddNewItemModal({ fieldName, onAdd, onCancel }: AddNewIt
         justifyContent: 'space-between',
         marginHorizontal: spacing.xs,
         gap: spacing.md,
+        paddingBottom: spacing.lg,
       }}>
         {/* Botón Cancelar */}
         <TouchableOpacity
           onPress={onCancel}
           style={{
             flex: 1,
-            paddingVertical: isTablet ? spacing.sm : 6, // Reduced padding for thinner look
+            paddingVertical: isTablet ? spacing.md : 12,
             paddingHorizontal: spacing.md,
-            backgroundColor: 'rgba(255, 87, 87, 0.15)', // Fondo rojo sutil
-            borderRadius: borderRadius.base,
+            backgroundColor: '#FEE2E2',
+            borderRadius: borderRadius.md,
             alignItems: 'center',
-            borderColor: 'rgba(255, 87, 87, 0.5)',
+            borderColor: '#FCA5A5',
             borderWidth: 1,
           }}
           activeOpacity={0.7}
         >
           <Text style={{
-            fontSize: isTablet ? 20 : 14,
-            fontWeight: '600',
-            color: '#FF6B6B', // Rojo suave
+            fontSize: isTablet ? 18 : 14,
+            fontWeight: '700',
+            color: '#DC2626',
           }}>
             CANCELAR
           </Text>
@@ -83,10 +85,10 @@ export default function AddNewItemModal({ fieldName, onAdd, onCancel }: AddNewIt
           disabled={!newItemValue.trim()}
           style={{
             flex: 1,
-            paddingVertical: isTablet ? spacing.sm : 6, // Reduced padding for thinner look
+            paddingVertical: isTablet ? spacing.md : 12,
             paddingHorizontal: spacing.md,
-            backgroundColor: newItemValue.trim() ? colors.primary.green : 'rgba(160, 230, 126, 0.1)',
-            borderRadius: borderRadius.base,
+            backgroundColor: newItemValue.trim() ? colors.primary.dark : '#F3F4F6',
+            borderRadius: borderRadius.md,
             alignItems: 'center',
             opacity: newItemValue.trim() ? 1 : 0.6,
             ...shadows.sm,
@@ -95,9 +97,9 @@ export default function AddNewItemModal({ fieldName, onAdd, onCancel }: AddNewIt
         >
           <Text
             style={{
-              fontSize: isTablet ? 20 : 14,
-              fontWeight: 'bold',
-              color: newItemValue.trim() ? colors.primary.dark : colors.primary.green,
+              fontSize: isTablet ? 18 : 14,
+              fontWeight: '800',
+              color: newItemValue.trim() ? colors.primary.green : colors.text.medium,
             }}
           >
             AGREGAR

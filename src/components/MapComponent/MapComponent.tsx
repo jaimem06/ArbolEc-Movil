@@ -28,6 +28,15 @@ type TreeLocation = {
   treeVerified: boolean;
   lat: number;
   lng: number;
+  isNewRegistration?: boolean;
+  isLocalDraft?: boolean;
+};
+
+type CameraState = {
+  center: [number, number];
+  zoom: number;
+  pitch: number;
+  bearing: number;
 };
 
 interface MapComponentProps {
@@ -37,9 +46,10 @@ interface MapComponentProps {
   initialZoom?: number;
   initialBearing?: number;
   initialPitch?: number;
+  boundaryGeoJson?: Record<string, any> | null;
   onTreePress?: (treeId: string) => void;
   onTreeCountChange?: (count: number) => void;
-  onCameraIdle?: (state: { center: [number, number]; zoom: number; pitch: number; bearing: number }) => void;
+  onCameraIdle?: (state: CameraState) => void;
   userLocation?: [number, number] | null;
   containerStyle?: any;
   showTreeDetails?: boolean;
@@ -54,7 +64,6 @@ interface MapComponentProps {
   rotateEnabled?: boolean;
   minZoomLevel?: number;
   maxZoomLevel?: number;
-  boundaryGeoJson?: any;
 }
 
 // ---- estilos memoizados para layers (evita objetos nuevos cada render)
@@ -63,13 +72,38 @@ const useTreePointStyle = () =>
     () => ({
       circleColor: [
         'case',
+        ['==', ['get', 'isNewRegistration'], true],
+        colors.status.warning,
+        ['==', ['get', 'isLocalDraft'], true],
+        colors.accent.orange,
         ['==', ['get', 'treeVerified'], true],
         colors.pointsMap.verified,
         colors.pointsMap.unverified,
       ] as any,
-      circleRadius: 4,
-      circleStrokeWidth: 0.8,
-      circleStrokeColor: colors.pointsMap.circleStroke,
+      circleRadius: [
+        'case',
+        ['==', ['get', 'isNewRegistration'], true],
+        6,
+        ['==', ['get', 'isLocalDraft'], true],
+        5,
+        4,
+      ] as any,
+      circleStrokeWidth: [
+        'case',
+        ['==', ['get', 'isNewRegistration'], true],
+        2,
+        ['==', ['get', 'isLocalDraft'], true],
+        1.5,
+        0.8,
+      ] as any,
+      circleStrokeColor: [
+        'case',
+        ['==', ['get', 'isNewRegistration'], true],
+        colors.primary.dark,
+        ['==', ['get', 'isLocalDraft'], true],
+        colors.primary.dark,
+        colors.pointsMap.circleStroke,
+      ] as any,
     }),
     []
   );
@@ -77,21 +111,22 @@ const useTreePointStyle = () =>
 const useUserLocationStyle = () =>
   useMemo(
     () => ({
-      circleColor: '#007AFF',
+      circleColor: colors.accent.blue,
       circleRadius: 8,
       circleStrokeWidth: 3,
-      circleStrokeColor: '#FFFFFF',
+      circleStrokeColor: colors.primary.white,
     }),
     []
   );
 
-const MapComponent = React.memo(({
-  mapStyle = Mapbox.StyleURL.SatelliteStreet,
+export default function MapComponent({
+  mapStyle = Mapbox.StyleURL.Satellite,
   lightingPreset = 'day',
   initialCenter,
   initialZoom = 12,
   initialBearing = 0,
   initialPitch = 0,
+  boundaryGeoJson,
   onTreePress,
   onTreeCountChange,
   onCameraIdle,
@@ -109,8 +144,7 @@ const MapComponent = React.memo(({
   rotateEnabled = true,
   minZoomLevel,
   maxZoomLevel,
-  boundaryGeoJson: propBoundaryGeoJson,
-}: MapComponentProps) => {
+}: MapComponentProps) {
   const [trees, setTrees] = useState<TreeLocation[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -120,57 +154,47 @@ const MapComponent = React.memo(({
   const [isMapReady, setIsMapReady] = useState(false);
   const [layoutReady, setLayoutReady] = useState(false);
   const [tenantCenter, setTenantCenter] = useState<[number, number]>(INITIAL_COORDINATE);
+  
+  const hasBoundaryProp = boundaryGeoJson !== undefined;
   const [tenantBoundaryGeoJson, setTenantBoundaryGeoJson] = useState<any>(
-    DEFAULT_TENANT_MAP_CONFIG.boundaryGeoJson
+    hasBoundaryProp ? boundaryGeoJson : null
   );
+  
   type BoundaryLoadState = 'loading' | 'ready' | 'empty';
   const [boundaryLoadState, setBoundaryLoadState] = useState<BoundaryLoadState>(
-    DEFAULT_TENANT_MAP_CONFIG.boundaryGeoJson ? 'ready' : 'loading'
+    hasBoundaryProp ? (boundaryGeoJson ? 'ready' : 'empty') : 'loading'
   );
 
   const cameraRef = useRef<Mapbox.Camera>(null);
   const mapReadyOnceRef = useRef(false);
   const initialCenterSetRef = useRef(false);
+  const onTreeCountChangeRef = useRef(onTreeCountChange);
 
-  const currentCameraStateRef = useRef({
-    center: initialCenter || tenantCenter || INITIAL_COORDINATE,
-    zoom: initialZoom,
-    pitch: initialPitch,
-    bearing: initialBearing,
-  });
-
-  const onCameraChanged = useCallback((e: any) => {
-    if (e.properties && e.geometry) {
-      currentCameraStateRef.current = {
-        center: e.geometry.coordinates,
-        zoom: e.properties.zoom,
-        pitch: e.properties.pitch,
-        bearing: e.properties.heading,
-      };
-    }
-  }, []);
+  useEffect(() => {
+    onTreeCountChangeRef.current = onTreeCountChange;
+  }, [onTreeCountChange]);
 
   // Animar la cámara cuando initialCenter cambia, pero solo después del primer render
   useEffect(() => {
     if (!initialCenter) return;
     if (!initialCenterSetRef.current) {
       initialCenterSetRef.current = true;
-      return; // primer valor: la Camera declarativa ya lo posiciona sin animación
+      return;
     }
-    if (isMapReady && cameraRef.current && animationMode === 'none') {
+    if (isMapReady && cameraRef.current) {
       cameraRef.current.setCamera({
         centerCoordinate: initialCenter,
         zoomLevel: initialZoom,
-        animationMode: 'easeTo',
-        animationDuration: 700,
+        animationMode: animationMode === 'none' ? 'moveTo' : 'easeTo',
+        animationDuration: animationMode === 'none' ? 0 : 700,
       });
     }
   }, [initialCenter, isMapReady, animationMode, initialZoom]);
 
   // ---- Validación de datos
-  const validateTrees = (data: any[]): TreeLocation[] => {
+  const validateTrees = useCallback((rawData: any[]): TreeLocation[] => {
     const valid: TreeLocation[] = [];
-    data.forEach((t) => {
+    rawData.forEach((t) => {
       const lat = Number(t.lat);
       const lng = Number(t.lng);
       if (
@@ -187,11 +211,13 @@ const MapComponent = React.memo(({
           treeVerified: !!t.treeVerified,
           lat,
           lng,
+          isNewRegistration: !!t.isNewRegistration,
+          isLocalDraft: !!t.isLocalDraft,
         });
       }
     });
     return valid;
-  };
+  }, []);
 
   // ---- Press sobre árbol
   const handleTreePress = useCallback(
@@ -231,19 +257,19 @@ const MapComponent = React.memo(({
     if (data) {
       const validTrees = validateTrees(data);
       setTrees(validTrees);
-      onTreeCountChange?.(validTrees.length);
+      onTreeCountChangeRef.current?.(validTrees.length);
       setLoading(false);
       return;
     }
 
     const loadData = async () => {
       try {
-        setLoading(true);
+        setLoading(current => (trees.length === 0 ? true : current));
         const fetchedTrees = await fetchTrees();
         const validTrees = validateTrees(fetchedTrees);
 
         setTrees(validTrees);
-        onTreeCountChange?.(validTrees.length);
+        onTreeCountChangeRef.current?.(validTrees.length);
         setError(null);
       } catch (err: any) {
         console.error('Error en carga de árboles:', err);
@@ -253,9 +279,15 @@ const MapComponent = React.memo(({
       }
     };
     loadData();
-  }, [onTreeCountChange, loadTrees, data]);
+  }, [loadTrees, data, validateTrees]);
 
   useEffect(() => {
+    if (hasBoundaryProp) {
+      setTenantBoundaryGeoJson(boundaryGeoJson);
+      setBoundaryLoadState(boundaryGeoJson ? 'ready' : 'empty');
+      return;
+    }
+
     let mounted = true;
     setBoundaryLoadState('loading');
 
@@ -290,7 +322,7 @@ const MapComponent = React.memo(({
     return () => {
       mounted = false;
     };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [hasBoundaryProp, boundaryGeoJson]);
 
   // ---- GeoJSON memoizado
   const shapeSourceData: FeatureCollection<Point, any> = useMemo(
@@ -303,6 +335,8 @@ const MapComponent = React.memo(({
             id: tree.id,
             code: tree.code,
             treeVerified: tree.treeVerified,
+            isNewRegistration: tree.isNewRegistration,
+            isLocalDraft: tree.isLocalDraft,
           },
           geometry: {
             type: 'Point',
@@ -338,11 +372,12 @@ const MapComponent = React.memo(({
       mapStyle.includes('mapbox://styles/j4ime06/')
     );
   }, [mapStyle]);
+
   useEffect(() => {
     if (flyToLocation && userLocation && isMapReady && cameraRef.current) {
       cameraRef.current.setCamera({
         centerCoordinate: userLocation,
-        zoomLevel: is3DStyle ? 18 : 18,
+        zoomLevel: 18,
         pitch: is3DStyle ? 60 : 0,
         animationDuration: 1000,
       });
@@ -378,13 +413,19 @@ const MapComponent = React.memo(({
     setIsMapReady(true);
 
     if (onCameraIdle) {
-      onCameraIdle(currentCameraStateRef.current);
+      const cameraState: CameraState = {
+        center: event?.geometry?.coordinates || initialCenter || tenantCenter || INITIAL_COORDINATE,
+        zoom: event?.properties?.zoom || initialZoom,
+        pitch: event?.properties?.pitch || initialPitch,
+        bearing: event?.properties?.heading || initialBearing,
+      };
+      onCameraIdle(cameraState);
     }
-  }, [maxZoomLevel, minZoomLevel, onCameraIdle]);
+  }, [maxZoomLevel, minZoomLevel, onCameraIdle, initialCenter, tenantCenter, initialZoom, initialPitch, initialBearing]);
 
   return (
     <View style={[styles.container, containerStyle]} onLayout={() => setLayoutReady(true)}>
-      {loadingEnabled && (error || loading) && (
+      {loadingEnabled && (error || (loading && trees.length === 0)) && (
         <View
           style={error ? styles.errorContainer : styles.loaderOverlay}
           pointerEvents="none"
@@ -403,12 +444,6 @@ const MapComponent = React.memo(({
       <View
         style={styles.mapContainer}
         collapsable={false}
-        onLayout={(e) => {
-          const { width, height } = e.nativeEvent.layout;
-          if (width > 0 && height > 0 && !layoutReady) {
-            setLayoutReady(true);
-          }
-        }}
       >
         {loadingEnabled && boundaryLoadState === 'loading' && (
           <View style={styles.chipOverlay} pointerEvents="none">
@@ -416,11 +451,6 @@ const MapComponent = React.memo(({
           </View>
         )}
 
-        {loadingEnabled && loadTrees && loading && trees.length === 0 && (
-          <View style={styles.chipOverlay} pointerEvents="none">
-            <Text style={styles.chipText}>Cargando árboles…</Text>
-          </View>
-        )}
         {layoutReady && (
           <Mapbox.MapView
             style={styles.map}
@@ -431,7 +461,6 @@ const MapComponent = React.memo(({
             pitchEnabled={pitchEnabled ?? is3DStyle}
             logoEnabled={false}
             attributionEnabled={false}
-            onCameraChanged={onCameraChanged}
             onMapIdle={handleMapIdle}
             onDidFinishRenderingMapFully={() => {
               if (!mapReadyOnceRef.current) {
@@ -546,9 +575,6 @@ const MapComponent = React.memo(({
       )}
     </View>
   );
-});
+}
 
-export default MapComponent;
-
-export { TreeLocation };
-export type { MapComponentProps };
+export type { MapComponentProps, TreeLocation, CameraState };

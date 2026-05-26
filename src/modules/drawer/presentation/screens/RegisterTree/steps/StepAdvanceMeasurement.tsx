@@ -102,6 +102,7 @@ export default function StepAdvanceMeasurement({
         onChangeText={onChangeText || ((text: string) => setF(String(field), text))}
         placeholder={placeholder}
         keyboardType="numeric"
+        section="step-3"
       />
     </Col>
   );
@@ -117,6 +118,7 @@ export default function StepAdvanceMeasurement({
         value={value}
         placeholder="Seleccione"
         onPress={() => openSelectPicker(field, displayName, options)}
+        section="step-3"
       />
     </Col>
   );

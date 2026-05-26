@@ -1,7 +1,7 @@
 import React from 'react';
-import { TouchableOpacity } from 'react-native';
+import { View, TouchableOpacity, StyleSheet } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
-import { colors } from '@styles/theme';
+import { colors, spacing } from '@styles/theme';
 import ScreenHeader from '@components/ScreenHeader';
 
 interface HeaderBarProps {
@@ -9,19 +9,34 @@ interface HeaderBarProps {
   onBack: () => void;
   title: string;
   icon?: string;
+  rightAction?: React.ReactNode;
 }
 
-export default function HeaderBar({ onMenu, onBack, title, icon = 'nature' }: HeaderBarProps) {
+export default function HeaderBar({ onMenu, onBack, title, icon = 'nature', rightAction }: HeaderBarProps) {
   return (
     <ScreenHeader
       title={title}
       onToggleDrawer={onMenu}
       icon={icon}
       rightAction={
-        <TouchableOpacity onPress={onBack}>
-          <MaterialIcons name="arrow-back" size={22} color={colors.text.primary} />
-        </TouchableOpacity>
+        <View style={styles.rightContainer}>
+          {rightAction}
+          <TouchableOpacity onPress={onBack} style={styles.backButton}>
+            <MaterialIcons name="arrow-back" size={22} color={colors.text.primary} />
+          </TouchableOpacity>
+        </View>
       }
     />
   );
 }
+
+const styles = StyleSheet.create({
+  rightContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  backButton: {
+    padding: spacing.xs,
+  }
+});

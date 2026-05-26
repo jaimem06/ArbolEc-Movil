@@ -3,6 +3,7 @@ import { Modal, View, Text, TouchableOpacity, StyleSheet, ScrollView, ActivityIn
 import QRCode from 'react-native-qrcode-svg';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Network from 'expo-network';
+import { NetworkInfo } from 'react-native-network-info';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors, spacing, borderRadius, globalTextStyles, shadows } from '@styles/theme';
 import CollabManager from '@modules/collab/CollabManager';
@@ -30,16 +31,62 @@ const CollabSessionModal: React.FC<CollabSessionModalProps> = ({ visible, onClos
 
   useEffect(() => {
     if (role === 'master' && !ip) {
-        Network.getIpAddressAsync().then(setIp);
+        const fetchIp = async () => {
+            try {
+                // NetworkInfo requires a native rebuild to work. 
+                // We use it as primary for Hotspot support, falling back to Expo Network.
+                let ipv4 = null;
+                if (NetworkInfo && typeof NetworkInfo.getIPV4Address === 'function') {
+                    console.log('[Collab] Attempting to get IPv4 from NetworkInfo...');
+                    ipv4 = await NetworkInfo.getIPV4Address();
+                }
+                
+                if (ipv4 && ipv4 !== '0.0.0.0') {
+                    console.log('[Collab] NetworkInfo IPv4:', ipv4);
+                    setIp(ipv4);
+                } else {
+                    console.log('[Collab] NetworkInfo failed or returned 0.0.0.0, falling back to Expo Network');
+                    const address = await Network.getIpAddressAsync();
+                    setIp(address);
+                }
+            } catch (e) {
+                console.error('[Collab] Error calling NetworkInfo.getIPV4Address:', e);
+                const address = await Network.getIpAddressAsync();
+                setIp(address);
+            }
+        };
+        fetchIp();
     }
   }, [role]);
 
   const startMaster = async () => {
-    const address = await Network.getIpAddressAsync();
+    let address = null;
+    
+    try {
+        if (NetworkInfo && typeof NetworkInfo.getIPV4Address === 'function') {
+            address = await NetworkInfo.getIPV4Address();
+        }
+    } catch (err) {
+        console.error('[Collab] NetworkInfo native call failed:', err);
+    }
+    
     if (!address || address === '0.0.0.0') {
-        showAlert({ title: 'Error', message: 'No se detectó una red activa (Hotspot o WiFi)', variant: 'error' });
+        try {
+            address = await Network.getIpAddressAsync();
+        } catch (err) {
+            console.error('[Collab] Error fetching IP from Expo:', err);
+        }
+    }
+
+    if (!address || address === '0.0.0.0') {
+        showAlert({ 
+            title: 'Error de Red', 
+            message: 'No se detectó una dirección IP válida. Asegúrate de estar conectado a WiFi o tener el Hotspot activo.', 
+            variant: 'error' 
+        });
         return;
     }
+
     setIp(address);
     setRole('master');
     setMyName('Master');

@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const STORAGE_KEYS = {
-  TOKEN: 'userToken',
+  TOKEN: 'user_session_data',
   USER_DATA: 'userData',
   OFFLINE_MAP_VERSION: 'offlineMap_lastDownloaded',
   SELECTED_TENANT_ID: 'selectedTenantId',
