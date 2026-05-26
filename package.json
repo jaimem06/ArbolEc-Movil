@@ -43,6 +43,7 @@
     "expo-sqlite": "~15.2.14",
     "expo-task-manager": "~13.1.6",
     "expo-updates": "~0.28.18",
+    "open-location-code": "1.0.3",
     "react": "19.0.0",
     "react-native": "0.79.6",
     "react-native-gesture-handler": "~2.24.0",

@@ -8,6 +8,11 @@ declare module '@env' {
   export const DATABASE_NAME: string;
   export const QR_URL_PREFIXES: string;
 }
+declare module 'open-location-code' {
+  export class OpenLocationCode {
+    encode(latitude: number, longitude: number, codeLength?: number): string;
+  }
+}
 declare module '@navigation/*';
 declare module '@components/*';
 declare module '@modules/*';
