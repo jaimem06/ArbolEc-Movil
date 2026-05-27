@@ -778,6 +778,9 @@ INSERT OR IGNORE INTO "tb_meta_caracteristica" VALUES (12,'floracion','Floració
 INSERT OR IGNORE INTO "tb_meta_caracteristica" VALUES (13,'fructificacion','Fructificación','texto','Iniciando fructificación, En fructificación, Terminando fructificación, Sin fructificación',1);
 INSERT OR IGNORE INTO "tb_meta_caracteristica" VALUES (14,'fusteRectitud','Rectitud de fuste','texto','Recto, Inclinado, Muy inclinado, Torcido',1);
 INSERT OR IGNORE INTO "tb_meta_caracteristica" VALUES (15,'espaciamiento','Espacio de crecimiento','texto','Amplio, Estrecho, Moderado',1);
+INSERT OR IGNORE INTO "tb_meta_caracteristica" VALUES (16,'bifurcaciones','Bifurcaciones','entero','nro',1);
+INSERT OR IGNORE INTO "tb_meta_caracteristica" VALUES (17,'inclArbol','Inclinación de Arbol','decimal','grados decimales',1);
+INSERT OR IGNORE INTO "tb_meta_caracteristica" VALUES (18,'compInclArbol','Compensación de inclinación','decimal','m',1);
 
 -- ─── tb_grupo_medicion ───
 DROP TABLE IF EXISTS tb_grupo_medicion;
