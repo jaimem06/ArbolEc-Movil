@@ -11,39 +11,71 @@ export const getIconSizes = (isTablet: boolean) => ({
   optionCheckboxIcon: isTablet ? 24 : 20,
 });
 
-export const createSelectModalStyles = (isTablet: boolean) => StyleSheet.create({
+export const createSelectModalStyles = (
+  isTablet: boolean,
+  modalMaxHeight = screenHeight * (isTablet ? 0.72 : 0.88),
+  optionListHeight = isTablet ? 56 : 44,
+) => StyleSheet.create({
   overlayContainer: {
     flex: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.80)',
-    justifyContent: 'center',
-    alignItems: 'center',
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    justifyContent: 'flex-end',
   },
-
+  keyboardAvoidContainer: {
+    width: '100%',
+  },
   modalContainer: {
-    width: '90%',
-    maxHeight: screenHeight * 0.9,
-    padding: 0,
+    width: '100%',
+    maxHeight: modalMaxHeight,
     backgroundColor: colors.primary.dark,
-    borderRadius: borderRadius.xl,
-    ...shadows.lg,
+    borderTopLeftRadius: borderRadius.xl,
+    borderTopRightRadius: borderRadius.xl,
     overflow: 'hidden',
+  },
+  handleBar: {
+    width: 40,
+    height: 4,
+    backgroundColor: colors.primary.green,
+    opacity: 0.6,
+    borderRadius: 2,
+    alignSelf: 'center',
+    marginTop: spacing.sm,
+    marginBottom: spacing.xs,
   },
 
   headerContainer: {
     paddingHorizontal: isTablet ? spacing.xl : spacing.lg,
-    paddingTop: isTablet ? spacing.xl : spacing.lg,
-    paddingBottom: spacing.md,
+    paddingTop: isTablet ? spacing.md : spacing.sm,
+    paddingBottom: spacing.sm,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     backgroundColor: colors.primary.dark,
   },
-  headerTitle: {
+  headerTitleGroup: {
     flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginRight: isTablet ? spacing.xl : spacing.lg,
+  },
+  headerTitle: {
+    flexShrink: 1,
     fontSize: isTablet ? 26 : 20,
     fontWeight: '400',
     color: colors.primary.green,
     letterSpacing: 0.5,    
+  },
+  headerIconButton: {
+    width: isTablet ? 44 : 36,
+    height: isTablet ? 44 : 36,
+    marginLeft: spacing.md,
+    borderRadius: borderRadius.full,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(160, 230, 126, 0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(160, 230, 126, 0.28)',
   },
   closeButton: {
     padding: spacing.xs,
@@ -52,19 +84,28 @@ export const createSelectModalStyles = (isTablet: boolean) => StyleSheet.create(
   },
 
   contentWrapper: {
+    minHeight: 0,
     paddingHorizontal: isTablet ? spacing.xl : spacing.lg,
-    paddingBottom: isTablet ? spacing.xl : spacing.lg,
+    paddingBottom: spacing.xs,
     width: '100%',
   },
 
+  bottomControls: {
+    paddingHorizontal: isTablet ? spacing.xl : spacing.lg,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.md,
+    gap: spacing.sm,
+    backgroundColor: colors.primary.dark,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.08)',
+  },
   searchContainer: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: 'rgba(255, 255, 255, 0.08)',
     borderRadius: borderRadius.full,
     paddingHorizontal: spacing.lg,
-    paddingVertical: isTablet ? spacing.sm : spacing.xs,
-    marginBottom: spacing.lg,
+    paddingVertical: isTablet ? spacing.xs : 0,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.05)',
   },
@@ -84,10 +125,10 @@ export const createSelectModalStyles = (isTablet: boolean) => StyleSheet.create(
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: isTablet ? spacing.sm : spacing.sm,
+    paddingVertical: isTablet ? spacing.sm : spacing.xs,
+    paddingHorizontal: spacing.md,
     backgroundColor: 'rgba(160, 230, 126, 0.05)',
     borderRadius: borderRadius.full,
-    marginBottom: spacing.md,
     borderWidth: 1,
     borderColor: 'rgba(160, 230, 126, 0.3)',
     borderStyle: 'solid',
@@ -99,10 +140,11 @@ export const createSelectModalStyles = (isTablet: boolean) => StyleSheet.create(
     fontSize: isTablet ? 16 : 14,
     color: colors.primary.green,
     fontWeight: '600',
-    letterSpacing: 0.5,
+    textAlign: 'center',
   },
 
   emptyContainer: {
+    flex: 1,
     padding: spacing.xl,
     alignItems: 'center',
     justifyContent: 'center',
@@ -115,9 +157,7 @@ export const createSelectModalStyles = (isTablet: boolean) => StyleSheet.create(
   },
 
   selectedItemsContainer: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
+    paddingBottom: spacing.xs,
   },
   selectedItemChip: {
     flexDirection: 'row',
@@ -151,26 +191,73 @@ export const createSelectModalStyles = (isTablet: boolean) => StyleSheet.create(
   },
 
   optionsList: {
-    maxHeight: screenHeight * (isTablet ? 0.65 : 0.70),
+    height: optionListHeight,
     flexGrow: 0,
   },
   optionsListMultiSelect: {
-    maxHeight: screenHeight * 0.65,
+    height: optionListHeight,
     flexGrow: 0,
+  },
+  optionsListContent: {
+    paddingBottom: spacing.sm,
+  },
+  optionsGrid: {
+    height: optionListHeight,
+    flexGrow: 0,
+  },
+  gridRow: {
+    gap: spacing.xs,
+    justifyContent: 'space-between',
+  },
+  taxonomyGridRow: {
+    flexDirection: 'row',
+    gap: spacing.xs,
+    justifyContent: 'space-between',
+  },
+  sectionHeader: {
+    paddingTop: spacing.xs,
+    paddingBottom: spacing.xs,
+    backgroundColor: colors.primary.dark,
+  },
+  sectionHeaderText: {
+    fontSize: isTablet ? 14 : 12,
+    color: colors.primary.green,
+    fontWeight: '700',
+  },
+  optionSeparator: {
+    height: spacing.xs,
   },
   optionItem: {
     flexDirection: 'row',
-    alignItems: 'stretch', // que el contenido ocupe todo el alto
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.sm, // menos padding horizontal
-    borderRadius: borderRadius.md,
-    marginBottom: spacing.xs,
+    alignItems: 'center',
+    paddingVertical: isTablet ? spacing.md : spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderRadius: borderRadius.base,
     backgroundColor: colors.primary.white,
-    borderWidth: 2,
+    borderWidth: 1,
+    borderColor: 'rgba(160, 230, 126, 0.35)',
+    minHeight: isTablet ? 48 : 40,
+  },
+  optionItemGrid: {
+    flex: 1,
+    maxWidth: '49%',
+    minWidth: 0,
+  },
+  taxonomyOptionItem: {
+    flex: 1,
+    maxWidth: '32%',
+    minWidth: 0,
+    paddingHorizontal: spacing.xs,
+    justifyContent: 'center',
+  },
+  taxonomyOptionPlaceholder: {
+    flex: 1,
+    maxWidth: '32%',
+    minWidth: 0,
+  },
+  optionItemSelected: {
+    backgroundColor: colors.primary.green,
     borderColor: colors.primary.green,
-    minHeight: 0, // Permite que la altura se ajuste al contenido
-    height: 'auto', // permite altura dinámica
-    justifyContent: 'center', // centra el texto verticalmente
   },
   twoColumnOptionsContainer: {
     flexDirection: 'row',
@@ -187,30 +274,42 @@ export const createSelectModalStyles = (isTablet: boolean) => StyleSheet.create(
   },
   optionText: {
     fontSize: isTablet ? 16 : 14,
-    lineHeight: isTablet ? 18 : 16,
+    lineHeight: isTablet ? 20 : 18,
     color: colors.text.dark,
     flex: 1,
-    letterSpacing: 0.3,
-    textAlign: 'center', // centra el texto
-    textAlignVertical: 'center', // centra verticalmente el texto multilinea
-    includeFontPadding: false, // elimina padding extra en Android
+    letterSpacing: 0,
+    textAlign: 'left',
+    textAlignVertical: 'center',
+    includeFontPadding: false,
+  },
+  optionTextSelected: {
+    color: colors.primary.dark,
+    fontWeight: '700',
+  },
+  taxonomyOptionText: {
+    fontSize: isTablet ? 14 : 11,
+    lineHeight: isTablet ? 17 : 13,
+    textAlign: 'center',
   },
 
+  confirmWrapper: {
+    paddingTop: spacing.xs,
+  },
   confirmButton: {
-    marginTop: spacing.sm,
-    paddingVertical: spacing.sm,
+    paddingVertical: isTablet ? spacing.sm : spacing.xs,
     backgroundColor: colors.primary.medium,
     borderRadius: borderRadius.lg,
     alignItems: 'center',
     ...shadows.md,
     borderColor: colors.primary.green,
-    borderWidth: 4,
+    borderWidth: 2,
   },
   confirmButtonText: {
-    fontSize: isTablet ? 22 : 16,
+    fontSize: isTablet ? 18 : 14,
     color: colors.primary.white,
     fontWeight: '700',
-    letterSpacing: 1,},
+    letterSpacing: 0,
+  },
 
   loadingContainer: {
     padding: spacing.xl,
@@ -220,6 +319,22 @@ export const createSelectModalStyles = (isTablet: boolean) => StyleSheet.create(
     fontSize: isTablet ? 22 : 16,
     color: colors.text.secondary,
     marginTop: spacing.md,
+  },
+
+  pendingBadge: {
+    backgroundColor: 'rgba(230, 126, 0, 0.18)',
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: 'rgba(230, 126, 0, 0.55)',
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    marginTop: 2,
+    alignSelf: 'flex-start',
+  },
+  pendingBadgeText: {
+    fontSize: 10,
+    color: '#e67e00',
+    fontWeight: '600',
   },
 });
 

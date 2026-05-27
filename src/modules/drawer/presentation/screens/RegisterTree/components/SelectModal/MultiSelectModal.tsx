@@ -1,12 +1,21 @@
-import React, { useMemo, useState, useEffect } from 'react';
-import { Keyboard, Modal, ScrollView, TouchableOpacity, View, Text, TextInput } from 'react-native';
-import { globalComponentStyles, colors, spacing } from '@styles/theme';
+import React, { useMemo, useRef, useState, useEffect } from 'react';
+import { Animated, FlatList, Keyboard, Modal, Platform, SectionList, TouchableOpacity, View, Text, TextInput } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { colors, spacing } from '@styles/theme';
 import { PickerState } from '../../types';
 import { useNestedSetter } from '../../useNestedSetter';
 import { MaterialIcons } from '@expo/vector-icons';
 import AddNewItemModal from '../AddNewItemModal';
 import { useScreenDimensions } from '../../../../hooks/useScreenDimensions';
 import { createSelectModalStyles, getIconSizes } from './SelectModal.styles';
+import {
+  buildOptionSections,
+  getVisibleOptions,
+  MAX_VISIBLE_OPTIONS,
+  optionKey,
+  shouldUseTwoColumnOptions,
+} from './SelectModal.helpers';
+import type { SelectOption } from './SelectModal.helpers';
 
 const CUSTOM_INPUT_PATTERNS = [
   'otras enfermedades',
@@ -40,15 +49,52 @@ export default function MultiSelectModal({
   setForm: React.Dispatch<any>;
   form?: any;
 }) {
-  const { isTablet } = useScreenDimensions();
-  const styles = createSelectModalStyles(isTablet);
+  const { isTablet, isLandscape, height } = useScreenDimensions();
   const iconSizes = getIconSizes(isTablet);
+  const insets = useSafeAreaInsets();
 
   const setField = useNestedSetter(setForm);
   const [query, setQuery] = useState('');
   const [selectedItems, setSelectedItems] = useState<string[]>([]);
   const [showAddNew, setShowAddNew] = useState(false);
   const [customInputBaseOption, setCustomInputBaseOption] = useState<string | null>(null);
+  const [keyboardOffset, setKeyboardOffset] = useState(0);
+  const [modalVisible, setModalVisible] = useState(false);
+  const fadeAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (picker.open) {
+      setModalVisible(true);
+      Animated.timing(fadeAnim, { toValue: 1, duration: 150, useNativeDriver: true }).start();
+    } else {
+      Animated.timing(fadeAnim, { toValue: 0, duration: 120, useNativeDriver: true }).start(
+        () => setModalVisible(false),
+      );
+    }
+  }, [picker.open]);
+
+  useEffect(() => {
+    const handleKeyboardShow = (event: any) => {
+      const keyboardTop = event?.endCoordinates?.screenY;
+      const keyboardHeight = event?.endCoordinates?.height ?? 0;
+      const measuredOffset = typeof keyboardTop === 'number'
+        ? Math.max(0, height - keyboardTop)
+        : keyboardHeight;
+
+      setKeyboardOffset(Math.max(0, measuredOffset - insets.bottom));
+    };
+
+    const handleKeyboardHide = () => setKeyboardOffset(0);
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSubscription = Keyboard.addListener(showEvent, handleKeyboardShow);
+    const hideSubscription = Keyboard.addListener(hideEvent, handleKeyboardHide);
+
+    return () => {
+      showSubscription.remove();
+      hideSubscription.remove();
+    };
+  }, [height, insets.bottom]);
 
   useEffect(() => {
     if (picker.open && picker.field && form) {
@@ -61,36 +107,59 @@ export default function MultiSelectModal({
       } else {
         setSelectedItems([]);
       }
-    } else if (!picker.open) {
-      setSelectedItems([]);
     }
   }, [picker.open, picker.field, form]);
 
   const filteredOptions = useMemo(() => {
-    if (!picker.options || !Array.isArray(picker.options)) return [];
-
-    return picker.options
-      .filter(
-        (option) =>
-          option &&
-          typeof option === 'object' &&
-          option.label &&
-          option.value !== undefined &&
-          option.label.trim() !== ''
-      )
-      .filter((option) =>
-        option.label.toLowerCase().includes(query.toLowerCase())
-      );
+    return getVisibleOptions(picker.options, query);
   }, [picker.options, query]);
 
-  // Combinar opciones filtradas con items custom agregados
   const combinedOptions = useMemo(() => {
     const optionLabels = new Set(filteredOptions.map(o => o.label));
-    const customOptions = selectedItems
+    const customOptions: SelectOption[] = selectedItems
       .filter(item => !optionLabels.has(item))
       .map(item => ({ label: item, value: item }));
     return [...filteredOptions, ...customOptions];
   }, [filteredOptions, selectedItems]);
+
+  const optionSections = useMemo(() => buildOptionSections(combinedOptions), [combinedOptions]);
+  const useTwoColumnOptions = shouldUseTwoColumnOptions(picker, combinedOptions.length);
+  const optionRowHeight = isTablet ? 52 : 44;
+  const sectionHeaderHeight = isTablet ? 24 : 20;
+  const visibleOptionCount = Math.min(combinedOptions.length, MAX_VISIBLE_OPTIONS);
+  const visibleRowCount = useTwoColumnOptions
+    ? Math.ceil(visibleOptionCount / 2)
+    : visibleOptionCount;
+  const estimatedHeaderHeight = combinedOptions.length > MAX_VISIBLE_OPTIONS && !useTwoColumnOptions
+    ? Math.min(optionSections.length, 3) * sectionHeaderHeight
+    : 0;
+  const rawOptionListHeight = combinedOptions.length === 0
+    ? (isTablet ? 104 : 80)
+    : Math.max(
+      optionRowHeight,
+      visibleRowCount * optionRowHeight +
+        Math.max(visibleRowCount - 1, 0) * spacing.xs +
+        estimatedHeaderHeight,
+    );
+  const baseModalMaxHeight = height * (isTablet ? 0.82 : isLandscape ? 0.78 : 0.65);
+  const modalMaxHeight = Math.max(
+    isTablet ? 320 : 220,
+    Math.min(baseModalMaxHeight, height - keyboardOffset - spacing.md),
+  );
+  const estimatedChromeHeight =
+    (isTablet ? 72 : 54) +
+    (isTablet ? 134 : 112) +
+    Math.max(insets.bottom, spacing.md);
+  const optionListHeight = Math.min(
+    rawOptionListHeight,
+    Math.max(optionRowHeight, modalMaxHeight - estimatedChromeHeight),
+  );
+  const shouldScrollOptions =
+    combinedOptions.length > MAX_VISIBLE_OPTIONS || rawOptionListHeight > optionListHeight;
+  const styles = createSelectModalStyles(isTablet, modalMaxHeight, optionListHeight);
+  const keyboardPanelOffset = keyboardOffset > 0
+    ? keyboardOffset + (isTablet ? spacing['5xl'] : spacing['4xl'])
+    : 0;
 
   const handleSelect = (option: { label: string; value: any }) => {
     if (isCustomInputOption(option.label)) {
@@ -111,21 +180,25 @@ export default function MultiSelectModal({
 
   const handleAddNew = (value: string) => {
     const finalValue = value.trim();
-
-    if (!finalValue) {
-      return;
-    }
+    if (!finalValue) return;
 
     setSelectedItems(prev => {
-      // Evitar duplicados (ignorando mayusculas/minusculas)
       const exists = prev.some(item => item.toLowerCase() === finalValue.toLowerCase());
-      if (exists) {
-        return prev;
-      }
+      if (exists) return prev;
       return [...prev, finalValue];
     });
     setShowAddNew(false);
     setCustomInputBaseOption(null);
+  };
+
+  const handleClose = () => {
+    Keyboard.dismiss();
+    setKeyboardOffset(0);
+    setQuery('');
+    setShowAddNew(false);
+    setSelectedItems([]);
+    setCustomInputBaseOption(null);
+    setPicker({ open: false });
   };
 
   const handleConfirm = () => {
@@ -135,58 +208,135 @@ export default function MultiSelectModal({
     handleClose();
   };
 
-  const handleClose = () => {
-    Keyboard.dismiss();
-    setPicker({ open: false });
-    setQuery('');
-    setShowAddNew(false);
-    setSelectedItems([]);
-    setCustomInputBaseOption(null);
+  const renderOption = ({ item }: { item: SelectOption }) => {
+    const isSelected = selectedItems.includes(item.label);
+
+    return (
+      <TouchableOpacity
+        onPress={() => handleSelect(item)}
+        style={[
+          styles.optionItem,
+          useTwoColumnOptions && styles.optionItemGrid,
+          isSelected && styles.optionItemSelected,
+        ]}
+        activeOpacity={0.7}
+      >
+        <MaterialIcons
+          name={isSelected ? 'check-circle' : 'radio-button-unchecked'}
+          size={iconSizes.optionCheckboxIcon}
+          color={isSelected ? colors.primary.dark : colors.primary.medium}
+          style={styles.optionCheckboxContainer}
+        />
+        <Text
+          style={[styles.optionText, isSelected && styles.optionTextSelected]}
+          numberOfLines={2}
+        >
+          {item.label}
+        </Text>
+      </TouchableOpacity>
+    );
   };
 
   return (
     <Modal
-      visible={picker.open}
+      visible={modalVisible}
       transparent
-      animationType="fade"
+      animationType="none"
       onRequestClose={handleClose}
     >
-      <View style={styles.overlayContainer}>
-        <View style={[styles.modalContainer]}>
-          {/* Header */}
-          <View style={styles.headerContainer}>
-            <Text
-              style={[styles.headerTitle]}
-              numberOfLines={1}
-              ellipsizeMode="tail"
-            >
-              {showAddNew
-                ? customInputBaseOption
-                  ? `Especificar: ${customInputBaseOption}`
-                  : `Agregar nuevo`
-                : `${picker.displayName || picker.field}`}
-            </Text>
-            <TouchableOpacity
-              onPress={handleClose}
-              style={styles.closeButton}
-            >
-              <MaterialIcons name="close" size={iconSizes.closeIcon} color={colors.text.white} />
-            </TouchableOpacity>
-          </View>
+      <Animated.View style={{ flex: 1, opacity: fadeAnim }}>
+        <TouchableOpacity
+          style={styles.overlayContainer}
+          activeOpacity={1}
+          onPress={handleClose}
+        >
+        <View style={styles.keyboardAvoidContainer}>
+          <View
+            style={[styles.modalContainer, { marginBottom: keyboardPanelOffset }]}
+            onTouchStart={(event) => event.stopPropagation()}
+          >
+            <View style={styles.handleBar} />
 
-          <View style={styles.contentWrapper}>
-            {showAddNew ? (
-              <AddNewItemModal
-                fieldName={customInputBaseOption || picker.field || ''}
-                onAdd={handleAddNew}
-                onCancel={() => {
-                  setShowAddNew(false);
-                  setCustomInputBaseOption(null);
-                }}
-              />
-            ) : (
-              <>
-                {/* Barra de búsqueda */}
+            {/* Header */}
+            <View style={styles.headerContainer}>
+              <Text style={styles.headerTitle} numberOfLines={1} ellipsizeMode="tail">
+                {showAddNew
+                  ? customInputBaseOption
+                    ? `Especificar: ${customInputBaseOption}`
+                    : 'Agregar nuevo'
+                  : `${picker.displayName || picker.field}`}
+              </Text>
+              <TouchableOpacity onPress={handleClose} style={styles.closeButton}>
+                <MaterialIcons name="close" size={iconSizes.closeIcon} color={colors.text.white} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.contentWrapper}>
+              {showAddNew ? (
+                <AddNewItemModal
+                  fieldName={customInputBaseOption || picker.field || ''}
+                  onAdd={handleAddNew}
+                  onCancel={() => {
+                    setShowAddNew(false);
+                    setCustomInputBaseOption(null);
+                  }}
+                />
+              ) : (
+                useTwoColumnOptions ? (
+                  <FlatList
+                    data={combinedOptions}
+                    keyExtractor={optionKey}
+                    renderItem={renderOption}
+                    numColumns={2}
+                    columnWrapperStyle={styles.gridRow}
+                    ItemSeparatorComponent={() => <View style={styles.optionSeparator} />}
+                    ListEmptyComponent={
+                      <View style={styles.emptyContainer}>
+                        <Text style={styles.emptyText}>No hay opciones disponibles</Text>
+                      </View>
+                    }
+                    style={styles.optionsGrid}
+                    contentContainerStyle={styles.optionsListContent}
+                    scrollEnabled={false}
+                    showsVerticalScrollIndicator={false}
+                    keyboardShouldPersistTaps="handled"
+                    removeClippedSubviews={Platform.OS === 'android'}
+                  />
+                ) : (
+                  <SectionList
+                    sections={optionSections}
+                    keyExtractor={optionKey}
+                    renderItem={renderOption}
+                    renderSectionHeader={({ section }) =>
+                      section.showHeader ? (
+                        <View style={styles.sectionHeader}>
+                          <Text style={styles.sectionHeaderText}>{section.title}</Text>
+                        </View>
+                      ) : null
+                    }
+                    ItemSeparatorComponent={() => <View style={styles.optionSeparator} />}
+                    ListEmptyComponent={
+                      <View style={styles.emptyContainer}>
+                        <Text style={styles.emptyText}>No hay opciones disponibles</Text>
+                      </View>
+                    }
+                    style={styles.optionsListMultiSelect}
+                    contentContainerStyle={styles.optionsListContent}
+                    scrollEnabled={shouldScrollOptions}
+                    showsVerticalScrollIndicator={shouldScrollOptions}
+                    keyboardShouldPersistTaps="handled"
+                    stickySectionHeadersEnabled={false}
+                    initialNumToRender={MAX_VISIBLE_OPTIONS}
+                    maxToRenderPerBatch={MAX_VISIBLE_OPTIONS + 2}
+                    windowSize={5}
+                    removeClippedSubviews={Platform.OS === 'android'}
+                  />
+                )
+              )}
+            </View>
+
+            {!showAddNew && (
+              <View style={[styles.bottomControls, { paddingBottom: Math.max(insets.bottom, spacing.md) }]}>
                 <View style={styles.searchContainer}>
                   <MaterialIcons
                     name="search"
@@ -199,66 +349,25 @@ export default function MultiSelectModal({
                     placeholderTextColor="rgba(255, 255, 255, 0.4)"
                     value={query}
                     onChangeText={setQuery}
-                    style={[styles.searchInput]}
+                    style={styles.searchInput}
                   />
                 </View>
 
-                {combinedOptions.length === 0 ? (
-                  <View style={styles.emptyContainer}>
-                    <Text style={[styles.emptyText]}>
-                      No hay opciones disponibles
-                    </Text>
-                  </View>
-                ) : (
-                  <>
-                    <ScrollView
-                      style={styles.optionsListMultiSelect}
-                      showsVerticalScrollIndicator={true}
-                      keyboardShouldPersistTaps="handled"
-                      contentContainerStyle={{ paddingBottom: spacing.md }}
-                    >
-                      <View style={styles.selectedItemsContainer}>
-                        {combinedOptions.map((option, index) => {
-                          const uniqueKey = `${option.label}-${option.value}-${index}`;
-                          const isSelected = selectedItems.includes(option.label);
-
-                          return (
-                            <TouchableOpacity
-                              key={uniqueKey}
-                              onPress={() => handleSelect(option)}
-                              style={isSelected ? styles.selectedItemChip : styles.unselectedItemChip}
-                              activeOpacity={0.7}
-                            >
-                              <Text
-                                style={isSelected ? styles.selectedItemText : styles.unselectedItemText}
-                              >
-                                {option.label}
-                              </Text>
-                            </TouchableOpacity>
-                          );
-                        })}
-                      </View>
-                    </ScrollView>
-                  </>
-                )}
-
-                {/* Botón confirmar */}
-                {combinedOptions.length > 0 && (
+                <View style={styles.confirmWrapper}>
                   <TouchableOpacity
                     onPress={handleConfirm}
                     style={styles.confirmButton}
                     activeOpacity={0.8}
                   >
-                    <Text style={[styles.confirmButtonText]}>
-                      CONFIRMAR SELECCIÓN
-                    </Text>
+                    <Text style={styles.confirmButtonText}>CONFIRMAR SELECCIÓN</Text>
                   </TouchableOpacity>
-                )}
-              </>
+                </View>
+              </View>
             )}
           </View>
         </View>
-      </View>
+      </TouchableOpacity>
+      </Animated.View>
     </Modal>
   );
 }

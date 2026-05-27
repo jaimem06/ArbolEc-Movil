@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
-import { Keyboard, Modal, ScrollView, TouchableOpacity, View, Text, TextInput, ActivityIndicator } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, FlatList, Keyboard, Modal, Platform, SectionList, TouchableOpacity, View, Text, TextInput, ActivityIndicator } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { showAlert } from '@components/Alerts';
-import { globalComponentStyles, globalTextStyles, colors, spacing } from '@styles/theme';
+import { colors, spacing } from '@styles/theme';
 import { PickerState } from '../../types';
 import { useNestedSetter } from '../../useNestedSetter';
 import { MaterialIcons } from '@expo/vector-icons';
@@ -15,6 +16,28 @@ import { createSite } from '../../data/selectService';
 import { useScreenDimensions } from '../../../../hooks/useScreenDimensions';
 import { createSelectModalStyles, getIconSizes } from './SelectModal.styles';
 import MultiSelectModal from './MultiSelectModal';
+import {
+  ADD_NEW_VALUE,
+  MAX_VISIBLE_OPTIONS,
+  buildOptionSections,
+  canShowAddNew,
+  getAddNewLabel,
+  getVisibleOptions,
+  optionKey,
+  shouldUseTwoColumnOptions,
+} from './SelectModal.helpers';
+import type { SelectOption } from './SelectModal.helpers';
+
+const TAXONOMY_FIELDS = ['familia', 'especie', 'nombreComun'];
+const TAXONOMY_COLUMN_COUNT = 3;
+
+const chunkOptions = (options: SelectOption[], columnCount: number) => {
+  const rows: SelectOption[][] = [];
+  for (let index = 0; index < options.length; index += columnCount) {
+    rows.push(options.slice(index, index + columnCount));
+  }
+  return rows;
+};
 
 export default function SelectModal({
   picker,
@@ -31,76 +54,138 @@ export default function SelectModal({
   lookupFamilyBySpecie?: (specieId?: number) => any;
   lookupSpecieByCommonName?: (commonNameId?: number) => any;
 }) {
-  const { isTablet } = useScreenDimensions();
-  const styles = createSelectModalStyles(isTablet);
+  const { isTablet, isLandscape, height } = useScreenDimensions();
   const iconSizes = getIconSizes(isTablet);
+  const insets = useSafeAreaInsets();
 
   const setField = useNestedSetter(setForm);
   const [query, setQuery] = useState('');
   const [showAddNew, setShowAddNew] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
+  const [keyboardOffset, setKeyboardOffset] = useState(0);
+  const [modalVisible, setModalVisible] = useState(false);
+  const fadeAnim = useRef(new Animated.Value(0)).current;
 
-  // Verificar si hay opción de agregar nuevo en las opciones
-  const hasAddNewOption = useMemo(() => {
-    return picker.options?.some(opt => opt.value === '__ADD_NEW__');
-  }, [picker.options]);
+  useEffect(() => {
+    if (picker.open) {
+      setModalVisible(true);
+      Animated.timing(fadeAnim, { toValue: 1, duration: 150, useNativeDriver: true }).start();
+    } else {
+      Animated.timing(fadeAnim, { toValue: 0, duration: 120, useNativeDriver: true }).start(
+        () => setModalVisible(false),
+      );
+    }
+  }, [picker.open]);
 
-  // Si hay texto en el buscador y existe allOptions, usar allOptions para buscar globalmente
+  useEffect(() => {
+    const handleKeyboardShow = (event: any) => {
+      const keyboardTop = event?.endCoordinates?.screenY;
+      const keyboardHeight = event?.endCoordinates?.height ?? 0;
+      const measuredOffset = typeof keyboardTop === 'number'
+        ? Math.max(0, height - keyboardTop)
+        : keyboardHeight;
+
+      setKeyboardOffset(Math.max(0, measuredOffset - insets.bottom));
+    };
+
+    const handleKeyboardHide = () => setKeyboardOffset(0);
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSubscription = Keyboard.addListener(showEvent, handleKeyboardShow);
+    const hideSubscription = Keyboard.addListener(hideEvent, handleKeyboardHide);
+
+    return () => {
+      showSubscription.remove();
+      hideSubscription.remove();
+    };
+  }, [height, insets.bottom]);
+
   const filteredOptions = useMemo(() => {
     const baseOptions = query && picker.allOptions ? picker.allOptions : picker.options;
-    if (!baseOptions || !Array.isArray(baseOptions)) return [];
-
-    return baseOptions
-      .filter(
-        (option) =>
-          option &&
-          typeof option === 'object' &&
-          option.label &&
-          option.value !== undefined &&
-          option.label.trim() !== ''
-      )
-      .filter((option) =>
-        option.label.toLowerCase().includes(query.toLowerCase())
-      );
+    return getVisibleOptions(baseOptions, query);
   }, [picker.options, picker.allOptions, query]);
 
-  const isTwoColumnField = useMemo(() => {
-    return ['familia', 'especie', 'nombreComun', 'sitio'].includes(picker.field || '');
-  }, [picker.field]);
+  const isTaxonomyField = TAXONOMY_FIELDS.includes(picker.field || '');
+  const optionSections = useMemo(
+    () => buildOptionSections(filteredOptions, isTaxonomyField ? 0 : undefined),
+    [filteredOptions, isTaxonomyField],
+  );
+  const taxonomyGridSections = useMemo(
+    () => optionSections.map(section => ({
+      ...section,
+      data: chunkOptions(section.data, TAXONOMY_COLUMN_COUNT),
+    })),
+    [optionSections],
+  );
+  const showAddNewButton = canShowAddNew(picker);
+  const addNewButtonLabel = getAddNewLabel(picker);
+  const useTwoColumnOptions = !isTaxonomyField && shouldUseTwoColumnOptions(picker, filteredOptions.length);
+  const optionRowHeight = isTablet ? 52 : 44;
+  const sectionHeaderHeight = isTablet ? 24 : 20;
+  const visibleOptionCount = Math.min(filteredOptions.length, MAX_VISIBLE_OPTIONS);
+  const visibleRowCount = isTaxonomyField
+    ? Math.ceil(visibleOptionCount / TAXONOMY_COLUMN_COUNT)
+    : useTwoColumnOptions
+    ? Math.ceil(visibleOptionCount / 2)
+    : visibleOptionCount;
+  const estimatedHeaderHeight = (filteredOptions.length > MAX_VISIBLE_OPTIONS || isTaxonomyField) && !useTwoColumnOptions
+    ? Math.min(optionSections.length, isTaxonomyField ? 4 : 3) * sectionHeaderHeight
+    : 0;
+  const rawOptionListHeight = filteredOptions.length === 0
+    ? (isTablet ? 104 : 80)
+    : Math.max(
+      optionRowHeight,
+      visibleRowCount * optionRowHeight +
+        Math.max(visibleRowCount - 1, 0) * spacing.xs +
+        estimatedHeaderHeight,
+    );
+  const baseModalMaxHeight = height * (isTablet ? 0.82 : isLandscape ? 0.78 : 0.65);
+  const modalMaxHeight = Math.max(
+    isTablet ? 320 : 220,
+    Math.min(baseModalMaxHeight, height - keyboardOffset - spacing.md),
+  );
+  const estimatedChromeHeight =
+    (isTablet ? 72 : 54) +
+    (isTablet ? 78 : 64) +
+    Math.max(insets.bottom, spacing.md);
+  const optionListHeight = Math.min(
+    rawOptionListHeight,
+    Math.max(optionRowHeight, modalMaxHeight - estimatedChromeHeight),
+  );
+  const shouldScrollOptions =
+    filteredOptions.length > MAX_VISIBLE_OPTIONS || rawOptionListHeight > optionListHeight;
+  const styles = createSelectModalStyles(isTablet, modalMaxHeight, optionListHeight);
+  const keyboardPanelOffset = keyboardOffset > 0
+    ? keyboardOffset + (isTablet ? spacing['5xl'] : spacing['4xl'])
+    : 0;
 
   const handleSelect = (option: { label: string; value: any }) => {
     if (!picker.field) return;
 
-    if (option.value === '__ADD_NEW__') {
+    if (option.value === ADD_NEW_VALUE) {
       setShowAddNew(true);
       return;
     }
 
-    // Modo single-select
     setField(picker.field, option.label);
 
-    // Si la selección viene del buscador global (allOptions) y hay funciones de lookup, actualizar dependientes
     if (picker.field === 'familia') {
       setField('familiaId', option.value);
-      // Al seleccionar familia desde el buscador, limpiar especie y nombre común
       setField('especie', '');
       setField('especieId', undefined);
       setField('nombreComun', '');
       setField('nombreComunId', undefined);
     } else if (picker.field === 'especie' && lookupFamilyBySpecie) {
       setField('especieId', option.value);
-      // Buscar y setear familia
       const fam = lookupFamilyBySpecie(option.value);
       if (fam) {
         setField('familia', fam.name);
         setField('familiaId', fam.id);
       }
-      // Limpiar nombre común
       setField('nombreComun', '');
       setField('nombreComunId', undefined);
     } else if (picker.field === 'nombreComun' && lookupSpecieByCommonName && lookupFamilyBySpecie) {
       setField('nombreComunId', option.value);
-      // Buscar y setear especie y familia
       const specie = lookupSpecieByCommonName(option.value);
       if (specie) {
         setField('especie', specie.scientificName);
@@ -142,8 +227,8 @@ export default function SelectModal({
           }
           break;
         case 'sitio':
-          setField('sitio', option.label); // Guarda el nombre para el backend
-          setField('sitioLabel', option.label); // Guarda el nombre para mostrar si se requiere
+          setField('sitio', option.label);
+          setField('sitioLabel', option.label);
           break;
         default:
           setField(picker.field, option.value);
@@ -157,7 +242,6 @@ export default function SelectModal({
   const handleAddNew = async (value: string) => {
     if (!picker.field) return;
 
-    // Si permite agregar sin validar admin (allowAddNew) o es admin (isAdminField)
     if (picker.allowAddNew || picker.isAdminField) {
       setIsCreating(true);
       try {
@@ -168,16 +252,12 @@ export default function SelectModal({
           return;
         }
 
-        // Estado según rol: admin crea 'verificado', investigador crea 'pendiente'
         const estadoValidacion: 'pendiente' | 'verificado' = picker.isAdminField ? 'verificado' : 'pendiente';
 
-        let result;
         switch (picker.field) {
-          // Campos de admin (familia, especie, nombre común)
           case 'familia':
             setField('familia', value);
-            setField('familiaId', undefined); // Set to undefined so submitFullRegistration can handle it
-            // Limpiar campos dependientes
+            setField('familiaId', undefined);
             if (picker.relatedFields) {
               picker.relatedFields.forEach((field: string) => {
                 setField(field, '');
@@ -185,23 +265,18 @@ export default function SelectModal({
                 if (field === 'nombreComun') setField('nombreComunId', undefined);
               });
             }
-            // Persist to local catalog so it appears in offline dropdowns next time
             await insertLocalFamily(value, estadoValidacion).catch(() => {});
             break;
 
           case 'especie':
-            // Note: parentId may be undefined if family is new - that's OK,
-            // submitFullRegistration will create the family first
             setField('especie', value);
-            setField('especieId', undefined); // Set to undefined so submitFullRegistration can handle it
-            // Limpiar campos dependientes
+            setField('especieId', undefined);
             if (picker.relatedFields) {
               picker.relatedFields.forEach((field: string) => {
                 setField(field, '');
                 if (field === 'nombreComun') setField('nombreComunId', undefined);
               });
             }
-            // Persist to local catalog — look up family by name to get local FK
             if (form?.familia) {
               getLocalFamilies().then(families => {
                 const fam = families.find(f => f.name.trim().toLowerCase() === String(form.familia).trim().toLowerCase());
@@ -213,7 +288,6 @@ export default function SelectModal({
           case 'nombreComun':
             setField('nombreComun', value);
             setField('nombreComunId', undefined);
-            // Persist to local catalog — look up species by scientific name to get local FK
             if (form?.especie) {
               getLocalSpecies().then(species => {
                 const sp = species.find(s => s.scientificName.trim().toLowerCase() === String(form.especie).trim().toLowerCase());
@@ -222,11 +296,9 @@ export default function SelectModal({
             }
             break;
 
-          // Campos para todos los usuarios (parroquia, sitio, sección)
           case 'parroquia':
             setField('parroquia', value);
-            setField('parroquiaId', undefined); // Set to undefined so submitFullRegistration can handle it
-            // Limpiar campos dependientes
+            setField('parroquiaId', undefined);
             if (picker.relatedFields) {
               picker.relatedFields.forEach((field: string) => {
                 setField(field, '');
@@ -235,8 +307,6 @@ export default function SelectModal({
             break;
 
           case 'sitio': {
-            // Intentar registrar en el servidor para obtener el ID inmediatamente
-            // Si falla (offline), el sitio se creará durante la sincronización del árbol
             try {
               const selectedTenantId = await StorageService.getSelectedTenantId();
               const siteResult = await createSite(
@@ -256,13 +326,11 @@ export default function SelectModal({
             }
             setField('sitio', value);
             setField('sitioLabel', value);
-            // Persistir localmente para que aparezca en el dropdown offline
             insertLocalSite(value).catch(() => {});
             break;
           }
 
           case 'seccion':
-            // Para sección, solo se guarda localmente ya que es un campo de texto
             setField('seccion', value);
             break;
 
@@ -281,22 +349,69 @@ export default function SelectModal({
       return;
     }
 
-    // Comportamiento normal (no admin y no allowAddNew)
     setField(picker.field, value);
-
     if (picker.field === 'nombreComun') {
       setField('nombreComunId', undefined);
     }
-
     handleClose();
   };
 
   const handleClose = () => {
     Keyboard.dismiss();
-    setPicker({ open: false });
+    setKeyboardOffset(0);
     setQuery('');
     setShowAddNew(false);
+    setPicker({ open: false });
   };
+
+  const renderOption = ({ item }: { item: SelectOption }) => {
+    const isPending = item.estadoValidacion === 'pendiente';
+
+    return (
+      <TouchableOpacity
+        onPress={() => handleSelect(item)}
+        style={[styles.optionItem, useTwoColumnOptions && styles.optionItemGrid]}
+        activeOpacity={0.7}
+      >
+        <Text style={styles.optionText} numberOfLines={2}>{item.label}</Text>
+        {isPending && (
+          <View style={styles.pendingBadge}>
+            <Text style={styles.pendingBadgeText}>pendiente</Text>
+          </View>
+        )}
+      </TouchableOpacity>
+    );
+  };
+
+  const renderTaxonomyRow = ({ item: row }: { item: SelectOption[] }) => (
+    <View style={styles.taxonomyGridRow}>
+      {row.map((option, index) => {
+        const isPending = option.estadoValidacion === 'pendiente';
+
+        return (
+          <TouchableOpacity
+            key={optionKey(option, index)}
+            onPress={() => handleSelect(option)}
+            style={[styles.optionItem, styles.taxonomyOptionItem]}
+            activeOpacity={0.7}
+          >
+            <Text style={[styles.optionText, styles.taxonomyOptionText]} numberOfLines={3}>
+              {option.label}
+            </Text>
+            {isPending && (
+              <View style={styles.pendingBadge}>
+                <Text style={styles.pendingBadgeText}>pendiente</Text>
+              </View>
+            )}
+          </TouchableOpacity>
+        );
+      })}
+      {row.length < TAXONOMY_COLUMN_COUNT &&
+        Array.from({ length: TAXONOMY_COLUMN_COUNT - row.length }).map((_, index) => (
+          <View key={`empty-${index}`} style={styles.taxonomyOptionPlaceholder} />
+        ))}
+    </View>
+  );
 
   if (picker.multiSelect) {
     return (
@@ -311,53 +426,152 @@ export default function SelectModal({
 
   return (
     <Modal
-      visible={picker.open}
+      visible={modalVisible}
       transparent
-      animationType="fade"
+      animationType="none"
       onRequestClose={handleClose}
     >
-      <View style={styles.overlayContainer}>
-        <View style={[styles.modalContainer]}>
-          {/* Header */}
-          <View style={styles.headerContainer}>
-            <Text
-              style={[styles.headerTitle]}
-              numberOfLines={1}
-              ellipsizeMode="tail"
-            >
-              {showAddNew
-                ? `Agregar nuevo`
-                : `${picker.displayName || picker.field}`}
-            </Text>
-            <TouchableOpacity
-              onPress={handleClose}
-              style={styles.closeButton}
-            >
-              <MaterialIcons name="close" size={iconSizes.closeIcon} color={colors.text.white} />
-            </TouchableOpacity>
-          </View>
+      <Animated.View style={{ flex: 1, opacity: fadeAnim }}>
+        {/* Backdrop — toca fuera para cerrar */}
+        <TouchableOpacity
+          style={styles.overlayContainer}
+          activeOpacity={1}
+          onPress={handleClose}
+        >
+        <View style={styles.keyboardAvoidContainer}>
+          <View
+            style={[styles.modalContainer, { marginBottom: keyboardPanelOffset }]}
+            onTouchStart={(event) => event.stopPropagation()}
+          >
+            {/* Handle bar */}
+            <View style={styles.handleBar} />
 
-          <View style={styles.contentWrapper}>
-            {showAddNew ? (
-              isCreating ? (
-                <View style={styles.loadingContainer}>
-                  <ActivityIndicator size="large" color={colors.primary.green} />
-                  <Text style={[globalTextStyles.bodyMedium, styles.loadingText]}>
-                    Guardando...
-                  </Text>
-                </View>
+            {/* Header */}
+            <View style={styles.headerContainer}>
+              <View style={styles.headerTitleGroup}>
+                <Text style={styles.headerTitle} numberOfLines={1} ellipsizeMode="tail">
+                  {showAddNew ? 'Agregar nuevo' : `${picker.displayName || picker.field}`}
+                </Text>
+                {!showAddNew && showAddNewButton && (
+                  <TouchableOpacity
+                    onPress={() => setShowAddNew(true)}
+                    style={styles.headerIconButton}
+                    activeOpacity={0.75}
+                    accessibilityRole="button"
+                    accessibilityLabel={addNewButtonLabel}
+                  >
+                    <MaterialIcons
+                      name="add-circle-outline"
+                      size={iconSizes.addNewIcon + 6}
+                      color={colors.primary.green}
+                    />
+                  </TouchableOpacity>
+                )}
+              </View>
+              <TouchableOpacity onPress={handleClose} style={styles.closeButton}>
+                <MaterialIcons name="close" size={iconSizes.closeIcon} color={colors.text.white} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.contentWrapper}>
+              {showAddNew ? (
+                isCreating ? (
+                  <View style={styles.loadingContainer}>
+                    <ActivityIndicator size="large" color={colors.primary.green} />
+                    <Text style={styles.loadingText}>Guardando...</Text>
+                  </View>
+                ) : (
+                  <AddNewItemModal
+                    fieldName={picker.field || ''}
+                    onAdd={handleAddNew}
+                    onCancel={() => setShowAddNew(false)}
+                  />
+                )
               ) : (
-                <AddNewItemModal
-                  fieldName={picker.field || ''}
-                  onAdd={handleAddNew}
-                  onCancel={() => {
-                    setShowAddNew(false);
-                  }}
-                />
-              )
-            ) : (
-              <>
-                {/* Barra de búsqueda */}
+                isTaxonomyField ? (
+                  <SectionList
+                    sections={taxonomyGridSections}
+                    keyExtractor={(row, index) => `${row.map(option => String(option.value)).join('-')}-${index}`}
+                    renderItem={renderTaxonomyRow}
+                    renderSectionHeader={({ section }) =>
+                      section.showHeader ? (
+                        <View style={styles.sectionHeader}>
+                          <Text style={styles.sectionHeaderText}>{section.title}</Text>
+                        </View>
+                      ) : null
+                    }
+                    ItemSeparatorComponent={() => <View style={styles.optionSeparator} />}
+                    ListEmptyComponent={
+                      <View style={styles.emptyContainer}>
+                        <Text style={styles.emptyText}>No hay opciones disponibles</Text>
+                      </View>
+                    }
+                    style={styles.optionsList}
+                    contentContainerStyle={styles.optionsListContent}
+                    scrollEnabled={shouldScrollOptions}
+                    showsVerticalScrollIndicator={shouldScrollOptions}
+                    keyboardShouldPersistTaps="handled"
+                    stickySectionHeadersEnabled={false}
+                    initialNumToRender={Math.ceil(MAX_VISIBLE_OPTIONS / TAXONOMY_COLUMN_COUNT)}
+                    maxToRenderPerBatch={Math.ceil(MAX_VISIBLE_OPTIONS / TAXONOMY_COLUMN_COUNT) + 3}
+                    windowSize={5}
+                    removeClippedSubviews={Platform.OS === 'android'}
+                  />
+                ) : useTwoColumnOptions ? (
+                  <FlatList
+                    data={filteredOptions}
+                    keyExtractor={optionKey}
+                    renderItem={renderOption}
+                    numColumns={2}
+                    columnWrapperStyle={styles.gridRow}
+                    ItemSeparatorComponent={() => <View style={styles.optionSeparator} />}
+                    ListEmptyComponent={
+                      <View style={styles.emptyContainer}>
+                        <Text style={styles.emptyText}>No hay opciones disponibles</Text>
+                      </View>
+                    }
+                    style={styles.optionsGrid}
+                    contentContainerStyle={styles.optionsListContent}
+                    scrollEnabled={false}
+                    showsVerticalScrollIndicator={false}
+                    keyboardShouldPersistTaps="handled"
+                    removeClippedSubviews={Platform.OS === 'android'}
+                  />
+                ) : (
+                  <SectionList
+                    sections={optionSections}
+                    keyExtractor={optionKey}
+                    renderItem={renderOption}
+                    renderSectionHeader={({ section }) =>
+                      section.showHeader ? (
+                        <View style={styles.sectionHeader}>
+                          <Text style={styles.sectionHeaderText}>{section.title}</Text>
+                        </View>
+                      ) : null
+                    }
+                    ItemSeparatorComponent={() => <View style={styles.optionSeparator} />}
+                    ListEmptyComponent={
+                      <View style={styles.emptyContainer}>
+                        <Text style={styles.emptyText}>No hay opciones disponibles</Text>
+                      </View>
+                    }
+                    style={styles.optionsList}
+                    contentContainerStyle={styles.optionsListContent}
+                    scrollEnabled={shouldScrollOptions}
+                    showsVerticalScrollIndicator={shouldScrollOptions}
+                    keyboardShouldPersistTaps="handled"
+                    stickySectionHeadersEnabled={false}
+                    initialNumToRender={MAX_VISIBLE_OPTIONS}
+                    maxToRenderPerBatch={MAX_VISIBLE_OPTIONS + 2}
+                    windowSize={5}
+                    removeClippedSubviews={Platform.OS === 'android'}
+                  />
+                )
+              )}
+            </View>
+
+            {!showAddNew && (
+              <View style={[styles.bottomControls, { paddingBottom: Math.max(insets.bottom, spacing.md) }]}>
                 <View style={styles.searchContainer}>
                   <MaterialIcons
                     name="search"
@@ -370,100 +584,15 @@ export default function SelectModal({
                     placeholderTextColor="rgba(255, 255, 255, 0.4)"
                     value={query}
                     onChangeText={setQuery}
-                    style={[styles.searchInput]}
+                    style={styles.searchInput}
                   />
                 </View>
-
-                {/* Add new button */}
-                {hasAddNewOption && (
-                  <TouchableOpacity
-                    onPress={() => setShowAddNew(true)}
-                    style={styles.addNewButton}
-                    activeOpacity={0.7}
-                  >
-                    <MaterialIcons
-                      name="add"
-                      size={iconSizes.addNewIcon}
-                      color={colors.primary.green}
-                      style={styles.addNewIconContainer}
-                    />
-                    <Text style={[styles.addNewText]}>
-                      AGREGAR NUEVA OPCIÓN
-                    </Text>
-                  </TouchableOpacity>
-                )}
-
-                {/* Lista y Opciones */}
-                {filteredOptions.filter(option =>
-                  !hasAddNewOption || option.value !== '__ADD_NEW__'
-                ).length === 0 ? (
-                  <View style={styles.emptyContainer}>
-                    <Text style={[styles.emptyText]}>
-                      No hay opciones disponibles
-                    </Text>
-                  </View>
-                ) : (
-                  <>
-                    <ScrollView
-                      style={styles.optionsList}
-                      showsVerticalScrollIndicator={false}
-                      keyboardShouldPersistTaps="handled"
-                      contentContainerStyle={{ paddingBottom: spacing.md }}
-                    >
-                      <View style={isTwoColumnField ? styles.twoColumnOptionsContainer : undefined}>
-                        {filteredOptions.map((option, index) => {
-                          const isAddNew = option.value === '__ADD_NEW__';
-
-                          if (hasAddNewOption && isAddNew) {
-                            return null;
-                          }
-
-                          const uniqueKey = `${option.label}-${option.value}-${index}`;
-
-                          const isPending = option.estadoValidacion === 'pendiente';
-
-                          return (
-                            <TouchableOpacity
-                              key={uniqueKey}
-                              onPress={() => handleSelect(option)}
-                              style={[
-                                styles.optionItem,
-                                isTwoColumnField && styles.twoColumnOptionItem,
-                                !isTwoColumnField && index !== filteredOptions.length - 1 && styles.optionItemBorder,
-                              ]}
-                              activeOpacity={0.7}
-                            >
-                              <Text style={[styles.optionText]}>
-                                {option.label}
-                              </Text>
-                              {isPending && (
-                                <View style={{
-                                  backgroundColor: 'rgba(230, 126, 0, 0.18)',
-                                  borderRadius: 4,
-                                  borderWidth: 1,
-                                  borderColor: 'rgba(230, 126, 0, 0.55)',
-                                  paddingHorizontal: 5,
-                                  paddingVertical: 1,
-                                  marginTop: 2,
-                                  alignSelf: 'flex-start',
-                                }}>
-                                  <Text style={{ fontSize: 10, color: '#e67e00', fontWeight: '600' }}>
-                                    pendiente
-                                  </Text>
-                                </View>
-                              )}
-                            </TouchableOpacity>
-                          );
-                        })}
-                      </View>
-                    </ScrollView>
-                  </>
-                )}
-              </>
+              </View>
             )}
           </View>
         </View>
-      </View>
+      </TouchableOpacity>
+      </Animated.View>
     </Modal>
   );
 }
