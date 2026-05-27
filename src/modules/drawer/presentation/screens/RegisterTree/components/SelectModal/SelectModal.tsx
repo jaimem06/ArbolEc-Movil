@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, FlatList, Keyboard, Modal, Platform, SectionList, TouchableOpacity, View, Text, TextInput, ActivityIndicator } from 'react-native';
+import { Animated, FlatList, Keyboard, Modal, PanResponder, Platform, SectionList, TouchableOpacity, View, Text, TextInput, ActivityIndicator } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { showAlert } from '@components/Alerts';
 import { colors, spacing } from '@styles/theme';
@@ -136,9 +136,9 @@ export default function SelectModal({
     : Math.max(
       optionRowHeight,
       visibleRowCount * optionRowHeight +
-        Math.max(visibleRowCount - 1, 0) * spacing.xs +
+        Math.max(visibleRowCount - 1, 0) * spacing.sm +
         estimatedHeaderHeight,
-    );
+    ) + spacing.md;
   const baseModalMaxHeight = height * (isTablet ? 0.82 : isLandscape ? 0.78 : 0.65);
   const modalMaxHeight = Math.max(
     isTablet ? 320 : 220,
@@ -229,6 +229,14 @@ export default function SelectModal({
         case 'sitio':
           setField('sitio', option.label);
           setField('sitioLabel', option.label);
+          break;
+        case 'ejeVerde':
+          setField('ejeVerde', option.label);
+          setField('ejeVerdeId', option.value);
+          break;
+        case 'emplazamiento':
+          setField('emplazamiento', option.label);
+          setField('emplazamientoId', option.value);
           break;
         default:
           setField(picker.field, option.value);
@@ -364,6 +372,30 @@ export default function SelectModal({
     setPicker({ open: false });
   };
 
+  const handleCloseRef = useRef(handleClose);
+  handleCloseRef.current = handleClose;
+
+  // HandleBar: reclama el responder desde el inicio (sin botones hijos que interferir)
+  const handleBarPan = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onPanResponderRelease: (_, { dy, vy }) => {
+        if (dy > 40 || vy > 0.5) handleCloseRef.current();
+      },
+    })
+  ).current;
+
+  // Header: solo activa en movimiento hacia abajo para no bloquear botones
+  const headerSwipePan = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (_, { dy, dx }) => dy > 10 && dy > Math.abs(dx),
+      onPanResponderRelease: (_, { dy, vy }) => {
+        if (dy > 40 || vy > 0.5) handleCloseRef.current();
+      },
+    })
+  ).current;
+
   const renderOption = ({ item }: { item: SelectOption }) => {
     const isPending = item.estadoValidacion === 'pendiente';
 
@@ -441,13 +473,18 @@ export default function SelectModal({
         <View style={styles.keyboardAvoidContainer}>
           <View
             style={[styles.modalContainer, { marginBottom: keyboardPanelOffset }]}
-            onTouchStart={(event) => event.stopPropagation()}
+            onStartShouldSetResponder={() => true}
           >
-            {/* Handle bar */}
-            <View style={styles.handleBar} />
+            {/* Handle bar — área ampliada para arrastrar hacia abajo y cerrar */}
+            <View
+              style={{ paddingVertical: 10, width: '100%', alignItems: 'center' }}
+              {...handleBarPan.panHandlers}
+            >
+              <View style={styles.handleBar} />
+            </View>
 
-            {/* Header */}
-            <View style={styles.headerContainer}>
+            {/* Header — deslizar hacia abajo cierra sin bloquear botones */}
+            <View style={styles.headerContainer} {...headerSwipePan.panHandlers}>
               <View style={styles.headerTitleGroup}>
                 <Text style={styles.headerTitle} numberOfLines={1} ellipsizeMode="tail">
                   {showAddNew ? 'Agregar nuevo' : `${picker.displayName || picker.field}`}
@@ -532,8 +569,8 @@ export default function SelectModal({
                     }
                     style={styles.optionsGrid}
                     contentContainerStyle={styles.optionsListContent}
-                    scrollEnabled={false}
-                    showsVerticalScrollIndicator={false}
+                    scrollEnabled={shouldScrollOptions}
+                    showsVerticalScrollIndicator={shouldScrollOptions}
                     keyboardShouldPersistTaps="handled"
                     removeClippedSubviews={Platform.OS === 'android'}
                   />
@@ -570,7 +607,7 @@ export default function SelectModal({
               )}
             </View>
 
-            {!showAddNew && (
+            {!showAddNew && !picker.hideSearch && (
               <View style={[styles.bottomControls, { paddingBottom: Math.max(insets.bottom, spacing.md) }]}>
                 <View style={styles.searchContainer}>
                   <MaterialIcons

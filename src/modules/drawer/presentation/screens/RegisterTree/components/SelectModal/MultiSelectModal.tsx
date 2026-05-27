@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState, useEffect } from 'react';
-import { Animated, FlatList, Keyboard, Modal, Platform, SectionList, TouchableOpacity, View, Text, TextInput } from 'react-native';
+import { Animated, FlatList, Keyboard, Modal, PanResponder, Platform, SectionList, TouchableOpacity, View, Text, TextInput } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, spacing } from '@styles/theme';
 import { PickerState } from '../../types';
@@ -138,9 +138,9 @@ export default function MultiSelectModal({
     : Math.max(
       optionRowHeight,
       visibleRowCount * optionRowHeight +
-        Math.max(visibleRowCount - 1, 0) * spacing.xs +
+        Math.max(visibleRowCount - 1, 0) * spacing.sm +
         estimatedHeaderHeight,
-    );
+    ) + spacing.md;
   const baseModalMaxHeight = height * (isTablet ? 0.82 : isLandscape ? 0.78 : 0.65);
   const modalMaxHeight = Math.max(
     isTablet ? 320 : 220,
@@ -201,6 +201,28 @@ export default function MultiSelectModal({
     setPicker({ open: false });
   };
 
+  const handleCloseRef = useRef(handleClose);
+  handleCloseRef.current = handleClose;
+
+  const handleBarPan = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onPanResponderRelease: (_, { dy, vy }) => {
+        if (dy > 40 || vy > 0.5) handleCloseRef.current();
+      },
+    })
+  ).current;
+
+  const headerSwipePan = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (_, { dy, dx }) => dy > 10 && dy > Math.abs(dx),
+      onPanResponderRelease: (_, { dy, vy }) => {
+        if (dy > 40 || vy > 0.5) handleCloseRef.current();
+      },
+    })
+  ).current;
+
   const handleConfirm = () => {
     if (!picker.field) return;
     const value = selectedItems.join(', ');
@@ -253,12 +275,17 @@ export default function MultiSelectModal({
         <View style={styles.keyboardAvoidContainer}>
           <View
             style={[styles.modalContainer, { marginBottom: keyboardPanelOffset }]}
-            onTouchStart={(event) => event.stopPropagation()}
+            onStartShouldSetResponder={() => true}
           >
-            <View style={styles.handleBar} />
+            <View
+              style={{ paddingVertical: 10, width: '100%', alignItems: 'center' }}
+              {...handleBarPan.panHandlers}
+            >
+              <View style={styles.handleBar} />
+            </View>
 
             {/* Header */}
-            <View style={styles.headerContainer}>
+            <View style={styles.headerContainer} {...headerSwipePan.panHandlers}>
               <Text style={styles.headerTitle} numberOfLines={1} ellipsizeMode="tail">
                 {showAddNew
                   ? customInputBaseOption
@@ -297,8 +324,8 @@ export default function MultiSelectModal({
                     }
                     style={styles.optionsGrid}
                     contentContainerStyle={styles.optionsListContent}
-                    scrollEnabled={false}
-                    showsVerticalScrollIndicator={false}
+                    scrollEnabled={shouldScrollOptions}
+                    showsVerticalScrollIndicator={shouldScrollOptions}
                     keyboardShouldPersistTaps="handled"
                     removeClippedSubviews={Platform.OS === 'android'}
                   />
@@ -337,21 +364,23 @@ export default function MultiSelectModal({
 
             {!showAddNew && (
               <View style={[styles.bottomControls, { paddingBottom: Math.max(insets.bottom, spacing.md) }]}>
-                <View style={styles.searchContainer}>
-                  <MaterialIcons
-                    name="search"
-                    size={iconSizes.searchIcon}
-                    color={colors.text.secondary}
-                    style={styles.searchIconContainer}
-                  />
-                  <TextInput
-                    placeholder="Buscar..."
-                    placeholderTextColor="rgba(255, 255, 255, 0.4)"
-                    value={query}
-                    onChangeText={setQuery}
-                    style={styles.searchInput}
-                  />
-                </View>
+                {!picker.hideSearch && (
+                  <View style={styles.searchContainer}>
+                    <MaterialIcons
+                      name="search"
+                      size={iconSizes.searchIcon}
+                      color={colors.text.secondary}
+                      style={styles.searchIconContainer}
+                    />
+                    <TextInput
+                      placeholder="Buscar..."
+                      placeholderTextColor="rgba(255, 255, 255, 0.4)"
+                      value={query}
+                      onChangeText={setQuery}
+                      style={styles.searchInput}
+                    />
+                  </View>
+                )}
 
                 <View style={styles.confirmWrapper}>
                   <TouchableOpacity

@@ -199,7 +199,7 @@ export const createSelectModalStyles = (
     flexGrow: 0,
   },
   optionsListContent: {
-    paddingBottom: spacing.sm,
+    paddingBottom: spacing.md,
   },
   optionsGrid: {
     height: optionListHeight,
@@ -225,7 +225,7 @@ export const createSelectModalStyles = (
     fontWeight: '700',
   },
   optionSeparator: {
-    height: spacing.xs,
+    height: spacing.sm,
   },
   optionItem: {
     flexDirection: 'row',
@@ -287,8 +287,8 @@ export const createSelectModalStyles = (
     fontWeight: '700',
   },
   taxonomyOptionText: {
-    fontSize: isTablet ? 14 : 11,
-    lineHeight: isTablet ? 17 : 13,
+    fontSize: isTablet ? 16 : 13,
+    lineHeight: isTablet ? 20 : 17,
     textAlign: 'center',
   },
 
