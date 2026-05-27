@@ -12,6 +12,7 @@ import {
 import { RegisterTreeForm } from '../types';
 import {
   isPendingPhotoUploadError,
+  MIN_TREE_PHOTOS,
   registerTreePhotos,
   submitFullRegistration,
   type SubmitFullRegistrationResult,
@@ -101,6 +102,9 @@ interface LocalFeatures {
   dap?: string;
   ht?: string;
   hc?: string;
+  bifurcaciones?: string;
+  inclArbol?: string;
+  compInclArbol?: string;
   copaNS?: string;
   copaEW?: string;
   follaje?: string;
@@ -264,6 +268,9 @@ const mapFormToFeatures = (form: RegisterTreeForm): LocalFeatures => ({
   dap: form.diametro,
   ht: form.alturaTotal,
   hc: form.alturaComercial,
+  bifurcaciones: form.bifurcaciones,
+  inclArbol: form.inclArbol,
+  compInclArbol: form.compInclArbol,
   copaNS: form.copaNS,
   copaEW: form.copaEO,
   follaje: form.follaje,
@@ -518,6 +525,9 @@ export const getLocalTrees = async (tenantId?: number | null) => {
         diametro: features.dap,
         alturaTotal: features.ht,
         alturaComercial: features.hc,
+        bifurcaciones: features.bifurcaciones,
+        inclArbol: features.inclArbol,
+        compInclArbol: features.compInclArbol,
         copaNS: features.copaNS,
         copaEO: features.copaEW,
         follaje: features.follaje,
@@ -699,6 +709,10 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       return;
     }
 
+    if (photoUris.length < MIN_TREE_PHOTOS) {
+      throw new Error(`Se requieren al menos ${MIN_TREE_PHOTOS} fotos para sincronizar el árbol.`);
+    }
+
     const features = safeJsonParse<LocalFeatures>(tree.featuresJson) || {};
     const inconveniences = safeJsonParse<LocalInconveniences>(tree.inconveniencesJson) || {};
 
@@ -733,6 +747,9 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       diametro: features.dap || '',
       alturaTotal: features.ht || '',
       alturaComercial: features.hc || '',
+      bifurcaciones: features.bifurcaciones || '1',
+      inclArbol: features.inclArbol || '',
+      compInclArbol: features.compInclArbol || '',
       copaNS: features.copaNS || '',
       copaEO: features.copaEW || '',
       follaje: features.follaje || '',

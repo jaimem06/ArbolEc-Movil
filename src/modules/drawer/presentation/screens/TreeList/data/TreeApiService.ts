@@ -40,6 +40,9 @@ export interface TreeServerData {
     dap: number;
     alturaTotal: number;
     alturaComercial: number;
+    bifurcaciones?: number | string;
+    inclArbol?: number | string;
+    compInclArbol?: number | string;
     copaNS: number;
     copaEW: number;
     madurez: string;
@@ -143,6 +146,9 @@ const transformFormToApi = (form: RegisterTreeForm): Record<string, any> => {
       diametro: parseFloat(form.diametro) || 0,
       alturaTotal: parseFloat(form.alturaTotal) || 0,
       alturaComercial: parseFloat(form.alturaComercial) || 0,
+      bifurcaciones: parseInt(form.bifurcaciones, 10) || 1,
+      inclArbol: parseFloat(form.inclArbol) || 0,
+      compInclArbol: parseFloat(form.compInclArbol) || 0,
       copaNS: parseFloat(form.copaNS) || 0,
       copaEW: parseFloat(form.copaEO) || 0,
       madurez: form.madurez,
@@ -314,6 +320,9 @@ const transformFeatureResponseToServerData = (response: FeatureApiResponse): Tre
       dap: parseFloat(props.dap || getAttrValue('dap')) || 0,
       alturaTotal: parseFloat(props.ht || getAttrValue('ht')) || 0,
       alturaComercial: parseFloat(getAttrValue('hc')) || 0,
+      bifurcaciones: parseFloat(getAttrValue('bifurcaciones')) || 0,
+      inclArbol: parseFloat(getAttrValue('inclArbol')) || 0,
+      compInclArbol: parseFloat(getAttrValue('compInclArbol')) || 0,
       copaNS: parseFloat(getAttrValue('copaNS', 'copa_ns')) || 0,
       copaEW: parseFloat(getAttrValue('copaEW', 'copa_ew', 'copaEO')) || 0,
       madurez: getAttrValue('madurez'),
@@ -383,6 +392,9 @@ export const transformServerToForm = (data: TreeServerData): RegisterTreeForm =>
     diametro: data.caracteristicas?.dap ? String(data.caracteristicas.dap) : '',
     alturaTotal: data.caracteristicas?.alturaTotal ? String(data.caracteristicas.alturaTotal) : '',
     alturaComercial: data.caracteristicas?.alturaComercial ? String(data.caracteristicas.alturaComercial) : '',
+    bifurcaciones: data.caracteristicas?.bifurcaciones ? String(data.caracteristicas.bifurcaciones) : '1',
+    inclArbol: data.caracteristicas?.inclArbol ? String(data.caracteristicas.inclArbol) : '',
+    compInclArbol: data.caracteristicas?.compInclArbol ? String(data.caracteristicas.compInclArbol) : '',
     copaNS: data.caracteristicas?.copaNS ? String(data.caracteristicas.copaNS) : '',
     copaEO: data.caracteristicas?.copaEW ? String(data.caracteristicas.copaEW) : '',
 
@@ -624,6 +636,9 @@ const transformFormToFeatures = (form: RegisterTreeForm): Record<string, any> =>
   if (form.circunferencia) features['cap'] = { value: form.circunferencia };
   if (form.alturaTotal) features['ht'] = { value: form.alturaTotal };
   if (form.alturaComercial) features['hc'] = { value: form.alturaComercial };
+  if (form.bifurcaciones) features['bifurcaciones'] = { value: form.bifurcaciones };
+  if (form.inclArbol) features['inclArbol'] = { value: form.inclArbol };
+  if (form.compInclArbol) features['compInclArbol'] = { value: form.compInclArbol };
   if (form.copaNS) features['copaNS'] = { value: form.copaNS };
   if (form.copaEO) features['copaEW'] = { value: form.copaEO };
   if (form.madurez) features['madurez'] = { value: form.madurez };
@@ -857,6 +872,10 @@ export const checkForConflicts = async (
       { key: 'lng', label: 'Longitud' },
       { key: 'diametro', label: 'Diámetro (DAP)' },
       { key: 'alturaTotal', label: 'Altura Total' },
+      { key: 'alturaComercial', label: 'Altura Comercial' },
+      { key: 'bifurcaciones', label: 'Bifurcaciones raíz' },
+      { key: 'inclArbol', label: 'Inclinación Fuste' },
+      { key: 'compInclArbol', label: 'Compensación Inclinación' },
       { key: 'madurez', label: 'Madurez' },
       { key: 'estadoActual', label: 'Estado' },
       { key: 'comentario', label: 'Comentario' },

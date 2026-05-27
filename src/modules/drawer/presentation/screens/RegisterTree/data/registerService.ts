@@ -83,6 +83,7 @@ export interface TreePhotosUploadResponse {
 const DEFAULT_ZONE_TYPE_ID = 1;       // idTipoZona (from web payload reference)
 const DEFAULT_SITE_TYPE_ID = 5;       // idTipoSitio (from web payload reference)
 export const MAX_TREE_PHOTOS = 6;
+export const MIN_TREE_PHOTOS = 5;
 
 const toCodeText = (value: unknown): string | null => {
   if (value === null || value === undefined) return null;
@@ -619,7 +620,7 @@ export const submitFullRegistration = async (
 ): Promise<SubmitFullRegistrationResult> => {
   try {
     const headers = await getAuthHeaders();
-    const uploadablePhotoUris = getUploadablePhotoUris(formData.photoUris);
+    const uploadablePhotoUris = getUploadablePhotoUris(formData.photoUris).slice(0, MAX_TREE_PHOTOS);
 
     // 1. Get category types (needed to build inconveniences body)
     const categoryTypesRes = await fetchCategoryTypes(headers);
@@ -668,6 +669,9 @@ export const submitFullRegistration = async (
       ht: formData.alturaTotal,
       cap: formData.circunferencia,
       hc: formData.alturaComercial,
+      bifurcaciones: formData.bifurcaciones,
+      inclArbol: formData.inclArbol,
+      compInclArbol: formData.compInclArbol,
       copaNS: formData.copaNS,
       copaEW: formData.copaEO,
       follaje: formData.follaje,

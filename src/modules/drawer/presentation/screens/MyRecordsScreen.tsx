@@ -400,6 +400,9 @@ const RecordItem = React.memo(({ item, onDelete, onSync, onEdit, isSyncing }: { 
             <DetailRow label="Altura Comercial" value={withUnit(item.alturaComercial, 'm')} isTablet={isTablet} />
             <DetailRow label="Circunferencia Fuste" value={withUnit(item.circunferencia, 'cm')} isTablet={isTablet} />
             <DetailRow label="Diámetro" value={withUnit(item.diametro, 'cm')} isTablet={isTablet} />
+            <DetailRow label="Bifurcaciones raíz" value={item.bifurcaciones} isTablet={isTablet} />
+            <DetailRow label="Inclinación Fuste" value={withUnit(item.inclArbol, 'grados')} isTablet={isTablet} />
+            <DetailRow label="Compensación Inclinación" value={withUnit(item.compInclArbol, 'm')} isTablet={isTablet} />
             <DetailRow label="Copa N-S" value={withUnit(item.copaNS, 'm')} isTablet={isTablet} />
             <DetailRow label="Copa E-O" value={withUnit(item.copaEO, 'm')} isTablet={isTablet} />
             <DetailRow label="Follaje" value={withUnit(item.follaje, '%')} isTablet={isTablet} />
@@ -575,6 +578,9 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
     diametro: item.diametro || '',
     alturaTotal: item.alturaTotal || '',
     alturaComercial: item.alturaComercial || '',
+    bifurcaciones: item.bifurcaciones || '1',
+    inclArbol: item.inclArbol || '',
+    compInclArbol: item.compInclArbol || '',
     copaNS: item.copaNS || '',
     copaEO: item.copaEO || '',
     follaje: item.follaje || '',

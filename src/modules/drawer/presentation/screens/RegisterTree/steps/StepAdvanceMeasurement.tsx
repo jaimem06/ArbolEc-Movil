@@ -56,6 +56,29 @@ export default function StepAdvanceMeasurement({
     }
   };
 
+  const normalizeDecimalText = (text: string) => {
+    const normalized = text.replace(',', '.').replace(/[^0-9.]/g, '');
+    const [integerPart, ...decimalParts] = normalized.split('.');
+    if (decimalParts.length === 0) return integerPart;
+    return `${integerPart}.${decimalParts.join('')}`;
+  };
+
+  const handleChangeBifurcaciones = (text: string) => {
+    if (text === '') {
+      setF('bifurcaciones', '');
+      return;
+    }
+    if (!/^\d+$/.test(text)) return;
+    const clamped = Math.min(10, Math.max(1, parseInt(text, 10)));
+    setF('bifurcaciones', String(clamped));
+  };
+
+  const handleBlurBifurcaciones = () => {
+    if (!String(form.bifurcaciones || '').trim()) {
+      setF('bifurcaciones', '1');
+    }
+  };
+
   // ... (keep loading/error checks)
   if (loading) {
     return (
@@ -96,26 +119,6 @@ export default function StepAdvanceMeasurement({
                   keyboardType="numeric"
                 />
               </Col>
-              <Col style={styles.col} onLayout={handleFieldLayout('circunferencia')}>
-                <Label text="Circ. fuste (cm)" required={true} />
-                <Input
-                  value={form.circunferencia}
-                  onChangeText={handleChangeCircunferencia}
-                  placeholder="Ingresar Circunferencia"
-                  keyboardType="numeric"
-                />
-              </Col>
-            </Row>
-            <Row style={styles.row}>
-              <Col style={styles.col} onLayout={handleFieldLayout('diametro')}>
-                <Label text="Diámetro (cm)" required={true} />
-                <Input
-                  value={form.diametro}
-                  onChangeText={handleChangeDiametro}
-                  placeholder="Ingresar Diámetro"
-                  keyboardType="numeric"
-                />
-              </Col>
               <Col style={styles.col} onLayout={handleFieldLayout('alturaComercial')}>
                 <Label text="Alt. comercial (m)" required={true} />
                 <Input
@@ -126,6 +129,62 @@ export default function StepAdvanceMeasurement({
                 />
               </Col>
             </Row>
+            <Row style={styles.row}>
+              <Col style={styles.col} onLayout={handleFieldLayout('circunferencia')}>
+                <Label text="Circ. fuste (cm)" required={true} />
+                <Input
+                  value={form.circunferencia}
+                  onChangeText={handleChangeCircunferencia}
+                  placeholder="Ingresar Circunferencia"
+                  keyboardType="numeric"
+                />
+              </Col>
+              <Col style={styles.col} onLayout={handleFieldLayout('diametro')}>
+                <Label text="Diámetro (cm)" required={true} />
+                <Input
+                  value={form.diametro}
+                  onChangeText={handleChangeDiametro}
+                  placeholder="Ingresar Diámetro"
+                  keyboardType="numeric"
+                />
+              </Col>
+            </Row>
+            <Row style={styles.row}>
+              <Col style={styles.colFull} onLayout={handleFieldLayout('bifurcaciones')}>
+                <Label text="Bifurcaciones en raíz (nro)" required={true} />
+                <Input
+                  value={form.bifurcaciones}
+                  onChangeText={handleChangeBifurcaciones}
+                  onBlur={handleBlurBifurcaciones}
+                  placeholder="1 a 10"
+                  keyboardType="number-pad"
+                  maxLength={2}
+                />
+              </Col>
+            </Row>
+            <View onLayout={handleFieldLayout('inclArbol')}>
+              <Label text="Inclinación de Fuste (principal)" required={true} />
+              <Row style={styles.row}>
+                <Col style={styles.col}>
+                  <Label text="Grados" required={true} />
+                  <Input
+                    value={form.inclArbol}
+                    onChangeText={(t: string) => setF('inclArbol', normalizeDecimalText(t))}
+                    placeholder="Grados decimales"
+                    keyboardType="decimal-pad"
+                  />
+                </Col>
+                <Col style={styles.col} onLayout={handleFieldLayout('compInclArbol')}>
+                  <Label text="Compensación (m)" required={true} />
+                  <Input
+                    value={form.compInclArbol}
+                    onChangeText={(t: string) => setF('compInclArbol', normalizeDecimalText(t))}
+                    placeholder="Metros"
+                    keyboardType="decimal-pad"
+                  />
+                </Col>
+              </Row>
+            </View>
 
             <Row style={styles.row}>
               <Col style={styles.col} onLayout={handleFieldLayout('copaNS')}>
@@ -261,26 +320,6 @@ export default function StepAdvanceMeasurement({
                   keyboardType="numeric"
                 />
               </Col>
-              <Col style={styles.col} onLayout={handleFieldLayout('circunferencia')}>
-                <Label text="Circ. fuste (cm)" required={true} />
-                <Input
-                  value={form.circunferencia}
-                  onChangeText={handleChangeCircunferencia}
-                  placeholder="Ingresar en centímetros"
-                  keyboardType="numeric"
-                />
-              </Col>
-            </Row>
-            <Row style={styles.row}>
-              <Col style={styles.col} onLayout={handleFieldLayout('diametro')}>
-                <Label text="Diámetro (cm)" required={true} />
-                <Input
-                  value={form.diametro}
-                  onChangeText={handleChangeDiametro}
-                  placeholder="Ingresar en centímetros"
-                  keyboardType="numeric"
-                />
-              </Col>
               <Col style={styles.col} onLayout={handleFieldLayout('alturaComercial')}>
                 <Label text="Alt. comercial (m)" required={true} />
                 <Input
@@ -291,6 +330,62 @@ export default function StepAdvanceMeasurement({
                 />
               </Col>
             </Row>
+            <Row style={styles.row}>
+              <Col style={styles.col} onLayout={handleFieldLayout('circunferencia')}>
+                <Label text="Circ. fuste (cm)" required={true} />
+                <Input
+                  value={form.circunferencia}
+                  onChangeText={handleChangeCircunferencia}
+                  placeholder="Ingresar en centímetros"
+                  keyboardType="numeric"
+                />
+              </Col>
+              <Col style={styles.col} onLayout={handleFieldLayout('diametro')}>
+                <Label text="Diámetro (cm)" required={true} />
+                <Input
+                  value={form.diametro}
+                  onChangeText={handleChangeDiametro}
+                  placeholder="Ingresar en centímetros"
+                  keyboardType="numeric"
+                />
+              </Col>
+            </Row>
+            <Row style={styles.row}>
+              <Col style={styles.colFull} onLayout={handleFieldLayout('bifurcaciones')}>
+                <Label text="Bifurcaciones en raíz (nro)" required={true} />
+                <Input
+                  value={form.bifurcaciones}
+                  onChangeText={handleChangeBifurcaciones}
+                  onBlur={handleBlurBifurcaciones}
+                  placeholder="1 a 10"
+                  keyboardType="number-pad"
+                  maxLength={2}
+                />
+              </Col>
+            </Row>
+            <View onLayout={handleFieldLayout('inclArbol')}>
+              <Label text="Inclinación de Fuste (principal)" required={true} />
+              <Row style={styles.row}>
+                <Col style={styles.col}>
+                  <Label text="Grados" required={true} />
+                  <Input
+                    value={form.inclArbol}
+                    onChangeText={(t: string) => setF('inclArbol', normalizeDecimalText(t))}
+                    placeholder="Grados decimales"
+                    keyboardType="decimal-pad"
+                  />
+                </Col>
+                <Col style={styles.col} onLayout={handleFieldLayout('compInclArbol')}>
+                  <Label text="Compensación (m)" required={true} />
+                  <Input
+                    value={form.compInclArbol}
+                    onChangeText={(t: string) => setF('compInclArbol', normalizeDecimalText(t))}
+                    placeholder="Metros"
+                    keyboardType="decimal-pad"
+                  />
+                </Col>
+              </Row>
+            </View>
             <Row style={styles.row}>
               <Col style={styles.col} onLayout={handleFieldLayout('copaNS')}>
                 <Label text="Copa N-S (m)" required={true} />

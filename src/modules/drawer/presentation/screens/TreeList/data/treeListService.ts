@@ -16,6 +16,9 @@ export interface TreeDataItem {
   dap: number;
   ht: number;
   hc: number;
+  bifurcaciones: number;
+  inclArbol: number;
+  compInclArbol: number;
   copaNS: number;
   copaEW: number;
   madurez: string;
@@ -54,6 +57,9 @@ const META_IDS = {
   MADUREZ: 10,
   FUSTE: 14,
   ESPACIAMIENTO: 15,
+  BIFURCACIONES: 16,
+  INCL_ARBOL: 17,
+  COMP_INCL_ARBOL: 18,
 };
 
 const fetchLocalTreeData = async (
@@ -157,6 +163,9 @@ const fetchLocalTreeData = async (
         dap: getCharValue(META_IDS.DAP, true) as number,
         ht: getCharValue(META_IDS.HT, true) as number,
         hc: getCharValue(META_IDS.HC, true) as number,
+        bifurcaciones: getCharValue(META_IDS.BIFURCACIONES, true) as number,
+        inclArbol: getCharValue(META_IDS.INCL_ARBOL, true) as number,
+        compInclArbol: getCharValue(META_IDS.COMP_INCL_ARBOL, true) as number,
         copaNS: getCharValue(META_IDS.COPA_NS, true) as number,
         copaEW: getCharValue(META_IDS.COPA_EW, true) as number,
         madurez: getCharValue(META_IDS.MADUREZ) as string,
@@ -294,6 +303,9 @@ export const fetchTreeData = async (
     // Ensure every item from the server has registeredByUserId (API may not return it)
     data.resultALL = data.resultALL.map(item => ({
       ...item,
+      bifurcaciones: item.bifurcaciones ?? 0,
+      inclArbol: item.inclArbol ?? 0,
+      compInclArbol: item.compInclArbol ?? 0,
       registeredByUserId: item.registeredByUserId ?? '',
     }));
 

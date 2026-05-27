@@ -142,6 +142,18 @@ export default function TreeCard({ item, onPress, onEdit }: TreeCardProps) {
               <Text style={styles.detailValue}>{item.hc} m</Text>
             </View>
             <View style={styles.detailItem}>
+              <Text style={styles.detailLabel}>Bifurcaciones raíz:</Text>
+              <Text style={styles.detailValue}>{item.bifurcaciones || 0}</Text>
+            </View>
+            <View style={styles.detailItem}>
+              <Text style={styles.detailLabel}>Inclinación Fuste:</Text>
+              <Text style={styles.detailValue}>{item.inclArbol || 0} grados</Text>
+            </View>
+            <View style={styles.detailItem}>
+              <Text style={styles.detailLabel}>Comp. Inclinación:</Text>
+              <Text style={styles.detailValue}>{item.compInclArbol || 0} m</Text>
+            </View>
+            <View style={styles.detailItem}>
               <Text style={styles.detailLabel}>Copa N-S:</Text>
               <Text style={styles.detailValue}>{item.copaNS} m</Text>
             </View>

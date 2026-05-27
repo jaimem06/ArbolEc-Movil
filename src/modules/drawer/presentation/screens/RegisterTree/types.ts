@@ -30,6 +30,7 @@ export type RegisterTreeForm = {
   altitud: string; lat: string; lng: string;
   circunferencia: string; diametro: string; alturaTotal: string;
   alturaComercial: string; copaNS: string; copaEO: string;
+  bifurcaciones: string; inclArbol: string; compInclArbol: string;
   follaje: string; madurez: string; floracion: string; fructificacion: string;
   rectitud: string; espacioCrec: string;
 
@@ -54,5 +55,7 @@ export type PickerState = {
   isAdminField?: boolean; // Indica si el usuario es admin y puede agregar nuevos elementos
   parentId?: number; // ID del elemento padre para crear relaciones (ej: familiaId para especie)
   allowAddNew?: boolean; // Permite agregar nuevos elementos sin validar admin
+  addNewLabel?: string; // Texto del botón fijo para agregar una nueva opción
+  optionLayout?: 'auto' | 'grid' | 'list'; // Controla si las opciones se muestran en columnas o filas
   extraData?: Record<string, any>; // Datos extra necesarios para crear el elemento (ej: tipo de sitio)
 };
