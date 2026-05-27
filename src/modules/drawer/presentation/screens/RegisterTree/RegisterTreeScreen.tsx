@@ -30,7 +30,7 @@ import {
   syncLocalTree,
   updateLocalTree
 } from './data/localTreeService';
-import { isPendingPhotoUploadError, MAX_TREE_PHOTOS, submitFullRegistration } from './data/registerService';
+import { isPendingPhotoUploadError, MAX_TREE_PHOTOS, MIN_TREE_PHOTOS, submitFullRegistration } from './data/registerService';
 import { hasInternetConnection } from '../../../../../utils/networkService';
 import { useScreenDimensions } from '../../hooks/useScreenDimensions';
 import { createRegisterTreeScreenStyles } from './RegisterTreeScreen.styles';
@@ -52,7 +52,8 @@ const createDefaultForm = (): RegisterTreeForm => ({
   codigoTemporal: '', codigoFinal: '', googleCode: '', googleCodeSuffix: '', codeMode: 'PLUS_CODE',
   familiaId: undefined, especieId: undefined, nombreComunId: undefined,
   altitud: '', lat: '', lng: '', circunferencia: '', diametro: '', alturaTotal: '',
-  alturaComercial: '', copaNS: '', copaEO: '', follaje: '', madurez: '', floracion: '', fructificacion: '',
+  alturaComercial: '', copaNS: '', copaEO: '', bifurcaciones: '1', inclArbol: '', compInclArbol: '',
+  follaje: '', madurez: '', floracion: '', fructificacion: '',
   rectitud: '', espacioCrec: '',
   fitosanitario: { raiz: '', fuste: '', corteza: '', ramas: '', hojas: '', cima: '', copa: '' },
   tipoEnfermedad: '', enfermedades: '', ubicEnfermedades: '', plagas: '', ubicPlagas: '', problemasFisicos: '',
@@ -740,7 +741,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
     });
 
     if (!result.canceled && result.assets && result.assets.length > 0) {
-      setForm(prev => ({ ...prev, photoUris: [...(prev.photoUris || []), result.assets[0].uri] }));
+      setForm(prev => ({ ...prev, photoUris: [...(prev.photoUris || []), result.assets[0].uri].slice(0, MAX_TREE_PHOTOS) }));
     }
   };
 
@@ -772,7 +773,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
       if (acceptedUris.length < newUris.length) {
         setErrorAlert(`Solo se agregaron ${acceptedUris.length} foto(s). El máximo permitido es ${MAX_TREE_PHOTOS}.`);
       }
-      setForm(prev => ({ ...prev, photoUris: [...(prev.photoUris || []), ...acceptedUris] }));
+      setForm(prev => ({ ...prev, photoUris: [...(prev.photoUris || []), ...acceptedUris].slice(0, MAX_TREE_PHOTOS) }));
     }
   };
 
@@ -806,18 +807,53 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
   };
 
   const handleSubmit = async () => {
+    const isIntegerInRange = (value: unknown, min: number, max: number) => {
+      const text = String(value ?? '').trim();
+      if (!/^\d+$/.test(text)) return false;
+      const numericValue = Number(text);
+      return numericValue >= min && numericValue <= max;
+    };
+    const isNonNegativeDecimal = (value: unknown) => {
+      const text = String(value ?? '').trim();
+      return /^\d+(\.\d+)?$/.test(text) && Number(text) >= 0;
+    };
+
     const requiredFields: RequiredFieldConfig[] = [
       { keyPath: 'lat', label: 'Latitud', step: 0 },
       { keyPath: 'lng', label: 'Longitud', step: 0 },
       { keyPath: 'sitio', label: 'Sitio', step: 0 },
-      { keyPath: 'familia', label: 'Familia', step: 1 },
       { keyPath: 'especie', label: 'Especie', step: 1 },
+      { keyPath: 'familia', label: 'Familia', step: 1 },
       { keyPath: 'nombreComun', label: 'Nombre común', step: 1 },
+      {
+        keyPath: 'photoUris',
+        label: `Fotografías (mínimo ${MIN_TREE_PHOTOS})`,
+        step: 1,
+        isMissing: (source: RegisterTreeForm) => (source.photoUris || []).length < MIN_TREE_PHOTOS,
+      },
       { keyPath: 'colector', label: 'Colector', step: 1 },
       { keyPath: 'alturaTotal', label: 'Altura total', step: 2 },
+      { keyPath: 'alturaComercial', label: 'Altura comercial', step: 2 },
       { keyPath: 'circunferencia', label: 'Circunferencia', step: 2 },
       { keyPath: 'diametro', label: 'Diámetro', step: 2 },
-      { keyPath: 'alturaComercial', label: 'Altura comercial', step: 2 },
+      {
+        keyPath: 'bifurcaciones',
+        label: 'Bifurcaciones en raíz',
+        step: 2,
+        isMissing: (source: RegisterTreeForm) => !isIntegerInRange(source.bifurcaciones, 1, 10),
+      },
+      {
+        keyPath: 'inclArbol',
+        label: 'Inclinación de fuste - grados',
+        step: 2,
+        isMissing: (source: RegisterTreeForm) => !isNonNegativeDecimal(source.inclArbol),
+      },
+      {
+        keyPath: 'compInclArbol',
+        label: 'Inclinación de fuste - compensación',
+        step: 2,
+        isMissing: (source: RegisterTreeForm) => !isNonNegativeDecimal(source.compInclArbol),
+      },
       { keyPath: 'copaNS', label: 'Copa N-S', step: 2 },
       { keyPath: 'copaEO', label: 'Copa E-O', step: 2 },
       { keyPath: 'follaje', label: 'Follaje', step: 2 },

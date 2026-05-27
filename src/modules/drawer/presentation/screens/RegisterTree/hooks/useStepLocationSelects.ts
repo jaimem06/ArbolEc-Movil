@@ -39,10 +39,7 @@ export function useStepLocationSelects(useOnline: boolean) {
     loadSites();
   }, [useOnline]);
 
-  const siteOptions: SiteOption[] = [
-    ...sites.map(site => ({ label: site.name, value: site.id })),
-    { label: '+ Agregar nuevo sitio', value: '__ADD_NEW__' },
-  ];
+  const siteOptions: SiteOption[] = sites.map(site => ({ label: site.name, value: site.id }));
 
   return { loading, error, sites, siteOptions };
 }

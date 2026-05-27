@@ -1,13 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, Image, TouchableOpacity, ScrollView, LayoutChangeEvent } from 'react-native';
 import SectionCard from '../components/SectionCard';
-import { Row, Col, Label, Input, Select } from '../components/FormPrimitives';
+import { Row, Col, Label, Input, Select, CommonNameChipSelect } from '../components/FormPrimitives';
 import { useStep1Selects } from '../hooks/useStep1Selects';
 import { globalTextStyles, colors, spacing } from '@styles/theme';
 import { Ionicons } from '@expo/vector-icons';
 import { StorageService } from '@utils/storage';
 import { isAdmin, canCreateTaxonomy } from '@modules/auth/data/authService';
 import { RegisterTreeForm } from '../types';
+import { MAX_TREE_PHOTOS, MIN_TREE_PHOTOS } from '../data/registerService';
 
 // ... imports
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
@@ -133,8 +134,13 @@ export default function StepGeneral({
   // Auto-selección inversa: si solo hay una familia para la especie (ya está cubierto por lookupFamilyBySpecie)
   // Auto-selección inversa: si solo hay una especie para un nombre común (ya está cubierto por lookupSpecieByCommonName)
 
-  const renderPhotoSection = () => (
-    <SectionCard title="Fotografías del Árbol" icon="photo-camera" subtitle={`${(form.photoUris || []).length} foto(s) agregada(s)`}>
+  const renderPhotoSection = () => {
+    const photoCount = (form.photoUris || []).length;
+    const canAddPhoto = photoCount < MAX_TREE_PHOTOS;
+
+    return (
+    <View onLayout={handleFieldLayout('photoUris')}>
+    <SectionCard title="Fotografías del Árbol" icon="photo-camera" subtitle={`${photoCount}/${MAX_TREE_PHOTOS} foto(s) agregada(s) · mínimo ${MIN_TREE_PHOTOS}`}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.md, alignItems: 'center', paddingVertical: spacing.xs }}>
         {(form.photoUris || []).map((uri: string, index: number) => (
           <View key={uri} style={{ position: 'relative' }}>
@@ -174,34 +180,36 @@ export default function StepGeneral({
             </TouchableOpacity>
           </View>
         ))}
-        <TouchableOpacity
-          onPress={onTakePhoto}
-          activeOpacity={0.7}
-          style={{
-            width: 100,
-            height: 100,
-            borderWidth: 2,
-            borderStyle: 'dashed',
-            borderColor: colors.primary.green,
-            borderRadius: spacing.md,
-            alignItems: 'center',
-            justifyContent: 'center',
-            backgroundColor: 'rgba(160, 230, 126, 0.1)',
-          }}>
-          <Ionicons name="camera" size={32} color={colors.primary.green} />
-          <Text style={[
-            globalTextStyles.bodySmall,
-            {
-              color: colors.primary.green,
-              marginTop: isTablet ? 2 : spacing.xs, // Reduce gap on tablet
-              fontSize: 11,
-              fontWeight: '600'
-            }
-          ]}>
-            Cámara
-          </Text>
-        </TouchableOpacity>
-        {onPickImage && (
+        {canAddPhoto && (
+          <TouchableOpacity
+            onPress={onTakePhoto}
+            activeOpacity={0.7}
+            style={{
+              width: 100,
+              height: 100,
+              borderWidth: 2,
+              borderStyle: 'dashed',
+              borderColor: colors.primary.green,
+              borderRadius: spacing.md,
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: 'rgba(160, 230, 126, 0.1)',
+            }}>
+            <Ionicons name="camera" size={32} color={colors.primary.green} />
+            <Text style={[
+              globalTextStyles.bodySmall,
+              {
+                color: colors.primary.green,
+                marginTop: isTablet ? 2 : spacing.xs, // Reduce gap on tablet
+                fontSize: 11,
+                fontWeight: '600'
+              }
+            ]}>
+              Cámara
+            </Text>
+          </TouchableOpacity>
+        )}
+        {canAddPhoto && onPickImage && (
           <TouchableOpacity
             onPress={onPickImage}
             activeOpacity={0.7}
@@ -230,9 +238,19 @@ export default function StepGeneral({
             </Text>
           </TouchableOpacity>
         )}
+        {!canAddPhoto && (
+          <View style={{ width: 130, alignItems: 'center', justifyContent: 'center' }}>
+            <Ionicons name="checkmark-circle" size={28} color={colors.primary.green} />
+            <Text style={[globalTextStyles.bodySmall, { color: colors.primary.green, marginTop: spacing.xs, textAlign: 'center', fontWeight: '600' }]}>
+              Máximo alcanzado
+            </Text>
+          </View>
+        )}
       </ScrollView>
     </SectionCard>
-  );
+    </View>
+    );
+  };
 
   const renderLoadingOrError = (message: string, isError = false) => (
     <View style={{ flex: 1, gap: spacing.lg }}>
@@ -255,28 +273,7 @@ export default function StepGeneral({
     <View style={{ flex: 1, gap: spacing.lg }}>
       {renderPhotoSection()}
       <SectionCard title="Información General" icon="nature" subtitle="Datos de identificación del árbol">
-        {/* Familia y Especie - Already in Row, keep it */}
         <Row>
-          <Col onLayout={handleFieldLayout('familia')}>
-            <Label text="Familia" required={true} />
-            <Select
-              value={form.familia}
-              placeholder="Seleccionar familia"
-              onPress={() => setPicker({
-                open: true,
-                field: 'familia',
-                options: canUserCreateTaxonomy
-                  ? [...familyOptions, { label: '+ Agregar nueva familia', value: '__ADD_NEW__' }]
-                  : familyOptions,
-                relatedFields: ['especie', 'nombreComun'],
-                isAdminField: isUserAdmin,
-                allowAddNew: canUserCreateTaxonomy,
-                allOptions: canUserCreateTaxonomy
-                  ? [...familyOptions, { label: '+ Agregar nueva familia', value: '__ADD_NEW__' }]
-                  : familyOptions,
-              })}
-            />
-          </Col>
           <Col onLayout={handleFieldLayout('especie')}>
             <Label text="Especie" required={true} />
             <Select
@@ -285,18 +282,34 @@ export default function StepGeneral({
               onPress={() => setPicker({
                 open: true,
                 field: 'especie',
+                displayName: 'Especie',
                 options: (form.familiaId || form.familia)
-                  ? (canUserCreateTaxonomy
-                    ? [...specieOptions, { label: '+ Agregar nueva especie', value: '__ADD_NEW__' }]
-                    : specieOptions)
+                  ? specieOptions
                   : allSpecieOptions,
-                allOptions: canUserCreateTaxonomy
-                  ? [...allSpecieOptions, { label: '+ Agregar nueva especie', value: '__ADD_NEW__' }]
-                  : allSpecieOptions,
+                allOptions: allSpecieOptions,
                 relatedFields: (form.familiaId || form.familia) ? ['nombreComun'] : [],
                 isAdminField: isUserAdmin,
                 allowAddNew: canUserCreateTaxonomy,
+                addNewLabel: 'Agregar nueva especie',
                 parentId: form.familiaId,
+              })}
+            />
+          </Col>
+          <Col onLayout={handleFieldLayout('familia')}>
+            <Label text="Familia" required={true} />
+            <Select
+              value={form.familia}
+              placeholder="Seleccionar familia"
+              onPress={() => setPicker({
+                open: true,
+                field: 'familia',
+                displayName: 'Familia',
+                options: familyOptions,
+                relatedFields: ['especie', 'nombreComun'],
+                isAdminField: isUserAdmin,
+                allowAddNew: canUserCreateTaxonomy,
+                addNewLabel: 'Agregar nueva familia',
+                allOptions: familyOptions,
               })}
             />
           </Col>
@@ -306,23 +319,22 @@ export default function StepGeneral({
         {/* Nombre común */}
         <View onLayout={handleFieldLayout('nombreComun')}>
           <Label text="Nombre común" required={true} />
-          <Select
+          <CommonNameChipSelect
             value={form.nombreComun}
             placeholder="Seleccionar nombre común"
+            lockedOptions={commonNameOptions.map(option => option.label)}
             onPress={() => setPicker({
               open: true,
               field: 'nombreComun',
+              displayName: 'Nombre Común',
               options: (form.especieId || form.especie)
-                ? (canUserCreateTaxonomy
-                  ? [...commonNameOptions, { label: '+ Agregar nuevo nombre común', value: '__ADD_NEW__' }]
-                  : commonNameOptions)
+                ? commonNameOptions
                 : allCommonNameOptions,
-              allOptions: canUserCreateTaxonomy
-                ? [...allCommonNameOptions, { label: '+ Agregar nuevo nombre común', value: '__ADD_NEW__' }]
-                : allCommonNameOptions,
+              allOptions: allCommonNameOptions,
               relatedFields: (form.especieId || form.especie) ? [] : [],
               isAdminField: isUserAdmin,
               allowAddNew: canUserCreateTaxonomy,
+              addNewLabel: 'Agregar nuevo nombre común',
               parentId: form.especieId,
             })}
           />
@@ -357,6 +369,7 @@ export default function StepGeneral({
               onPress={() => setPicker({
                 open: true,
                 field: 'estadoRegistro',
+                displayName: 'Estado de Registro',
                 options: [
                   { label: 'Verificado', value: 'Verificado' },
                   { label: 'No verificado', value: 'No verificado' },

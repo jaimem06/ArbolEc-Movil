@@ -7,7 +7,11 @@ import SectionCard from '../../components/SectionCard'
 import { Row, Col, Label, Input, Select } from '../../components/FormPrimitives'
 import MapComponent, { TreeLocation } from '@components/MapComponent'
 import { colors, spacing } from '@styles/theme'
-import { OFFLINE_MAP_CONFIG, OfflineMapService } from '@utils/offlineMapService'
+import {
+  OFFLINE_MAP_CONFIG,
+  OfflineMapService,
+  getOfflineMapPackVersion,
+} from '@utils/offlineMapService'
 import {
   getCurrentTenantMapConfig,
   getUnresolvedTenantMapConfig,
@@ -135,11 +139,15 @@ export default function StepLocation({
 
   useEffect(() => {
     const check = async () => {
-      const exists = await OfflineMapService.checkPackExists(tenantMapConfig.packName)
+      const exists = await OfflineMapService.checkPackExists(
+        tenantMapConfig.packName,
+        getOfflineMapPackVersion(tenantMapConfig.mapVersion),
+        OFFLINE_MAP_CONFIG.STYLE_URL,
+      )
       if (isMountedRef.current) setHasOfflineMap(exists)
     }
     check()
-  }, [tenantMapConfig.packName])
+  }, [tenantMapConfig.mapVersion, tenantMapConfig.packName])
 
   // Debounce de coordenadas para evitar recrear el mapa en cada keystroke
   const debouncedLat = useDebouncedValue(form.lat, 800)
@@ -214,6 +222,7 @@ export default function StepLocation({
                   initialZoom={inventoryCameraState?.zoom ?? 18}
                   initialBearing={inventoryCameraState?.bearing}
                   initialPitch={inventoryCameraState?.pitch}
+                  minZoomLevel={OFFLINE_MAP_CONFIG.MIN_ZOOM}
                   maxZoomLevel={OFFLINE_MAP_CONFIG.MAX_ZOOM}
                   containerStyle={{ flex: 1 }}
                   loadTrees={true}
@@ -264,6 +273,8 @@ export default function StepLocation({
                   initialCenter={inventoryCameraState?.center ?? tenantMapConfig.center}
                   initialZoom={inventoryCameraState?.zoom ?? 14}
                   initialBearing={inventoryCameraState?.bearing}
+                  minZoomLevel={OFFLINE_MAP_CONFIG.MIN_ZOOM}
+                  maxZoomLevel={OFFLINE_MAP_CONFIG.MAX_ZOOM}
                   animationMode="none"
                   loadTrees={true}
                   data={localTreeData}
@@ -390,6 +401,7 @@ export default function StepLocation({
                   displayName: 'Sitio',
                   options: siteOptions,
                   allowAddNew: true,
+                  addNewLabel: 'Agregar nuevo sitio',
                 })
               }
             />

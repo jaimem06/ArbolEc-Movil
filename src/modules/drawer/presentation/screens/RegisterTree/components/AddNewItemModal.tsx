@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity } from 'react-native';
-import { globalTextStyles, spacing, colors, borderRadius, shadows } from '@styles/theme';
+import { spacing, colors, borderRadius, shadows } from '@styles/theme';
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
 
 interface AddNewItemModalProps {
@@ -53,14 +53,13 @@ export default function AddNewItemModal({ fieldName, onAdd, onCancel }: AddNewIt
         marginHorizontal: spacing.xs,
         gap: spacing.md,
       }}>
-        {/* Botón Cancelar */}
         <TouchableOpacity
           onPress={onCancel}
           style={{
             flex: 1,
-            paddingVertical: isTablet ? spacing.sm : 6, // Reduced padding for thinner look
+            paddingVertical: isTablet ? spacing.sm : 6,
             paddingHorizontal: spacing.md,
-            backgroundColor: 'rgba(255, 87, 87, 0.15)', // Fondo rojo sutil
+            backgroundColor: 'rgba(255, 87, 87, 0.15)',
             borderRadius: borderRadius.base,
             alignItems: 'center',
             borderColor: 'rgba(255, 87, 87, 0.5)',
@@ -71,19 +70,18 @@ export default function AddNewItemModal({ fieldName, onAdd, onCancel }: AddNewIt
           <Text style={{
             fontSize: isTablet ? 20 : 14,
             fontWeight: '600',
-            color: '#FF6B6B', // Rojo suave
+            color: '#FF6B6B',
           }}>
             CANCELAR
           </Text>
         </TouchableOpacity>
 
-        {/* Botón Agregar */}
         <TouchableOpacity
           onPress={handleAdd}
           disabled={!newItemValue.trim()}
           style={{
             flex: 1,
-            paddingVertical: isTablet ? spacing.sm : 6, // Reduced padding for thinner look
+            paddingVertical: isTablet ? spacing.sm : 6,
             paddingHorizontal: spacing.md,
             backgroundColor: newItemValue.trim() ? colors.primary.green : 'rgba(160, 230, 126, 0.1)',
             borderRadius: borderRadius.base,

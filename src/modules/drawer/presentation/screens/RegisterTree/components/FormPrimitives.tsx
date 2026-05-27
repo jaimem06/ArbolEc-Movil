@@ -87,6 +87,111 @@ export const Select = ({ value, placeholder, onPress, disabled }: any) => {
   );
 };
 
+export const CommonNameChipSelect = ({
+  value,
+  placeholder,
+  lockedOptions = [],
+  onPress,
+  disabled,
+}: {
+  value?: string;
+  placeholder?: string;
+  lockedOptions?: string[];
+  onPress?: () => void;
+  disabled?: boolean;
+}) => {
+  const { isTablet } = useScreenDimensions();
+  const selectedValue = String(value || '').trim();
+  const normalizedSelected = selectedValue.toLowerCase();
+  const chipLabels = Array.from(
+    new Map(
+      lockedOptions
+        .map(option => String(option || '').trim())
+        .filter(Boolean)
+        .map(option => [option.toLowerCase(), option])
+    ).values()
+  );
+  const selectedIsCatalog = chipLabels.some(option => option.toLowerCase() === normalizedSelected);
+  const displayChips = selectedValue && !selectedIsCatalog
+    ? [selectedValue, ...chipLabels]
+    : chipLabels;
+
+  const handlePress = () => {
+    Keyboard.dismiss();
+    onPress?.();
+  };
+
+  return (
+    <TouchableOpacity
+      onPress={handlePress}
+      disabled={disabled}
+      activeOpacity={0.75}
+      style={[
+        globalComponentStyles.inputContainer,
+        {
+          alignItems: 'flex-start',
+          gap: spacing.xs,
+          minHeight: isTablet ? 64 : 56,
+          opacity: disabled ? 0.5 : 1,
+          paddingVertical: isTablet ? spacing.sm : spacing.sm,
+        },
+        isTablet && { marginBottom: 10 }
+      ]}
+    >
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, paddingRight: isTablet ? 36 : 28 }}>
+        {displayChips.map((label) => {
+          const isSelected = selectedValue && label.toLowerCase() === normalizedSelected;
+          return (
+            <View
+              key={label}
+              style={{
+                borderRadius: borderRadius.full,
+                paddingHorizontal: isTablet ? spacing.md : spacing.sm,
+                paddingVertical: isTablet ? 6 : 4,
+                backgroundColor: isSelected ? colors.primary.green : 'rgba(160, 230, 126, 0.16)',
+                borderWidth: 1,
+                borderColor: isSelected ? colors.primary.green : 'rgba(160, 230, 126, 0.35)',
+              }}
+            >
+              <Text
+                numberOfLines={1}
+                style={{
+                  color: isSelected ? colors.primary.dark : colors.text.dark,
+                  fontSize: isTablet ? 16 : 12,
+                  fontWeight: isSelected ? '700' : '600',
+                }}
+              >
+                {label}
+              </Text>
+            </View>
+          );
+        })}
+        <Text
+          numberOfLines={1}
+          style={[
+            globalComponentStyles.inputText,
+            {
+              color: selectedValue || displayChips.length ? colors.text.medium : colors.text.medium,
+              fontWeight: '400',
+              paddingVertical: isTablet ? 4 : 3,
+              maxWidth: '100%',
+            },
+            isTablet && { fontSize: 18 }
+          ]}
+        >
+          {selectedValue || displayChips.length ? 'Buscar o agregar' : placeholder}
+        </Text>
+      </View>
+      <MaterialIcons
+        name="arrow-drop-down"
+        size={isTablet ? 32 : 24}
+        color={selectedValue ? colors.primary.green : colors.text.dark}
+        style={{ position: 'absolute', right: spacing.sm, top: isTablet ? 14 : 12 }}
+      />
+    </TouchableOpacity>
+  );
+};
+
 export const Row = ({ children, style }: any) => {
   const { isTablet } = useScreenDimensions();
   return (

@@ -44,8 +44,8 @@ export const buildTreeReportConfig = (form: RegisterTreeForm): PdfExportConfig =
     {
       title: 'Información General',
       rows: [
-        { label: 'Familia', value: normalizePdfValue(form.familia) },
         { label: 'Especie', value: normalizePdfValue(form.especie) },
+        { label: 'Familia', value: normalizePdfValue(form.familia) },
         { label: 'Nombre Común', value: normalizePdfValue(form.nombreComun) },
         { label: 'Estado Actual', value: normalizePdfValue(form.estadoActual) },
         { label: 'Estado Registro', value: normalizePdfValue(form.estadoRegistro) },
@@ -61,6 +61,9 @@ export const buildTreeReportConfig = (form: RegisterTreeForm): PdfExportConfig =
         { label: 'Altura Comercial', value: withUnit(form.alturaComercial, ' m') },
         { label: 'Circunferencia Fuste', value: withUnit(form.circunferencia, ' cm') },
         { label: 'Diámetro', value: withUnit(form.diametro, ' cm') },
+        { label: 'Bifurcaciones raíz', value: normalizePdfValue(form.bifurcaciones) },
+        { label: 'Inclinación Fuste', value: withUnit(form.inclArbol, ' grados') },
+        { label: 'Compensación Inclinación', value: withUnit(form.compInclArbol, ' m') },
         { label: 'Copa N-S', value: withUnit(form.copaNS, ' m') },
         { label: 'Copa E-O', value: withUnit(form.copaEO, ' m') },
         { label: 'Follaje', value: withUnit(form.follaje, '%') },

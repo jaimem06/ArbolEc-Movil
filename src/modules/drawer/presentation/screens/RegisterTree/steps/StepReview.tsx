@@ -4,6 +4,7 @@ import PhotoCarousel from '@components/PhotoCarousel/PhotoCarousel';
 import { showAlert } from '@components/Alerts';
 import { globalTextStyles, colors, spacing, borderRadius, shadows } from '@styles/theme';
 import { RegisterTreeForm } from '../types';
+import { MAX_TREE_PHOTOS, MIN_TREE_PHOTOS } from '../data/registerService';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
 import { generateTreeReportHtml, generateAndSharePdf } from '@utils/pdfExport';
@@ -17,6 +18,7 @@ type ReviewField = {
   label: string;
   value: string;
   required?: boolean;
+  isMissing?: boolean;
 };
 
 type ReviewSection = {
@@ -135,14 +137,20 @@ export default function StepReview({ form }: StepReviewProps) {
       title: 'Paso 2 · Información General',
       icon: 'nature',
       fields: [
-        { key: 'familia', label: 'Familia', value: toSafeText(form.familia), required: true },
         { key: 'especie', label: 'Especie', value: toSafeText(form.especie), required: true },
+        { key: 'familia', label: 'Familia', value: toSafeText(form.familia), required: true },
         { key: 'nombreComun', label: 'Nombre Común', value: toSafeText(form.nombreComun), required: true },
         { key: 'estadoActual', label: 'Estado Actual', value: toSafeText(form.estadoActual), required: false },
         { key: 'estadoRegistro', label: 'Estado Registro', value: toSafeText(form.estadoRegistro), required: false },
         { key: 'colector', label: 'Colector', value: toSafeText(form.colector), required: true },
         { key: 'comentario', label: 'Comentarios', value: toSafeText(form.comentario), required: false },
-        { key: 'photoCount', label: 'Fotos Cargadas', value: String((form.photoUris || []).length), required: false },
+        {
+          key: 'photoCount',
+          label: 'Fotos Cargadas',
+          value: `${(form.photoUris || []).length}/${MAX_TREE_PHOTOS} (mínimo ${MIN_TREE_PHOTOS})`,
+          required: true,
+          isMissing: (form.photoUris || []).length < MIN_TREE_PHOTOS,
+        },
       ],
     },
     {
@@ -154,6 +162,9 @@ export default function StepReview({ form }: StepReviewProps) {
         { key: 'alturaComercial', label: 'Altura Comercial', value: toSafeText(form.alturaComercial), required: true },
         { key: 'circunferencia', label: 'Circunferencia', value: toSafeText(form.circunferencia), required: true },
         { key: 'diametro', label: 'Diámetro', value: toSafeText(form.diametro), required: true },
+        { key: 'bifurcaciones', label: 'Bifurcaciones raíz', value: toSafeText(form.bifurcaciones), required: true },
+        { key: 'inclArbol', label: 'Inclinación fuste', value: toSafeText(form.inclArbol), required: true },
+        { key: 'compInclArbol', label: 'Compensación inclinación', value: toSafeText(form.compInclArbol), required: true },
         { key: 'copaNS', label: 'Copa N-S', value: toSafeText(form.copaNS), required: true },
         { key: 'copaEO', label: 'Copa E-O', value: toSafeText(form.copaEO), required: true },
         { key: 'follaje', label: 'Follaje', value: toSafeText(form.follaje), required: true },
@@ -205,7 +216,7 @@ export default function StepReview({ form }: StepReviewProps) {
     let totalMissingRequired = 0;
 
     sections.forEach((section) => {
-      const missingRequired = section.fields.filter((field) => field.required && isEmptyValue(field.value));
+      const missingRequired = section.fields.filter((field) => field.isMissing ?? (field.required && isEmptyValue(field.value)));
       if (missingRequired.length > 0) {
         totalMissingRequired += missingRequired.length;
       }
@@ -314,7 +325,7 @@ export default function StepReview({ form }: StepReviewProps) {
                           label={field.label}
                           value={displayValue}
                           isTablet={isTablet}
-                          isMissing={!!field.required && isEmptyValue(field.value)}
+                          isMissing={field.isMissing ?? (!!field.required && isEmptyValue(field.value))}
                           isEven={isEven}
                         />
                       );

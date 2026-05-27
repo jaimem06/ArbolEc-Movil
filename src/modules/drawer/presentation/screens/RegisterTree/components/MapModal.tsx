@@ -8,6 +8,10 @@ import { colors, spacing, globalTextStyles, shadows, borderRadius } from '@style
 import GeolocationButton from '@components/GeolocationButton/GeolocationButton';
 import { OFFLINE_MAP_CONFIG } from '@utils/offlineMapService';
 import {
+  isSatelliteStyle as isSatelliteMapStyle,
+  isStandardSatelliteStyle,
+} from '@utils/mapStyles';
+import {
   getCurrentTenantMapConfig,
   getUnresolvedTenantMapConfig,
   syncTenantBoundaryFromApi,
@@ -392,13 +396,12 @@ export default function MapModal({
 
   const isSatelliteStyle = useMemo(() => {
     const style = OFFLINE_MAP_CONFIG.STYLE_URL;
-    const styleUrl = String(style ?? '');
-    if (!styleUrl) return false;
-    return (
-      style === MapboxGL.StyleURL.Satellite ||
-      styleUrl.toLowerCase().includes('satellite')
-    );
+    return isSatelliteMapStyle(style);
   }, []);
+  const overlaySlotProps = useMemo(
+    () => (isStandardSatelliteStyle(OFFLINE_MAP_CONFIG.STYLE_URL) ? ({ slot: 'top' as const } as any) : undefined),
+    []
+  );
 
   const tenantBoundaryLineStyle = useMemo(
     () => ({
@@ -438,7 +441,7 @@ export default function MapModal({
             heading={initialCameraStateRef.current?.bearing ?? 0}
             animationMode="moveTo"
             animationDuration={0}
-            minZoomLevel={OFFLINE_MAP_CONFIG.OFFLINE_MIN_ZOOM}
+            minZoomLevel={OFFLINE_MAP_CONFIG.MIN_ZOOM}
             maxZoomLevel={OFFLINE_MAP_CONFIG.OFFLINE_MAX_ZOOM}
           />
 
@@ -447,14 +450,17 @@ export default function MapModal({
               <MapboxGL.FillLayer
                 id="tenantBoundaryFillModal"
                 style={TENANT_BOUNDARY_LAYER_STYLES.fill}
+                {...overlaySlotProps}
               />
               <MapboxGL.LineLayer
                 id="tenantBoundaryLineModal"
                 style={tenantBoundaryLineStyle}
+                {...overlaySlotProps}
               />
               <MapboxGL.SymbolLayer
                 id="tenantBoundaryLabelsModal"
                 style={TENANT_BOUNDARY_LAYER_STYLES.label}
+                {...overlaySlotProps}
               />
             </MapboxGL.ShapeSource>
           )}
@@ -463,6 +469,7 @@ export default function MapModal({
             <MapboxGL.ShapeSource id="register-trees-modal" shape={mapTreesGeoJSON}>
               <MapboxGL.CircleLayer
                 id="registerTreesCircleModal"
+                {...overlaySlotProps}
                 style={{
                   circleRadius: [
                     'case',

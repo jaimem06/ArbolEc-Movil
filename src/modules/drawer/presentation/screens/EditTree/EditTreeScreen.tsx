@@ -64,6 +64,9 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
       diametro: String(treeData.dap || ''),
       alturaTotal: String(treeData.ht || ''),
       alturaComercial: String(treeData.hc || ''),
+      bifurcaciones: String(treeData.bifurcaciones || '1'),
+      inclArbol: String(treeData.inclArbol || ''),
+      compInclArbol: String(treeData.compInclArbol || ''),
       copaNS: String(treeData.copaNS || ''),
       copaEO: String(treeData.copaEW || ''),
       madurez: treeData.madurez || '',
@@ -398,10 +401,10 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
           <StepAdvanceMeasurement form={form} setF={setF} setPicker={setPicker} />
         )}
         {step === 3 && (
-          <StepPhytosanitary form={form} setF={setF} setPicker={setPicker} />
+          <StepPhytosanitary form={form} setF={setF} setPicker={setPicker} setForm={setForm} />
         )}
         {step === 4 && (
-          <StepRisks form={form} setF={setF} setPicker={setPicker} />
+          <StepRisks form={form} setF={setF} setPicker={setPicker} setForm={setForm} />
         )}
         {step === 5 && (
           <StepReview form={{ ...form, photoUris: allPhotos }} />
