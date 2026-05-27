@@ -82,6 +82,10 @@ yarn-error.*
 # @end expo-cli
 .claude/settings.local.json
 
+# Vim
+*.swp
+*.swo
+
 # android
 /android
 
