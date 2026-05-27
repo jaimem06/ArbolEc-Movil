@@ -13,6 +13,12 @@ import {
   syncTenantBoundaryFromApi,
   TENANT_BOUNDARY_LAYER_STYLES,
 } from '@utils/tenantMapConfig';
+import {
+  MAPBOX_STANDARD_SATELLITE_STYLE,
+  is3DMapStyle,
+  isSatelliteStyle as isSatelliteMapStyle,
+  isStandardSatelliteStyle,
+} from '@utils/mapStyles';
 import { MapComponentStyles as styles } from './MapComponentStyles';
 
 const TREE_MODEL = require('../../assets/models/tree.glb');
@@ -120,7 +126,7 @@ const useUserLocationStyle = () =>
   );
 
 export default function MapComponent({
-  mapStyle = MapboxGL.StyleURL.Satellite,
+  mapStyle = MAPBOX_STANDARD_SATELLITE_STYLE,
   lightingPreset = 'day',
   initialCenter,
   initialZoom = 12,
@@ -366,21 +372,16 @@ export default function MapComponent({
   const treePointStyle = useTreePointStyle();
   const userPointStyle = useUserLocationStyle();
 
-  const is3DStyle = useMemo(() => {
-    if (!mapStyle) return false;
-    return (
-      mapStyle === 'mapbox://styles/j4ime06/cmhyammdp00gi01schuoo5t3f' ||
-      mapStyle.includes('mapbox://styles/j4ime06/')
-    );
-  }, [mapStyle]);
-
-  const isSatelliteStyle = useMemo(() => {
-    if (!mapStyle) return false;
-    return (
-      mapStyle === MapboxGL.StyleURL.Satellite ||
-      mapStyle.toLowerCase().includes('satellite')
-    );
-  }, [mapStyle]);
+  const is3DStyle = useMemo(() => is3DMapStyle(mapStyle), [mapStyle]);
+  const isSatelliteStyle = useMemo(() => isSatelliteMapStyle(mapStyle), [mapStyle]);
+  const usesStandardSlots = useMemo(
+    () => isStandardSatelliteStyle(mapStyle) || is3DStyle,
+    [is3DStyle, mapStyle]
+  );
+  const overlaySlotProps = useMemo(
+    () => (usesStandardSlots ? ({ slot: 'top' as const } as any) : undefined),
+    [usesStandardSlots]
+  );
 
   const tenantBoundaryLineStyle = useMemo(
     () => ({
@@ -528,14 +529,17 @@ export default function MapComponent({
                 <MapboxGL.FillLayer
                   id="tenantBoundaryFill"
                   style={TENANT_BOUNDARY_LAYER_STYLES.fill}
+                  {...overlaySlotProps}
                 />
                 <MapboxGL.LineLayer
                   id="tenantBoundaryLine"
                   style={tenantBoundaryLineStyle}
+                  {...overlaySlotProps}
                 />
                 <MapboxGL.SymbolLayer
                   id="tenantBoundaryLabels"
                   style={TENANT_BOUNDARY_LAYER_STYLES.label}
+                  {...overlaySlotProps}
                 />
               </MapboxGL.ShapeSource>
             )}
@@ -570,6 +574,7 @@ export default function MapComponent({
                   id="treePoints"
                   key="treePoints"
                   style={treePointStyle}
+                  {...overlaySlotProps}
                 />
               </MapboxGL.ShapeSource>
             )}
@@ -584,6 +589,7 @@ export default function MapComponent({
                   id="userLocationPoint"
                   key="userLocationPoint"
                   style={userPointStyle}
+                  {...overlaySlotProps}
                 />
               </MapboxGL.ShapeSource>
             )}

@@ -28,10 +28,15 @@ import {
 import { StorageService } from '@utils/storage';
 import MapComponent from '@components/MapComponent/MapComponent';
 import Loader from '@components/Loader/Loader';
-import MapboxGL from '@rnmapbox/maps';
+import { OFFLINE_MAP_CONFIG } from '@utils/offlineMapService';
 import { createStyles, lightStyles } from './InicioScreen.styles';
 import { useMapStore, CameraState } from '@store/index';
 import StatsDonutSection from '@components/StatsDonutSection';
+import {
+  MAPBOX_3D_STYLE,
+  MAPBOX_LEGACY_SATELLITE_STYLE,
+  MAPBOX_STANDARD_SATELLITE_STYLE,
+} from '@utils/mapStyles';
 import Animated, {
   useAnimatedStyle,
   useDerivedValue,
@@ -47,9 +52,10 @@ interface InicioScreenProps {
 }
 
 const MAP_STYLES = [
-  { id: '3d', name: 'Mapa 3D', url: 'mapbox://styles/j4ime06/cmhyammdp00gi01schuoo5t3f' },
-  { id: 'satellite', name: 'Satelite', url: MapboxGL.StyleURL.Satellite },
-  { id: 'street', name: 'Calle', url: MapboxGL.StyleURL.Street },
+  { id: '3d', name: 'Mapa 3D', url: MAPBOX_3D_STYLE },
+  { id: 'satellite', name: 'Satélite', url: MAPBOX_STANDARD_SATELLITE_STYLE },
+  { id: 'satellite-legacy', name: 'Satélite legacy', url: MAPBOX_LEGACY_SATELLITE_STYLE },
+  { id: 'street', name: 'Calle', url: 'mapbox://styles/mapbox/streets-v11' },
 ];
 
 
@@ -262,6 +268,8 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
           initialZoom={inventoryCameraState?.zoom ?? 15}
           initialBearing={inventoryCameraState?.bearing}
           initialPitch={inventoryCameraState?.pitch}
+          minZoomLevel={OFFLINE_MAP_CONFIG.MIN_ZOOM}
+          maxZoomLevel={OFFLINE_MAP_CONFIG.MAX_ZOOM}
           animationMode="none"
           loadingEnabled={false}
           scrollEnabled={false}
@@ -382,6 +390,8 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
                 initialZoom={modalInitialCameraRef.current?.zoom ?? 15}
                 initialBearing={modalInitialCameraRef.current?.bearing}
                 initialPitch={modalInitialCameraRef.current?.pitch}
+                minZoomLevel={OFFLINE_MAP_CONFIG.MIN_ZOOM}
+                maxZoomLevel={OFFLINE_MAP_CONFIG.MAX_ZOOM}
                 animationMode={modalInitialCameraRef.current ? 'none' : 'flyTo'}
                 onCameraIdle={setInventoryCameraState}
                 loadingEnabled={false}

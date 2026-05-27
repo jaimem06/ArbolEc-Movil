@@ -1,15 +1,22 @@
 import React, { useState, Dispatch, SetStateAction, useEffect } from 'react';
 import { View, TouchableOpacity, Text, Modal, Pressable, Animated, Easing, Dimensions } from 'react-native';
-import Mapbox, { StyleURL } from '@rnmapbox/maps';
+import Mapbox from '@rnmapbox/maps';
 import { MaterialIcons } from '@expo/vector-icons';
 import { styles } from './MapStyleSelectorStyles';
 import LightingSelector from '../LightingSelector/LightingSelector';
+import {
+  MAPBOX_3D_STYLE,
+  MAPBOX_LEGACY_SATELLITE_STYLE,
+  MAPBOX_STANDARD_SATELLITE_STYLE,
+  type AppMapStyleURL,
+  is3DMapStyle,
+} from '@utils/mapStyles';
 
 type LightingPreset = 'day' | 'night' | 'dawn' | 'dusk';
 
 type MapStyleSelectorProps = {
-  mapStyle: StyleURL;
-  setMapStyle: Dispatch<SetStateAction<StyleURL>>;
+  mapStyle: AppMapStyleURL;
+  setMapStyle: Dispatch<SetStateAction<AppMapStyleURL>>;
   lightingPreset: LightingPreset;
   setLightingPreset: Dispatch<SetStateAction<LightingPreset>>;
 };
@@ -22,7 +29,12 @@ const mapStyles = [
   },
   {
     label: 'Satélite',
-    value: Mapbox.StyleURL.Satellite,
+    value: MAPBOX_STANDARD_SATELLITE_STYLE,
+    icon: 'satellite-alt' as const
+  },
+  {
+    label: 'Satélite legacy',
+    value: MAPBOX_LEGACY_SATELLITE_STYLE,
     icon: 'satellite-alt' as const
   },
   {
@@ -32,7 +44,7 @@ const mapStyles = [
   },
   {
     label: 'Mapa 3D',
-    value: ('mapbox://styles/j4ime06/cmhyammdp00gi01schuoo5t3f' as StyleURL),
+    value: MAPBOX_3D_STYLE,
     icon: 'public' as const
   },
 ];
@@ -48,7 +60,7 @@ export default function MapStyleSelector({
   const [slideAnim] = useState(new Animated.Value(300));
   const [scaleAnim] = useState(new Animated.Value(0.3));
   const [screenData, setScreenData] = useState(Dimensions.get('window'));
-  const is3DStyle = mapStyle === ('mapbox://styles/j4ime06/cmhyammdp00gi01schuoo5t3f' as StyleURL);
+  const is3DStyle = is3DMapStyle(mapStyle);
 
   useEffect(() => {
     const onChange = (result: { window: any }) => {

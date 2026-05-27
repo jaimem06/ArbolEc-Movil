@@ -1,22 +1,28 @@
 import MapboxGL from '@rnmapbox/maps'
 import { getGeoJsonBounds } from '@utils/lojaGeoConfig'
+import {
+  MAPBOX_STANDARD_SATELLITE_STYLE,
+  getMapStyleKey,
+} from '@utils/mapStyles'
 import { getTenantOfflinePackName } from '@utils/tenantMapConfig'
 
 export const OFFLINE_MAP_CONFIG = {
-  STYLE_URL: MapboxGL.StyleURL.Satellite,
-  MIN_ZOOM: 5,
+  STYLE_URL: MAPBOX_STANDARD_SATELLITE_STYLE,
+  MIN_ZOOM: 11,
   MAX_ZOOM: 22,
-  OFFLINE_MIN_ZOOM: 12,
+  OFFLINE_MIN_ZOOM: 16,
   OFFLINE_MAX_ZOOM: 22,
-  VERSION: 7,
+  VERSION: 8,
 } as const
 
 export const getOfflineMapPackVersion = (
   tenantMapVersion?: string | number | null,
+  styleURL: string = OFFLINE_MAP_CONFIG.STYLE_URL,
 ): string => {
   const tenantVersion = tenantMapVersion ? String(tenantMapVersion) : 'tenant-map'
   return [
     tenantVersion,
+    `style-${getMapStyleKey(styleURL)}`,
     `offline-v${OFFLINE_MAP_CONFIG.VERSION}`,
     `z${OFFLINE_MAP_CONFIG.OFFLINE_MIN_ZOOM}-${OFFLINE_MAP_CONFIG.OFFLINE_MAX_ZOOM}`,
   ].join(':')
@@ -35,6 +41,8 @@ interface OfflinePackInfo {
   metadata?: {
     name?: string
     version?: string | number | null
+    styleURL?: string | null
+    styleKey?: string | null
   }
 }
 
@@ -63,14 +71,32 @@ const getExistingPackNames = async (): Promise<string[]> => {
   const packs = await getExistingPacks()
   return packs
     .map(pack => pack?.metadata?.name)
-    .filter(
-      (name): name is string => typeof name === 'string' && name.trim().length > 0,
-    )
+    .filter((name): name is string => typeof name === 'string' && name.trim().length > 0)
 }
 
 const getExistingPack = async (packName: string): Promise<OfflinePackInfo | null> => {
   const packs = await getExistingPacks()
   return packs.find(pack => pack?.metadata?.name === packName) ?? null
+}
+
+const isPackUsable = (
+  pack: OfflinePackInfo | null,
+  expectedVersion?: string | number | null,
+  expectedStyleURL?: string | null,
+): boolean => {
+  if (!pack) return false
+
+  if (expectedVersion != null) {
+    const existingVersion = pack.metadata?.version != null ? String(pack.metadata.version) : null
+    if (existingVersion !== String(expectedVersion)) return false
+  }
+
+  if (expectedStyleURL) {
+    const existingStyleURL = pack.metadata?.styleURL ?? null
+    if (existingStyleURL !== expectedStyleURL) return false
+  }
+
+  return true
 }
 
 const deleteAllPacksExcept = async (keepName: string): Promise<void> => {
@@ -97,15 +123,14 @@ export const OfflineMapService = {
     const packName = getTenantOfflinePackName(input.slug, input.tenantId)
     const bounds = getPackBounds(input)
     const version = getOfflineMapPackVersion(input.version)
+    const styleURL = OFFLINE_MAP_CONFIG.STYLE_URL
+    const styleKey = getMapStyleKey(styleURL)
 
     await deleteAllPacksExcept(packName)
 
     const existingPack = await getExistingPack(packName)
-    const existingVersion = existingPack?.metadata?.version
-      ? String(existingPack.metadata.version)
-      : null
 
-    if (existingPack && existingVersion === version) {
+    if (isPackUsable(existingPack, version, styleURL)) {
       listener(100, 'Completado')
       return { packName, reused: true }
     }
@@ -116,7 +141,7 @@ export const OfflineMapService = {
 
     const options = {
       name: packName,
-      styleURL: OFFLINE_MAP_CONFIG.STYLE_URL,
+      styleURL,
       bounds: bounds as any,
       minZoom: OFFLINE_MAP_CONFIG.OFFLINE_MIN_ZOOM,
       maxZoom: OFFLINE_MAP_CONFIG.OFFLINE_MAX_ZOOM,
@@ -127,6 +152,8 @@ export const OfflineMapService = {
         center: input.center,
         bounds: input.bounds,
         version,
+        styleURL,
+        styleKey,
         offlineMinZoom: OFFLINE_MAP_CONFIG.OFFLINE_MIN_ZOOM,
         offlineMaxZoom: OFFLINE_MAP_CONFIG.OFFLINE_MAX_ZOOM,
       },
@@ -136,7 +163,7 @@ export const OfflineMapService = {
       MapboxGL.offlineManager.createPack(
         options,
         (_region, status) => {
-          const percentage = status.percentage
+          const percentage = typeof status.percentage === 'number' ? status.percentage : 0
           const isComplete = status.state === MapboxGL.OfflinePackDownloadState.Complete
           if (isComplete) {
             listener(100, 'Completado')
@@ -155,10 +182,14 @@ export const OfflineMapService = {
     return { packName, reused: false }
   },
 
-  checkPackExists: async (name: string): Promise<boolean> => {
+  checkPackExists: async (
+    name: string,
+    expectedVersion?: string | number | null,
+    expectedStyleURL?: string | null,
+  ): Promise<boolean> => {
     try {
-      const names = await getExistingPackNames()
-      return names.includes(name)
+      const pack = await getExistingPack(name)
+      return isPackUsable(pack, expectedVersion, expectedStyleURL)
     } catch {
       return false
     }

@@ -8,7 +8,11 @@ import QuantityTree from '@components/QuantityTree/QuantityTree';
 import TreeDetailBottomSheet from '@components/TreeDetailBottomSheet/TreeDetailBottomSheet';
 import type { TreeDetailData } from '@components/TreeDetailBottomSheet/TreeDetailBottomSheet';
 import { fetchDashboardData, fetchTreeDetailById, type TreeLocation } from '@utils/mapService';
-import { OFFLINE_MAP_CONFIG, OfflineMapService } from '@utils/offlineMapService';
+import {
+  OFFLINE_MAP_CONFIG,
+  OfflineMapService,
+  getOfflineMapPackVersion,
+} from '@utils/offlineMapService';
 import { getCurrentTenantMapConfig, getDefaultTenantMapConfig } from '@utils/tenantMapConfig';
 import { MapScreenStyles as styles } from '@modules/map/presentation/styles/MapScreenStyles';
 import PublicMapSelectorBar from '@modules/map/presentation/components/PublicMapSelectorBar';
@@ -88,6 +92,10 @@ export default function MapScreen() {
   const preForcedMapStyleRef = useRef<any>(OFFLINE_MAP_CONFIG.STYLE_URL);
   const currentMapStyleRef = useRef<any>(OFFLINE_MAP_CONFIG.STYLE_URL);
   const screenMountedRef = useRef(true);
+  const expectedOfflinePackVersion = useMemo(
+    () => getOfflineMapPackVersion(tenantMapConfig.mapVersion),
+    [tenantMapConfig.mapVersion]
+  );
 
   useEffect(() => {
     screenMountedRef.current = true;
@@ -228,7 +236,11 @@ export default function MapScreen() {
       try {
         const [state, packExists] = await Promise.all([
           NetInfo.fetch(),
-          OfflineMapService.checkPackExists(tenantMapConfig.packName),
+          OfflineMapService.checkPackExists(
+            tenantMapConfig.packName,
+            expectedOfflinePackVersion,
+            OFFLINE_MAP_CONFIG.STYLE_URL,
+          ),
         ]);
 
         setIsConnected(isOnlineNetworkState(state));
@@ -245,18 +257,22 @@ export default function MapScreen() {
     });
 
     return () => unsubscribe();
-  }, [tenantMapConfig.packName]);
+  }, [expectedOfflinePackVersion, tenantMapConfig.packName]);
 
   useEffect(() => {
     if (isConnected === null) return;
 
     const syncPackAvailability = async () => {
-      const packExists = await OfflineMapService.checkPackExists(tenantMapConfig.packName);
+      const packExists = await OfflineMapService.checkPackExists(
+        tenantMapConfig.packName,
+        expectedOfflinePackVersion,
+        OFFLINE_MAP_CONFIG.STYLE_URL,
+      );
       setHasOfflinePack(packExists);
     };
 
     syncPackAvailability();
-  }, [isConnected, tenantMapConfig.packName]);
+  }, [expectedOfflinePackVersion, isConnected, tenantMapConfig.packName]);
 
   useEffect(() => {
     if (!isPublicMapMode) return;
@@ -508,6 +524,8 @@ export default function MapScreen() {
         loadTrees={mapModeResolved}
         data={isPublicMapMode ? publicLocations : undefined}
         animationMode={isPublicMapMode ? 'none' : undefined}
+        minZoomLevel={OFFLINE_MAP_CONFIG.MIN_ZOOM}
+        maxZoomLevel={OFFLINE_MAP_CONFIG.MAX_ZOOM}
         loadingEnabled={false}
         containerStyle={styles.mapContainer}
       />
