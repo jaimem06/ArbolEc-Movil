@@ -34,7 +34,8 @@ export const buildTreeReportConfig = (form: RegisterTreeForm): PdfExportConfig =
       rows: [
         { label: 'Sitio', value: normalizePdfValue(form.sitio) },
         { label: 'Referencia', value: normalizePdfValue(form.referencia_ubicacion) },
-        { label: 'Prioridad', value: normalizePdfValue(form.prioridadAtencion) },
+        { label: 'Eje Verde', value: normalizePdfValue(form.ejeVerde) },
+        { label: 'Emplazamiento', value: normalizePdfValue(form.emplazamiento) },
         { label: 'Latitud', value: normalizePdfValue(form.lat) },
         { label: 'Longitud', value: normalizePdfValue(form.lng) },
         { label: 'Altitud', value: withUnit(form.altitud, ' msnm') },
@@ -115,6 +116,14 @@ export const buildTreeReportConfig = (form: RegisterTreeForm): PdfExportConfig =
         { label: 'Interf. Redes Aéreas', value: normalizePdfValue(form.riesgos?.redesAereas) },
         { label: 'Daño por Raíces', value: normalizePdfValue(form.riesgos?.danoRaices) },
         { label: 'Otros Riesgos', value: normalizePdfValue(form.riesgos?.otros) },
+      ],
+    },
+    // Sección: Evaluación de Riesgos
+    {
+      title: 'Evaluación de Riesgos',
+      rows: [
+        { label: 'Nivel de Riesgos', value: normalizePdfValue(form.nivelRiesgoGeneral) },
+        { label: 'Prioridad de Atención', value: normalizePdfValue(form.prioridadAtencion) },
       ],
     },
     // Sección: Acciones Recomendadas

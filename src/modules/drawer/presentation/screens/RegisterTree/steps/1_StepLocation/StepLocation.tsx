@@ -70,6 +70,8 @@ export default function StepLocation({
     loading: loadingSites,
     error: errorSites,
     siteOptions,
+    zoneTypeOptions,
+    siteTypeOptions,
   } = useStepLocationSelects(useOnlineCatalogs)
 
   // Ref para cancelar operaciones async cuando el componente se desmonta
@@ -409,8 +411,8 @@ export default function StepLocation({
         </Row>
 
         <Row>
-          <Col>
-            <Label text="Referencia de Ubicación" />
+          <Col onLayout={handleFieldLayout('referencia_ubicacion')}>
+            <Label text="Referencia de Ubicación" required={true} />
             <Input
               value={form.referencia_ubicacion || ''}
               onChangeText={(t: string) => setF('referencia_ubicacion', t)}
@@ -421,7 +423,45 @@ export default function StepLocation({
           </Col>
         </Row>
 
-        {/* Prioridad de atención movida a StepRisks */}
+      </SectionCard>
+
+      {/* Clasificación del Sitio */}
+      <SectionCard
+        title="Clasificación del Sitio"
+        icon="category"
+        subtitle="Tipo de eje verde y emplazamiento">
+        <Row>
+          <Col onLayout={handleFieldLayout('ejeVerde')}>
+            <Label text="Eje Verde" required={true} />
+            <Select
+              value={form.ejeVerde || ''}
+              placeholder="Seleccionar eje verde"
+              onPress={() =>
+                setPicker({
+                  open: true,
+                  field: 'ejeVerde',
+                  displayName: 'Eje Verde',
+                  options: zoneTypeOptions,
+                })
+              }
+            />
+          </Col>
+          <Col onLayout={handleFieldLayout('emplazamiento')}>
+            <Label text="Emplazamiento" required={true} />
+            <Select
+              value={form.emplazamiento || ''}
+              placeholder="Seleccionar emplazamiento"
+              onPress={() =>
+                setPicker({
+                  open: true,
+                  field: 'emplazamiento',
+                  displayName: 'Emplazamiento',
+                  options: siteTypeOptions,
+                })
+              }
+            />
+          </Col>
+        </Row>
       </SectionCard>
     </View>
   )

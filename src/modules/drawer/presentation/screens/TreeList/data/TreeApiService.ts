@@ -2,6 +2,7 @@ import { API_CONFIG } from '../../../../../../config/apiConfig';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { hasInternetConnection } from '../../../../../../utils/networkService';
 import { RegisterTreeForm } from '../../RegisterTree/types';
+import { getLocalSiteTypes, getLocalZoneTypes } from '../../RegisterTree/data/localSelectService';
 
 
 
@@ -15,6 +16,9 @@ export interface TreeApiResponse {
 export interface TreeServerData {
   id: string;
   codigo: string;
+  referencia_ubicacion?: string;
+  prioridadAtencion?: string;
+  nivelRiesgoGeneral?: string;
   especie: {
     id: number;
     nombre_cientifico: string;
@@ -30,6 +34,10 @@ export interface TreeServerData {
     tipo: string;
     seccion: string;
     parroquia: string;
+    idTipoZona?: number;
+    tipoZona?: string;
+    idTipoSitio?: number;
+    tipoSitio?: string;
   };
   ubicacion: {
     latitud: number;
@@ -129,20 +137,67 @@ const buildHeaders = async (): Promise<HeadersInit> => {
   return headers;
 };
 
+const toOptionalNumber = (value: unknown): number | undefined => {
+  if (value === null || value === undefined || value === '') return undefined;
+  if (typeof value === 'object') {
+    const candidate = (value as any).id ?? (value as any).id_tz ?? (value as any).id_ts ?? (value as any).value;
+    return toOptionalNumber(candidate);
+  }
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? numeric : undefined;
+};
+
+const toOptionalLabel = (value: unknown): string | undefined => {
+  if (value === null || value === undefined) return undefined;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return trimmed ? trimmed : undefined;
+  }
+  if (typeof value === 'object') {
+    return toOptionalLabel(
+      (value as any).nombre ??
+      (value as any).name ??
+      (value as any).label ??
+      (value as any).descripcion ??
+      (value as any).description
+    );
+  }
+  return undefined;
+};
+
+const buildSiteClassificationPayload = (form: RegisterTreeForm): Record<string, any> => {
+  const payload: Record<string, any> = {};
+  if (form.ejeVerdeId !== undefined && form.ejeVerdeId !== null) payload.idTipoZona = form.ejeVerdeId;
+  if (form.emplazamientoId !== undefined && form.emplazamientoId !== null) payload.idTipoSitio = form.emplazamientoId;
+  if (form.ejeVerde) payload.tipoZona = form.ejeVerde;
+  if (form.emplazamiento) payload.tipoSitio = form.emplazamiento;
+  return payload;
+};
+
 /**
  * Transform form data to API format
  */
 const transformFormToApi = (form: RegisterTreeForm): Record<string, any> => {
+  const siteClassification = buildSiteClassificationPayload(form);
+
   return {
     codigo: `ARB-${Date.now()}`,
     especieId: form.especieId,
     sitioId: undefined,
+    referencia_ubicacion: form.referencia_ubicacion || undefined,
+    prioridadAtencion: form.prioridadAtencion || undefined,
+    ...siteClassification,
+    sitio: {
+      nombre: form.sitio,
+      ...siteClassification,
+    },
     ubicacion: {
       latitud: parseFloat(form.lat) || 0,
       longitud: parseFloat(form.lng) || 0,
       altitud: form.altitud ? parseFloat(form.altitud) : undefined,
     },
     caracteristicas: {
+      cap: parseFloat(form.circunferencia) || 0,
       diametro: parseFloat(form.diametro) || 0,
       alturaTotal: parseFloat(form.alturaTotal) || 0,
       alturaComercial: parseFloat(form.alturaComercial) || 0,
@@ -180,6 +235,7 @@ const transformFormToApi = (form: RegisterTreeForm): Record<string, any> => {
       redesAereas: form.riesgos.redesAereas,
       danoRaices: form.riesgos.danoRaices,
       otros: form.riesgos.otros,
+      nivelRiesgoGeneral: form.nivelRiesgoGeneral || '',
     },
     acciones: form.acciones,
     colector: form.colector,
@@ -223,6 +279,14 @@ interface FeatureApiResponse {
       type: string;
       siteAcronym: string;
       section: string;
+      idTipoZona?: number | string | null;
+      idTipoSitio?: number | string | null;
+      tipoZona?: string | { id?: number | string; nombre?: string; name?: string; label?: string } | null;
+      tipoSitio?: string | { id?: number | string; nombre?: string; name?: string; label?: string } | null;
+      zoneType?: string | { id?: number | string; nombre?: string; name?: string; label?: string } | null;
+      siteType?: string | { id?: number | string; nombre?: string; name?: string; label?: string } | null;
+      ejeVerde?: string | { id?: number | string; nombre?: string; name?: string; label?: string } | null;
+      emplazamiento?: string | { id?: number | string; nombre?: string; name?: string; label?: string } | null;
       parish?: {
         id: number;
         name: string;
@@ -237,6 +301,9 @@ interface FeatureApiResponse {
       };
     };
     dateLog: string;
+    referencia_ubicacion?: string;
+    referenciaUbicacion?: string;
+    prioridadAtencion?: string;
     treeVerified: boolean | 'Y' | 'N';
     alive: boolean;
     commit: string;
@@ -285,16 +352,37 @@ const transformFeatureResponseToServerData = (response: FeatureApiResponse): Tre
     return inc?.type?.value || '';
   };
 
+  const getFirstInconvenienceValue = (categoryName: string, typeKeys: string[]): string => {
+    for (const typeKey of typeKeys) {
+      const value = getInconvenienceValue(categoryName, typeKey);
+      if (value) return value;
+    }
+    return '';
+  };
+
   const getInconveniencesByCategory = (categoryName: string): string => {
     const incs = props.inconveniences?.filter(i => i.name === categoryName) || [];
     return incs.map(i => i.type?.description || i.type?.key).filter(Boolean).join(', ');
   };
 
   const isVerified = props.treeVerified === true || props.treeVerified === 'Y';
+  const site = props.site as any;
+  const zoneType = site?.tipoZona ?? site?.zoneType ?? site?.ejeVerde;
+  const siteType = site?.tipoSitio ?? site?.siteType ?? site?.emplazamiento;
+  const idTipoZona = toOptionalNumber(site?.idTipoZona ?? zoneType);
+  const idTipoSitio = toOptionalNumber(site?.idTipoSitio ?? siteType);
 
   return {
     id: props.id,
     codigo: props.code,
+    referencia_ubicacion: props.referencia_ubicacion || props.referenciaUbicacion || '',
+    prioridadAtencion: props.prioridadAtencion || '',
+    nivelRiesgoGeneral: getFirstInconvenienceValue('Riesgos potenciales', [
+      'nivelRiesgoGeneral',
+      'generalRiskLevel',
+      'nivel_riesgo_general',
+      'disabled_generalRiskLevel',
+    ]),
     especie: {
       id: props.specie?.id || 0,
       nombre_cientifico: props.specie?.name ? `${props.specie.name} ${props.specie.classifier || ''}`.trim() : '',
@@ -310,6 +398,10 @@ const transformFeatureResponseToServerData = (response: FeatureApiResponse): Tre
       tipo: props.site?.type || '',
       seccion: props.site?.section || '',
       parroquia: props.site?.parish?.name || '',
+      idTipoZona,
+      tipoZona: toOptionalLabel(zoneType),
+      idTipoSitio,
+      tipoSitio: toOptionalLabel(siteType),
     },
     ubicacion: {
       latitud: parseFloat(getAttrValue('latY', 'latitud', 'lat')) || 0,
@@ -383,6 +475,8 @@ export const transformServerToForm = (data: TreeServerData): RegisterTreeForm =>
     colector: data.colector || '',
     comentario: data.comentario || '',
     photoUris: data.fotos || [],
+    referencia_ubicacion: data.referencia_ubicacion || '',
+    prioridadAtencion: data.prioridadAtencion || '',
 
     lat: data.ubicacion?.latitud ? String(data.ubicacion.latitud) : '',
     lng: data.ubicacion?.longitud ? String(data.ubicacion.longitud) : '',
@@ -420,6 +514,11 @@ export const transformServerToForm = (data: TreeServerData): RegisterTreeForm =>
     plagas: data.fitosanitario?.plagas || '',
     ubicPlagas: data.fitosanitario?.ubicPlagas || '',
     problemasFisicos: data.fitosanitario?.problemasFisicos || '',
+    nivelRiesgoGeneral: data.nivelRiesgoGeneral || '',
+    ejeVerde: data.sitio?.tipoZona || '',
+    ejeVerdeId: data.sitio?.idTipoZona,
+    emplazamiento: data.sitio?.tipoSitio || '',
+    emplazamientoId: data.sitio?.idTipoSitio,
 
     // Riesgos
     riesgos: {
@@ -431,6 +530,26 @@ export const transformServerToForm = (data: TreeServerData): RegisterTreeForm =>
       otros: data.riesgos?.otros || '',
     },
     acciones: data.fitosanitario?.acciones || '',
+  };
+};
+
+const hydrateSiteClassificationLabels = async (data: TreeServerData): Promise<TreeServerData> => {
+  const needsZoneLabel = Boolean(data.sitio?.idTipoZona && !data.sitio?.tipoZona);
+  const needsSiteTypeLabel = Boolean(data.sitio?.idTipoSitio && !data.sitio?.tipoSitio);
+  if (!needsZoneLabel && !needsSiteTypeLabel) return data;
+
+  const [zoneTypes, siteTypes] = await Promise.all([
+    needsZoneLabel ? getLocalZoneTypes() : Promise.resolve([]),
+    needsSiteTypeLabel ? getLocalSiteTypes() : Promise.resolve([]),
+  ]);
+
+  return {
+    ...data,
+    sitio: {
+      ...data.sitio,
+      tipoZona: data.sitio.tipoZona || zoneTypes.find(z => z.id === data.sitio.idTipoZona)?.nombre || '',
+      tipoSitio: data.sitio.tipoSitio || siteTypes.find(s => s.id === data.sitio.idTipoSitio)?.nombre || '',
+    },
   };
 };
 
@@ -609,6 +728,8 @@ const transformFormToTreeTable = (form: RegisterTreeForm): Record<string, any> =
     alive: form.estadoActual === 'Vivo',
     treeVerified: form.estadoRegistro === 'Verificado' ? 'Y' : 'N',
     commit: form.comentario,
+    referencia_ubicacion: form.referencia_ubicacion || null,
+    prioridadAtencion: form.prioridadAtencion || null,
   };
 };
 
@@ -616,8 +737,12 @@ const transformFormToTreeTable = (form: RegisterTreeForm): Record<string, any> =
  * Transform form to site format
  */
 const transformFormToSite = (form: RegisterTreeForm): Record<string, any> => {
+  const siteClassification = buildSiteClassificationPayload(form);
+
   return {
     nombre: form.sitio,
+    sitio: form.sitio,
+    ...siteClassification,
   };
 };
 
@@ -671,9 +796,11 @@ const transformFormToInconveniences = (form: RegisterTreeForm): Record<string, a
 
   // Enfermedades (Category 2) - these are chip/multi-select type
   if (form.enfermedades) inconveniences['enfermedades'] = { value: form.enfermedades, category: 2 };
+  if (form.ubicEnfermedades) inconveniences['ubicEnfermedades'] = { value: form.ubicEnfermedades, category: 3 };
 
   // Plagas (Category 4)
   if (form.plagas) inconveniences['plagas'] = { value: form.plagas, category: 4 };
+  if (form.ubicPlagas) inconveniences['ubicPlagas'] = { value: form.ubicPlagas, category: 5 };
 
   // Problemas físicos (Category 6)
   if (form.problemasFisicos) inconveniences['problemasFisicos'] = { value: form.problemasFisicos, category: 6 };
@@ -687,6 +814,10 @@ const transformFormToInconveniences = (form: RegisterTreeForm): Record<string, a
     if (form.riesgos.danoRaices) inconveniences['rsgoInfraestructura'] = { value: form.riesgos.danoRaices, category: 7 };
     if (form.riesgos.otros) inconveniences['rsgoOtros'] = { value: form.riesgos.otros, category: 7 };
   }
+  if (form.nivelRiesgoGeneral) inconveniences['nivelRiesgoGeneral'] = { value: form.nivelRiesgoGeneral, category: 7 };
+
+  // Acciones recomendadas (Category 8)
+  if (form.acciones) inconveniences['acciones'] = { value: form.acciones, category: 8 };
 
   return inconveniences;
 };
@@ -822,7 +953,9 @@ export const getTreeById = async (treeId: string): Promise<TreeApiResponse> => {
     const data = await response.json();
 
     const responseData = data.properties ? data : { properties: data };
-    const serverData = transformFeatureResponseToServerData(responseData);
+    const serverData = await hydrateSiteClassificationLabels(
+      transformFeatureResponseToServerData(responseData)
+    );
 
     return {
       success: true,

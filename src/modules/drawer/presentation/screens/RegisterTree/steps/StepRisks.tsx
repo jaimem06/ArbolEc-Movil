@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, ActivityIndicator, TouchableOpacity } from 'react-native';
+import { View, Text, ActivityIndicator, TouchableOpacity, LayoutChangeEvent } from 'react-native';
 import SectionCard from '../components/SectionCard';
 import { Row, Col, Label, Input, Select } from '../components/FormPrimitives';
 import { globalTextStyles, spacing, colors } from '@styles/theme';
@@ -69,11 +69,15 @@ const MOBILE_RISK_LAYOUT = [
 ] as const;
 
 
-export default function StepRisks({ form, setF, setPicker, setForm, useOnlineCatalogs = false }: any) {
+export default function StepRisks({ form, setF, setPicker, setForm, useOnlineCatalogs = false, onFieldLayout }: any) {
   const [categoryData, setCategoryData] = useState<Record<number, { isMultiField: boolean; data: any }>>({});
   const [loading, setLoading] = useState(true);
   const { isTablet } = useScreenDimensions();
   const [multiPicker, setMultiPicker] = useState<PickerState>({ open: false });
+
+  const handleFieldLayout = (fieldKey: string) => (event: LayoutChangeEvent) => {
+    onFieldLayout?.(fieldKey, event.nativeEvent.layout.y);
+  };
 
   useEffect(() => {
     const loadCategoryTypes = async () => {
@@ -144,16 +148,16 @@ export default function StepRisks({ form, setF, setPicker, setForm, useOnlineCat
     }));
   };
 
-  const renderRiskLabel = (text: string, compact: boolean = false) => (
+  const renderRiskLabel = (text: string, compact: boolean = false, required: boolean = false) => (
     <View style={{ minHeight: compact ? (isTablet ? 40 : 36) : (isTablet ? 54 : 50), justifyContent: 'flex-end' }}>
-      <Label text={text} />
+      <Label text={text} required={required} />
     </View>
   );
 
   const renderRiskOptionCell = (fieldName: string, riesgos: any) => {
     if (fieldName === 'otros') {
       return (
-        <Col key="otros">
+        <Col key="otros" onLayout={handleFieldLayout('riesgos.otros')}>
           {renderRiskLabel(riesgos.riesgoOtros?.description || 'Otros riesgos', true)}
           <Input
             value={form.riesgos?.otros}
@@ -171,8 +175,12 @@ export default function StepRisks({ form, setF, setPicker, setForm, useOnlineCat
     const fieldValue = form.riesgos?.[fieldConfig.formField] || '';
 
     return (
-      <Col key={fieldConfig.formField}>
-        {renderRiskLabel(catalogData.description || fieldConfig.fallbackDescription, fieldConfig.formField === 'caida')}
+      <Col key={fieldConfig.formField} onLayout={handleFieldLayout(`riesgos.${fieldConfig.formField}`)}>
+        {renderRiskLabel(
+          catalogData.description || fieldConfig.fallbackDescription,
+          fieldConfig.formField === 'caida',
+          true
+        )}
         <TrafficLightSelector
           value={fieldValue}
           onChange={(selected) => setF(`riesgos.${fieldConfig.formField}`, selected)}
@@ -239,15 +247,31 @@ export default function StepRisks({ form, setF, setPicker, setForm, useOnlineCat
             field: 'problemasFisicos',
             displayName: 'Problemas Físicos',
             options: createOptions(getSimpleOptions(6)),
-            multiSelect: true
+            multiSelect: true,
+            optionLayout: 'grid',
+            hideSearch: true,
           })}
         />
-        <Label text="Prioridad de atención" />
-        <TrafficLightSelector
-          value={form.prioridadAtencion || ''}
-          onChange={val => setF('prioridadAtencion', val)}
-          fallbackLevels={['Baja', 'Media', 'Alta', 'Urgente']}
-        />
+      </SectionCard>
+
+      {/* Evaluación de Riesgos */}
+      <SectionCard title="Evaluación de Riesgos" icon="assessment" subtitle="Nivel de riesgo y prioridad de atención">
+        <View onLayout={handleFieldLayout('nivelRiesgoGeneral')}>
+          <Label text="Nivel de Riesgos" required={true} />
+          <TrafficLightSelector
+            value={form.nivelRiesgoGeneral || ''}
+            onChange={val => setF('nivelRiesgoGeneral', val)}
+            fallbackLevels={['Bajo', 'Medio', 'Alto', 'Crítico']}
+          />
+        </View>
+        <View onLayout={handleFieldLayout('prioridadAtencion')}>
+          <Label text="Prioridad de atención" required={true} />
+          <TrafficLightSelector
+            value={form.prioridadAtencion || ''}
+            onChange={val => setF('prioridadAtencion', val)}
+            fallbackLevels={['Baja', 'Media', 'Alta', 'Urgente']}
+          />
+        </View>
       </SectionCard>
 
       {/* Acciones Recomendadas */}
@@ -261,7 +285,9 @@ export default function StepRisks({ form, setF, setPicker, setForm, useOnlineCat
             field: 'acciones',
             displayName: 'Acciones Recomendadas',
             options: createOptions(getSimpleOptions(8)),
-            multiSelect: true
+            multiSelect: true,
+            optionLayout: 'grid',
+            hideSearch: true,
           })}
         />
       </SectionCard>

@@ -55,6 +55,8 @@ const defaultForm: RegisterTreeForm = {
   estadoActual: 'Vivo', estadoRegistro: 'No verificado', colector: '', comentario: '',
   photoUris: [],
   referencia_ubicacion: '', prioridadAtencion: '',
+  ejeVerde: '', ejeVerdeId: undefined, emplazamiento: '', emplazamientoId: undefined,
+  nivelRiesgoGeneral: '',
   codigoTemporal: '', codigoFinal: '', googleCode: '', googleCodeSuffix: '', codeMode: 'PLUS_CODE',
   familiaId: undefined, especieId: undefined, nombreComunId: undefined,
   altitud: '', lat: '', lng: '', circunferencia: '', diametro: '', alturaTotal: '',
@@ -201,20 +203,82 @@ export function useTreeForm(options: UseTreeFormOptions = {}): UseTreeFormReturn
 
   // Validation function for required fields (used by screens and final guard)
   const validateRequiredFields = useCallback(() => {
-    const requiredFields = [
-      'familia', 'especie', 'nombreComun', 'colector',
-      'lat', 'lng', 'parroquia', 'tipoSitio', 'sitio',
-      'alturaTotal', 'circunferencia', 'diametro', 'alturaComercial', 'copaNS', 'copaEO', 'follaje', 'madurez', 'floracion', 'fructificacion',
-      'rectitud', 'espacioCrec'
+    const isIntegerInRange = (value: unknown, min: number, max: number) => {
+      const text = String(value ?? '').trim();
+      if (!/^\d+$/.test(text)) return false;
+      const numericValue = Number(text);
+      return numericValue >= min && numericValue <= max;
+    };
+    const isNonNegativeDecimal = (value: unknown) => {
+      const text = String(value ?? '').trim();
+      return /^\d+(\.\d+)?$/.test(text) && Number(text) >= 0;
+    };
+    const getValueByPath = (source: any, path: string) =>
+      path.split('.').reduce((current, key) => (current == null ? undefined : current[key]), source);
+
+    const requiredFields: Array<{
+      keyPath: string;
+      isMissing?: (source: RegisterTreeForm) => boolean;
+    }> = [
+      { keyPath: 'familia' },
+      { keyPath: 'especie' },
+      { keyPath: 'nombreComun' },
+      { keyPath: 'colector' },
+      { keyPath: 'lat' },
+      { keyPath: 'lng' },
+      { keyPath: 'sitio' },
+      { keyPath: 'referencia_ubicacion' },
+      { keyPath: 'ejeVerde' },
+      { keyPath: 'emplazamiento' },
+      { keyPath: 'alturaTotal' },
+      { keyPath: 'alturaComercial' },
+      { keyPath: 'circunferencia' },
+      { keyPath: 'diametro' },
+      {
+        keyPath: 'bifurcaciones',
+        isMissing: (source: RegisterTreeForm) => !isIntegerInRange(source.bifurcaciones, 1, 10),
+      },
+      {
+        keyPath: 'inclArbol',
+        isMissing: (source: RegisterTreeForm) => !isNonNegativeDecimal(source.inclArbol),
+      },
+      {
+        keyPath: 'compInclArbol',
+        isMissing: (source: RegisterTreeForm) => !isNonNegativeDecimal(source.compInclArbol),
+      },
+      { keyPath: 'copaNS' },
+      { keyPath: 'copaEO' },
+      { keyPath: 'follaje' },
+      { keyPath: 'fitosanitario.copa' },
+      { keyPath: 'madurez' },
+      { keyPath: 'floracion' },
+      { keyPath: 'fructificacion' },
+      { keyPath: 'rectitud' },
+      { keyPath: 'espacioCrec' },
+      { keyPath: 'fitosanitario.raiz' },
+      { keyPath: 'fitosanitario.fuste' },
+      { keyPath: 'fitosanitario.corteza' },
+      { keyPath: 'fitosanitario.ramas' },
+      { keyPath: 'fitosanitario.hojas' },
+      { keyPath: 'fitosanitario.cima' },
+      { keyPath: 'riesgos.danoRaices' },
+      { keyPath: 'riesgos.construcciones' },
+      { keyPath: 'riesgos.circulacion' },
+      { keyPath: 'riesgos.redesAereas' },
+      { keyPath: 'riesgos.caida' },
+      { keyPath: 'nivelRiesgoGeneral' },
+      { keyPath: 'prioridadAtencion' },
     ];
 
-    const missing = requiredFields.filter((k) => {
-      const v = (form as any)[k];
+    const missing = requiredFields.filter(({ keyPath, isMissing }) => {
+      if (isMissing) return isMissing(form);
+
+      const v = getValueByPath(form, keyPath);
       if (v === null || v === undefined) return true;
       if (typeof v === 'string') return v.toString().trim() === '';
       if (Array.isArray(v)) return v.length === 0;
       return false;
-    });
+    }).map(({ keyPath }) => keyPath);
 
     return { ok: missing.length === 0, missing };
   }, [form]);

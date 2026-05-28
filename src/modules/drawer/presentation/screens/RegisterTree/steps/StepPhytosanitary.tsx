@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, ActivityIndicator, TouchableOpacity } from 'react-native';
+import { View, Text, ActivityIndicator, TouchableOpacity, LayoutChangeEvent } from 'react-native';
 import SectionCard from '../components/SectionCard';
 import { Row, Col, Label, Select } from '../components/FormPrimitives';
 import { globalTextStyles, spacing, colors } from '@styles/theme';
@@ -66,10 +66,14 @@ const PHYTOSANITARY_LAYOUT = [
   ['cima'],
 ] as const;
 
-export default function StepPhytosanitary({ form, setF, setPicker, setForm, useOnlineCatalogs = false }: any) {
+export default function StepPhytosanitary({ form, setF, setPicker, setForm, useOnlineCatalogs = false, onFieldLayout }: any) {
   const [categoryData, setCategoryData] = useState<Record<number, { isMultiField: boolean; data: any }>>({});
   const [loading, setLoading] = useState(true);
   const [multiPicker, setMultiPicker] = useState<PickerState>({ open: false });
+
+  const handleFieldLayout = (fieldKey: string) => (event: LayoutChangeEvent) => {
+    onFieldLayout?.(fieldKey, event.nativeEvent.layout.y);
+  };
 
   useEffect(() => {
     const loadCategoryTypes = async () => {
@@ -143,8 +147,8 @@ export default function StepPhytosanitary({ form, setF, setPicker, setForm, useO
     const fieldValue = form.fitosanitario?.[fieldConfig.formField] || '';
 
     return (
-      <Col key={fieldConfig.formField}>
-        <Label text={catalogData.description || fieldConfig.fallbackDescription} />
+      <Col key={fieldConfig.formField} onLayout={handleFieldLayout(`fitosanitario.${fieldConfig.formField}`)}>
+        <Label text={catalogData.description || fieldConfig.fallbackDescription} required={true} />
         <TrafficLightSelector
           value={fieldValue}
           onChange={(selected) => setF(`fitosanitario.${fieldConfig.formField}`, selected)}
@@ -182,7 +186,7 @@ export default function StepPhytosanitary({ form, setF, setPicker, setForm, useO
       {/* Enfermedades */}
       <SectionCard title="Enfermedades" icon="bug-report" subtitle="Presencia y ubicación de enfermedades">
         <Row>
-          <Col>
+          <Col onLayout={handleFieldLayout('enfermedades')}>
             <Label text="Presencia de enfermedades" />
             <Select
               value={form.enfermedades}
@@ -192,11 +196,13 @@ export default function StepPhytosanitary({ form, setF, setPicker, setForm, useO
                 field: 'enfermedades',
                 displayName: 'Presencia de Enfermedades',
                 options: createOptions(getSimpleOptions(2)),
-                multiSelect: true
+                multiSelect: true,
+                optionLayout: 'grid',
+                hideSearch: true,
               })}
             />
           </Col>
-          <Col>
+          <Col onLayout={handleFieldLayout('ubicEnfermedades')}>
             <Label text="Ubicación de enfermedades" />
             <Select
               value={form.ubicEnfermedades}
@@ -206,7 +212,9 @@ export default function StepPhytosanitary({ form, setF, setPicker, setForm, useO
                 field: 'ubicEnfermedades',
                 displayName: 'Ubicación de Enfermedades',
                 options: createOptions(getSimpleOptions(3)),
-                multiSelect: true
+                multiSelect: true,
+                optionLayout: 'grid',
+                hideSearch: true,
               })}
             />
           </Col>
@@ -216,7 +224,7 @@ export default function StepPhytosanitary({ form, setF, setPicker, setForm, useO
       {/* Plagas */}
       <SectionCard title="Plagas" icon="pest-control" subtitle="Presencia y ubicación de plagas">
         <Row>
-          <Col>
+          <Col onLayout={handleFieldLayout('plagas')}>
             <Label text="Presencia de plagas" />
             <Select
               value={form.plagas}
@@ -226,11 +234,13 @@ export default function StepPhytosanitary({ form, setF, setPicker, setForm, useO
                 field: 'plagas',
                 displayName: 'Presencia de Plagas',
                 options: createOptions(getSimpleOptions(4)),
-                multiSelect: true
+                multiSelect: true,
+                optionLayout: 'grid',
+                hideSearch: true,
               })}
             />
           </Col>
-          <Col>
+          <Col onLayout={handleFieldLayout('ubicPlagas')}>
             <Label text="Ubicación de plagas" />
             <Select
               value={form.ubicPlagas}
@@ -240,7 +250,9 @@ export default function StepPhytosanitary({ form, setF, setPicker, setForm, useO
                 field: 'ubicPlagas',
                 displayName: 'Ubicación de Plagas',
                 options: createOptions(getSimpleOptions(5)),
-                multiSelect: true
+                multiSelect: true,
+                optionLayout: 'grid',
+                hideSearch: true,
               })}
             />
           </Col>
