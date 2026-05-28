@@ -267,15 +267,11 @@ export default function MultiSelectModal({
       onRequestClose={handleClose}
     >
       <Animated.View style={{ flex: 1, opacity: fadeAnim }}>
-        <TouchableOpacity
-          style={styles.overlayContainer}
-          activeOpacity={1}
-          onPress={handleClose}
-        >
+        <View style={styles.overlayContainer}>
         <View style={styles.keyboardAvoidContainer}>
           <View
             style={[styles.modalContainer, { marginBottom: keyboardPanelOffset }]}
-            onStartShouldSetResponder={() => true}
+            onTouchStart={(event) => event.stopPropagation()}
           >
             <View
               style={{ paddingVertical: 10, width: '100%', alignItems: 'center' }}
@@ -395,7 +391,7 @@ export default function MultiSelectModal({
             )}
           </View>
         </View>
-      </TouchableOpacity>
+      </View>
       </Animated.View>
     </Modal>
   );

@@ -464,16 +464,11 @@ export default function SelectModal({
       onRequestClose={handleClose}
     >
       <Animated.View style={{ flex: 1, opacity: fadeAnim }}>
-        {/* Backdrop — toca fuera para cerrar */}
-        <TouchableOpacity
-          style={styles.overlayContainer}
-          activeOpacity={1}
-          onPress={handleClose}
-        >
+        <View style={styles.overlayContainer}>
         <View style={styles.keyboardAvoidContainer}>
           <View
             style={[styles.modalContainer, { marginBottom: keyboardPanelOffset }]}
-            onStartShouldSetResponder={() => true}
+            onTouchStart={(event) => event.stopPropagation()}
           >
             {/* Handle bar — área ampliada para arrastrar hacia abajo y cerrar */}
             <View
@@ -628,7 +623,7 @@ export default function SelectModal({
             )}
           </View>
         </View>
-      </TouchableOpacity>
+      </View>
       </Animated.View>
     </Modal>
   );
