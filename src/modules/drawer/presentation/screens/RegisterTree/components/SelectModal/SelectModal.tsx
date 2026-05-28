@@ -510,7 +510,7 @@ export default function SelectModal({
               </TouchableOpacity>
             </View>
 
-            <View style={styles.contentWrapper}>
+            <View style={[styles.contentWrapper, showAddNew && { paddingBottom: Math.max(insets.bottom, spacing.md) }]}>
               {showAddNew ? (
                 isCreating ? (
                   <View style={styles.loadingContainer}>

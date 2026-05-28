@@ -298,7 +298,7 @@ export default function MultiSelectModal({
               </TouchableOpacity>
             </View>
 
-            <View style={styles.contentWrapper}>
+            <View style={[styles.contentWrapper, showAddNew && { paddingBottom: Math.max(insets.bottom, spacing.md) }]}>
               {showAddNew ? (
                 <AddNewItemModal
                   fieldName={customInputBaseOption || picker.field || ''}
