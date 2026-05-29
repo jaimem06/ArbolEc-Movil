@@ -87,16 +87,16 @@ const SectionHeader = ({ title, icon, isTablet }: SectionHeaderProps) => (
 // ---------------------------------------------------------------------------
 
 interface StatsHeaderProps {
-  totalCount: number;
+  deviceCount: number;
   pendingCount: number;
-  syncedCount: number;
+  serverCount: number;
   isTablet: boolean;
   autoSync: boolean;
   onToggleSync: (value: boolean) => void;
   showAutoSync?: boolean;
 }
 
-const StatsHeader = ({ totalCount, pendingCount, syncedCount, isTablet, autoSync, onToggleSync, showAutoSync = false }: StatsHeaderProps) => (
+const StatsHeader = ({ deviceCount, pendingCount, serverCount, isTablet, autoSync, onToggleSync, showAutoSync = false }: StatsHeaderProps) => (
   <View style={[headerStyles.statsContainer, isTablet && headerStyles.statsContainerTablet]}>
     {showAutoSync && (
       <View style={headerStyles.syncRow}>
@@ -109,8 +109,8 @@ const StatsHeader = ({ totalCount, pendingCount, syncedCount, isTablet, autoSync
 
     <View style={headerStyles.statsRow}>
       <View style={headerStyles.statItem}>
-        <Text style={[headerStyles.statValue, isTablet && headerStyles.statValueTablet]}>{totalCount}</Text>
-        <Text style={[headerStyles.statLabel, isTablet && headerStyles.statLabelTablet]}>Locales</Text>
+        <Text style={[headerStyles.statValue, isTablet && headerStyles.statValueTablet]}>{deviceCount}</Text>
+        <Text style={[headerStyles.statLabel, isTablet && headerStyles.statLabelTablet]}>En dispositivo</Text>
       </View>
       <View style={headerStyles.statDivider} />
       <View style={headerStyles.statItem}>
@@ -122,9 +122,9 @@ const StatsHeader = ({ totalCount, pendingCount, syncedCount, isTablet, autoSync
       <View style={headerStyles.statDivider} />
       <View style={headerStyles.statItem}>
         <Text style={[headerStyles.statValue, isTablet && headerStyles.statValueTablet, { color: colors.status.success }]}>
-          {syncedCount}
+          {serverCount}
         </Text>
-        <Text style={[headerStyles.statLabel, isTablet && headerStyles.statLabelTablet]}>Sincronizados</Text>
+        <Text style={[headerStyles.statLabel, isTablet && headerStyles.statLabelTablet]}>En servidor</Text>
       </View>
     </View>
   </View>
@@ -879,8 +879,7 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
   }, []);
 
   const renderHeader = () => {
-    const totalCount = serverTrees.length + counts.pending + counts.draft;
-    const hasAny = totalCount > 0;
+    const hasAny = serverTrees.length + counts.pending + counts.draft > 0;
     // codigoAnterior only exists on local records (pending/draft trees)
     const codeChangedRecords = records.filter(r => !!r.codigoAnterior);
 
@@ -888,9 +887,9 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
       <View>
         {hasAny && (
           <StatsHeader
-            totalCount={totalCount}
+            deviceCount={counts.pending + counts.draft}
             pendingCount={counts.pending}
-            syncedCount={counts.synced}
+            serverCount={counts.synced}
             isTablet={isTablet}
             autoSync={autoSync}
             onToggleSync={handleToggleSync}
