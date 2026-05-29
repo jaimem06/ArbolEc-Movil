@@ -1,0 +1,124 @@
+import { and, desc, eq, sql } from 'drizzle-orm';
+import { getDb } from '../../../../../database/config';
+import { tb_arbol } from '../../../../../../db/schema/arbol';
+import { tb_especie } from '../../../../../../db/schema/especie';
+import { tb_familia } from '../../../../../../db/schema/familia';
+import { tb_sitio_seccion } from '../../../../../../db/schema/sitio';
+import { StorageService } from '@utils/storage';
+import { decodeJWT } from '../../../../../auth/data/authService';
+
+const safeParsePhotoUris = (foto: string | null | undefined): string[] => {
+  try {
+    if (!foto) return [];
+    return JSON.parse(foto) as string[];
+  } catch {
+    return [];
+  }
+};
+
+// expo-sqlite + Drizzle puede retornar timestamps como Date, entero en segundos o entero en ms.
+// Umbral 1e10: segundos actuales ~1.7e9 < 1e10, milisegundos actuales ~1.7e12 > 1e10.
+const toISOSafe = (value: Date | number | null | undefined): string | null => {
+  if (value == null) return null;
+  if (value instanceof Date) {
+    return isNaN(value.getTime()) ? null : value.toISOString();
+  }
+  const num = Number(value);
+  if (!isFinite(num) || num <= 0) return null;
+  const ms = num > 1e10 ? num : num * 1000;
+  const d = new Date(ms);
+  return isNaN(d.getTime()) ? null : d.toISOString();
+};
+
+export const getCurrentUserId = async (): Promise<string | null> => {
+  const token = await StorageService.getToken();
+  if (!token) return null;
+  const decoded = decodeJWT(token);
+  return decoded?.user?.id ?? null;
+};
+
+export const getMyServerTrees = async (
+  userId: string | null,
+  tenantId: number | null,
+): Promise<any[]> => {
+  if (!userId || !tenantId) return [];
+  try {
+    const trees = await getDb()
+      .select({
+        id: tb_arbol.idInterno,
+        id_a: tb_arbol.id_a,
+        acronimo: tb_arbol.codigo,
+        fechaRegistro: tb_arbol.fechaRegistro,
+        fechaActualizacion: tb_arbol.fecha_actualizo,
+        colector: tb_arbol.colectorRegistro,
+        comentario: tb_arbol.comentario,
+        googleCode: tb_arbol.googleCode,
+        googleCodeSuffix: tb_arbol.googleCodeSuffix,
+        codeMode: tb_arbol.codeMode,
+        foto: tb_arbol.foto,
+        prioridadAtencion: tb_arbol.prioridadAtencion,
+        referencia_ubicacion: tb_arbol.referencia_ubicacion,
+        especie: tb_especie.nombre_cientifico,
+        familia: tb_familia.nombre,
+        sitio: tb_sitio_seccion.nombre,
+        estadoActual: sql<string>`CASE WHEN ${tb_arbol.vivo} THEN 'Vivo' ELSE 'Muerto' END`,
+        estadoRegistro: sql<string>`CASE WHEN ${tb_arbol.arbolVerificado} THEN 'Verificado' ELSE 'No verificado' END`,
+      })
+      .from(tb_arbol)
+      .leftJoin(tb_especie, eq(tb_arbol.idEspecie, tb_especie.id_e))
+      .leftJoin(tb_familia, eq(tb_especie.idFamilia, tb_familia.id_f))
+      .leftJoin(tb_sitio_seccion, eq(tb_arbol.idSitioSeccion, tb_sitio_seccion.id_ss))
+      .where(
+        and(
+          eq(tb_arbol.idUsuarioHabilito, userId),
+          eq(tb_arbol.tenantId, tenantId),
+          eq(tb_arbol.habilitado, true),
+        ),
+      )
+      .orderBy(desc(tb_arbol.fechaRegistro));
+
+    return trees.map(t => {
+      const fechaISO = toISOSafe(t.fechaRegistro);
+      const codigoFinal =
+        t.googleCode && t.googleCodeSuffix
+          ? `${t.googleCode}+${t.googleCodeSuffix}`
+          : t.acronimo ?? null;
+
+      return {
+        id: t.id,
+        id_a: t.id_a,
+        acronimo: t.acronimo,
+        fechaRegistro: fechaISO,
+        fechaActualizacion: toISOSafe(t.fechaActualizacion),
+        colector: t.colector,
+        comentario: t.comentario,
+        codigoFinal,
+        codigoTemporal: null,
+        googleCode: t.googleCode,
+        googleCodeSuffix: t.googleCodeSuffix,
+        codeMode: t.codeMode,
+        photoUris: safeParsePhotoUris(t.foto),
+        prioridadAtencion: t.prioridadAtencion,
+        referencia_ubicacion: t.referencia_ubicacion,
+        especie: t.especie,
+        familia: t.familia,
+        sitio: t.sitio,
+        nombreComun: null,
+        estadoActual: t.estadoActual,
+        estadoRegistro: t.estadoRegistro,
+        syncStatus: 'synced' as const,
+        sincronizado: true,
+        remoteTreeId: t.id_a,
+        // Measurements not available without tb_caracteristica join
+        lat: null,
+        lng: null,
+        altitud: null,
+        totalSincronizaciones: null,
+        codigoAnterior: null,
+      };
+    });
+  } catch (error) {
+    console.warn('[serverTreeService] getMyServerTrees error:', error);
+    return [];
+  }
+};
