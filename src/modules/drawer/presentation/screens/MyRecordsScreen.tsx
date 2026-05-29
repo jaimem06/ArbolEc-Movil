@@ -1,32 +1,53 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, FlatList, TouchableOpacity, RefreshControl, LayoutAnimation, Platform, UIManager, ImageBackground, Image } from 'react-native';
+import { View, Text, FlatList, TouchableOpacity, RefreshControl, LayoutAnimation, ImageBackground, Image, Modal, ScrollView, ActivityIndicator, Alert } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import PhotoCarousel from '@components/PhotoCarousel/PhotoCarousel';
 import CustomToggle from '@components/CustomToggle';
 import { ErrorAlert, ConfirmationAlert } from '@components/Alerts';
-import { useFocusEffect } from '@react-navigation/native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors, spacing } from '@styles/theme';
-import { getLocalTrees, deleteLocalTree, syncLocalTree, markCodeChangeReviewed } from './RegisterTree/data/localTreeService';
+import * as ImagePicker from 'expo-image-picker';
+import { updateLocalTreePhotos } from './RegisterTree/data/localTreeService';
 import { RegisterTreeForm } from './RegisterTree/types';
 import { useScreenDimensions } from '../hooks/useScreenDimensions';
+import { useMyRecords, TabKey, DateFilter } from '../hooks/useMyRecords';
 import HeaderBar from './RegisterTree/components/HeaderBar';
-import { styles, cardStyles, expandedStyles, emptyStateStyles, headerStyles } from './MyRecordsScreen.styles';
-import { useSyncContext } from '../../../../services/SyncProvider';
+import {
+  styles,
+  cardStyles,
+  expandedStyles,
+  emptyStateStyles,
+  headerStyles,
+  tabBarStyles,
+  dateFilterStyles,
+} from './MyRecordsScreen.styles';
 
 
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
 
-interface DetailRowProps {
-  label: string;
-  value: string | number | null | undefined;
-  isTablet: boolean;
-}
+const MONTHS_ES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+const MONTHS_FULL_ES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+
+const formatDateChip = (date: Date) =>
+  `${String(date.getDate()).padStart(2, '0')} ${MONTHS_ES[date.getMonth()]} ${date.getFullYear()}`;
 
 const getDynamicItemWidth = (contentLength: number, isTablet?: boolean) => {
   if (contentLength > 56) return '100%';
   if (contentLength > 30) return isTablet ? '48%' : '100%';
   return isTablet ? '31.8%' : '48.5%';
 };
+
+// ---------------------------------------------------------------------------
+// DetailRow
+// ---------------------------------------------------------------------------
+
+interface DetailRowProps {
+  label: string;
+  value: string | number | null | undefined;
+  isTablet: boolean;
+}
 
 const DetailRow = ({ label, value, isTablet }: DetailRowProps) => {
   const safeValue = value !== null && value !== undefined && String(value).trim() !== ''
@@ -44,6 +65,10 @@ const DetailRow = ({ label, value, isTablet }: DetailRowProps) => {
   );
 };
 
+// ---------------------------------------------------------------------------
+// SectionHeader
+// ---------------------------------------------------------------------------
+
 interface SectionHeaderProps {
   title: string;
   icon: any;
@@ -57,6 +82,10 @@ const SectionHeader = ({ title, icon, isTablet }: SectionHeaderProps) => (
   </View>
 );
 
+// ---------------------------------------------------------------------------
+// StatsHeader
+// ---------------------------------------------------------------------------
+
 interface StatsHeaderProps {
   totalCount: number;
   pendingCount: number;
@@ -64,16 +93,19 @@ interface StatsHeaderProps {
   isTablet: boolean;
   autoSync: boolean;
   onToggleSync: (value: boolean) => void;
+  showAutoSync?: boolean;
 }
 
-const StatsHeader = ({ totalCount, pendingCount, syncedCount, isTablet, autoSync, onToggleSync }: StatsHeaderProps) => (
+const StatsHeader = ({ totalCount, pendingCount, syncedCount, isTablet, autoSync, onToggleSync, showAutoSync = false }: StatsHeaderProps) => (
   <View style={[headerStyles.statsContainer, isTablet && headerStyles.statsContainerTablet]}>
-    <View style={headerStyles.syncRow}>
-      <Text style={[headerStyles.syncLabel, isTablet && headerStyles.syncLabelTablet]}>
-        Sincronización Automática:
-      </Text>
-      <CustomToggle value={autoSync} onValueChange={onToggleSync} />
-    </View>
+    {showAutoSync && (
+      <View style={headerStyles.syncRow}>
+        <Text style={[headerStyles.syncLabel, isTablet && headerStyles.syncLabelTablet]}>
+          Sincronización Automática:
+        </Text>
+        <CustomToggle value={autoSync} onValueChange={onToggleSync} />
+      </View>
+    )}
 
     <View style={headerStyles.statsRow}>
       <View style={headerStyles.statItem}>
@@ -97,6 +129,10 @@ const StatsHeader = ({ totalCount, pendingCount, syncedCount, isTablet, autoSync
     </View>
   </View>
 );
+
+// ---------------------------------------------------------------------------
+// CodeChangedSection
+// ---------------------------------------------------------------------------
 
 interface CodeChangedSectionProps {
   records: any[];
@@ -152,92 +188,313 @@ const CodeChangedSection = ({ records, isTablet, onMarkReviewed }: CodeChangedSe
   );
 };
 
-const EmptyState = ({ onCreateNew, isTablet }: { onCreateNew: () => void; isTablet: boolean }) => (
-  <View style={[emptyStateStyles.container, isTablet && emptyStateStyles.containerTablet]}>
-    <View style={[emptyStateStyles.mainCard, isTablet && emptyStateStyles.mainCardTablet]}>
-      <View style={[emptyStateStyles.illustrationContainer, isTablet && emptyStateStyles.illustrationContainerTablet]}>
-        <View style={[emptyStateStyles.illustrationInner, isTablet && emptyStateStyles.illustrationInnerTablet]}>
-          <MaterialIcons name="forest" size={isTablet ? 64 : 48} color={colors.primary.dark} />
+// ---------------------------------------------------------------------------
+// EmptyState
+// ---------------------------------------------------------------------------
+
+interface EmptyStateProps {
+  tab: TabKey;
+  onCreateNew: () => void;
+  isTablet: boolean;
+}
+
+const TAB_EMPTY_CONFIG: Record<TabKey, { icon: any; title: string; subtitle: string }> = {
+  synced: {
+    icon: 'cloud-done',
+    title: 'Sin Registros Sincronizados',
+    subtitle: 'Aún no has sincronizado ningún árbol con el servidor. Registra árboles en campo y sincronízalos cuando tengas conexión.',
+  },
+  pending: {
+    icon: 'schedule',
+    title: 'Sin Pendientes',
+    subtitle: 'No tienes registros esperando sincronización. ¡Todo al día!',
+  },
+  draft: {
+    icon: 'edit-note',
+    title: 'Sin Borradores',
+    subtitle: 'No tienes borradores guardados. Usa "Guardar como borrador" para completar registros más tarde.',
+  },
+};
+
+const EmptyState = ({ tab, onCreateNew, isTablet }: EmptyStateProps) => {
+  const config = TAB_EMPTY_CONFIG[tab];
+  const showCreateBtn = tab === 'draft';
+
+  return (
+    <View style={[emptyStateStyles.container, isTablet && emptyStateStyles.containerTablet]}>
+      <View style={[emptyStateStyles.mainCard, isTablet && emptyStateStyles.mainCardTablet]}>
+        <View style={[emptyStateStyles.illustrationContainer, isTablet && emptyStateStyles.illustrationContainerTablet]}>
+          <View style={[emptyStateStyles.illustrationInner, isTablet && emptyStateStyles.illustrationInnerTablet]}>
+            <MaterialIcons name={config.icon} size={isTablet ? 64 : 48} color={colors.primary.dark} />
+          </View>
         </View>
-      </View>
 
-      <Text style={[emptyStateStyles.title, isTablet && emptyStateStyles.titleTablet]}>
-        Sin Registros Locales
-      </Text>
-      <Text style={[emptyStateStyles.subtitle, isTablet && emptyStateStyles.subtitleTablet]}>
-        Aún no has guardado ningún árbol en tu dispositivo. Los Registros Locales te permiten trabajar sin conexión.
-      </Text>
-
-      <View style={[emptyStateStyles.featuresCard, isTablet && emptyStateStyles.featuresCardTablet]}>
-        <Text style={[emptyStateStyles.featuresTitle, isTablet && emptyStateStyles.featuresTitleTablet]}>
-          Beneficios de los Registros Locales:
+        <Text style={[emptyStateStyles.title, isTablet && emptyStateStyles.titleTablet]}>
+          {config.title}
+        </Text>
+        <Text style={[emptyStateStyles.subtitle, isTablet && emptyStateStyles.subtitleTablet]}>
+          {config.subtitle}
         </Text>
 
-        <View style={[emptyStateStyles.featureItem, isTablet && emptyStateStyles.featureItemTablet]}>
-          <View style={[emptyStateStyles.featureIconContainer, isTablet && emptyStateStyles.featureIconContainerTablet]}>
-            <MaterialIcons name="wifi-off" size={isTablet ? 24 : 18} color={colors.primary.green} />
-          </View>
-          <View style={emptyStateStyles.featureTextContainer}>
-            <Text style={[emptyStateStyles.featureTitle, isTablet && emptyStateStyles.featureTitleTablet]}>
-              Trabaja sin conexión
+        {showCreateBtn && (
+          <TouchableOpacity
+            style={[emptyStateStyles.createButton, isTablet && emptyStateStyles.createButtonTablet]}
+            onPress={onCreateNew}
+            activeOpacity={0.8}
+          >
+            <MaterialIcons name="add-circle-outline" size={isTablet ? 28 : 20} color={colors.primary.green} />
+            <Text style={[emptyStateStyles.createButtonText, isTablet && emptyStateStyles.createButtonTextTablet]}>
+              Registrar Nuevo Árbol
             </Text>
-            <Text style={[emptyStateStyles.featureDescription, isTablet && emptyStateStyles.featureDescriptionTablet]}>
-              Registra árboles incluso sin internet
-            </Text>
-          </View>
+          </TouchableOpacity>
+        )}
+
+        <View style={[emptyStateStyles.tipContainer, isTablet && emptyStateStyles.tipContainerTablet]}>
+          <MaterialIcons name="lightbulb-outline" size={isTablet ? 18 : 14} color={colors.primary.green} />
+          <Text style={[emptyStateStyles.tipText, isTablet && emptyStateStyles.tipTextTablet]}>
+            {tab === 'draft'
+              ? 'Tip: Guarda como borrador para completar después'
+              : tab === 'pending'
+              ? 'Tip: Activa la sincronización automática por WiFi'
+              : 'Tip: Sincroniza tus registros cuando tengas conexión'}
+          </Text>
         </View>
-
-        <View style={[emptyStateStyles.featureItem, isTablet && emptyStateStyles.featureItemTablet]}>
-          <View style={[emptyStateStyles.featureIconContainer, isTablet && emptyStateStyles.featureIconContainerTablet]}>
-            <MaterialIcons name="save" size={isTablet ? 24 : 18} color={colors.primary.green} />
-          </View>
-          <View style={emptyStateStyles.featureTextContainer}>
-            <Text style={[emptyStateStyles.featureTitle, isTablet && emptyStateStyles.featureTitleTablet]}>
-              Guarda borradores
-            </Text>
-            <Text style={[emptyStateStyles.featureDescription, isTablet && emptyStateStyles.featureDescriptionTablet]}>
-              Completa tus registros cuando tengas tiempo
-            </Text>
-          </View>
-        </View>
-
-        <View style={[emptyStateStyles.featureItem, isTablet && emptyStateStyles.featureItemTablet, { marginBottom: 0 }]}>
-          <View style={[emptyStateStyles.featureIconContainer, isTablet && emptyStateStyles.featureIconContainerTablet]}>
-            <MaterialIcons name="sync" size={isTablet ? 24 : 18} color={colors.primary.green} />
-          </View>
-          <View style={emptyStateStyles.featureTextContainer}>
-            <Text style={[emptyStateStyles.featureTitle, isTablet && emptyStateStyles.featureTitleTablet]}>
-              Sincroniza después
-            </Text>
-            <Text style={[emptyStateStyles.featureDescription, isTablet && emptyStateStyles.featureDescriptionTablet]}>
-              Envía tus datos cuando tengas conexión
-            </Text>
-          </View>
-        </View>
-      </View>
-
-      <TouchableOpacity
-        style={[emptyStateStyles.createButton, isTablet && emptyStateStyles.createButtonTablet]}
-        onPress={onCreateNew}
-        activeOpacity={0.8}
-      >
-        <MaterialIcons name="add-circle-outline" size={isTablet ? 28 : 20} color={colors.primary.green} />
-        <Text style={[emptyStateStyles.createButtonText, isTablet && emptyStateStyles.createButtonTextTablet]}>
-          Registrar Nuevo Árbol
-        </Text>
-      </TouchableOpacity>
-
-      <View style={[emptyStateStyles.tipContainer, isTablet && emptyStateStyles.tipContainerTablet]}>
-        <MaterialIcons name="lightbulb-outline" size={isTablet ? 18 : 14} color={colors.primary.green} />
-        <Text style={[emptyStateStyles.tipText, isTablet && emptyStateStyles.tipTextTablet]}>
-          Tip: Guarda como borrador para completar después
-        </Text>
       </View>
     </View>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// TabBar
+// ---------------------------------------------------------------------------
+
+interface TabBarProps {
+  activeTab: TabKey;
+  counts: { synced: number; pending: number; draft: number };
+  onSelect: (tab: TabKey) => void;
+  isTablet: boolean;
+}
+
+const TABS: { key: TabKey; label: string; icon: any }[] = [
+  { key: 'synced', label: 'Sincronizados', icon: 'cloud-done' },
+  { key: 'pending', label: 'Pendientes', icon: 'schedule' },
+  { key: 'draft', label: 'Borradores', icon: 'edit-note' },
+];
+
+const TabBar = ({ activeTab, counts, onSelect, isTablet }: TabBarProps) => (
+  <View style={[tabBarStyles.container, isTablet && tabBarStyles.containerTablet]}>
+    {TABS.map(({ key, label, icon }) => {
+      const isActive = activeTab === key;
+      const count = counts[key];
+      const badgeStyle = key === 'synced' ? tabBarStyles.badgeSynced : key === 'pending' ? tabBarStyles.badgePending : tabBarStyles.badgeDraft;
+      const badgeTextStyle = key === 'synced' ? tabBarStyles.badgeTextSynced : key === 'pending' ? tabBarStyles.badgeTextPending : tabBarStyles.badgeTextDraft;
+      return (
+        <TouchableOpacity
+          key={key}
+          style={[tabBarStyles.tab, isActive && tabBarStyles.tabActive]}
+          onPress={() => {
+            LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+            onSelect(key);
+          }}
+          activeOpacity={0.7}
+        >
+          <View style={tabBarStyles.tabRow}>
+            <MaterialIcons
+              name={icon}
+              size={isTablet ? 16 : 14}
+              color={isActive ? colors.primary.dark : colors.text.medium}
+            />
+            <View style={[tabBarStyles.badge, isActive && badgeStyle]}>
+              <Text style={[tabBarStyles.badgeText, isActive && badgeTextStyle]}>{count}</Text>
+            </View>
+          </View>
+          <Text style={[tabBarStyles.tabLabel, isTablet && tabBarStyles.tabLabelTablet, isActive && tabBarStyles.tabLabelActive]} numberOfLines={1}>
+            {label}
+          </Text>
+        </TouchableOpacity>
+      );
+    })}
   </View>
 );
 
-const RecordItem = React.memo(({ item, onDelete, onSync, onEdit, isSyncing }: { item: any; onDelete: (id: number) => void; onSync: (id: number) => void; onEdit: (item: any) => void; isSyncing: boolean }) => {
+// ---------------------------------------------------------------------------
+// DatePickerModal
+// ---------------------------------------------------------------------------
+
+interface DatePickerModalProps {
+  visible: boolean;
+  title: string;
+  value: Date | null;
+  onConfirm: (date: Date) => void;
+  onClose: () => void;
+}
+
+const DatePickerModal = ({ visible, title, value, onConfirm, onClose }: DatePickerModalProps) => {
+  const [day, setDay] = useState(() => (value ?? new Date()).getDate());
+  const [month, setMonth] = useState(() => (value ?? new Date()).getMonth());
+  const [year, setYear] = useState(() => (value ?? new Date()).getFullYear());
+
+  // Sync state every time the modal opens (avoids stale initial value on re-open)
+  React.useEffect(() => {
+    if (visible) {
+      const date = value ?? new Date();
+      setDay(date.getDate());
+      setMonth(date.getMonth());
+      setYear(date.getFullYear());
+    }
+  }, [visible]);
+
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const safeDay = Math.min(day, daysInMonth);
+
+  const currentYear = new Date().getFullYear();
+
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <View style={dateFilterStyles.modalOverlay}>
+        <View style={dateFilterStyles.modalCard}>
+          <Text style={dateFilterStyles.modalTitle}>{title}</Text>
+
+          <View style={dateFilterStyles.spinnerRow}>
+            {/* Day */}
+            <View style={dateFilterStyles.spinnerCol}>
+              <Text style={dateFilterStyles.spinnerLabel}>Día</Text>
+              <TouchableOpacity style={dateFilterStyles.spinnerBtn} onPress={() => setDay(d => Math.max(1, d - 1))}>
+                <MaterialIcons name="expand-less" size={22} color={colors.primary.dark} />
+              </TouchableOpacity>
+              <Text style={dateFilterStyles.spinnerValue}>{String(safeDay).padStart(2, '0')}</Text>
+              <TouchableOpacity style={dateFilterStyles.spinnerBtn} onPress={() => setDay(d => Math.min(daysInMonth, d + 1))}>
+                <MaterialIcons name="expand-more" size={22} color={colors.primary.dark} />
+              </TouchableOpacity>
+            </View>
+
+            {/* Month */}
+            <View style={dateFilterStyles.spinnerCol}>
+              <Text style={dateFilterStyles.spinnerLabel}>Mes</Text>
+              <TouchableOpacity style={dateFilterStyles.spinnerBtn} onPress={() => setMonth(m => (m - 1 + 12) % 12)}>
+                <MaterialIcons name="expand-less" size={22} color={colors.primary.dark} />
+              </TouchableOpacity>
+              <Text style={[dateFilterStyles.spinnerValue, { fontSize: 16 }]}>{MONTHS_FULL_ES[month]}</Text>
+              <TouchableOpacity style={dateFilterStyles.spinnerBtn} onPress={() => setMonth(m => (m + 1) % 12)}>
+                <MaterialIcons name="expand-more" size={22} color={colors.primary.dark} />
+              </TouchableOpacity>
+            </View>
+
+            {/* Year */}
+            <View style={dateFilterStyles.spinnerCol}>
+              <Text style={dateFilterStyles.spinnerLabel}>Año</Text>
+              <TouchableOpacity style={dateFilterStyles.spinnerBtn} onPress={() => setYear(y => y - 1)}>
+                <MaterialIcons name="expand-less" size={22} color={colors.primary.dark} />
+              </TouchableOpacity>
+              <Text style={dateFilterStyles.spinnerValue}>{year}</Text>
+              <TouchableOpacity style={dateFilterStyles.spinnerBtn} onPress={() => setYear(y => Math.min(currentYear, y + 1))}>
+                <MaterialIcons name="expand-more" size={22} color={colors.primary.dark} />
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          <View style={dateFilterStyles.modalActions}>
+            <TouchableOpacity style={dateFilterStyles.modalBtnSecondary} onPress={onClose}>
+              <Text style={dateFilterStyles.modalBtnSecondaryText}>Cancelar</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={dateFilterStyles.modalBtnPrimary}
+              onPress={() => onConfirm(new Date(year, month, safeDay))}
+            >
+              <Text style={dateFilterStyles.modalBtnPrimaryText}>Aplicar</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// DateFilterRow
+// ---------------------------------------------------------------------------
+
+interface DateFilterRowProps {
+  dateFilter: DateFilter;
+  onFilterChange: (filter: DateFilter) => void;
+  isTablet: boolean;
+}
+
+const DateFilterRow = ({ dateFilter, onFilterChange, isTablet }: DateFilterRowProps) => {
+  const [showFromPicker, setShowFromPicker] = useState(false);
+  const [showToPicker, setShowToPicker] = useState(false);
+  const hasFilter = dateFilter.from !== null || dateFilter.to !== null;
+
+  return (
+    <>
+      <View style={[dateFilterStyles.container, isTablet && dateFilterStyles.containerTablet]}>
+        <MaterialIcons name="date-range" size={16} color={colors.primary.dark} style={dateFilterStyles.icon} />
+        <Text style={dateFilterStyles.label}>Filtrar:</Text>
+
+        <TouchableOpacity
+          style={[dateFilterStyles.chip, dateFilter.from !== null && dateFilterStyles.chipActive]}
+          onPress={() => setShowFromPicker(true)}
+          activeOpacity={0.7}
+        >
+          <MaterialIcons name="calendar-today" size={12} color={dateFilter.from ? colors.primary.dark : colors.text.medium} />
+          <Text style={[dateFilterStyles.chipText, !dateFilter.from && dateFilterStyles.chipPlaceholder]}>
+            {dateFilter.from ? formatDateChip(dateFilter.from) : 'Desde'}
+          </Text>
+        </TouchableOpacity>
+
+        <Text style={dateFilterStyles.separator}>→</Text>
+
+        <TouchableOpacity
+          style={[dateFilterStyles.chip, dateFilter.to !== null && dateFilterStyles.chipActive]}
+          onPress={() => setShowToPicker(true)}
+          activeOpacity={0.7}
+        >
+          <MaterialIcons name="event" size={12} color={dateFilter.to ? colors.primary.dark : colors.text.medium} />
+          <Text style={[dateFilterStyles.chipText, !dateFilter.to && dateFilterStyles.chipPlaceholder]}>
+            {dateFilter.to ? formatDateChip(dateFilter.to) : 'Hasta'}
+          </Text>
+        </TouchableOpacity>
+
+        {hasFilter && (
+          <TouchableOpacity
+            style={dateFilterStyles.clearBtn}
+            onPress={() => onFilterChange({ from: null, to: null })}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <MaterialIcons name="close" size={18} color={colors.text.medium} />
+          </TouchableOpacity>
+        )}
+      </View>
+
+      <DatePickerModal
+        visible={showFromPicker}
+        title="Fecha de inicio"
+        value={dateFilter.from}
+        onConfirm={(date) => {
+          onFilterChange({ ...dateFilter, from: date });
+          setShowFromPicker(false);
+        }}
+        onClose={() => setShowFromPicker(false)}
+      />
+      <DatePickerModal
+        visible={showToPicker}
+        title="Fecha de fin"
+        value={dateFilter.to}
+        onConfirm={(date) => {
+          onFilterChange({ ...dateFilter, to: date });
+          setShowToPicker(false);
+        }}
+        onClose={() => setShowToPicker(false)}
+      />
+    </>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// RecordItem
+// ---------------------------------------------------------------------------
+
+const RecordItem = React.memo(({ item, onDelete, onSync, onEdit, onManagePhotos, isSyncing }: { item: any; onDelete: (id: number) => void; onSync: (id: number) => void; onEdit: (item: any) => void; onManagePhotos: (item: any) => void; isSyncing: boolean }) => {
   const [expanded, setExpanded] = useState(false);
   const { isTablet } = useScreenDimensions();
 
@@ -248,6 +505,7 @@ const RecordItem = React.memo(({ item, onDelete, onSync, onEdit, isSyncing }: { 
 
   const isPendingPhotos = item.syncStatus === 'pending_photos';
   const isPendingDraft = item.syncStatus === 'pending_draft';
+  const isPendingUpdate = item.syncStatus === 'pending_update';
   const isSynced = item.syncStatus === 'synced' || item.sincronizado;
   const badgeStyle = isSynced
     ? cardStyles.badgeSincronizado
@@ -259,13 +517,13 @@ const RecordItem = React.memo(({ item, onDelete, onSync, onEdit, isSyncing }: { 
     : isPendingPhotos
       ? cardStyles.badgeFotosPendientesText
       : cardStyles.badgePendienteText;
-  const badgeIcon = isSynced ? 'check-circle' : isPendingPhotos ? 'add-photo-alternate' : isPendingDraft ? 'edit-note' : 'schedule';
+  const badgeIcon = isSynced ? 'check-circle' : isPendingPhotos ? 'add-photo-alternate' : isPendingDraft ? 'edit-note' : isPendingUpdate ? 'update' : 'schedule';
   const badgeColor = isSynced
     ? colors.status.successDark
     : isPendingPhotos
       ? colors.status.infoDark
       : colors.status.warningDark;
-  const badgeLabel = isSynced ? 'Sincronizado' : isPendingPhotos ? 'Fotos pendientes' : isPendingDraft ? 'Borrador' : 'Pendiente';
+  const badgeLabel = isSynced ? 'Sincronizado' : isPendingPhotos ? 'Fotos pendientes' : isPendingDraft ? 'Borrador' : isPendingUpdate ? 'Actualización pendiente' : 'Pendiente';
   const displayTreeCode = item.codigoFinal || item.codigoTemporal || item.acronimo || '—';
   const treeCodeLabel = item.codigoFinal ? 'CÓDIGO FINAL' : 'CÓDIGO TEMPORAL';
 
@@ -344,15 +602,24 @@ const RecordItem = React.memo(({ item, onDelete, onSync, onEdit, isSyncing }: { 
               <TouchableOpacity onPress={() => onDelete(item.id)} style={[cardStyles.actionIconBtn, cardStyles.actionDelete]}>
                 <MaterialIcons name="delete-outline" size={18} color={colors.status.errorDark} />
               </TouchableOpacity>
-              {!isSynced && !isPendingPhotos && (
+              {!isPendingPhotos && (
                 <TouchableOpacity onPress={() => onEdit(item)} style={[cardStyles.actionIconBtn, cardStyles.actionEdit]}>
                   <MaterialIcons name="edit" size={18} color={colors.status.infoDark} />
                 </TouchableOpacity>
               )}
-              {!isSynced && !isPendingDraft && (
+              <TouchableOpacity onPress={() => onManagePhotos(item)} style={[cardStyles.actionIconBtn, { borderColor: colors.primary.dark }]}>
+                <MaterialIcons name="photo-library" size={18} color={colors.primary.dark} />
+              </TouchableOpacity>
+              {!isSynced && !isPendingUpdate && !isPendingDraft && (
                 <TouchableOpacity onPress={() => onSync(item.id)} disabled={isSyncing}
                   style={[cardStyles.actionIconBtn, cardStyles.actionSync, isSyncing && { opacity: 0.5 }]}>
                   <MaterialIcons name="sync" size={18} color={isSyncing ? colors.text.medium : colors.status.successDark} />
+                </TouchableOpacity>
+              )}
+              {isPendingUpdate && (
+                <TouchableOpacity onPress={() => onSync(item.id)} disabled={isSyncing}
+                  style={[cardStyles.actionIconBtn, cardStyles.actionSync, isSyncing && { opacity: 0.5 }]}>
+                  <MaterialIcons name="cloud-upload" size={18} color={isSyncing ? colors.text.medium : colors.status.infoDark} />
                 </TouchableOpacity>
               )}
             </View>
@@ -480,43 +747,44 @@ const RecordItem = React.memo(({ item, onDelete, onSync, onEdit, isSyncing }: { 
   );
 });
 
+// ---------------------------------------------------------------------------
+// Main screen
+// ---------------------------------------------------------------------------
+
 const backgroundImage = require('@assets/backgrounds/screen_registers.png');
 
 export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
-  const [records, setRecords] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
   const { isTablet } = useScreenDimensions();
-
-  // Use the global sync context instead of local sync logic
-  const { autoSync, isSyncing, syncingId, toggleAutoSync } = useSyncContext();
   const insets = useSafeAreaInsets();
 
+  const {
+    records,
+    serverTrees,
+    loading,
+    activeTab,
+    setActiveTab,
+    dateFilter,
+    setDateFilter,
+    activeRecords,
+    counts,
+    confirmDelete,
+    setConfirmDelete,
+    confirmDeleteAction,
+    errorAlert,
+    setErrorAlert,
+    manualSyncingId,
+    handleDelete,
+    handleSync,
+    handleMarkReviewed,
+    loadRecords,
+    autoSync,
+    isSyncing,
+    syncingId,
+    toggleAutoSync,
+  } = useMyRecords();
+
   const [confirmAutoSync, setConfirmAutoSync] = useState(false);
-
-  const loadRecords = useCallback(async () => {
-    setLoading(true);
-    const data = await getLocalTrees();
-    setRecords(data);
-    setLoading(false);
-    return data;
-  }, []);
-
-  // Reload records when screen is focused (catches background sync changes)
-  useFocusEffect(
-    useCallback(() => {
-      void loadRecords();
-    }, [loadRecords])
-  );
-
-  // Reload records when sync finishes (so UI stays in sync)
-  const prevSyncingRef = React.useRef(isSyncing);
-  React.useEffect(() => {
-    if (prevSyncingRef.current && !isSyncing) {
-      // Sync just finished → reload list
-      loadRecords();
-    }
-    prevSyncingRef.current = isSyncing;
-  }, [isSyncing, loadRecords]);
+  const [photoManagerItem, setPhotoManagerItem] = useState<any | null>(null);
 
   const handleToggleSync = (value: boolean) => {
     if (value) {
@@ -529,26 +797,6 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
   const confirmAutoSyncAction = () => {
     toggleAutoSync(true);
     setConfirmAutoSync(false);
-  };
-
-  const [confirmDelete, setConfirmDelete] = useState<{ id: number } | null>(null);
-  const [errorAlert, setErrorAlert] = useState<string | null>(null);
-  const [manualSyncingId, setManualSyncingId] = useState<number | null>(null);
-
-  const handleDelete = useCallback((id: number) => {
-    setConfirmDelete({ id });
-  }, []);
-
-  const confirmDeleteAction = async () => {
-    if (!confirmDelete) return;
-    try {
-      await deleteLocalTree(confirmDelete.id);
-      loadRecords();
-    } catch (error) {
-      setErrorAlert('No se pudo eliminar el registro.');
-    } finally {
-      setConfirmDelete(null);
-    }
   };
 
   const mapToForm = (item: any): RegisterTreeForm => ({
@@ -617,55 +865,59 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
   });
 
   const handleEditLocal = useCallback((item: any) => {
-    navigation.navigate('RegisterTree', { localTreeId: item.id, initialData: mapToForm(item) });
+    const isSynced = item.syncStatus === 'synced';
+    navigation.navigate('RegisterTree', {
+      localTreeId: item.id,
+      initialData: mapToForm(item),
+      preserveCode: isSynced,
+      editSyncStatus: item.syncStatus,
+    });
   }, [navigation]);
 
-  const handleMarkReviewed = useCallback(async (id: number) => {
-    try {
-      await markCodeChangeReviewed(id);
-      await loadRecords();
-    } catch {
-      setErrorAlert('No se pudo marcar el cambio de código como revisado.');
-    }
-  }, [loadRecords]);
-
-  const handleSync = useCallback(async (id: number) => {
-    setManualSyncingId(id);
-    try {
-      await syncLocalTree(id);
-      await loadRecords();
-    } catch (error: any) {
-      const details = error?.message ? ` ${error.message}` : '';
-      setErrorAlert(`Error al sincronizar el árbol.${details}`);
-    } finally {
-      setManualSyncingId(null);
-    }
-  }, [loadRecords]);
+  const handleManagePhotos = useCallback((item: any) => {
+    setPhotoManagerItem(item);
+  }, []);
 
   const renderHeader = () => {
-    if (records.length === 0) return null;
-
-    const totalCount = records.length;
-    const syncedCount = records.filter((record) => !!record.sincronizado).length;
-    const pendingCount = totalCount - syncedCount;
+    const totalCount = serverTrees.length + counts.pending + counts.draft;
+    const hasAny = totalCount > 0;
+    // codigoAnterior only exists on local records (pending/draft trees)
     const codeChangedRecords = records.filter(r => !!r.codigoAnterior);
 
     return (
-      <>
-        <StatsHeader
-          totalCount={totalCount}
-          pendingCount={pendingCount}
-          syncedCount={syncedCount}
+      <View>
+        {hasAny && (
+          <StatsHeader
+            totalCount={totalCount}
+            pendingCount={counts.pending}
+            syncedCount={counts.synced}
+            isTablet={isTablet}
+            autoSync={autoSync}
+            onToggleSync={handleToggleSync}
+            showAutoSync={activeTab === 'pending'}
+          />
+        )}
+        <TabBar
+          activeTab={activeTab}
+          counts={counts}
+          onSelect={setActiveTab}
           isTablet={isTablet}
-          autoSync={autoSync}
-          onToggleSync={handleToggleSync}
         />
-        <CodeChangedSection
-          records={codeChangedRecords}
-          isTablet={isTablet}
-          onMarkReviewed={handleMarkReviewed}
-        />
-      </>
+        {activeTab === 'synced' && (
+          <DateFilterRow
+            dateFilter={dateFilter}
+            onFilterChange={setDateFilter}
+            isTablet={isTablet}
+          />
+        )}
+        {codeChangedRecords.length > 0 && (
+          <CodeChangedSection
+            records={codeChangedRecords}
+            isTablet={isTablet}
+            onMarkReviewed={handleMarkReviewed}
+          />
+        )}
+      </View>
     );
   };
 
@@ -676,7 +928,7 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
 
         <View style={styles.contentContainer}>
           <FlatList
-            data={records}
+            data={activeRecords}
             keyExtractor={(item) => String(item.id)}
             renderItem={({ item }) => (
               <RecordItem
@@ -684,6 +936,7 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
                 onDelete={handleDelete}
                 onSync={handleSync}
                 onEdit={handleEditLocal}
+                onManagePhotos={handleManagePhotos}
                 isSyncing={syncingId === item.id || manualSyncingId === item.id}
               />
             )}
@@ -691,10 +944,20 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
             contentContainerStyle={[
               styles.listContent,
               isTablet && styles.listContentTablet,
-              records.length === 0 && { flex: 1 },
-              { paddingBottom: Math.max(insets.bottom, 24) + 80 }
+              activeRecords.length === 0 && { flex: 1 },
+              { paddingBottom: Math.max(insets.bottom, 24) + 80 },
             ]}
-            ListEmptyComponent={<EmptyState onCreateNew={() => navigation.navigate('RegisterTree', { formSessionKey: String(Date.now()), localTreeId: undefined, initialData: undefined })} isTablet={isTablet} />}
+            ListEmptyComponent={
+              <EmptyState
+                tab={activeTab}
+                onCreateNew={() => navigation.navigate('RegisterTree', {
+                  formSessionKey: String(Date.now()),
+                  localTreeId: undefined,
+                  initialData: undefined,
+                })}
+                isTablet={isTablet}
+              />
+            }
             refreshControl={
               <RefreshControl
                 refreshing={loading}
@@ -706,6 +969,7 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
           />
         </View>
       </ImageBackground>
+
       {confirmDelete && (
         <ConfirmationAlert
           visible={!!confirmDelete}
@@ -738,6 +1002,171 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
           variant="warning"
         />
       )}
+      {photoManagerItem && (
+        <PhotoManagerModal
+          item={photoManagerItem}
+          onClose={() => setPhotoManagerItem(null)}
+          onSaved={() => {
+            setPhotoManagerItem(null);
+            loadRecords();
+          }}
+          onError={(msg) => setErrorAlert(msg)}
+        />
+      )}
     </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PhotoManagerModal
+// ---------------------------------------------------------------------------
+
+interface PhotoManagerModalProps {
+  item: any;
+  onClose: () => void;
+  onSaved: () => void;
+  onError: (msg: string) => void;
+}
+
+function PhotoManagerModal({ item, onClose, onSaved, onError }: PhotoManagerModalProps) {
+  const { isTablet } = useScreenDimensions();
+  const [photos, setPhotos] = useState<string[]>(item.photoUris || []);
+  const [isSaving, setIsSaving] = useState(false);
+  const isSynced = item.syncStatus === 'synced';
+
+  const pickFromGallery = async () => {
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      allowsMultipleSelection: true,
+      quality: 0.85,
+    });
+    if (!result.canceled && result.assets.length > 0) {
+      const newUris = result.assets.map(a => a.uri);
+      setPhotos(prev => {
+        const combined = [...prev, ...newUris];
+        return combined.slice(0, 6);
+      });
+    }
+  };
+
+  const pickFromCamera = async () => {
+    const permission = await ImagePicker.requestCameraPermissionsAsync();
+    if (!permission.granted) {
+      onError('Se necesita permiso para acceder a la cámara.');
+      return;
+    }
+    const result = await ImagePicker.launchCameraAsync({
+      quality: 0.85,
+    });
+    if (!result.canceled && result.assets.length > 0) {
+      setPhotos(prev => {
+        const combined = [...prev, result.assets[0].uri];
+        return combined.slice(0, 6);
+      });
+    }
+  };
+
+  const removePhoto = (index: number) => {
+    setPhotos(prev => prev.filter((_, i) => i !== index));
+  };
+
+  const handleSave = async () => {
+    setIsSaving(true);
+    try {
+      await updateLocalTreePhotos(item.id, photos);
+      onSaved();
+    } catch {
+      onError('No se pudieron guardar los cambios en las fotos.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  return (
+    <Modal visible animationType="slide" transparent onRequestClose={onClose}>
+      <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }}>
+        <View style={{ backgroundColor: '#fff', borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: '85%' }}>
+          {/* Header */}
+          <View style={{ flexDirection: 'row', alignItems: 'center', padding: spacing.md, borderBottomWidth: 1, borderBottomColor: '#eee' }}>
+            <MaterialIcons name="photo-library" size={isTablet ? 24 : 20} color={colors.primary.dark} />
+            <Text style={{ flex: 1, marginLeft: spacing.sm, fontWeight: '700', fontSize: isTablet ? 18 : 15, color: colors.text.dark }}>
+              Gestionar Fotos
+            </Text>
+            <TouchableOpacity onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+              <MaterialIcons name="close" size={isTablet ? 26 : 22} color={colors.text.medium} />
+            </TouchableOpacity>
+          </View>
+
+          <ScrollView contentContainerStyle={{ padding: spacing.md }}>
+            {isSynced && (
+              <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6, backgroundColor: '#fff8e1', borderRadius: 8, padding: spacing.sm, marginBottom: spacing.md }}>
+                <MaterialIcons name="info-outline" size={16} color='#f59e0b' style={{ marginTop: 1 }} />
+                <Text style={{ flex: 1, fontSize: isTablet ? 13 : 11, color: '#92400e' }}>
+                  Las fotos eliminadas se quitarán de tu dispositivo. Para eliminarlas del servidor, usa el panel web.
+                </Text>
+              </View>
+            )}
+
+            {photos.length === 0 ? (
+              <View style={{ alignItems: 'center', paddingVertical: spacing.lg }}>
+                <MaterialIcons name="photo-library" size={48} color={colors.text.medium} />
+                <Text style={{ marginTop: spacing.sm, color: colors.text.medium, fontSize: isTablet ? 15 : 13 }}>
+                  Sin fotos
+                </Text>
+              </View>
+            ) : (
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: spacing.md }}>
+                {photos.map((uri, index) => (
+                  <View key={`${uri}-${index}`} style={{ width: isTablet ? 120 : 90, height: isTablet ? 120 : 90 }}>
+                    <Image source={{ uri }} style={{ width: '100%', height: '100%', borderRadius: 8 }} />
+                    <TouchableOpacity
+                      onPress={() => removePhoto(index)}
+                      style={{ position: 'absolute', top: 4, right: 4, backgroundColor: 'rgba(0,0,0,0.6)', borderRadius: 12, padding: 2 }}
+                    >
+                      <MaterialIcons name="close" size={14} color="#fff" />
+                    </TouchableOpacity>
+                  </View>
+                ))}
+              </View>
+            )}
+
+            <Text style={{ fontSize: isTablet ? 13 : 11, color: colors.text.medium, marginBottom: spacing.sm }}>
+              {photos.length}/6 fotos
+            </Text>
+
+            {photos.length < 6 && (
+              <View style={{ flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.md }}>
+                <TouchableOpacity
+                  onPress={pickFromCamera}
+                  style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderWidth: 1.5, borderColor: colors.primary.dark, borderRadius: 8, paddingVertical: spacing.sm }}
+                >
+                  <MaterialIcons name="camera-alt" size={isTablet ? 20 : 18} color={colors.primary.dark} />
+                  <Text style={{ fontSize: isTablet ? 14 : 12, fontWeight: '600', color: colors.primary.dark }}>Cámara</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={pickFromGallery}
+                  style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderWidth: 1.5, borderColor: colors.primary.dark, borderRadius: 8, paddingVertical: spacing.sm }}
+                >
+                  <MaterialIcons name="photo" size={isTablet ? 20 : 18} color={colors.primary.dark} />
+                  <Text style={{ fontSize: isTablet ? 14 : 12, fontWeight: '600', color: colors.primary.dark }}>Galería</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+
+            <TouchableOpacity
+              onPress={handleSave}
+              disabled={isSaving}
+              style={{ backgroundColor: colors.primary.dark, borderRadius: 10, paddingVertical: spacing.md, alignItems: 'center', opacity: isSaving ? 0.6 : 1 }}
+            >
+              {isSaving ? (
+                <ActivityIndicator size="small" color="#fff" />
+              ) : (
+                <Text style={{ color: '#fff', fontWeight: '700', fontSize: isTablet ? 16 : 14 }}>Guardar cambios</Text>
+              )}
+            </TouchableOpacity>
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
   );
 }
