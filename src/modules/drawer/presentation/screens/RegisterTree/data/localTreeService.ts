@@ -1103,6 +1103,7 @@ export const getPendingLocalTreeIds = async (): Promise<number[]> => {
       .orderBy(
         sql`CASE WHEN ${tb_arbol_local.syncStatus} = 'pending_full' THEN 0 ELSE 1 END`,
         tb_arbol_local.fechaRegistro,
+        tb_arbol_local.idInterno,
       );
     return rows.map((r) => r.id);
   } catch {
@@ -1126,6 +1127,7 @@ export const getPendingLocalTreeIdsByTenant = async (tenantId: number): Promise<
       .orderBy(
         sql`CASE WHEN ${tb_arbol_local.syncStatus} = 'pending_full' THEN 0 ELSE 1 END`,
         tb_arbol_local.fechaRegistro,
+        tb_arbol_local.idInterno,
       );
     return rows.map((row) => row.id);
   } catch {
