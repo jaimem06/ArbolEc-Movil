@@ -801,7 +801,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
 
       const freshCode = await resolveFreshCode(activeDraftId);
       if (activeDraftId) {
-        await updateLocalTree(activeDraftId, form, freshCode);
+        await updateLocalTree(activeDraftId, form, freshCode, { isDraft: true });
         setSuccessAlert({ title: 'Cambios Guardados', message: 'Los cambios se han guardado localmente.', navigateTo: 'MyRecords' });
       } else {
         const newId = await saveLocalTree(form, freshCode, { isDraft: true });

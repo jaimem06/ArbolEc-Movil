@@ -247,6 +247,7 @@ const RecordItem = React.memo(({ item, onDelete, onSync, onEdit, isSyncing }: { 
   };
 
   const isPendingPhotos = item.syncStatus === 'pending_photos';
+  const isPendingDraft = item.syncStatus === 'pending_draft';
   const isSynced = item.syncStatus === 'synced' || item.sincronizado;
   const badgeStyle = isSynced
     ? cardStyles.badgeSincronizado
@@ -258,13 +259,13 @@ const RecordItem = React.memo(({ item, onDelete, onSync, onEdit, isSyncing }: { 
     : isPendingPhotos
       ? cardStyles.badgeFotosPendientesText
       : cardStyles.badgePendienteText;
-  const badgeIcon = isSynced ? 'check-circle' : isPendingPhotos ? 'add-photo-alternate' : 'schedule';
+  const badgeIcon = isSynced ? 'check-circle' : isPendingPhotos ? 'add-photo-alternate' : isPendingDraft ? 'edit-note' : 'schedule';
   const badgeColor = isSynced
     ? colors.status.successDark
     : isPendingPhotos
       ? colors.status.infoDark
       : colors.status.warningDark;
-  const badgeLabel = isSynced ? 'Sincronizado' : isPendingPhotos ? 'Fotos pendientes' : 'Pendiente';
+  const badgeLabel = isSynced ? 'Sincronizado' : isPendingPhotos ? 'Fotos pendientes' : isPendingDraft ? 'Borrador' : 'Pendiente';
   const displayTreeCode = item.codigoFinal || item.codigoTemporal || item.acronimo || '—';
   const treeCodeLabel = item.codigoFinal ? 'CÓDIGO FINAL' : 'CÓDIGO TEMPORAL';
 
@@ -348,7 +349,7 @@ const RecordItem = React.memo(({ item, onDelete, onSync, onEdit, isSyncing }: { 
                   <MaterialIcons name="edit" size={18} color={colors.status.infoDark} />
                 </TouchableOpacity>
               )}
-              {!isSynced && (
+              {!isSynced && !isPendingDraft && (
                 <TouchableOpacity onPress={() => onSync(item.id)} disabled={isSyncing}
                   style={[cardStyles.actionIconBtn, cardStyles.actionSync, isSyncing && { opacity: 0.5 }]}>
                   <MaterialIcons name="sync" size={18} color={isSyncing ? colors.text.medium : colors.status.successDark} />

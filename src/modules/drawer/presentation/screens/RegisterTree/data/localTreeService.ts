@@ -441,7 +441,13 @@ export const saveLocalTree = async (
     codeMode: 'PLUS_CODE',
   } : undefined;
   const status = options?.isDraft ? SYNC_STATUS_PENDING_DRAFT : SYNC_STATUS_PENDING_FULL;
-  return await saveLocalTreeWithSyncStatus(form, status, null, codePayload);
+  const newId = await saveLocalTreeWithSyncStatus(form, status, null, codePayload);
+  const googleCode = resolved?.googleCode ?? form.googleCode;
+  if (googleCode && typeof tenantId === 'number') {
+    try { await reorganizeLocalDrafts(googleCode, tenantId); }
+    catch (err) { console.error('[localTreeService] reorganizeLocalDrafts failed after saveLocalTree:', err); }
+  }
+  return newId;
 };
 
 export const savePhotoUploadPendingTree = async (
@@ -455,6 +461,12 @@ export const savePhotoUploadPendingTree = async (
     photoUris: pendingPhotoUris?.length ? pendingPhotoUris : form.photoUris,
   };
   await saveLocalTreeWithSyncStatus(formWithPendingPhotos, SYNC_STATUS_PENDING_PHOTOS, remoteTreeId, codePayload);
+  const googleCode = (codePayload as any)?.googleCode ?? form.googleCode;
+  const tenantId = await StorageService.getSelectedTenantId();
+  if (googleCode && typeof tenantId === 'number') {
+    try { await reorganizeLocalDrafts(googleCode, tenantId); }
+    catch (err) { console.error('[localTreeService] reorganizeLocalDrafts failed after savePhotoUploadPendingTree:', err); }
+  }
 };
 
 export const saveSyncedLocalTree = async (
@@ -476,7 +488,8 @@ export const saveSyncedLocalTree = async (
   const googleCode = result?.googleCode ?? form.googleCode;
   const tenantId = await StorageService.getSelectedTenantId();
   if (googleCode && typeof tenantId === 'number') {
-    await reorganizeLocalDrafts(googleCode, tenantId);
+    try { await reorganizeLocalDrafts(googleCode, tenantId); }
+    catch (err) { console.error('[localTreeService] reorganizeLocalDrafts failed after saveSyncedLocalTree:', err); }
   }
 };
 
@@ -899,7 +912,8 @@ export const syncLocalTree = async (id: number): Promise<void> => {
 
     const confirmedGoogleCode = registrationResult?.googleCode || tree.googleCode;
     if (confirmedGoogleCode && typeof tenantId === 'number') {
-      await reorganizeLocalDrafts(confirmedGoogleCode, tenantId);
+      try { await reorganizeLocalDrafts(confirmedGoogleCode, tenantId); }
+      catch (err) { console.error('[localTreeService] reorganizeLocalDrafts failed after syncLocalTree:', err); }
     }
 };
 
@@ -914,7 +928,7 @@ const persistNewLocalPhotoUris = async (photoUris?: string[] | null): Promise<st
   return results.filter((uri): uri is string => Boolean(uri));
 };
 
-export const updateLocalTree = async (id: number, form: RegisterTreeForm, codePayload: ResolvedTreeCode): Promise<void> => {
+export const updateLocalTree = async (id: number, form: RegisterTreeForm, codePayload: ResolvedTreeCode, options?: { isDraft?: boolean }): Promise<void> => {
   const [tree] = await getDb().select({
       id_a: tb_arbol_local.id_a,
       idSitio: tb_arbol_local.idSitio,
@@ -951,7 +965,7 @@ export const updateLocalTree = async (id: number, form: RegisterTreeForm, codePa
           nombre_comun: form.nombreComun || null,
           sincronizado: false,
           remoteTreeId: null,
-          syncStatus: normalizeSyncStatus(tree.syncStatus, tree.sincronizado) === SYNC_STATUS_PENDING_DRAFT
+          syncStatus: options?.isDraft && normalizeSyncStatus(tree.syncStatus, tree.sincronizado) === SYNC_STATUS_PENDING_DRAFT
             ? SYNC_STATUS_PENDING_DRAFT
             : SYNC_STATUS_PENDING_FULL,
           fechaSincronizacion: null,
@@ -978,6 +992,13 @@ export const updateLocalTree = async (id: number, form: RegisterTreeForm, codePa
         .set({ contenido: JSON.stringify(mappedInconveniences) })
         .where(eq(tb_inconveniente_local.idArbol, tree.id_a));
     });
+
+    const googleCode = codePayload?.googleCode ?? form.googleCode;
+    const tenantId = await StorageService.getSelectedTenantId();
+    if (googleCode && typeof tenantId === 'number') {
+      try { await reorganizeLocalDrafts(googleCode, tenantId); }
+      catch (err) { console.error('[localTreeService] reorganizeLocalDrafts failed after updateLocalTree:', err); }
+    }
 };
 
 const normalizeSuf = (s: string | null | undefined): string | null =>
@@ -1073,7 +1094,11 @@ export const getPendingLocalTreeIds = async (): Promise<number[]> => {
       .from(tb_arbol_local)
       .where(and(
         eq(tb_arbol_local.sincronizado, false),
-        ne(tb_arbol_local.syncStatus, SYNC_STATUS_PENDING_DRAFT),
+        or(
+          isNull(tb_arbol_local.syncStatus),
+          eq(tb_arbol_local.syncStatus, SYNC_STATUS_PENDING_FULL),
+          eq(tb_arbol_local.syncStatus, SYNC_STATUS_PENDING_PHOTOS),
+        ),
       ))
       .orderBy(
         sql`CASE WHEN ${tb_arbol_local.syncStatus} = 'pending_full' THEN 0 ELSE 1 END`,
@@ -1092,7 +1117,11 @@ export const getPendingLocalTreeIdsByTenant = async (tenantId: number): Promise<
       .where(and(
         eq(tb_arbol_local.sincronizado, false),
         eq(tb_arbol_local.tenantId, tenantId),
-        ne(tb_arbol_local.syncStatus, SYNC_STATUS_PENDING_DRAFT),
+        or(
+          isNull(tb_arbol_local.syncStatus),
+          eq(tb_arbol_local.syncStatus, SYNC_STATUS_PENDING_FULL),
+          eq(tb_arbol_local.syncStatus, SYNC_STATUS_PENDING_PHOTOS),
+        ),
       ))
       .orderBy(
         sql`CASE WHEN ${tb_arbol_local.syncStatus} = 'pending_full' THEN 0 ELSE 1 END`,

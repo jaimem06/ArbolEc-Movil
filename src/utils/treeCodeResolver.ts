@@ -1,4 +1,4 @@
-import { eq, ne, like, isNull, or, and, sql } from 'drizzle-orm';
+import { eq, ne, like, isNull, isNotNull, or, and, sql } from 'drizzle-orm';
 import { getDb } from '@modules/database/config';
 import { tb_arbol } from '@db/schema/arbol';
 import { tb_arbol_local } from '@db/schema/local_drafts';
@@ -22,7 +22,7 @@ export interface ResolveLocalTreeCodeOptions {
 }
 
 const VALID_SUFFIX_REGEX = /^[A-Z]$/;
-const SUFFIX_ORDER: (string | null)[] = [null, ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('')];
+export const SUFFIX_ORDER: (string | null)[] = [null, ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('')];
 
 const normalizeSuffix = (s: string | null | undefined): string | null =>
   (s === null || s === undefined || s === '') ? null : String(s).trim().toUpperCase();
@@ -108,16 +108,42 @@ export const resolveLocalTreeCode = async (
 
   const legacyValid = sanitizeSuffixes(legacyRows);
 
+  // Árboles locales ya confirmados en backend pero no descargados aún por SyncCoordinator:
+  // - syncStatus='synced': registrados online, esperando pull
+  // - syncStatus='pending_photos' con remoteTreeId: árbol ya en backend, solo fotos pendientes
+  const confirmedLocalConditions: any[] = [
+    eq(tb_arbol_local.googleCode, googleCode),
+    eq(tb_arbol_local.habilitado, true),
+    or(
+      eq(tb_arbol_local.syncStatus, 'synced'),
+      and(
+        eq(tb_arbol_local.syncStatus, 'pending_photos'),
+        isNotNull(tb_arbol_local.remoteTreeId),
+      ),
+    ),
+  ];
+  if (tenantId !== null) {
+    confirmedLocalConditions.push(eq(tb_arbol_local.tenantId, tenantId));
+  }
+
+  const confirmedLocalByCode = await db
+    .select({ suf: tb_arbol_local.googleCodeSuffix })
+    .from(tb_arbol_local)
+    .where(and(...confirmedLocalConditions));
+
   const syncedRows = [
     ...syncedByCode.map(r => ({ suf: normalizeSuffix(r.suf) })),
     ...legacyValid.map(suf => ({ suf })),
+    ...confirmedLocalByCode.map(r => ({ suf: normalizeSuffix(r.suf) })),
   ];
 
   // ── borradores pendientes ──
-  // NULL en syncStatus no es igual a 'synced' en SQL, usar or(isNull, ne)
+  // Filtro explícito: solo null/pending_full/pending_draft cuentan como borradores.
+  // pending_photos ya tiene remoteTreeId → va en confirmedLocalByCode, no aquí.
   const syncStatusFilter = or(
     isNull(tb_arbol_local.syncStatus),
-    ne(tb_arbol_local.syncStatus, 'synced'),
+    eq(tb_arbol_local.syncStatus, 'pending_full'),
+    eq(tb_arbol_local.syncStatus, 'pending_draft'),
   );
 
   const draftByCodeConditions: any[] = [
