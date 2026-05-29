@@ -68,6 +68,7 @@ export default function SelectModal({
 
   useEffect(() => {
     if (picker.open) {
+      dragY.setValue(0);
       setModalVisible(true);
       Animated.timing(fadeAnim, { toValue: 1, duration: 150, useNativeDriver: true }).start();
     } else {
@@ -124,12 +125,12 @@ export default function SelectModal({
   const sectionHeaderHeight = isTablet ? 24 : 20;
   const visibleOptionCount = Math.min(filteredOptions.length, MAX_VISIBLE_OPTIONS);
   const visibleRowCount = isTaxonomyField
-    ? Math.ceil(visibleOptionCount / TAXONOMY_COLUMN_COUNT)
+    ? optionSections.reduce((sum, section) => sum + Math.ceil(section.data.length / TAXONOMY_COLUMN_COUNT), 0)
     : useTwoColumnOptions
     ? Math.ceil(visibleOptionCount / 2)
     : visibleOptionCount;
   const estimatedHeaderHeight = (filteredOptions.length > MAX_VISIBLE_OPTIONS || isTaxonomyField) && !useTwoColumnOptions
-    ? Math.min(optionSections.length, isTaxonomyField ? 4 : 3) * sectionHeaderHeight
+    ? optionSections.filter(s => s.showHeader).length * sectionHeaderHeight
     : 0;
   const rawOptionListHeight = filteredOptions.length === 0
     ? (isTablet ? 104 : 80)
@@ -153,7 +154,9 @@ export default function SelectModal({
     Math.max(optionRowHeight, modalMaxHeight - estimatedChromeHeight),
   );
   const shouldScrollOptions =
-    filteredOptions.length > MAX_VISIBLE_OPTIONS || rawOptionListHeight > optionListHeight;
+    isTaxonomyField ||
+    filteredOptions.length > MAX_VISIBLE_OPTIONS ||
+    rawOptionListHeight > optionListHeight;
   const styles = createSelectModalStyles(isTablet, modalMaxHeight, optionListHeight);
   const keyboardPanelOffset = keyboardOffset > 0
     ? keyboardOffset + (isTablet ? spacing['5xl'] : spacing['4xl'])
@@ -375,12 +378,27 @@ export default function SelectModal({
   const handleCloseRef = useRef(handleClose);
   handleCloseRef.current = handleClose;
 
+  const dragY = useRef(new Animated.Value(0)).current;
+
+  const dragSnapBack = useRef(() => {
+    Animated.spring(dragY, { toValue: 0, useNativeDriver: true, bounciness: 4 }).start();
+  });
+
+  const dragClose = useRef(() => {
+    Animated.timing(dragY, { toValue: 600, duration: 200, useNativeDriver: true }).start(() => {
+      handleCloseRef.current();
+    });
+  });
+
   // HandleBar: reclama el responder desde el inicio (sin botones hijos que interferir)
   const handleBarPan = useRef(
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
+      onPanResponderMove: (_, { dy }) => { if (dy > 0) dragY.setValue(dy); },
       onPanResponderRelease: (_, { dy, vy }) => {
-        if (dy > 40 || vy > 0.5) handleCloseRef.current();
+        const goingUp = vy < 0;
+        if (!goingUp && (vy > 0.5 || dy > 80)) dragClose.current();
+        else dragSnapBack.current();
       },
     })
   ).current;
@@ -390,8 +408,11 @@ export default function SelectModal({
     PanResponder.create({
       onStartShouldSetPanResponder: () => false,
       onMoveShouldSetPanResponder: (_, { dy, dx }) => dy > 10 && dy > Math.abs(dx),
+      onPanResponderMove: (_, { dy }) => { if (dy > 0) dragY.setValue(dy); },
       onPanResponderRelease: (_, { dy, vy }) => {
-        if (dy > 40 || vy > 0.5) handleCloseRef.current();
+        const goingUp = vy < 0;
+        if (!goingUp && (vy > 0.5 || dy > 80)) dragClose.current();
+        else dragSnapBack.current();
       },
     })
   ).current;
@@ -466,6 +487,7 @@ export default function SelectModal({
       <Animated.View style={{ flex: 1, opacity: fadeAnim }}>
         <View style={styles.overlayContainer}>
         <View style={styles.keyboardAvoidContainer}>
+          <Animated.View style={{ transform: [{ translateY: dragY }] }}>
           <View
             style={[styles.modalContainer, { marginBottom: keyboardPanelOffset }]}
             onTouchStart={(event) => event.stopPropagation()}
@@ -622,6 +644,7 @@ export default function SelectModal({
               </View>
             )}
           </View>
+          </Animated.View>
         </View>
       </View>
       </Animated.View>
