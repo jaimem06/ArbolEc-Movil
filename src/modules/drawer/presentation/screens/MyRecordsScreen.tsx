@@ -87,7 +87,7 @@ const SectionHeader = ({ title, icon, isTablet }: SectionHeaderProps) => (
 // ---------------------------------------------------------------------------
 
 interface StatsHeaderProps {
-  deviceCount: number;
+  registeredCount: number;
   pendingCount: number;
   serverCount: number;
   isTablet: boolean;
@@ -96,7 +96,7 @@ interface StatsHeaderProps {
   showAutoSync?: boolean;
 }
 
-const StatsHeader = ({ deviceCount, pendingCount, serverCount, isTablet, autoSync, onToggleSync, showAutoSync = false }: StatsHeaderProps) => (
+const StatsHeader = ({ registeredCount, pendingCount, serverCount, isTablet, autoSync, onToggleSync, showAutoSync = false }: StatsHeaderProps) => (
   <View style={[headerStyles.statsContainer, isTablet && headerStyles.statsContainerTablet]}>
     {showAutoSync && (
       <View style={headerStyles.syncRow}>
@@ -109,8 +109,8 @@ const StatsHeader = ({ deviceCount, pendingCount, serverCount, isTablet, autoSyn
 
     <View style={headerStyles.statsRow}>
       <View style={headerStyles.statItem}>
-        <Text style={[headerStyles.statValue, isTablet && headerStyles.statValueTablet]}>{deviceCount}</Text>
-        <Text style={[headerStyles.statLabel, isTablet && headerStyles.statLabelTablet]}>En dispositivo</Text>
+        <Text style={[headerStyles.statValue, isTablet && headerStyles.statValueTablet]}>{registeredCount}</Text>
+        <Text style={[headerStyles.statLabel, isTablet && headerStyles.statLabelTablet]}>Registrados</Text>
       </View>
       <View style={headerStyles.statDivider} />
       <View style={headerStyles.statItem}>
@@ -535,22 +535,22 @@ const RecordItem = React.memo(({ item, onDelete, onSync, onEdit, onManagePhotos,
   return (
     <View style={[cardStyles.card, isTablet && cardStyles.cardTablet]}>
       {/* IMAGE AREA */}
-      <View style={[cardStyles.cardImageContainer, isTablet && cardStyles.cardImageContainerTablet]}>
-        {item.photoUris?.length > 0 ? (
+      {item.photoUris?.length > 0 ? (
+        <View style={[cardStyles.cardImageContainer, isTablet && cardStyles.cardImageContainerTablet]}>
           <PhotoCarousel uris={item.photoUris} previewHeight={isTablet ? 240 : 170} />
-        ) : (
-          <View style={[cardStyles.cardImage, { justifyContent: 'center', alignItems: 'center' }]}>
-            <MaterialIcons name="local-florist" size={56} color="rgba(0,0,0,0.1)" />
+          <View pointerEvents="none" style={[cardStyles.badgeContainer, badgeStyle]}>
+            <MaterialIcons name={badgeIcon} size={12} color={badgeColor} />
+            <Text style={badgeTextStyle}>{badgeLabel}</Text>
           </View>
-        )}
-
-        <View pointerEvents="none" style={[cardStyles.badgeContainer, badgeStyle]}>
-          <MaterialIcons name={badgeIcon} size={12} color={badgeColor} />
-          <Text style={badgeTextStyle}>
-            {badgeLabel}
-          </Text>
         </View>
-      </View>
+      ) : (
+        <View style={cardStyles.noImageBadgeRow}>
+          <View style={[cardStyles.badgeInline, badgeStyle]}>
+            <MaterialIcons name={badgeIcon} size={12} color={badgeColor} />
+            <Text style={badgeTextStyle}>{badgeLabel}</Text>
+          </View>
+        </View>
+      )}
 
       <View style={cardStyles.cardHeader}>
         {/* CONTENT AREA */}
@@ -760,6 +760,7 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
   const {
     records,
     serverTrees,
+    registeredCount,
     loading,
     activeTab,
     setActiveTab,
@@ -887,7 +888,7 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
       <View>
         {hasAny && (
           <StatsHeader
-            deviceCount={counts.pending + counts.draft}
+            registeredCount={registeredCount}
             pendingCount={counts.pending}
             serverCount={counts.synced}
             isTablet={isTablet}
