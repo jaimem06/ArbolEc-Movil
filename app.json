@@ -23,7 +23,8 @@
       },
       "edgeToEdgeEnabled": true,
       "package": "ec.arbolec.app",
-      "permissions": ["CAMERA"]
+      "permissions": ["CAMERA"],
+      "softwareKeyboardLayoutMode": "adjustResize"
     },
     "web": {
       "favicon": "./assets/favicon.png"

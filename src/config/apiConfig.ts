@@ -4,7 +4,6 @@ import Constants from 'expo-constants';
 
 /**
  * Centralized API configuration.
- * All backend endpoints are defined here to ensure consistency and maintainability.
  */
 
 const getDevHost = (): string | null => {
@@ -22,10 +21,6 @@ const resolveBaseUrl = (rawBaseUrl: string): string => {
 
   const isLocalhost = /:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(trimmed);
   if (!__DEV__ || !isLocalhost) return trimmed.replace(/\/+$/, '');
-
-  // On Android, adb reverse tcp:4000 tcp:4000 tunnels localhost to the host machine.
-  // Replacing localhost with the LAN IP bypasses the tunnel and fails if the backend
-  // only listens on 127.0.0.1. Keep localhost for Android so adb reverse works.
   if (Platform.OS === 'android') return trimmed.replace(/\/+$/, '');
 
   const devHost = getDevHost();

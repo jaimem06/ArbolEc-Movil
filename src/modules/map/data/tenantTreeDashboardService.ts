@@ -1,8 +1,8 @@
 import NetInfo from '@react-native-community/netinfo';
 import { inArray } from 'drizzle-orm';
-
 import { API_CONFIG } from '@config/apiConfig';
 import SecureStorage from '@modules/auth/data/secureStorage';
+import { StorageService } from '@utils/storage';
 import { getDb } from '@modules/database/config';
 import { tb_especie } from '@db/schema';
 import type { DashboardData, DashboardMeta, TreeLocation } from '@utils/mapService';
@@ -51,11 +51,9 @@ const isValidCoordinate = (lat: unknown, lng: unknown): boolean => {
   if (lat === null || lat === undefined || lng === null || lng === undefined) {
     return false;
   }
-
   if (lat === '' || lng === '') {
     return false;
   }
-
   const parsedLat = Number(lat);
   const parsedLng = Number(lng);
   return (
@@ -78,26 +76,19 @@ const fetchPageWithRetry = async (
   headers: Record<string, string>,
 ): Promise<TenantTreePageResponse> => {
   let lastError: unknown;
-
   for (let attempt = 1; attempt <= MAX_RETRIES; attempt += 1) {
     try {
       let response: Response;
       try {
         response = await fetch(url, { headers });
       } catch (error: any) {
-        throw new Error(
-          `Network request failed. URL: ${url}. ` +
-          `Si usa Android con backend local, confirme adb reverse tcp:4000 tcp:4000 o use la IP LAN/HTTPS. ` +
-          `Detalle: ${error?.message ?? error}`
-        );
+        throw new Error(`Network request failed. URL: ${url}. Detail: ${error?.message ?? error}`);
       }
-
       if (!response.ok) {
         const error = new Error(`HTTP ${response.status}`);
         (error as any).retryable = response.status >= 500 || RETRYABLE_HTTP_STATUS.has(response.status);
         throw error;
       }
-
       return await response.json() as TenantTreePageResponse;
     } catch (error: any) {
       lastError = error;
@@ -107,7 +98,6 @@ const fetchPageWithRetry = async (
       await sleep(RETRY_DELAY_MS * attempt);
     }
   }
-
   throw lastError instanceof Error ? lastError : new Error('No se pudieron cargar árboles del tenant.');
 };
 
@@ -117,37 +107,33 @@ const fetchRemoteTrees = async (): Promise<RemoteTenantTree[]> => {
   if (!online) {
     throw new Error('Necesitas conexión a internet para cargar los árboles del tenant.');
   }
-
   const token = await SecureStorage.getToken();
   if (!token) {
     throw new Error('No hay sesión activa para cargar los árboles del tenant.');
   }
-
-  const headers = { Authorization: `Bearer ${token}` };
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+  const tenantId = await StorageService.getSelectedTenantId();
+  if (tenantId) {
+    headers['x-tenant-id'] = String(tenantId);
+  }
   const records: RemoteTenantTree[] = [];
   let page = 1;
   let hasMore = true;
-
   while (hasMore) {
     const data = await fetchPageWithRetry(buildPageUrl(page), headers);
     const pageRecords = Array.isArray(data.trees) ? data.trees : [];
     records.push(...pageRecords);
-
     const pagination = data.pagination;
     const total = Number(data.total ?? pagination?.total ?? records.length);
-    hasMore = pagination
-      ? pagination.hasMore
-      : pageRecords.length === PAGE_LIMIT && records.length < total;
+    hasMore = pagination ? pagination.hasMore : pageRecords.length === PAGE_LIMIT && records.length < total;
     page = pagination?.nextPage ?? page + 1;
   }
-
   return records;
 };
 
 const toLocations = (records: RemoteTenantTree[]): TreeLocation[] =>
   records.reduce<TreeLocation[]>((acc, record) => {
     if (!record.id_a || !isValidCoordinate(record.lat, record.lng)) return acc;
-
     acc.push({
       id: record.id_a,
       code: record.codigo ?? '',
@@ -155,7 +141,6 @@ const toLocations = (records: RemoteTenantTree[]): TreeLocation[] =>
       lat: Number(record.lat),
       lng: Number(record.lng),
     });
-
     return acc;
   }, []);
 
@@ -167,9 +152,7 @@ const getSpeciesNamesById = async (
       .map(record => record.idEspecie)
       .filter((id): id is number => typeof id === 'number' && Number.isFinite(id))
   ));
-
   if (speciesIds.length === 0) return new Map();
-
   const rows = await getDb()
     .select({
       id: tb_especie.id_e,
@@ -177,7 +160,6 @@ const getSpeciesNamesById = async (
     })
     .from(tb_especie)
     .where(inArray(tb_especie.id_e, speciesIds));
-
   return new Map(rows.map(row => [row.id, row.name ?? `Especie ${row.id}`]));
 };
 
@@ -189,22 +171,14 @@ const buildMeta = async (
   const validRecords = records.filter(record => isValidCoordinate(record.lat, record.lng));
   const speciesCounts = validRecords.reduce<Record<string, number>>((acc, record) => {
     const id = record.idEspecie;
-    const key = id != null
-      ? speciesNamesById.get(id) ?? `Especie ${id}`
-      : 'Sin especie';
+    const key = id != null ? speciesNamesById.get(id) ?? `Especie ${id}` : 'Sin especie';
     acc[key] = (acc[key] || 0) + 1;
     return acc;
   }, {});
   const aliveTrees = validRecords.filter(record => toBoolean(record.vivo)).length;
   const verifiedTrees = validRecords.filter(record => toBoolean(record.arbolVerificado)).length;
-  const treesWithBiomass = validRecords.filter(record =>
-    toBoolean(record.biomasaValida) && Number(record.biomasaCalculada) > 0
-  );
-  const totalBiomass = treesWithBiomass.reduce(
-    (sum, record) => sum + Number(record.biomasaCalculada || 0),
-    0,
-  );
-
+  const treesWithBiomass = validRecords.filter(record => toBoolean(record.biomasaValida) && Number(record.biomasaCalculada) > 0);
+  const totalBiomass = treesWithBiomass.reduce((sum, record) => sum + Number(record.biomasaCalculada || 0), 0);
   return {
     generatedAt: new Date().toISOString(),
     totalTrees: locations.length,
@@ -214,22 +188,17 @@ const buildMeta = async (
     verifiedTrees,
     unverifiedTrees: locations.length - verifiedTrees,
     totalBiomass: totalBiomass.toFixed(2),
-    averageBiomass: treesWithBiomass.length > 0
-      ? (totalBiomass / treesWithBiomass.length).toFixed(2)
-      : '0.00',
+    averageBiomass: treesWithBiomass.length > 0 ? (totalBiomass / treesWithBiomass.length).toFixed(2) : '0.00',
     treesWithBiomass: treesWithBiomass.length,
     speciesCounts,
   };
 };
 
 export const TenantTreeDashboardService = {
-  async fetchDashboardData(
-    options: TenantTreeDashboardFetchOptions = {},
-  ): Promise<DashboardData> {
+  async fetchDashboardData(options: TenantTreeDashboardFetchOptions = {}): Promise<DashboardData> {
     void options;
     const records = await fetchRemoteTrees();
     const locations = toLocations(records);
-
     return {
       locations,
       meta: await buildMeta(records, locations),

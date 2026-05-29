@@ -5,7 +5,6 @@ import { Row, Col, Label, Select } from '../components/FormPrimitives';
 import { globalTextStyles, spacing, colors } from '@styles/theme';
 import { fetchCategoryTypes, groupCategoryTypesByKey, getCategoryOptionsFromDescriptions, hasMultipleFields } from '../data/selectService';
 import { getLocalCategoryTypes } from '../data/localSelectService';
-import { MultiSelectModal } from '../components/SelectModal';
 import TrafficLightSelector from '../components/TrafficLightSelector';
 import { PickerState } from '../types';
 
