@@ -1,8 +1,11 @@
 import { API_CONFIG } from '../../../../../../config/apiConfig';
 import { StorageService } from '@utils/storage';
 import SecureStorage from '@modules/auth/data/secureStorage';
+import { getDb } from '@modules/database/config';
 import { getAuthHeaders, apiFetch, type ApiHeaders } from '@utils/apiUtils';
 import { type ResolvedTreeCode } from '@utils/treeCodeResolver';
+import { tb_tipo_sitio, tb_tipo_zona } from '@db/schema/sitio';
+import { and, eq } from 'drizzle-orm';
 import { RegisterTreeForm } from '../types';
 
 export { getAuthHeaders, type ApiHeaders };
@@ -18,10 +21,32 @@ export interface MetaFeature {
 // Metadata for inconvenience endpoints
 export interface CategoryType {
   id_ctgT: number;
+  idCategoria?: number;
   key: string;
   descripcion: string;
   enum: { id: number; value: string;[key: string]: any }[] | null;
 }
+
+// El key del backend para "Nivel de Riesgo General" ha cambiado entre deployments.
+// Se resuelve dinámicamente para no depender de un nombre fijo.
+const GENERAL_RISK_ALIASES = [
+  'nivelRiesgoGeneral',
+  'generalRiskLevel',
+  'nivel_riesgo_general',
+  'disabled_generalRiskLevel',
+];
+
+const resolveGeneralRiskKey = (categoryTypes: CategoryType[]): string | null => {
+  const cat7 = categoryTypes.filter(ct => ct.idCategoria === 7 || ct.idCategoria == null);
+  for (const alias of GENERAL_RISK_ALIASES) {
+    if (cat7.some(ct => ct.key === alias)) return alias;
+  }
+  const byDesc = cat7.find(ct =>
+    ct.descripcion?.toLowerCase().includes('riesgo') &&
+    ct.descripcion?.toLowerCase().includes('general')
+  );
+  return byDesc?.key ?? null;
+};
 
 // --- API Response Interfaces ---
 
@@ -84,6 +109,57 @@ const DEFAULT_ZONE_TYPE_ID = 1;       // idTipoZona (from web payload reference)
 const DEFAULT_SITE_TYPE_ID = 5;       // idTipoSitio (from web payload reference)
 export const MAX_TREE_PHOTOS = 6;
 export const MIN_TREE_PHOTOS = 5;
+
+const getDefaultZoneTypeId = async (): Promise<number | null> => {
+  try {
+    const rows = await getDb()
+      .select({ id: tb_tipo_zona.id_tz })
+      .from(tb_tipo_zona)
+      .where(and(
+        eq(tb_tipo_zona.habilitado, true),
+        eq(tb_tipo_zona.por_defecto, true),
+      ))
+      .limit(1);
+    return rows[0]?.id ?? null;
+  } catch {
+    return null;
+  }
+};
+
+const getDefaultSiteTypeId = async (): Promise<number | null> => {
+  try {
+    const rows = await getDb()
+      .select({ id: tb_tipo_sitio.id_ts })
+      .from(tb_tipo_sitio)
+      .where(and(
+        eq(tb_tipo_sitio.habilitado, true),
+        eq(tb_tipo_sitio.por_defecto, true),
+      ))
+      .limit(1);
+    return rows[0]?.id ?? null;
+  } catch {
+    return null;
+  }
+};
+
+const resolveSiteClassificationIds = async (formData: RegisterTreeForm): Promise<{
+  idTipoZona: number;
+  idTipoSitio: number;
+}> => {
+  const [defaultZoneTypeId, defaultSiteTypeId] = await Promise.all([
+    formData.ejeVerdeId !== undefined && formData.ejeVerdeId !== null
+      ? Promise.resolve(null)
+      : getDefaultZoneTypeId(),
+    formData.emplazamientoId !== undefined && formData.emplazamientoId !== null
+      ? Promise.resolve(null)
+      : getDefaultSiteTypeId(),
+  ]);
+
+  return {
+    idTipoZona: formData.ejeVerdeId ?? defaultZoneTypeId ?? DEFAULT_ZONE_TYPE_ID,
+    idTipoSitio: formData.emplazamientoId ?? defaultSiteTypeId ?? DEFAULT_SITE_TYPE_ID,
+  };
+};
 
 const toCodeText = (value: unknown): string | null => {
   if (value === null || value === undefined) return null;
@@ -508,6 +584,7 @@ export const buildInconveniencesBody = (
   const body: Record<string, { categorytype: number; value: string; beforeValue: null }> = {};
 
   // 1. Enum Fields (Fitosanitario & Risks)
+  const riskLevelKey = resolveGeneralRiskKey(categoryTypes);
   const enumFieldsMap: { [key: string]: string } = {
     calidadRaiz: formData.fitosanitario.raiz,
     calidadFuste: formData.fitosanitario.fuste,
@@ -521,6 +598,7 @@ export const buildInconveniencesBody = (
     rsgoInterfCirculacion: formData.riesgos.circulacion,
     rsgoRedesElectricas: formData.riesgos.redesAereas,
     rsgoInfraestructura: formData.riesgos.danoRaices,
+    ...(riskLevelKey ? { [riskLevelKey]: formData.nivelRiesgoGeneral || '' } : {}),
   };
 
   for (const [apiKey, formValue] of Object.entries(enumFieldsMap)) {
@@ -645,6 +723,7 @@ export const submitFullRegistration = async (
 
     // 4. Build inconveniences body
     const inconveniencesBody = buildInconveniencesBody(formData, categoryTypes);
+    const siteClassificationIds = await resolveSiteClassificationIds(formData);
 
     // 5. Single call to register-complete
     const completeBody = {
@@ -654,8 +733,8 @@ export const submitFullRegistration = async (
       sitio: formData.sitio,
       acronimoSitio: 'GPS',
       seccion: 'S1',
-      idTipoZona: DEFAULT_ZONE_TYPE_ID,
-      idTipoSitio: DEFAULT_SITE_TYPE_ID,
+      idTipoZona: siteClassificationIds.idTipoZona,
+      idTipoSitio: siteClassificationIds.idTipoSitio,
       modoCodigoPlusCode: true,
       colector: formData.colector,
       comentario: formData.comentario,
@@ -680,6 +759,7 @@ export const submitFullRegistration = async (
       fructificacion: formData.fructificacion,
       fusteRectitud: formData.rectitud,
       espaciamiento: formData.espacioCrec,
+      duracionRegistroSeg: formData.duracionRegistroSeg ?? undefined,
       // Código propuesto por el móvil — el backend valida y confirma
       googleCode: freshCode.googleCode,
       googleCodeSuffix: freshCode.googleCodeSuffix ?? undefined,

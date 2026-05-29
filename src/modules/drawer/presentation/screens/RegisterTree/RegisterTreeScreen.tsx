@@ -156,6 +156,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
   const fieldLayoutsRef = useRef<Record<number, Record<string, number>>>({});
   const pendingNavigationRef = useRef<RequiredFieldConfig | null>(null);
   const submitLockRef = useRef(false);
+  const startedAtRef = useRef<number>(Date.now());
   const [missingFields, setMissingFields] = useState<RequiredFieldConfig[]>([]);
   const [missingFieldsOpen, setMissingFieldsOpen] = useState(false);
 
@@ -493,6 +494,14 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
     submitLockRef.current = true;
     setIsSubmitting(true);
     let didSave = false;
+
+    const MAX_DURATION_SEC = 1200; // 20 minutos — por encima se descarta (sesión abandonada)
+    const rawDuracion = Math.max(0, Math.round((Date.now() - startedAtRef.current) / 1000));
+    const formToSubmit: RegisterTreeForm = {
+      ...form,
+      duracionRegistroSeg: rawDuracion <= MAX_DURATION_SEC ? rawDuracion : undefined,
+    };
+
     try {
       const locationValidation = await validateCurrentFormLocation();
       if (!locationValidation.ok) {
@@ -504,7 +513,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
         // Local edit mode: resolver código fresco excluyendo el borrador actual
         const freshCode = await resolveFreshCode(activeDraftId);
         const isOnline = await hasInternetConnection();
-        await updateLocalTree(activeDraftId, form, freshCode);
+        await updateLocalTree(activeDraftId, formToSubmit, freshCode);
         didSave = true;
         if (isOnline) {
           try {
@@ -535,7 +544,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
           try {
             const headers = await getAuthHeaders();
             const serverCode = await validateCodeOnline(
-              form.lat, form.lng,
+              formToSubmit.lat, formToSubmit.lng,
               localFresh.googleCodeSuffix,
               localFresh.pendingLocalOccupiedSuffixes,
               headers,
@@ -548,12 +557,12 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
             }
           } catch { /* usar código local si preview falla */ }
 
-          const hasPhotos = (form.photoUris || []).length > 0;
-          const result = await submitFullRegistration(form, finalFresh, { requirePhotoUpload: hasPhotos });
+          const hasPhotos = (formToSubmit.photoUris || []).length > 0;
+          const result = await submitFullRegistration(formToSubmit, finalFresh, { requirePhotoUpload: hasPhotos });
           didSave = true;
           if (result.codeConflictWarning) setCodeConflictWarning(result.codeConflictWarning);
           try {
-            await saveSyncedLocalTree(form, result);
+            await saveSyncedLocalTree(formToSubmit, result);
             setSuccessAlert({
               title: 'Éxito',
               message: `${result.message} También se guardó en auditoría local como sincronizado.`,
@@ -568,7 +577,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
           }
         } catch (apiError: any) {
           if (isPendingPhotoUploadError(apiError)) {
-            await savePhotoUploadPendingTree(form, apiError.treeId, apiError.pendingPhotoUris, apiError);
+            await savePhotoUploadPendingTree(formToSubmit, apiError.treeId, apiError.pendingPhotoUris, apiError);
             didSave = true;
             setWarningAlert({
               title: 'Fotos pendientes',
@@ -578,7 +587,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
           }
 
           const freshCode = await resolveFreshCode(activeDraftId ?? undefined);
-          const newId = await saveLocalTree(form, freshCode);
+          const newId = await saveLocalTree(formToSubmit, freshCode);
           if (!activeDraftId) setActiveDraftId(newId);
           didSave = true;
           setSuccessAlert({
@@ -590,7 +599,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
       } else {
         // Sin conexión — guardar localmente
         const freshCode = await resolveFreshCode(activeDraftId ?? undefined);
-        const newId = await saveLocalTree(form, freshCode);
+        const newId = await saveLocalTree(formToSubmit, freshCode);
         if (!activeDraftId) setActiveDraftId(newId);
         didSave = true;
         setSuccessAlert({ title: 'Guardado Localmente', message: 'Sin conexión a internet. El árbol se sincronizará cuando haya conexión.', navigateTo: 'MyRecords' });
@@ -795,7 +804,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
         await updateLocalTree(activeDraftId, form, freshCode);
         setSuccessAlert({ title: 'Cambios Guardados', message: 'Los cambios se han guardado localmente.', navigateTo: 'MyRecords' });
       } else {
-        const newId = await saveLocalTree(form, freshCode);
+        const newId = await saveLocalTree(form, freshCode, { isDraft: true });
         setActiveDraftId(newId);
         setSuccessAlert({ title: 'Borrador Guardado', message: 'Los datos se han guardado localmente.', navigateTo: 'MyRecords' });
       }
@@ -915,6 +924,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
 
 
   const resetRegisterSession = useCallback(() => {
+    startedAtRef.current = Date.now();
     setForm(createDefaultForm());
     setActiveDraftId(undefined);
     setStep(0);

@@ -48,6 +48,7 @@ export const tb_arbol_local = sqliteTable("tb_arbol_local", {
   remoteTreeId: text("remoteTreeId"),
   syncStatus: text("syncStatus").default("pending_full"),
   codigoAnterior: text("codigoAnterior"),
+  duracionRegistroSeg: integer("duracionRegistroSeg"),
 });
 
 export const tb_caracteristica_local = sqliteTable("tb_caracteristica_local", {

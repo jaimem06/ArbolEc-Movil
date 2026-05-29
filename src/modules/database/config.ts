@@ -629,6 +629,7 @@ export const initializeDatabase = async () => {
         { name: 'remoteTreeId', def: 'TEXT' },
         { name: 'syncStatus', def: `TEXT DEFAULT 'pending_full'` },
         { name: 'codigoAnterior', def: 'TEXT' },
+        { name: 'duracionRegistroSeg', def: 'INTEGER' },
       ];
       for (const col of missingColumns) {
         if (!existingCols.has(col.name)) {

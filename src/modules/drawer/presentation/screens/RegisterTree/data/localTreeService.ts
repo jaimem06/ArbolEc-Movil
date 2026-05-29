@@ -17,15 +17,17 @@ import {
   submitFullRegistration,
   type SubmitFullRegistrationResult,
 } from './registerService';
-import { desc, eq, sql, lt, and } from 'drizzle-orm';
+import { desc, eq, sql, lt, and, ne, or, isNull, isNotNull } from 'drizzle-orm';
 import * as FileSystem from 'expo-file-system';
 import { StorageService } from '@utils/storage';
 import { generatePlusCodeFromStrings } from '@utils/plusCode';
-import { resolveLocalTreeCode, type ResolvedTreeCode } from '@utils/treeCodeResolver';
+import { resolveLocalTreeCode, SUFFIX_ORDER, type ResolvedTreeCode } from '@utils/treeCodeResolver';
+import { tb_arbol } from '../../../../../../db/schema/arbol';
 
-export type LocalTreeSyncStatus = 'pending_full' | 'pending_photos' | 'synced';
+export type LocalTreeSyncStatus = 'pending_full' | 'pending_draft' | 'pending_photos' | 'synced';
 
 const SYNC_STATUS_PENDING_FULL: LocalTreeSyncStatus = 'pending_full';
+const SYNC_STATUS_PENDING_DRAFT: LocalTreeSyncStatus = 'pending_draft';
 const SYNC_STATUS_PENDING_PHOTOS: LocalTreeSyncStatus = 'pending_photos';
 const SYNC_STATUS_SYNCED: LocalTreeSyncStatus = 'synced';
 
@@ -115,6 +117,10 @@ interface LocalFeatures {
   espaciamiento?: string;
   familia_nombre?: string;
   especie_nombre?: string;
+  idTipoZona?: number;
+  idTipoSitio?: number;
+  ejeVerde?: string;
+  emplazamiento?: string;
 }
 
 interface LocalInconveniences {
@@ -136,6 +142,7 @@ interface LocalInconveniences {
   plagas?: string;
   ubicPlagas?: string;
   problemasFisicos?: string;
+  nivelRiesgoGeneral?: string;
   acciones?: string;
   riesgoOtros?: string;
 }
@@ -281,6 +288,10 @@ const mapFormToFeatures = (form: RegisterTreeForm): LocalFeatures => ({
   espaciamiento: form.espacioCrec,
   familia_nombre: !form.familiaId ? form.familia : undefined,
   especie_nombre: !form.especieId ? form.especie : undefined,
+  idTipoZona: form.ejeVerdeId,
+  idTipoSitio: form.emplazamientoId,
+  ejeVerde: form.ejeVerde,
+  emplazamiento: form.emplazamiento,
 });
 
 const mapFormToInconveniences = (form: RegisterTreeForm): LocalInconveniences => ({
@@ -301,6 +312,7 @@ const mapFormToInconveniences = (form: RegisterTreeForm): LocalInconveniences =>
   plagas: form.plagas,
   ubicPlagas: form.ubicPlagas,
   problemasFisicos: form.problemasFisicos,
+  nivelRiesgoGeneral: form.nivelRiesgoGeneral,
   acciones: form.acciones,
   riesgoOtros: form.riesgos?.otros,
 });
@@ -318,9 +330,8 @@ const normalizeSyncStatus = (
   syncStatus?: string | null,
   synced?: boolean | number | null
 ): LocalTreeSyncStatus => {
-  if (syncStatus === SYNC_STATUS_PENDING_PHOTOS || syncStatus === SYNC_STATUS_SYNCED) {
-    return syncStatus;
-  }
+  if (syncStatus === SYNC_STATUS_PENDING_PHOTOS || syncStatus === SYNC_STATUS_SYNCED) return syncStatus;
+  if (syncStatus === SYNC_STATUS_PENDING_DRAFT) return SYNC_STATUS_PENDING_DRAFT;
   if (synced === true || synced === 1) return SYNC_STATUS_SYNCED;
   return SYNC_STATUS_PENDING_FULL;
 };
@@ -389,6 +400,7 @@ const saveLocalTreeWithSyncStatus = async (
         tenantId: tenantId ?? null,
         remoteTreeId: remoteTreeId || null,
         syncStatus,
+        duracionRegistroSeg: form.duracionRegistroSeg ?? null,
       }).returning({ idInterno: tb_arbol_local.idInterno });
 
       if (!newTree?.idInterno) {
@@ -413,7 +425,11 @@ const saveLocalTreeWithSyncStatus = async (
   return newTreeId;
 };
 
-export const saveLocalTree = async (form: RegisterTreeForm, freshCode?: ResolvedTreeCode): Promise<number> => {
+export const saveLocalTree = async (
+  form: RegisterTreeForm,
+  freshCode?: ResolvedTreeCode,
+  options?: { isDraft?: boolean },
+): Promise<number> => {
   const tenantId = await StorageService.getSelectedTenantId();
   const resolved = freshCode ?? await resolveLocalTreeCode(form.lat, form.lng, { tenantId });
   const codePayload = resolved ? {
@@ -424,7 +440,8 @@ export const saveLocalTree = async (form: RegisterTreeForm, freshCode?: Resolved
     googleCodeSuffix: resolved.googleCodeSuffix,
     codeMode: 'PLUS_CODE',
   } : undefined;
-  return await saveLocalTreeWithSyncStatus(form, SYNC_STATUS_PENDING_FULL, null, codePayload);
+  const status = options?.isDraft ? SYNC_STATUS_PENDING_DRAFT : SYNC_STATUS_PENDING_FULL;
+  return await saveLocalTreeWithSyncStatus(form, status, null, codePayload);
 };
 
 export const savePhotoUploadPendingTree = async (
@@ -454,6 +471,13 @@ export const saveSyncedLocalTree = async (
     remoteTreeId,
     typeof remoteResult === 'object' ? remoteResult : null,
   );
+
+  const result = typeof remoteResult === 'object' ? remoteResult : null;
+  const googleCode = result?.googleCode ?? form.googleCode;
+  const tenantId = await StorageService.getSelectedTenantId();
+  if (googleCode && typeof tenantId === 'number') {
+    await reorganizeLocalDrafts(googleCode, tenantId);
+  }
 };
 
 const resolveTenantId = async (tenantId?: number | null): Promise<number | null> => {
@@ -659,6 +683,7 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       familiaId: tb_especie.idFamilia,
       featuresJson: tb_caracteristica_local.contenido,
       inconveniencesJson: tb_inconveniente_local.contenido,
+      duracionRegistroSeg: tb_arbol_local.duracionRegistroSeg,
     })
       .from(tb_arbol_local)
       .leftJoin(tb_sitio_local, eq(tb_arbol_local.idSitio, tb_sitio_local.id_s))
@@ -758,6 +783,10 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       fructificacion: features.fructificacion || '',
       rectitud: features.fusteRectitud || '',
       espacioCrec: features.espaciamiento || '',
+      ejeVerde: features.ejeVerde || '',
+      ejeVerdeId: features.idTipoZona,
+      emplazamiento: features.emplazamiento || '',
+      emplazamientoId: features.idTipoSitio,
 
       fitosanitario: {
         raiz: inconveniences.calidadRaiz || '',
@@ -774,6 +803,7 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       plagas: inconveniences.plagas || '',
       ubicPlagas: inconveniences.ubicPlagas || '',
       problemasFisicos: inconveniences.problemasFisicos || '',
+      nivelRiesgoGeneral: inconveniences.nivelRiesgoGeneral || '',
       riesgos: {
         caida: inconveniences.rsgoCaida || '',
         construcciones: inconveniences.rsgoAfeccionConstr || '',
@@ -783,6 +813,7 @@ export const syncLocalTree = async (id: number): Promise<void> => {
         otros: inconveniences.riesgoOtros || '',
       },
       acciones: inconveniences.acciones || '',
+      duracionRegistroSeg: tree.duracionRegistroSeg ?? undefined,
     };
 
     const tenantId = await resolveTenantId(tree.tenantId);
@@ -865,6 +896,11 @@ export const syncLocalTree = async (id: number): Promise<void> => {
         totalSincronizaciones: sql`COALESCE(${tb_arbol_local.totalSincronizaciones}, 0) + 1`
       })
       .where(eq(tb_arbol_local.idInterno, id));
+
+    const confirmedGoogleCode = registrationResult?.googleCode || tree.googleCode;
+    if (confirmedGoogleCode && typeof tenantId === 'number') {
+      await reorganizeLocalDrafts(confirmedGoogleCode, tenantId);
+    }
 };
 
 const persistNewLocalPhotoUris = async (photoUris?: string[] | null): Promise<string[]> => {
@@ -915,7 +951,9 @@ export const updateLocalTree = async (id: number, form: RegisterTreeForm, codePa
           nombre_comun: form.nombreComun || null,
           sincronizado: false,
           remoteTreeId: null,
-          syncStatus: SYNC_STATUS_PENDING_FULL,
+          syncStatus: normalizeSyncStatus(tree.syncStatus, tree.sincronizado) === SYNC_STATUS_PENDING_DRAFT
+            ? SYNC_STATUS_PENDING_DRAFT
+            : SYNC_STATUS_PENDING_FULL,
           fechaSincronizacion: null,
           fechaActualizacion: sql`(datetime('now', 'localtime'))`,
           familia_nombre: !form.familiaId ? form.familia : null,
@@ -928,6 +966,7 @@ export const updateLocalTree = async (id: number, form: RegisterTreeForm, codePa
           googleCodeSuffix: codePayload.googleCodeSuffix ?? null,
           codeMode: 'PLUS_CODE',
           codigo: codePayload.codigoFinal ?? resolvedCodes.codigoTemporal ?? null,
+          duracionRegistroSeg: form.duracionRegistroSeg ?? null,
         })
         .where(eq(tb_arbol_local.idInterno, id));
 
@@ -941,11 +980,105 @@ export const updateLocalTree = async (id: number, form: RegisterTreeForm, codePa
     });
 };
 
+const normalizeSuf = (s: string | null | undefined): string | null =>
+  (s === null || s === undefined || s === '') ? null : String(s).trim().toUpperCase();
+
+/**
+ * Reasigna sufijos locales a todos los borradores pendientes del mismo googleCode+tenantId,
+ * ordenados por fechaRegistro ASC. Los sufijos se calculan como los primeros disponibles
+ * después de los ya confirmados en backend (tb_arbol + tb_arbol_local synced/pending_photos).
+ * Se ejecuta en una transacción — si falla, el caller debe manejar el error.
+ */
+export const reorganizeLocalDrafts = async (
+  googleCode: string,
+  tenantId: number,
+): Promise<void> => {
+  await getDb().transaction(async (tx) => {
+    const [syncedRemote, syncedLocal] = await Promise.all([
+      tx.select({ suf: tb_arbol.googleCodeSuffix })
+        .from(tb_arbol)
+        .where(and(
+          eq(tb_arbol.googleCode, googleCode),
+          eq(tb_arbol.tenantId, tenantId),
+          eq(tb_arbol.habilitado, true),
+          isNull(tb_arbol.deleted_at),
+        )),
+      tx.select({ suf: tb_arbol_local.googleCodeSuffix })
+        .from(tb_arbol_local)
+        .where(and(
+          eq(tb_arbol_local.googleCode, googleCode),
+          eq(tb_arbol_local.tenantId, tenantId),
+          eq(tb_arbol_local.habilitado, true),
+          or(
+            eq(tb_arbol_local.syncStatus, 'synced'),
+            and(
+              eq(tb_arbol_local.syncStatus, 'pending_photos'),
+              isNotNull(tb_arbol_local.remoteTreeId),
+            ),
+          ),
+        )),
+    ]);
+
+    const confirmedSuffixes = new Set<string | null>(
+      [...syncedRemote, ...syncedLocal].map(r => normalizeSuf(r.suf))
+    );
+
+    const pending = await tx.select({
+        idInterno: tb_arbol_local.idInterno,
+        googleCodeSuffix: tb_arbol_local.googleCodeSuffix,
+        codigoAnterior: tb_arbol_local.codigoAnterior,
+        codigoFinal: tb_arbol_local.codigoFinal,
+      })
+      .from(tb_arbol_local)
+      .where(and(
+        eq(tb_arbol_local.googleCode, googleCode),
+        eq(tb_arbol_local.tenantId, tenantId),
+        eq(tb_arbol_local.habilitado, true),
+        or(
+          eq(tb_arbol_local.syncStatus, 'pending_full'),
+          eq(tb_arbol_local.syncStatus, 'pending_draft'),
+        ),
+      ))
+      .orderBy(tb_arbol_local.fechaRegistro, tb_arbol_local.idInterno);
+
+    const available = SUFFIX_ORDER.filter(s => !confirmedSuffixes.has(s));
+
+    if (pending.length > available.length) {
+      throw new Error(`Cuadrante lleno: ${googleCode} — más borradores (${pending.length}) que sufijos disponibles (${available.length})`);
+    }
+
+    for (let i = 0; i < pending.length; i++) {
+      const newSuffix = available[i];
+      const record = pending[i];
+      if (normalizeSuf(record.googleCodeSuffix) === normalizeSuf(newSuffix)) continue;
+
+      const keepAnterior = record.codigoAnterior ?? record.codigoFinal;
+
+      await tx.update(tb_arbol_local)
+        .set({
+          googleCodeSuffix: newSuffix,
+          codigoFinal: `${googleCode}${newSuffix ?? ''}`,
+          codigo: `${googleCode}${newSuffix ?? ''}`,
+          codigoAnterior: keepAnterior,
+          fechaActualizacion: sql`(datetime('now', 'localtime'))`,
+        })
+        .where(eq(tb_arbol_local.idInterno, record.idInterno));
+    }
+  });
+};
+
 export const getPendingLocalTreeIds = async (): Promise<number[]> => {
   try {
     const rows = await getDb().select({ id: tb_arbol_local.idInterno })
       .from(tb_arbol_local)
-      .where(eq(tb_arbol_local.sincronizado, false));
+      .where(and(
+        eq(tb_arbol_local.sincronizado, false),
+        ne(tb_arbol_local.syncStatus, SYNC_STATUS_PENDING_DRAFT),
+      ))
+      .orderBy(
+        sql`CASE WHEN ${tb_arbol_local.syncStatus} = 'pending_full' THEN 0 ELSE 1 END`,
+        tb_arbol_local.fechaRegistro,
+      );
     return rows.map((r) => r.id);
   } catch {
     return [];
@@ -959,7 +1092,12 @@ export const getPendingLocalTreeIdsByTenant = async (tenantId: number): Promise<
       .where(and(
         eq(tb_arbol_local.sincronizado, false),
         eq(tb_arbol_local.tenantId, tenantId),
-      ));
+        ne(tb_arbol_local.syncStatus, SYNC_STATUS_PENDING_DRAFT),
+      ))
+      .orderBy(
+        sql`CASE WHEN ${tb_arbol_local.syncStatus} = 'pending_full' THEN 0 ELSE 1 END`,
+        tb_arbol_local.fechaRegistro,
+      );
     return rows.map((row) => row.id);
   } catch {
     return [];
