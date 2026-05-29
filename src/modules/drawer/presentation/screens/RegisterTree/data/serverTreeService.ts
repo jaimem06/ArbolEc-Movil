@@ -16,18 +16,23 @@ const safeParsePhotoUris = (foto: string | null | undefined): string[] => {
   }
 };
 
-// expo-sqlite + Drizzle puede retornar timestamps como Date, entero en segundos o entero en ms.
-// Umbral 1e10: segundos actuales ~1.7e9 < 1e10, milisegundos actuales ~1.7e12 > 1e10.
+// Convierte un raw integer de SQLite (segundos o ms) a ISO string.
+// Umbral 1e10: segundos actuales ~1.7e9, milisegundos actuales ~1.7e12.
+// Hermes lanza RangeError en new Date() para valores fuera de ±8.64e15 ms, por eso try/catch.
 const toISOSafe = (value: Date | number | null | undefined): string | null => {
   if (value == null) return null;
-  if (value instanceof Date) {
-    return isNaN(value.getTime()) ? null : value.toISOString();
+  try {
+    if (value instanceof Date) {
+      return isNaN(value.getTime()) ? null : value.toISOString();
+    }
+    const num = Number(value);
+    if (!isFinite(num) || num <= 0) return null;
+    const ms = num > 1e10 ? num : num * 1000;
+    const d = new Date(ms);
+    return isNaN(d.getTime()) ? null : d.toISOString();
+  } catch {
+    return null;
   }
-  const num = Number(value);
-  if (!isFinite(num) || num <= 0) return null;
-  const ms = num > 1e10 ? num : num * 1000;
-  const d = new Date(ms);
-  return isNaN(d.getTime()) ? null : d.toISOString();
 };
 
 export const getCurrentUserId = async (): Promise<string | null> => {
@@ -48,8 +53,11 @@ export const getMyServerTrees = async (
         id: tb_arbol.idInterno,
         id_a: tb_arbol.id_a,
         acronimo: tb_arbol.codigo,
-        fechaRegistro: tb_arbol.fechaRegistro,
-        fechaActualizacion: tb_arbol.fecha_actualizo,
+        // Usar sql<number> para evitar que Drizzle haga new Date(value*1000) internamente.
+        // Con mode:"timestamp", Drizzle convierte antes de retornar y puede lanzar RangeError
+        // en Hermes si el valor almacenado está en ms en vez de segundos.
+        fechaRegistro: sql<number | null>`${tb_arbol.fechaRegistro}`,
+        fechaActualizacion: sql<number | null>`${tb_arbol.fecha_actualizo}`,
         colector: tb_arbol.colectorRegistro,
         comentario: tb_arbol.comentario,
         googleCode: tb_arbol.googleCode,
