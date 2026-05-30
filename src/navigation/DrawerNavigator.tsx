@@ -27,84 +27,36 @@ import { useScreenDimensions } from '@modules/drawer/presentation/hooks/useScree
 
 // ... imports
 
-function DrawerScreenWrapper({ ScreenComponent, route, navigation }: any) {
-  const [drawerVisible, setDrawerVisible] = React.useState(false);
-  const { isTablet } = useScreenDimensions();
-
-  return (
-    <>
-      <ScreenComponent
-        navigation={navigation}
-        route={route}
-        onToggleDrawer={() => setDrawerVisible(true)}
-      />
-      <CustomDrawer
-        navigation={navigation}
-        isOpen={drawerVisible}
-        onClose={() => setDrawerVisible(false)}
-        currentRoute={route.name}
-      />
-    </>
-  );
+function withDrawer(ScreenComponent: React.ComponentType<any>) {
+  return function WrappedScreen(props: any) {
+    const [drawerVisible, setDrawerVisible] = React.useState(false);
+    
+    return (
+      <>
+        <ScreenComponent
+          {...props}
+          onToggleDrawer={() => setDrawerVisible(true)}
+        />
+        <CustomDrawer
+          navigation={props.navigation}
+          isOpen={drawerVisible}
+          onClose={() => setDrawerVisible(false)}
+          currentRoute={props.route.name}
+        />
+      </>
+    );
+  };
 }
 
 export default function DrawerNavigator() {
   return (
     <Stack.Navigator screenOptions={{ headerShown: false }}>
-      <Stack.Screen
-        name="Inicio"
-        children={(props) => (
-          <DrawerScreenWrapper
-            {...props}
-            ScreenComponent={InicioScreen}
-          />
-        )}
-      />
-      <Stack.Screen
-        name="MyRecords"
-        children={(props) => (
-          <DrawerScreenWrapper
-            {...props}
-            ScreenComponent={MyRecordsScreen}
-          />
-        )}
-      />
-      <Stack.Screen
-        name="RegisterTree"
-        children={(props) => (
-          <DrawerScreenWrapper
-            {...props}
-            ScreenComponent={RegisterTreeScreen}
-          />
-        )}
-      />
-      <Stack.Screen
-        name="EditTree"
-        children={(props) => (
-          <DrawerScreenWrapper
-            {...props}
-            ScreenComponent={EditTreeScreen}
-          />
-        )}
-      />
-      <Stack.Screen
-        name="TreeList"
-        children={(props) => (
-          <DrawerScreenWrapper
-            {...props}
-            ScreenComponent={TreeListScreen}
-          />
-        )}
-      />
-      <Stack.Screen
-        name="Settings"
-        children={(props) => (
-          <DrawerScreenWrapper
-            {...props}
-            ScreenComponent={SettingsScreen}
-          />
-        )}
-      />
+      <Stack.Screen name="Inicio" component={withDrawer(InicioScreen)} />
+      <Stack.Screen name="MyRecords" component={withDrawer(MyRecordsScreen)} />
+      <Stack.Screen name="RegisterTree" component={withDrawer(RegisterTreeScreen)} />
+      <Stack.Screen name="EditTree" component={withDrawer(EditTreeScreen)} />
+      <Stack.Screen name="TreeList" component={withDrawer(TreeListScreen)} />
+      <Stack.Screen name="Settings" component={withDrawer(SettingsScreen)} />
     </Stack.Navigator>
   );
 }

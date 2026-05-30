@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useState, useRef, memo } from 'react';
 import { View, Text, TouchableOpacity, ScrollView, Image, Animated, PanResponder, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
@@ -17,7 +17,7 @@ interface CustomDrawerProps {
   currentRoute: string;
 }
 
-export default function CustomDrawer({ navigation, isOpen, onClose, currentRoute }: CustomDrawerProps) {
+const CustomDrawer = memo(({ navigation, isOpen, onClose, currentRoute }: CustomDrawerProps) => {
   const { width: screenWidth, isTablet } = useScreenDimensions();
   const [userData, setUserData] = useState<UserData | null>(null);
   const [recordsCount, setRecordsCount] = useState(0);
@@ -54,67 +54,76 @@ export default function CustomDrawer({ navigation, isOpen, onClose, currentRoute
     })
   ).current;
 
-  function closeDrawer() {
+  const closeDrawer = () => {
     // Determine closed value based on drawer width (approx)
     const closedValue = isTablet ? -400 : -300;
     Animated.parallel([
       Animated.timing(slideAnim, { toValue: closedValue, duration: 250, useNativeDriver: true }),
       Animated.timing(fadeAnim, { toValue: 0, duration: 200, useNativeDriver: true }),
     ]).start(() => onClose());
-  }
+  };
 
   useEffect(() => {
     let mounted = true;
 
-    const loadUserData = async () => {
+    const loadData = async () => {
       try {
-        const data = await StorageService.getUserData();
+        const [data, token, selectedTenantId] = await Promise.all([
+          StorageService.getUserData(),
+          StorageService.getToken(),
+          StorageService.getSelectedTenantId()
+        ]);
+
         if (!mounted) return;
+        
+        // Batch updates to minimize renders
         setUserData(data);
 
-        const token = await StorageService.getToken();
         if (token) {
           const tokenTenantId = getTenantIdFromRawToken(token);
-          if (!mounted) return;
           setHasActiveTenant(Boolean(tokenTenantId));
-          if (tokenTenantId) {
-            await StorageService.saveSelectedTenantId(tokenTenantId);
-          }
-
+          
           const verifyResponse = await verifyToken(token);
-          if (!mounted) return;
-          if (!verifyResponse.auth) {
+          if (mounted && !verifyResponse.auth) {
             setSessionExpiredAlert(true);
           }
         } else {
-          if (!mounted) return;
           setHasActiveTenant(false);
         }
+
+        const count = await getLocalTreeCount(selectedTenantId ?? undefined);
+        if (mounted) setRecordsCount(count);
+
       } catch (error) {
-        console.error('Error loading user data in drawer:', error);
+        console.error('Error loading data in drawer:', error);
       }
     };
 
-    const loadRecordsCount = async () => {
-      const selectedTenantId = await StorageService.getSelectedTenantId();
-      const count = await getLocalTreeCount(selectedTenantId ?? undefined);
-      if (!mounted) return;
-      setRecordsCount(count);
-    };
-
     if (isOpen) {
-      void loadUserData();
-      void loadRecordsCount();
+      loadData();
       Animated.parallel([
-        Animated.spring(slideAnim, { toValue: 0, useNativeDriver: true, tension: 65, friction: 11 }),
-        Animated.timing(fadeAnim, { toValue: 1, duration: 300, useNativeDriver: true }),
+        Animated.spring(slideAnim, { 
+          toValue: 0, 
+          useNativeDriver: true, 
+          tension: 65, 
+          friction: 11 
+        }),
+        Animated.timing(fadeAnim, { 
+          toValue: 1, 
+          duration: 300, 
+          useNativeDriver: true 
+        }),
       ]).start();
+    } else {
+        const closedValue = isTablet ? -400 : -300;
+        slideAnim.setValue(closedValue);
+        fadeAnim.setValue(0);
     }
 
     return () => {
       mounted = false;
     };
-  }, [isOpen]);
+  }, [isOpen, isTablet]);
 
   if (!isOpen) return null;
 
@@ -348,4 +357,6 @@ export default function CustomDrawer({ navigation, isOpen, onClose, currentRoute
       />
     </>
   );
-}
+});
+
+export default CustomDrawer;

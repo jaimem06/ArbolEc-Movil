@@ -44,16 +44,34 @@ class CollabManager {
 
   private activePort: number = 8888;
 
+  private clientLastSeen: Map<string, number> = new Map();
+  private lastMasterSeen: number = 0;
+
   // --- HEARTBEAT LOGIC ---
   private startHeartbeat() {
     this.stopHeartbeat();
     this.heartbeatInterval = setInterval(() => {
-        if (this.role === 'master' && this.clients.size > 0) {
+        const now = Date.now();
+        
+        if (this.role === 'master') {
+            // Master envía latido y limpia desconectados
             this.sendMessage({ type: 'HEARTBEAT' });
+            this.clients.forEach((_, id) => {
+                const lastSeen = this.clientLastSeen.get(id) || 0;
+                if (now - lastSeen > 25000) { // 25s sin noticias
+                    console.log(`[Collab] Client timeout: ${id}`);
+                    this.cleanupClient(id);
+                }
+            });
         } else if (this.role === 'worker' && this.client) {
+            // Worker envía latido y verifica Master
             this.sendMessage({ type: 'HEARTBEAT' });
+            if (now - this.lastMasterSeen > 25000) {
+                console.log('[Collab] Master timeout detected by Worker');
+                this.stopSession();
+            }
         }
-    }, 10000); // Cada 10 segundos
+    }, 10000); 
   }
 
   private stopHeartbeat() {
@@ -81,8 +99,10 @@ class CollabManager {
             console.log('[Collab] Client connected:', clientId);
             this.clients.set(clientId, socket);
             this.buffers.set(clientId, '');
+            this.clientLastSeen.set(clientId, Date.now());
 
             socket.on('data', (data) => {
+              this.clientLastSeen.set(clientId, Date.now());
               let buffer = this.buffers.get(clientId) || '';
               buffer += data.toString();
               const messages = buffer.split(DELIMITER);
@@ -156,12 +176,14 @@ class CollabManager {
     try {
       this.client = TcpSocket.createConnection({ port, host }, () => {
         console.log('[Collab] Connected to Master');
+        this.lastMasterSeen = Date.now();
         this.onConnectionStatusChange?.(true);
         this.sendMessage({ type: 'JOIN', senderName: 'Worker Device' });
         this.startHeartbeat();
       });
 
       this.client.on('data', (data: any) => {
+        this.lastMasterSeen = Date.now();
         this.clientBuffer += data.toString();
         const messages = this.clientBuffer.split(DELIMITER);
         this.clientBuffer = messages.pop() || '';
@@ -196,6 +218,9 @@ class CollabManager {
 
   // --- COMMON LOGIC ---
   private handleIncomingMessage(msg: CollabMessage, clientId?: string) {
+    if (clientId) this.clientLastSeen.set(clientId, Date.now());
+    else this.lastMasterSeen = Date.now();
+
     if (msg.type === 'HEARTBEAT') return;
 
     if (this.role === 'master' && msg.type === 'STATE_UPDATE') {

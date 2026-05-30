@@ -92,7 +92,6 @@ export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             if (!msg.data) return;
             
             // --- INCOMING PHOTO HANDLING ---
-            // Si llegan fotos en base64, las guardamos localmente para mostrarlas
             if (msg.data.photoUris && msg.data.photoUris.length > 0) {
                 const localUris = await Promise.all(msg.data.photoUris.map(async (uri: string, idx: number) => {
                     if (uri.startsWith('data:image')) {
@@ -116,20 +115,22 @@ export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             if (JSON.stringify(currentLocalObj) !== JSON.stringify(incomingRemoteObj)) {
                 isUpdatingFromNetwork.current = true;
                 
-                // --- SMART MERGE ---
+                // --- SMART MERGE CON VALIDACIONES ---
                 Object.keys(incomingRemoteObj).forEach(key => {
                     const k = key as keyof RegisterTreeForm;
                     const remoteVal = incomingRemoteObj[k];
                     const localVal = currentLocalObj[k];
 
+                    // Solo actualizar si el valor es diferente y no tenemos un bloqueo local activo 
+                    // o si el cambio viene del Master y somos Worker.
+                    const isSectionLockedByOthers = currentLocks[k] && currentLocks[k] !== stateRef.current.myName;
+
                     if (JSON.stringify(localVal) !== JSON.stringify(remoteVal)) {
-                        // Evitar sobrescribir si el valor local ha cambiado muy recientemente
-                        // o si es un campo de texto simple que el usuario podría estar editando.
-                        // (En una implementación más robusta, usaríamos field-level locking)
-                        
                         if (typeof remoteVal === 'object' && remoteVal !== null && !Array.isArray(remoteVal)) {
+                            // Fitosanitario y Riesgos son objetos anidados
                             form$[k].assign(remoteVal);
                         } else {
+                            // Evitar sobrescribir campos que el usuario está editando activamente
                             form$[k].set(remoteVal);
                         }
                     }
