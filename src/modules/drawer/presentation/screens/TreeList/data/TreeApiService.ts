@@ -951,9 +951,21 @@ export const updateTree = async (
       results.push(inconveniencesResult);
     }
 
+    // Check if any request failed
+    const failedResult = results.find(r => !r.success && r.error !== 'NO_CHANGES');
+    if (failedResult) {
+      return {
+        success: false,
+        error: failedResult.error || 'API_ERROR',
+        message: failedResult.message || 'Error al actualizar algunos datos.',
+      };
+    }
+
     // 5. Reconciliar fotos (borrar quitadas, subir nuevas) usando los endpoints
-    // dedicados de /tree-photos. Solo cuando el caller confirma que cargó el set
-    // actual de fotos del servidor (reconcilePhotos), para no borrarlas por error.
+    // dedicados de /tree-photos. Se hace SOLO tras confirmar que los datos se
+    // guardaron OK (evita modificar fotos en el servidor cuando el árbol terminará
+    // marcado como pendiente local y se re-sincronizaría, duplicando subidas).
+    // reconcilePhotos garantiza que el caller cargó el set actual del servidor.
     if (reconcilePhotos) {
       try {
         await reconcileTreePhotos(serverTreeId, form.photoUris || []);
@@ -965,16 +977,6 @@ export const updateTree = async (
           message: 'Los datos se actualizaron, pero hubo un problema al guardar las fotos. Vuelve a intentarlo.',
         };
       }
-    }
-
-    // Check if any request failed
-    const failedResult = results.find(r => !r.success && r.error !== 'NO_CHANGES');
-    if (failedResult) {
-      return {
-        success: false,
-        error: failedResult.error || 'API_ERROR',
-        message: failedResult.message || 'Error al actualizar algunos datos.',
-      };
     }
 
     // Check if all were no-changes (nothing to update)

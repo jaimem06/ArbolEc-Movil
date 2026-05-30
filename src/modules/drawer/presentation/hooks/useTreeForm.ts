@@ -422,7 +422,9 @@ export function useTreeForm(options: UseTreeFormOptions = {}): UseTreeFormReturn
       if (conflictData?.serverData) {
         const { transformServerToForm } = require('../screens/TreeList/data/TreeApiService');
         const serverForm = transformServerToForm(conflictData.serverData);
-        setForm(serverForm);
+        // Preservar las fotos reales ya cargadas (/tree-photos): transformServerToForm
+        // las trae del campo legacy (vacío) y pisarlas borraría las fotos al re-guardar.
+        setForm(prev => ({ ...serverForm, photoUris: prev.photoUris }));
         showAlert({ title: 'Datos Actualizados', message: 'Se han cargado los datos más recientes del servidor.', variant: 'success' });
       }
       setConflictData(null);
