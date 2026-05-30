@@ -741,24 +741,30 @@ const updateInconveniences = async (
   headers: HeadersInit
 ): Promise<TreeApiResponse> => {
   try {
-    const response = await fetch(API_CONFIG.TREE.INCONVENIENCE_UPDATE(treeId), {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(data),
-    });
+    // Se envía UN inconveniente por petición, en secuencia. El backend actual procesa
+    // cada petición con un solo UPDATE (sin paralelismo) y así no entra en deadlock.
+    // Tras desplegar la corrección del backend (transacción) se puede volver a 1 petición.
+    const entries = Object.entries(data);
+    for (const [key, value] of entries) {
+      const response = await fetch(API_CONFIG.TREE.INCONVENIENCE_UPDATE(treeId), {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ [key]: value }),
+      });
 
-    const result = await response.json();
+      const result = await response.json();
 
-    if (!response.ok) {
-      const detail = extractFailedActionMessages(result);
-      return {
-        success: false,
-        error: 'API_ERROR',
-        message: result.message || detail || `Error ${response.status} al actualizar inconvenientes`,
-      };
+      if (!response.ok) {
+        const detail = extractFailedActionMessages(result);
+        return {
+          success: false,
+          error: 'API_ERROR',
+          message: result.message || detail || `Error ${response.status} al actualizar inconvenientes`,
+        };
+      }
     }
 
-    return { success: true, data: result.data };
+    return { success: true };
   } catch (error) {
     console.error('Error updating inconveniences:', error);
     return { success: false, error: 'NETWORK_ERROR', message: 'Error de conexión' };
@@ -841,6 +847,21 @@ const transformFormToFeatures = async (form: RegisterTreeForm): Promise<Record<s
   return features;
 };
 
+// Devuelve solo las entradas de `current` cuyo value difiere (o no existe) en `original`.
+// Sirve tanto para features ({key:{id,value}}) como para inconvenientes ({key:{categorytype,value}}),
+// porque en ambos la key identifica la selección y el value el dato concreto.
+const diffPayloadByKey = <T extends { value?: any }>(
+  current: Record<string, T>,
+  original: Record<string, T>,
+): Record<string, T> => {
+  const changed: Record<string, T> = {};
+  for (const [key, item] of Object.entries(current)) {
+    const prev = original[key];
+    if (!prev || prev.value !== item.value) changed[key] = item;
+  }
+  return changed;
+};
+
 /**
  * Update an existing tree - sends to multiple endpoints like the web app
  * Endpoints: /tree/update-tree, /site/register-site, /feature/update-feature, /inconvenience/update-inconvenience
@@ -863,6 +884,19 @@ export const updateTree = async (
 
     const headers = await buildHeaders();
     const results: TreeApiResponse[] = [];
+
+    // Estado actual en el servidor: se usa para enviar SOLO los campos modificados en
+    // características e inconvenientes (evita entradas de historial falsas y reduce locks).
+    // Si no se puede obtener, se hace fallback a enviar todo (comportamiento previo).
+    let originalForm: RegisterTreeForm | null = null;
+    try {
+      const original = await getTreeById(treeId);
+      if (original.success && original.data) {
+        originalForm = transformServerToForm(original.data);
+      }
+    } catch {
+      originalForm = null;
+    }
 
     // 1. Update tree table (species, alive, verified)
     const treeData = {
@@ -889,18 +923,24 @@ export const updateTree = async (
       results.push(siteResult);
     }
 
-    // 3. Update features/characteristics (cada feature requiere su metaFeatureId)
-    const featuresData = await transformFormToFeatures(form);
+    // 3. Update features/characteristics: solo las que cambiaron respecto al servidor.
+    // (cada feature requiere su metaFeatureId, resuelto en transformFormToFeatures)
+    const currentFeatures = await transformFormToFeatures(form);
+    const featuresData = originalForm
+      ? diffPayloadByKey(currentFeatures, await transformFormToFeatures(originalForm))
+      : currentFeatures;
     if (Object.keys(featuresData).length > 0) {
       const featuresResult = await updateFeatures(treeId, featuresData, headers);
       results.push(featuresResult);
     }
 
-    // 4. Update inconveniences (fitosanitario, enfermedades, riesgos).
-    // Se reutiliza buildInconveniencesBody del registro, que resuelve el categorytype
-    // (id_ctgT) que exige el endpoint de actualización.
+    // 4. Update inconveniences (fitosanitario, enfermedades, riesgos): solo los que cambiaron.
+    // buildInconveniencesBody resuelve el categorytype (id_ctgT) que exige el endpoint.
     const categoryTypes = (await fetchCategoryTypes(await getAuthHeaders())).res;
-    const inconveniencesData = buildInconveniencesBody(form, categoryTypes);
+    const currentInconveniences = buildInconveniencesBody(form, categoryTypes);
+    const inconveniencesData = originalForm
+      ? diffPayloadByKey(currentInconveniences, buildInconveniencesBody(originalForm, categoryTypes))
+      : currentInconveniences;
     if (Object.keys(inconveniencesData).length > 0) {
       const inconveniencesResult = await updateInconveniences(treeId, inconveniencesData, headers);
       results.push(inconveniencesResult);
