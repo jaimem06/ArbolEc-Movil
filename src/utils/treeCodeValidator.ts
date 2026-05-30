@@ -19,15 +19,6 @@ export const validateCodeOnline = async (
   headers: ApiHeaders,
 ): Promise<OnlineCodeResult | null> => {
   try {
-    if (__DEV__) {
-      console.log('[TreeCodePreview] Propuesta enviada a preview-google-code', {
-        lat,
-        lng,
-        proposedSuffix,
-        pendingLocalOccupiedSuffixes,
-      });
-    }
-
     const res = await apiFetch<{
       googleCode: string;
       googleCodeSuffix: string | null;
@@ -43,17 +34,6 @@ export const validateCodeOnline = async (
     );
 
     const suffix = res.googleCodeSuffix ?? null;
-    if (__DEV__) {
-      console.log('[TreeCodePreview] Respuesta de preview-google-code', {
-        lat,
-        lng,
-        backendGoogleCode: res.googleCode,
-        backendGoogleCodeSuffix: suffix,
-        backendCodigoFinal: res.codigoFinal ?? `${res.googleCode}${suffix ?? ''}`,
-        codeConflictWarning: res.codeConflictWarning ?? null,
-      });
-    }
-
     return {
       googleCode: res.googleCode,
       googleCodeSuffix: suffix,

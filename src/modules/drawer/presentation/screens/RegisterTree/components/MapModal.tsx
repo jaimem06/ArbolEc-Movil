@@ -244,18 +244,6 @@ export default function MapModal({
       return;
     }
 
-    if (__DEV__) {
-      console.log('[MapModal] Boundary validation payload', {
-        tenantId: tenantMapConfig.tenantId,
-        tenantSlug: tenantMapConfig.tenantSlug,
-        point: centerToValidate,
-        boundaryType: (tenantMapConfig.boundaryGeoJson as any)?.type ?? typeof tenantMapConfig.boundaryGeoJson,
-        featureCount: Array.isArray((tenantMapConfig.boundaryGeoJson as any)?.features)
-          ? (tenantMapConfig.boundaryGeoJson as any).features.length
-          : undefined,
-      });
-    }
-
     if (!isPointInsideBoundary(centerToValidate, tenantMapConfig.boundaryGeoJson)) {
       Alert.alert(
         'Ubicación fuera de límite',

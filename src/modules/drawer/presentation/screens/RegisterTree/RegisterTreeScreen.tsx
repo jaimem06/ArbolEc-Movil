@@ -380,18 +380,6 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
       };
     }
 
-    if (__DEV__) {
-      console.log('[RegisterTree] Boundary validation payload', {
-        tenantId: boundaryResult.tenantConfig.tenantId,
-        tenantSlug: boundaryResult.tenantConfig.tenantSlug,
-        point: location,
-        boundaryType: (boundaryResult.boundaryGeoJson as any)?.type ?? typeof boundaryResult.boundaryGeoJson,
-        featureCount: Array.isArray((boundaryResult.boundaryGeoJson as any)?.features)
-          ? (boundaryResult.boundaryGeoJson as any).features.length
-          : undefined,
-      });
-    }
-
     return { ok: true as const };
   }, [resolveActiveBoundaryGeoJson]);
 
