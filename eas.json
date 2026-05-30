@@ -16,6 +16,9 @@
     "preview": {
       "distribution": "internal",
       "channel": "preview",
+      "android": {
+        "buildType": "apk"
+      },
       "env": {
         "BASE_URL": "https://arbolec.unl.edu.ec/app2",
         "BASE_URL_WEB": "https://arbolec.unl.edu.ec",
