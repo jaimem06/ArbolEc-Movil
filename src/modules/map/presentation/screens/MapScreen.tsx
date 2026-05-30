@@ -528,9 +528,7 @@ export default function MapScreen() {
         animationMode={isPublicMapMode ? 'none' : undefined}
         loadingEnabled={false}
         containerStyle={styles.mapContainer}
-        data={isPublicMapMode ? publicLocations : undefined}
         boundaryGeoJson={isPublicMapMode ? publicBoundaryGeoJson : undefined}
-        onCameraIdle={setInventoryCameraState}
       />
 
       <TreeDetailBottomSheet

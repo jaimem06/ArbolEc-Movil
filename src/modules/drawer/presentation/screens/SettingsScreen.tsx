@@ -14,6 +14,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors, spacing, typography, borderRadius, shadows } from '@styles/theme';
 import { StorageService } from '@utils/storage';
+import { showAlert } from '@components/Alerts';
 import {
   activateTenant,
   fetchMyTenants,
@@ -65,8 +66,6 @@ export default function SettingsScreen({ navigation, route, onToggleDrawer }: Se
   const [isOffline, setIsOffline] = useState(false);
   const [isPublicMode, setIsPublicMode] = useState(false);
   const [lastPreparedAt, setLastPreparedAt] = useState<string | null>(null);
-  const [preparationProgress, setPreparationProgress] = useState<TenantPreparationProgress | null>(null);
-  const [isPublicMode, setIsPublicMode] = useState(false);
 
   const loadTenants = useCallback(async () => {
     setLoading(true);

@@ -29,18 +29,18 @@ const TreeCard = React.memo(({ item, onPress, onEdit }: TreeCardProps) => {
         <View style={styles.leftCol}>
           <View style={[
             styles.iconCircle,
-            { backgroundColor: item.treeVerified ? `${colors.primary.green}1F` : 'rgba(255,255,255,0.05)' }
+            { backgroundColor: !item.isLocal ? `${colors.primary.green}1F` : 'rgba(255,255,255,0.05)' }
           ]}>
             <MaterialIcons
               name="park"
               size={24}
-              color={item.treeVerified ? colors.primary.green : colors.text.secondary}
+              color={!item.isLocal ? colors.primary.green : colors.text.secondary}
             />
           </View>
           <View style={styles.statusIndicator}>
             <View style={[
               styles.statusDot,
-              { backgroundColor: item.treeVerified ? colors.primary.green : '#E67E22' }
+              { backgroundColor: !item.isLocal ? colors.primary.green : '#E67E22' }
             ]} />
           </View>
         </View>
@@ -90,7 +90,6 @@ const TreeCard = React.memo(({ item, onPress, onEdit }: TreeCardProps) => {
             <DetailItem label="Nombre Común" value={item.pseudonym} />
             <DetailItem label="Familia" value={item.familyName} />
             <DetailItem label="Altura Comercial" value={`${item.hc || '0'} m`} />
-            <DetailItem label="Estado Vital" value={item.alive ? 'Vivo' : 'Muerto'} />
             <DetailItem label="Madurez" value={item.madurez} />
             <DetailItem label="Riesgo" value={item.riskIssues} highlight={item.riskIssues === 'Alto'} />
           </View>
