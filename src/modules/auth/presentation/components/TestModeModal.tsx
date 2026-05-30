@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import {
+  Alert,
   Modal,
   View,
   Text,
@@ -26,16 +27,16 @@ import {
 } from '@modules/auth/data/tenantPreparationService'
 import { TenantPreparationProgressView } from '@modules/drawer/presentation/screens/SettingsScreen/components/TenantPreparationProgressView'
 import { StorageService } from '@utils/storage'
-import { colors, spacing, borderRadius, shadows, typography } from '@styles/theme'
-import { showAlert } from '@components/Alerts/alertService'
+import { colors } from '@styles/theme'
 
 interface TestModeModalProps {
   visible: boolean
   onClose: () => void
 }
 
-const { width } = Dimensions.get('window')
+const { width, height } = Dimensions.get('window')
 const wp = (p: number) => (width * p) / 100
+const hp = (p: number) => (height * p) / 100
 
 export default function TestModeModal({ visible, onClose }: TestModeModalProps) {
   const nav = useNavigation<NativeStackNavigationProp<RootStackParamList>>()
@@ -80,8 +81,8 @@ export default function TestModeModal({ visible, onClose }: TestModeModalProps) 
             zoom: tenant.zoom,
             bounds: tenant.bounds,
             boundaryGeoJson: null,
-            mapVersion: tenant.mapVersion,
-          })
+              mapVersion: tenant.mapVersion,
+            })
         }
       } catch {
         // No bloquear el flujo si falla la carga del tenant
@@ -96,7 +97,7 @@ export default function TestModeModal({ visible, onClose }: TestModeModalProps) 
         await StorageService.saveTestModeEndDate(eventEndDate)
       }
 
-      // Preparar tenant para campo automáticamente
+      // Preparar tenant para campo automáticamente (igual que el botón en SettingsScreen)
       if (tenant) {
         const tenantForPrep: Tenant = {
           tenantId: tenant.tenantId,
@@ -115,11 +116,11 @@ export default function TestModeModal({ visible, onClose }: TestModeModalProps) 
             onProgress: setPreparationProgress,
           })
         } catch (prepError: any) {
-          showAlert({
-            variant: 'warning',
-            title: 'Preparación incompleta',
-            message: prepError?.message || 'No se pudieron descargar todos los datos offline. Puedes continuar, pero algunas funciones pueden requerir conexión.',
-          })
+          Alert.alert(
+            'Preparación incompleta',
+            prepError?.message ||
+              'No se pudieron descargar todos los datos offline. Puedes continuar, pero algunas funciones pueden requerir conexión.',
+          )
         }
       }
 
@@ -140,37 +141,39 @@ export default function TestModeModal({ visible, onClose }: TestModeModalProps) 
       visible={visible}
       transparent
       animationType="fade"
-      onRequestClose={handleClose}
-      statusBarTranslucent
-    >
+      onRequestClose={handleClose}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={styles.overlay}
-      >
+        style={styles.overlay}>
         <View style={styles.card}>
           {/* Header */}
           <View style={styles.header}>
-            <View style={styles.iconContainer}>
-              <MaterialIcons name="science" size={24} color={colors.primary.green} />
-            </View>
+            <MaterialIcons
+              name="science"
+              size={28}
+              color={colors?.primary?.dark || '#1E3B4F'}
+            />
             <Text style={styles.title}>Modo Pruebas</Text>
           </View>
 
           {preparationProgress ? (
-            <View style={styles.progressContainer}>
-              <TenantPreparationProgressView progress={preparationProgress} />
-            </View>
+            /* Vista de progreso de preparación del tenant */
+            <TenantPreparationProgressView progress={preparationProgress} />
           ) : (
             <>
               <Text style={styles.subtitle}>
-                Ingresa el código de acceso para registrar árboles en la sesión de campo temporal.
+                Ingresa el código de acceso para registrar árboles en modo de pruebas.
               </Text>
 
               {/* Banner informativo */}
               <View style={styles.infoBanner}>
-                <MaterialIcons name="info-outline" size={18} color={colors.status.warning} />
+                <MaterialIcons
+                  name="schedule"
+                  size={28}
+                  color="#FF8C00"
+                />
                 <Text style={styles.infoText}>
-                  Los registros realizados en este modo son temporales y se sincronizan con un entorno de validación.
+                  Árboles temporales — eliminados al finalizar la sesión de pruebas
                 </Text>
               </View>
 
@@ -178,14 +181,14 @@ export default function TestModeModal({ visible, onClose }: TestModeModalProps) 
               <View style={styles.inputContainer}>
                 <MaterialIcons
                   name="vpn-key"
-                  size={20}
-                  color={colors.primary.dark}
+                  size={18}
+                  color="#666"
                   style={styles.inputIcon}
                 />
                 <TextInput
                   style={styles.input}
-                  placeholder="Código de acceso"
-                  placeholderTextColor={colors.text.medium}
+                  placeholder="Código de pruebas"
+                  placeholderTextColor="#999"
                   value={code}
                   onChangeText={t => {
                     setCode(t)
@@ -201,36 +204,36 @@ export default function TestModeModal({ visible, onClose }: TestModeModalProps) 
               {/* Error */}
               {!!error && (
                 <View style={styles.errorRow}>
-                  <MaterialIcons name="error-outline" size={14} color={colors.status.error} />
+                  <MaterialIcons name="error-outline" size={14} color="#D32F2F" />
                   <Text style={styles.errorText}>{error}</Text>
                 </View>
               )}
 
-              {/* Botones */}
-              <View style={styles.buttonRow}>
-                <TouchableOpacity
-                  style={styles.cancelButton}
-                  onPress={handleClose}
-                  disabled={loading}
-                >
-                  <Text style={styles.cancelButtonText}>Cerrar</Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[styles.primaryButton, loading && { opacity: 0.6 }]}
-                  onPress={handleEnter}
-                  disabled={loading}
-                  activeOpacity={0.85}
-                >
-                  {loading ? (
-                    <ActivityIndicator color={colors.primary.dark} size="small" />
-                  ) : (
-                    <Text style={styles.primaryButtonText}>Entrar</Text>
-                  )}
-                </TouchableOpacity>
-              </View>
+              {/* Botón ingresar */}
+              <TouchableOpacity
+                style={[styles.primaryButton, loading && { opacity: 0.6 }]}
+                onPress={handleEnter}
+                disabled={loading}
+                activeOpacity={0.85}>
+                {loading ? (
+                  <ActivityIndicator
+                    color={colors?.primary?.green || '#B8F28A'}
+                    size="small"
+                  />
+                ) : (
+                  <Text style={styles.primaryButtonText}>Ingresar</Text>
+                )}
+              </TouchableOpacity>
             </>
           )}
+
+          <TouchableOpacity
+            style={styles.cancelButton}
+            onPress={handleClose}
+            disabled={loading || !!preparationProgress}
+            activeOpacity={0.7}>
+            <Text style={styles.cancelButtonText}>Cancelar</Text>
+          </TouchableOpacity>
         </View>
       </KeyboardAvoidingView>
     </Modal>
@@ -240,140 +243,109 @@ export default function TestModeModal({ visible, onClose }: TestModeModalProps) 
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(15, 33, 43, 0.85)', // Fondo oscuro más denso para enfoque
+    backgroundColor: 'rgba(0,0,0,0.55)',
     justifyContent: 'center',
     alignItems: 'center',
-    paddingHorizontal: wp(8),
+    paddingHorizontal: wp(6),
   },
   card: {
-    backgroundColor: colors.background.card,
-    borderRadius: 24, // Bordes más suaves
-    padding: spacing.xl,
+    backgroundColor: '#fff',
+    borderRadius: 20,
+    padding: wp(6),
     width: '100%',
-    ...shadows.lg,
-    borderWidth: 1.5,
-    borderColor: 'rgba(160, 230, 126, 0.2)', // Borde verde muy sutil
+    elevation: 8,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.18,
+    shadowRadius: 10,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: spacing.xl,
-    gap: spacing.md,
-  },
-  iconContainer: {
-    width: 48,
-    height: 48,
-    borderRadius: 14,
-    backgroundColor: 'rgba(160, 230, 126, 0.15)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(160, 230, 126, 0.3)',
+    marginBottom: hp(1.5),
+    gap: 8,
   },
   title: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: colors.text.white,
-    fontFamily: typography.fontFamily.primary,
-    letterSpacing: 0.5,
+    fontSize: wp(5),
+    fontWeight: '700',
+    color: colors?.primary?.dark || '#1E3B4F',
   },
   subtitle: {
-    fontSize: 15,
-    color: colors.text.secondary,
-    lineHeight: 22,
-    marginBottom: spacing.lg,
-    fontFamily: typography.fontFamily.primary,
+    fontSize: wp(3.5),
+    color: '#555',
+    lineHeight: wp(5.2),
+    marginBottom: hp(1.5),
   },
   infoBanner: {
     flexDirection: 'row',
-    backgroundColor: 'rgba(255, 152, 0, 0.08)',
-    borderRadius: 12,
-    padding: spacing.md,
-    marginBottom: spacing.xl,
-    gap: spacing.md,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 152, 0, 0.2)',
     alignItems: 'center',
+    backgroundColor: '#FFF3E0',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    marginBottom: hp(2),
+    gap: 6,
   },
   infoText: {
     flex: 1,
-    fontSize: 12,
-    color: colors.status.warning,
-    fontWeight: '600',
-    lineHeight: 18,
+    fontSize: wp(3.2),
+    color: '#E65100',
+    fontWeight: '500',
   },
   inputContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.92)', // Color más claro para resaltar en el fondo oscuro
-    borderRadius: 14,
-    paddingHorizontal: spacing.md,
-    height: 56,
-    marginBottom: spacing.xs,
     borderWidth: 1,
-    borderColor: colors.primary.green,
+    borderColor: 'rgba(0,0,0,0.12)',
+    borderRadius: 12,
+    paddingHorizontal: wp(3.5),
+    minHeight: hp(6),
+    backgroundColor: 'rgba(245,245,245,0.9)',
+    marginBottom: hp(1),
   },
   inputIcon: {
-    width: 24, // Ancho fijo para facilitar la simetría
-    marginRight: spacing.xs,
-    textAlign: 'center',
+    marginRight: wp(2),
+    opacity: 0.6,
   },
   input: {
     flex: 1,
-    color: colors.primary.dark, // Texto oscuro para legibilidad en fondo claro
-    fontSize: 18,
-    fontWeight: 'bold',
-    letterSpacing: 6, // Más espaciado para un look de "código"
-    textAlign: 'center',
-    paddingRight: 24, // Padding igual al ancho del icono para un centrado perfecto
+    color: '#222',
+    fontSize: wp(4),
+    letterSpacing: 1.5,
   },
   errorRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    marginTop: 4,
-    marginBottom: spacing.md,
-    paddingHorizontal: 4,
+    gap: 4,
+    marginBottom: hp(1),
   },
   errorText: {
-    color: colors.status.error,
-    fontSize: 12,
-    fontWeight: '700',
+    color: '#D32F2F',
+    fontSize: wp(3.2),
     flex: 1,
   },
-  progressContainer: {
-    paddingVertical: spacing.xl,
-  },
-  buttonRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: spacing.xl,
-  },
-  cancelButton: {
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.md,
-  },
-  cancelButtonText: {
-    color: colors.text.tertiary,
-    fontSize: 14,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-  },
   primaryButton: {
-    backgroundColor: colors.primary.green,
-    borderRadius: 16,
-    height: 52,
-    paddingHorizontal: spacing['3xl'],
+    backgroundColor: colors?.primary?.dark || '#1E3B4F',
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
-    ...shadows.md,
+    minHeight: hp(6),
+    marginTop: hp(1.5),
   },
   primaryButtonText: {
-    color: colors.primary.dark,
-    fontSize: 16,
-    fontWeight: '900',
-    textTransform: 'uppercase',
-    letterSpacing: 1,
+    color: colors?.primary?.green || '#B8F28A',
+    fontSize: wp(4.2),
+    fontWeight: '700',
+    letterSpacing: 0.3,
+  },
+  cancelButton: {
+    alignItems: 'center',
+    paddingVertical: hp(1.5),
+    marginTop: hp(0.5),
+  },
+  cancelButtonText: {
+    color: '#777',
+    fontSize: wp(3.8),
+    textDecorationLine: 'underline',
   },
 })

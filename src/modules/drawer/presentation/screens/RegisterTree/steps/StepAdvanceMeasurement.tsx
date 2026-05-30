@@ -73,6 +73,10 @@ export default function StepAdvanceMeasurement({
     setF(sourceField === 'circunferencia' ? 'diametro' : 'circunferencia', derivedValue);
   };
 
+  const handleFieldLayout = (fieldKey: string) => (event: LayoutChangeEvent) => {
+    onFieldLayout?.(fieldKey, event.nativeEvent.layout.y);
+  };
+
   const handleChangeCircunferencia = (text: string) => {
     syncDerivedMetric(text, 'circunferencia');
   };

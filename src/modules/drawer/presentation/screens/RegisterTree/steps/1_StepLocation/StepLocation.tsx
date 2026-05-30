@@ -13,8 +13,8 @@ import { useStepLocationSelects } from '../../hooks/useStepLocationSelects';
 import { getLocalTrees } from '../../data/localTreeService';
 import { useMapStore } from '@store/slices/mapSlice';
 
-import { useScreenDimensions } from '../../../../hooks/useScreenDimensions';
-import { styles } from './StepLocation.styles';
+import { useScreenDimensions } from '../../../../hooks/useScreenDimensions'
+import { styles } from './StepLocation.styles'
 
 interface StepLocationProps {
   form: RegisterTreeForm;
@@ -31,12 +31,12 @@ interface StepLocationProps {
 
 
 function useDebouncedValue<T>(value: T, delay: number): T {
-  const [debounced, setDebounced] = useState(value);
+  const [debounced, setDebounced] = useState(value)
   useEffect(() => {
-    const timer = setTimeout(() => setDebounced(value), delay);
-    return () => clearTimeout(timer);
-  }, [value, delay]);
-  return debounced;
+    const timer = setTimeout(() => setDebounced(value), delay)
+    return () => clearTimeout(timer)
+  }, [value, delay])
+  return debounced
 }
 
 export default function StepLocation({
@@ -47,17 +47,17 @@ export default function StepLocation({
   const { loading: loadingSites, error: errorSites, siteOptions } = useStepLocationSelects(useOnlineCatalogs);
 
   // Ref para cancelar operaciones async cuando el componente se desmonta
-  const isMountedRef = useRef(true);
+  const isMountedRef = useRef(true)
 
   useEffect(() => {
     return () => {
-      isMountedRef.current = false;
-    };
-  }, []);
+      isMountedRef.current = false
+    }
+  }, [])
 
   // Estado para mapa offline
-  const [hasOfflineMap, setHasOfflineMap] = useState(false);
-  const [tenantMapConfig, setTenantMapConfig] = useState(getDefaultTenantMapConfig());
+  const [hasOfflineMap, setHasOfflineMap] = useState(false)
+  const [tenantMapConfig, setTenantMapConfig] = useState(getUnresolvedTenantMapConfig())
 
   // Árboles locales para mostrar en el minimapa
   const [rawTrees, setRawTrees] = useState<any[]>([]);
@@ -85,32 +85,45 @@ export default function StepLocation({
 
   useEffect(() => {
     const check = async () => {
-      const exists = await OfflineMapService.checkPackExists(tenantMapConfig.packName);
-      if (isMountedRef.current) setHasOfflineMap(exists);
-    };
-    check();
-  }, [tenantMapConfig.packName]);
+      const exists = await OfflineMapService.checkPackExists(tenantMapConfig.packName)
+      if (isMountedRef.current) setHasOfflineMap(exists)
+    }
+    check()
+  }, [tenantMapConfig.packName])
 
   // Debounce de coordenadas para evitar recrear el mapa en cada keystroke
-  const debouncedLat = useDebouncedValue(form.lat, 800);
-  const debouncedLng = useDebouncedValue(form.lng, 800);
+  const debouncedLat = useDebouncedValue(form.lat, 800)
+  const debouncedLng = useDebouncedValue(form.lng, 800)
 
   const previewCenter = useMemo((): [number, number] | undefined => {
-    const lat = parseFloat(debouncedLat);
-    const lng = parseFloat(debouncedLng);
-    if (!isNaN(lat) && !isNaN(lng) && lat !== 0 && lng !== 0) return [lng, lat];
-    return undefined;
-  }, [debouncedLat, debouncedLng]);
+    const lat = parseFloat(debouncedLat)
+    const lng = parseFloat(debouncedLng)
+    if (!isNaN(lat) && !isNaN(lng) && lat !== 0 && lng !== 0) return [lng, lat]
+    return undefined
+  }, [debouncedLat, debouncedLng])
 
-  const miniMapHeight = isTablet ? 550 : 200;
+  const miniMapHeight = isTablet ? 250 : 200
 
   const miniMapBorderColor = previewCenter
     ? colors.primary.green
-    : 'rgba(160, 230, 126, 0.3)';
+    : 'rgba(160, 230, 126, 0.3)'
+
+  const handleFieldLayout = (fieldKey: string) => (event: LayoutChangeEvent) => {
+    onFieldLayout?.(fieldKey, event.nativeEvent.layout.y)
+  }
+
+  const openMapModal = () => {
+    InteractionManager.runAfterInteractions(() => {
+      if (isMountedRef.current) setMapVisible(true)
+    })
+  }
 
   return (
     <View style={styles.container}>
-      <SectionCard title="Ubicación Geográfica" icon="location-on" subtitle="Coordenadas y datos del sitio">
+      <SectionCard
+        title="Ubicación Geográfica"
+        icon="location-on"
+        subtitle="Coordenadas y datos del sitio">
         {/* --- LABEL Y BOTÓN GPS --- */}
         <View style={styles.locationSection}>
           <View style={styles.headerRow}>
@@ -120,11 +133,13 @@ export default function StepLocation({
               onPress={getCurrentLocation}
               activeOpacity={0.85}
               style={styles.gpsButton}>
-              <MaterialIcons name="my-location" size={isTablet ? 24 : 16} color={colors.primary.dark} />
-              <Text style={[
-                styles.gpsButtonText,
-                { fontSize: isTablet ? 14 : spacing.md },
-              ]}>
+              <MaterialIcons
+                name="my-location"
+                size={isTablet ? 24 : 16}
+                color={colors.primary.dark}
+              />
+              <Text
+                style={[styles.gpsButtonText, { fontSize: isTablet ? 14 : spacing.md }]}>
                 Usar GPS
               </Text>
             </TouchableOpacity>
@@ -135,7 +150,7 @@ export default function StepLocation({
               styles.miniMapContainer,
               { height: miniMapHeight, borderColor: miniMapBorderColor },
             ]}>
-            {previewCenter && !mapVisible ? (
+            {previewCenter ? (
               <>
                 <MapComponent
                   mapStyle={OFFLINE_MAP_CONFIG.STYLE_URL}
@@ -155,46 +170,70 @@ export default function StepLocation({
                   rotateEnabled={false}
                   animationMode="none"
                 />
-                <View
-                  style={styles.mapMarkerOuter}
-                  pointerEvents="none">
-                  <View style={styles.mapMarkerInner}>
-                  </View>
+                <View style={styles.mapMarkerOuter} pointerEvents="none">
+                  <View style={styles.mapMarkerInner}></View>
                 </View>
                 <View style={styles.mapInfoBar} pointerEvents="none">
-                  <MaterialIcons name="info-outline" size={16} color={colors.primary.green} />
-                  <Text style={styles.mapInfoText}>
-                    Toca para ajustar la ubicación.
-                  </Text>
+                  <MaterialIcons
+                    name="info-outline"
+                    size={16}
+                    color={colors.primary.green}
+                  />
+                  <Text style={styles.mapInfoText}>Toca para ajustar la ubicación.</Text>
                   {hasOfflineMap && (
                     <View style={styles.offlineAvailable}>
-                      <MaterialIcons name="check-circle" size={14} color={colors.primary.green} />
-                      <Text style={styles.offlineAvailableText}>Mapa Offline Disponible</Text>
+                      <MaterialIcons
+                        name="check-circle"
+                        size={14}
+                        color={colors.primary.green}
+                      />
+                      <Text style={styles.offlineAvailableText}>
+                        Mapa Offline Disponible
+                      </Text>
                     </View>
                   )}
                 </View>
                 {/* Overlay transparente para capturar el toque sin conflicto con el mapa */}
                 <TouchableOpacity
-                  onPress={() => setMapVisible(true)}
+                  onPress={openMapModal}
                   activeOpacity={0.9}
                   style={StyleSheet.absoluteFillObject}
                 />
               </>
             ) : (
-              <TouchableOpacity
-                onPress={() => setMapVisible(true)}
-                activeOpacity={0.9}
-                style={styles.emptyMapContainer}>
-                <View style={styles.emptyMapIcon}>
-                  <MaterialIcons name="map" size={40} color={colors.primary.green} />
-                </View>
-                <Text style={styles.emptyMapTitle}>
-                  Sin ubicación seleccionada
-                </Text>
-                <Text style={styles.emptyMapSubtitle}>
-                  Toca aquí o usa el botón GPS
-                </Text>
-              </TouchableOpacity>
+              <View style={{ flex: 1 }}>
+                <MapComponent
+                  mapStyle={OFFLINE_MAP_CONFIG.STYLE_URL}
+                  boundaryGeoJson={tenantMapConfig.boundaryGeoJson}
+                  initialCenter={inventoryCameraState?.center ?? tenantMapConfig.center}
+                  initialZoom={inventoryCameraState?.zoom ?? 14}
+                  initialBearing={inventoryCameraState?.bearing}
+                  animationMode="none"
+                  loadTrees={true}
+                  data={localTreeData}
+                  showTreeDetails={false}
+                  loadingEnabled={false}
+                  scrollEnabled={false}
+                  zoomEnabled={false}
+                  pitchEnabled={false}
+                  rotateEnabled={false}
+                  containerStyle={{ flex: 1 }}
+                />
+                <View
+                  style={[StyleSheet.absoluteFillObject, { backgroundColor: 'rgba(20, 44, 60, 0.58)' }]}
+                  pointerEvents="none"
+                />
+                <TouchableOpacity
+                  onPress={openMapModal}
+                  activeOpacity={0.9}
+                  style={[StyleSheet.absoluteFillObject, styles.emptyMapContainer]}>
+                  <View style={styles.emptyMapIcon}>
+                    <MaterialIcons name="map" size={40} color={colors.primary.green} />
+                  </View>
+                  <Text style={styles.emptyMapTitle}>Sin ubicación seleccionada</Text>
+                  <Text style={styles.emptyMapSubtitle}>Toca aquí o usa el botón GPS</Text>
+                </TouchableOpacity>
+              </View>
             )}
           </View>
         </View>
@@ -270,5 +309,5 @@ export default function StepLocation({
         {/* Prioridad de atención movida a StepRisks */}
       </SectionCard>
     </View>
-  );
+  )
 }

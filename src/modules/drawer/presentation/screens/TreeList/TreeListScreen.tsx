@@ -102,6 +102,7 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
     loadSessionInfo();
   }, []);
 
+  // Initial load
   useEffect(() => {
     loadTrees(1, filters);
   }, []);
@@ -178,6 +179,7 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
     </ScreenHeader>
   );
 
+  // Render item
   const renderItem = ({ item }: { item: TreeDataItem }) => {
     let canEdit = true;
     if (isTestMode) {

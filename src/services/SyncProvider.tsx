@@ -4,6 +4,7 @@ import NetInfo, { NetInfoState } from '@react-native-community/netinfo';
 import { SyncManager, SyncEvent } from './SyncManager';
 import { registerBackgroundSync, unregisterBackgroundSync } from './backgroundSyncTask';
 import { navigationRef } from '../navigation/navigationRef';
+import { flushFeedbackQueue } from '../utils/feedbackQueue';
 
 interface SyncContextValue {
   /** Whether auto-sync is enabled */
@@ -42,10 +43,26 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   const [autoSync, setAutoSync] = useState(SyncManager.autoSync);
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncingId, setSyncingId] = useState<number | null>(null);
+  const isFlushingFeedbackRef = useRef(false);
 
   // Refs to access latest values in callbacks without re-subscribing
   const autoSyncRef = useRef(autoSync);
   autoSyncRef.current = autoSync;
+
+  const flushFeedbackIfNeeded = useCallback(async (state?: NetInfoState) => {
+    const netState = state ?? (await NetInfo.fetch());
+    const hasInternet = Boolean(netState.isConnected) && netState.isInternetReachable !== false;
+    if (!hasInternet || isFlushingFeedbackRef.current) return;
+
+    isFlushingFeedbackRef.current = true;
+    try {
+      await flushFeedbackQueue();
+    } catch (error) {
+      console.warn('[FeedbackQueue] Flush failed:', error);
+    } finally {
+      isFlushingFeedbackRef.current = false;
+    }
+  }, []);
 
   // ── Initialize SyncManager on mount ──────────────────────
   useEffect(() => {
@@ -129,27 +146,33 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   // ── Network connectivity listener (event-driven) ────────
   useEffect(() => {
     const unsubscribe = NetInfo.addEventListener((state: NetInfoState) => {
-      if (state.isConnected && autoSyncRef.current && !SyncManager.isSyncing) {
-        // Connection restored → trigger sync
-        SyncManager.runFullSyncCycle();
+      if (state.isConnected && state.isInternetReachable !== false) {
+        // Conexión restaurada → intentar enviar feedback pendiente
+        flushFeedbackIfNeeded(state);
+        if (autoSyncRef.current && !SyncManager.isSyncing) {
+          SyncManager.runFullSyncCycle();
+        }
       }
     });
 
     return unsubscribe;
-  }, []);
+  }, [flushFeedbackIfNeeded]);
 
   // ── AppState listener (foreground/background) ───────────
   useEffect(() => {
-    const handleAppState = (nextState: AppStateStatus) => {
-      if (nextState === 'active' && autoSyncRef.current && !SyncManager.isSyncing) {
-        // App came to foreground → trigger sync
-        SyncManager.runFullSyncCycle();
+    const handleAppState = async (nextState: AppStateStatus) => {
+      if (nextState === 'active') {
+        // App vuelve al primer plano → intentar enviar feedback pendiente
+        await flushFeedbackIfNeeded();
+        if (autoSyncRef.current && !SyncManager.isSyncing) {
+          SyncManager.runFullSyncCycle();
+        }
       }
     };
 
     const subscription = AppState.addEventListener('change', handleAppState);
     return () => subscription.remove();
-  }, []);
+  }, [flushFeedbackIfNeeded]);
 
   // ── Toggle auto-sync ────────────────────────────────────
   const toggleAutoSync = useCallback(async (value: boolean) => {

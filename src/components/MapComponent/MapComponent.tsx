@@ -10,6 +10,7 @@ import type { TreeDetailData } from '@components/TreeDetailBottomSheet/TreeDetai
 import {
   getCurrentTenantMapConfig,
   getDefaultTenantMapConfig,
+  syncTenantBoundaryFromApi,
   TENANT_BOUNDARY_LAYER_STYLES,
   syncTenantBoundaryFromApi,
 } from '@utils/tenantMapConfig';
@@ -75,7 +76,7 @@ const useTreePointStyle = () =>
         ['==', ['get', 'isNewRegistration'], true],
         colors.status.warning,
         ['==', ['get', 'isLocalDraft'], true],
-        colors.accent.orange,
+        colors.pointsMap.localDraft,
         ['==', ['get', 'treeVerified'], true],
         colors.pointsMap.verified,
         colors.pointsMap.unverified,
@@ -120,12 +121,12 @@ const useUserLocationStyle = () =>
   );
 
 export default function MapComponent({
-  mapStyle = Mapbox.StyleURL.Satellite,
+  mapStyle = MapboxGL.StyleURL.Satellite,
   lightingPreset = 'day',
   initialCenter,
   initialZoom = 12,
-  initialBearing = 0,
-  initialPitch = 0,
+  initialBearing,
+  initialPitch,
   boundaryGeoJson,
   onTreePress,
   onTreeCountChange,
@@ -154,12 +155,10 @@ export default function MapComponent({
   const [isMapReady, setIsMapReady] = useState(false);
   const [layoutReady, setLayoutReady] = useState(false);
   const [tenantCenter, setTenantCenter] = useState<[number, number]>(INITIAL_COORDINATE);
-  
   const hasBoundaryProp = boundaryGeoJson !== undefined;
   const [tenantBoundaryGeoJson, setTenantBoundaryGeoJson] = useState<any>(
     hasBoundaryProp ? boundaryGeoJson : null
   );
-  
   type BoundaryLoadState = 'loading' | 'ready' | 'empty';
   const [boundaryLoadState, setBoundaryLoadState] = useState<BoundaryLoadState>(
     hasBoundaryProp ? (boundaryGeoJson ? 'ready' : 'empty') : 'loading'
@@ -185,8 +184,8 @@ export default function MapComponent({
       cameraRef.current.setCamera({
         centerCoordinate: initialCenter,
         zoomLevel: initialZoom,
-        animationMode: animationMode === 'none' ? 'moveTo' : 'easeTo',
-        animationDuration: animationMode === 'none' ? 0 : 700,
+        animationMode: 'moveTo',
+        animationDuration: 0,
       });
     }
   }, [initialCenter, isMapReady, animationMode, initialZoom]);
@@ -279,14 +278,10 @@ export default function MapComponent({
       }
     };
     loadData();
-  }, [loadTrees, data, validateTrees]);
+  }, [loadTrees, data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (hasBoundaryProp) {
-      setTenantBoundaryGeoJson(boundaryGeoJson);
-      setBoundaryLoadState(boundaryGeoJson ? 'ready' : 'empty');
-      return;
-    }
+    if (hasBoundaryProp) return;
 
     let mounted = true;
     setBoundaryLoadState('loading');
@@ -322,7 +317,14 @@ export default function MapComponent({
     return () => {
       mounted = false;
     };
-  }, [hasBoundaryProp, boundaryGeoJson]);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (hasBoundaryProp) {
+      setTenantBoundaryGeoJson(boundaryGeoJson);
+      setBoundaryLoadState(boundaryGeoJson ? 'ready' : 'empty');
+    }
+  }, [boundaryGeoJson]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- GeoJSON memoizado
   const shapeSourceData: FeatureCollection<Point, any> = useMemo(
@@ -335,8 +337,8 @@ export default function MapComponent({
             id: tree.id,
             code: tree.code,
             treeVerified: tree.treeVerified,
-            isNewRegistration: tree.isNewRegistration,
-            isLocalDraft: tree.isLocalDraft,
+            isNewRegistration: !!tree.isNewRegistration,
+            isLocalDraft: !!tree.isLocalDraft,
           },
           geometry: {
             type: 'Point',
@@ -372,6 +374,22 @@ export default function MapComponent({
       mapStyle.includes('mapbox://styles/j4ime06/')
     );
   }, [mapStyle]);
+
+  const isSatelliteStyle = useMemo(() => {
+    if (!mapStyle) return false;
+    return (
+      mapStyle === MapboxGL.StyleURL.Satellite ||
+      mapStyle.toLowerCase().includes('satellite')
+    );
+  }, [mapStyle]);
+
+  const tenantBoundaryLineStyle = useMemo(
+    () => ({
+      ...TENANT_BOUNDARY_LAYER_STYLES.line,
+      lineColor: isSatelliteStyle ? '#FFD60A' : TENANT_BOUNDARY_LAYER_STYLES.line.lineColor,
+    }),
+    [isSatelliteStyle]
+  );
 
   useEffect(() => {
     if (flyToLocation && userLocation && isMapReady && cameraRef.current) {
@@ -412,16 +430,18 @@ export default function MapComponent({
 
     setIsMapReady(true);
 
-    if (onCameraIdle) {
-      const cameraState: CameraState = {
-        center: event?.geometry?.coordinates || initialCenter || tenantCenter || INITIAL_COORDINATE,
-        zoom: event?.properties?.zoom || initialZoom,
-        pitch: event?.properties?.pitch || initialPitch,
-        bearing: event?.properties?.heading || initialBearing,
-      };
-      onCameraIdle(cameraState);
+    if (onCameraIdle && event?.properties) {
+      const { center, heading, pitch } = event.properties;
+      if (Array.isArray(center) && typeof zoom === 'number') {
+        onCameraIdle({
+          center: [center[0], center[1]],
+          zoom,
+          pitch: pitch ?? 0,
+          bearing: heading ?? 0,
+        });
+      }
     }
-  }, [maxZoomLevel, minZoomLevel, onCameraIdle, initialCenter, tenantCenter, initialZoom, initialPitch, initialBearing]);
+  }, [maxZoomLevel, minZoomLevel, onCameraIdle]);
 
   return (
     <View style={[styles.container, containerStyle]} onLayout={() => setLayoutReady(true)}>
@@ -448,6 +468,12 @@ export default function MapComponent({
         {loadingEnabled && boundaryLoadState === 'loading' && (
           <View style={styles.chipOverlay} pointerEvents="none">
             <Text style={styles.chipText}>Cargando límite…</Text>
+          </View>
+        )}
+
+        {loadingEnabled && loadTrees && loading && trees.length === 0 && (
+          <View style={styles.chipOverlay} pointerEvents="none">
+            <Text style={styles.chipText}>Cargando árboles…</Text>
           </View>
         )}
 
@@ -482,10 +508,10 @@ export default function MapComponent({
 
             <Mapbox.Camera
               ref={cameraRef}
-              zoomLevel={is3DStyle ? 16 : initialZoom}
+              zoomLevel={is3DStyle && animationMode !== 'none' ? 16 : initialZoom}
               centerCoordinate={initialCenter || tenantCenter || INITIAL_COORDINATE}
-              pitch={is3DStyle ? 60 : initialPitch}
-              heading={initialBearing}
+              pitch={is3DStyle ? (initialPitch ?? 60) : 0}
+              heading={initialBearing ?? 0}
               animationMode={animationMode === 'none' ? 'moveTo' : animationMode}
               animationDuration={animationMode === 'none' ? 0 : 2000}
             />
@@ -501,7 +527,7 @@ export default function MapComponent({
                 />
                 <Mapbox.LineLayer
                   id="tenantBoundaryLine"
-                  style={TENANT_BOUNDARY_LAYER_STYLES.line}
+                  style={tenantBoundaryLineStyle}
                 />
                 <Mapbox.SymbolLayer
                   id="tenantBoundaryLabels"

@@ -29,7 +29,6 @@ export interface TreeDataItem {
   commit: string;
   dateLog: string;
   registeredByUserId: string; // idUsuarioHabilito — UUID of the user who registered the tree
-  alive?: boolean;
 }
 
 export interface PaginatedTreeResponse {
@@ -109,7 +108,6 @@ const fetchLocalTreeData = async (
         siteParish: tb_parroquia.nombre,
         commit: tb_arbol.comentario,
         registeredByUserId: tb_arbol.idUsuarioHabilito,
-        alive: tb_arbol.vivo,
         // Get raw integer value instead of Drizzle's auto-conversion
         dateLog: sql<number>`${tb_arbol.fechaRegistro}`.as('dateLog'),
       })
@@ -172,7 +170,6 @@ const fetchLocalTreeData = async (
         commit: tree.commit || '',
         dateLog: formatDateLog(tree.dateLog),
         registeredByUserId: tree.registeredByUserId || '',
-        alive: Boolean(tree.alive),
       };
     });
 

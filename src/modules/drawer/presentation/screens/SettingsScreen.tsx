@@ -28,7 +28,6 @@ import HeaderBar from './RegisterTree/components/HeaderBar';
 import { hasInternetConnection } from '../../../../utils/networkService';
 import { TenantPreparationProgressView } from './SettingsScreen/components/TenantPreparationProgressView';
 import { isTenantDashboardLocalReady } from '@utils/mapService';
-import { showAlert, showConfirm } from '@components/Alerts/alertService';
 
 interface SettingsScreenProps {
   navigation: any;
@@ -66,6 +65,8 @@ export default function SettingsScreen({ navigation, route, onToggleDrawer }: Se
   const [isOffline, setIsOffline] = useState(false);
   const [isPublicMode, setIsPublicMode] = useState(false);
   const [lastPreparedAt, setLastPreparedAt] = useState<string | null>(null);
+  const [preparationProgress, setPreparationProgress] = useState<TenantPreparationProgress | null>(null);
+  const [isPublicMode, setIsPublicMode] = useState(false);
 
   const loadTenants = useCallback(async () => {
     setLoading(true);
@@ -76,22 +77,20 @@ export default function SettingsScreen({ navigation, route, onToggleDrawer }: Se
         hasInternetConnection(),
         StorageService.getPublicMode(),
       ]);
-
       const resolvedTenantId = selectedTenant?.tenantId ?? currentTenantId;
-      const preparationMeta = resolvedTenantId 
-        ? await TenantPreparationService.getPreparationMeta(resolvedTenantId) 
+      const preparationMeta = resolvedTenantId
+        ? await TenantPreparationService.getPreparationMeta(resolvedTenantId)
         : null;
-      
-      const localTenantReady = resolvedTenantId 
-        ? await isTenantDashboardLocalReady(resolvedTenantId) 
+      const localTenantReady = resolvedTenantId
+        ? await isTenantDashboardLocalReady(resolvedTenantId)
         : false;
 
       setIsPublicMode(publicMode);
       setActiveTenantId(resolvedTenantId);
-      setLastPreparedAt(localTenantReady ? (preparationMeta?.preparedAt ?? null) : null);
+      setLastPreparedAt(localTenantReady ? preparationMeta?.preparedAt ?? null : null);
       setIsOffline(!online);
 
-      // En modo pruebas/público no se cargan ni muestran otros tenants
+      // En modo pruebas no se cargan ni muestran otros tenants
       if (publicMode) {
         if (selectedTenant) {
           setTenants([selectedTenant as unknown as Tenant]);
@@ -127,23 +126,23 @@ export default function SettingsScreen({ navigation, route, onToggleDrawer }: Se
 
   const prepareTenantOffline = useCallback(async (tenant: Tenant) => {
     setPreparing(tenant.tenantId);
-    setPreparationProgress(null);
-
+    setPreparationProgress({
+      stage: 'connection',
+      label: 'Iniciando preparación',
+      percentage: 0,
+    });
     try {
       const result = await TenantPreparationService.prepareForField(tenant, {
-        onProgress: (p) => setPreparationProgress(p),
+        onProgress: setPreparationProgress,
       });
       setLastPreparedAt(result.preparedAt);
-      return result;
     } catch (error: any) {
-      console.error('[SettingsScreen] Error preparing tenant:', error);
-      if (!preparationProgress || preparationProgress.stage !== 'error') {
-        setPreparationProgress({
-          stage: 'error',
-          label: 'Error en la preparación',
-          detail: error?.message || 'Ocurrió un error inesperado.',
-        });
-      }
+      setPreparationProgress({
+        stage: 'error',
+        label: 'Preparación incompleta',
+        detail: error?.message || 'No se pudo preparar el tenant para campo.',
+      });
+      Alert.alert('Preparación incompleta', error?.message || 'No se pudo preparar el tenant para campo.');
     } finally {
       setPreparing(null);
     }
@@ -165,17 +164,13 @@ export default function SettingsScreen({ navigation, route, onToggleDrawer }: Se
     try {
       const result = await activateTenant(tenant.tenantId);
       if (result?.token) {
-        await StorageService.clearAllCachesExceptAuth();
+        await StorageService.clearMapDataCaches();
+        await TenantPreparationService.saveActiveTenant(tenant);
         setActiveTenantId(tenant.tenantId);
-        
-        // Preparar automáticamente al cambiar
-        await prepareTenantOffline(tenant);
-        
-        showAlert({
-          variant: 'success',
-          title: 'Tenant Activado',
-          message: `Se ha activado correctamente: ${tenant.tenantName}`,
-        });
+        const preparationMeta = await TenantPreparationService.getPreparationMeta(tenant.tenantId);
+        setLastPreparedAt(preparationMeta?.preparedAt ?? null);
+        setPreparationProgress(null);
+        navigation.navigate('Inicio');
       } else {
         showAlert({
           variant: 'error',
@@ -184,11 +179,7 @@ export default function SettingsScreen({ navigation, route, onToggleDrawer }: Se
         });
       }
     } catch (error: any) {
-      showAlert({
-        variant: 'error',
-        title: 'Error',
-        message: error?.message || 'Ocurrió un error al activar el tenant.',
-      });
+      Alert.alert('Error', error?.message || 'Ocurrió un error al activar el tenant.');
     } finally {
       setActivating(null);
     }
@@ -299,77 +290,98 @@ export default function SettingsScreen({ navigation, route, onToggleDrawer }: Se
           )}
         </View>
 
-        <View style={styles.prepareSection}>
-          <TouchableOpacity
-            style={[
-              styles.prepareButton,
-              (isOffline || !activeTenant || preparing !== null) && styles.prepareButtonDisabled,
-            ]}
-            onPress={() => activeTenant && prepareTenantOffline(activeTenant)}
-            disabled={isOffline || !activeTenant || preparing !== null}
-            activeOpacity={0.8}
-          >
-            {preparing !== null ? (
-              <ActivityIndicator size="small" color={colors.primary.dark} />
-            ) : (
-              <MaterialIcons name="download-for-offline" size={18} color={colors.primary.dark} />
-            )}
-            <Text style={styles.prepareButtonText}>
-              {preparing !== null ? 'Preparando tenant...' : 'Preparar tenant para campo'}
-            </Text>
-          </TouchableOpacity>
-
-          {preparationProgress && (
-            <View style={{ marginTop: spacing.md }}>
-              <TenantPreparationProgressView progress={preparationProgress} />
-            </View>
-          )}
-
-          <Text style={styles.prepareMetaText}>
-            {lastPreparedAt
-              ? `Última preparación: ${new Date(lastPreparedAt).toLocaleString()}`
-              : 'Aún no has preparado este tenant para modo campo.'}
-          </Text>
-        </View>
-
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>
-            {isPublicMode 
-              ? 'Detalles de la sesión' 
-              : isOffline ? 'Tenants locales (solo lectura)' : 'Tus tenants disponibles'}
-          </Text>
-
-          {loading ? (
-            <View style={styles.loadingContainer}>
-              <ActivityIndicator size="large" color={colors.primary.green} />
-            </View>
-          ) : tenants.length === 0 ? (
-            <View style={styles.emptyContainer}>
-              <MaterialIcons name="info-outline" size={40} color={colors.text.secondary} />
-              <Text style={styles.emptyText}>
-                {isOffline
-                  ? 'No hay tenants disponibles sin conexión.'
-                  : 'No tienes tenants asignados. Contacta al administrador.'}
+        {!isPublicMode && (
+          <View style={styles.prepareSection}>
+            <TouchableOpacity
+              style={[
+                styles.prepareButton,
+                (isOffline || !activeTenant || preparing !== null) && styles.prepareButtonDisabled,
+              ]}
+              onPress={() => activeTenant && prepareTenantOffline(activeTenant)}
+              disabled={isOffline || !activeTenant || preparing !== null}
+              activeOpacity={0.8}
+            >
+              {preparing !== null ? (
+                <ActivityIndicator size="small" color={colors.primary.dark} />
+              ) : (
+                <MaterialIcons name="download-for-offline" size={18} color={colors.primary.dark} />
+              )}
+              <Text style={styles.prepareButtonText}>
+                {preparing !== null ? 'Preparando tenant...' : 'Preparar tenant para campo'}
               </Text>
-            </View>
-          ) : (
-            <FlatList
-              data={tenants}
-              keyExtractor={(item) => String(item.tenantId)}
-              renderItem={renderTenantItem}
-              scrollEnabled={false}
-              ItemSeparatorComponent={() => <View style={styles.separator} />}
-            />
-          )}
-        </View>
+            </TouchableOpacity>
 
-        {isPublicMode && (
-          <Text style={styles.offlineNote}>
-            Estás en modo demo. Los datos registrados son temporales.
-          </Text>
+            <Text style={styles.prepareMetaText}>
+              {lastPreparedAt
+                ? `Última preparación: ${new Date(lastPreparedAt).toLocaleString()}`
+                : 'Aún no has preparado este tenant para modo campo.'}
+            </Text>
+            <TenantPreparationProgressView progress={preparationProgress} />
+          </View>
         )}
 
-        {isOffline && !loading && tenants.length > 0 && !isPublicMode && (
+        {isPublicMode ? (
+          <View style={styles.section}>
+            <View style={styles.testModeLockBanner}>
+              <MaterialIcons name="lock" size={16} color="#FF8C00" />
+              <Text style={styles.testModeLockText}>
+                En modo pruebas el tenant está bloqueado. Solo puedes usar el tenant de pruebas activo.
+              </Text>
+            </View>
+            {tenants.length > 0 && (
+              <View style={[styles.tenantItem, styles.tenantItemActive, { opacity: 1 }]}>
+                <View style={styles.tenantIcon}>
+                  <MaterialIcons name="science" size={22} color={colors.primary.green} />
+                </View>
+                <View style={styles.tenantInfo}>
+                  <Text style={[styles.tenantName, styles.tenantNameActive]}>
+                    {tenants[0].tenantName}
+                  </Text>
+                  {tenants[0].cantonName ? (
+                    <Text style={styles.tenantSubtitle}>{tenants[0].cantonName}</Text>
+                  ) : null}
+                  <View style={styles.primaryBadge}>
+                    <Text style={styles.primaryBadgeText}>Tenant de pruebas</Text>
+                  </View>
+                </View>
+                <View style={styles.tenantRight}>
+                  <MaterialIcons name="check-circle" size={22} color={colors.primary.green} />
+                </View>
+              </View>
+            )}
+          </View>
+        ) : (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>
+              {isOffline ? 'Tenants locales (solo lectura)' : 'Tus tenants disponibles'}
+            </Text>
+
+            {loading ? (
+              <View style={styles.loadingContainer}>
+                <ActivityIndicator size="large" color={colors.primary.green} />
+              </View>
+            ) : tenants.length === 0 ? (
+              <View style={styles.emptyContainer}>
+                <MaterialIcons name="info-outline" size={40} color={colors.text.secondary} />
+                <Text style={styles.emptyText}>
+                  {isOffline
+                    ? 'No hay tenants disponibles sin conexión.'
+                    : 'No tienes tenants asignados. Contacta al administrador.'}
+                </Text>
+              </View>
+            ) : (
+              <FlatList
+                data={tenants}
+                keyExtractor={(item) => String(item.tenantId)}
+                renderItem={renderTenantItem}
+                scrollEnabled={false}
+                ItemSeparatorComponent={() => <View style={styles.separator} />}
+              />
+            )}
+          </View>
+        )}
+
+        {!isPublicMode && isOffline && !loading && tenants.length > 0 && (
           <Text style={styles.offlineNote}>
             Modo offline: tenant en solo lectura. Conéctate para cambiar y preparar tenant.
           </Text>
@@ -579,5 +591,23 @@ const styles = StyleSheet.create({
     color: colors.status.warning,
     fontSize: typography.fontSize.sm,
     textAlign: 'center',
+  },
+  testModeLockBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFF3E0',
+    borderRadius: borderRadius.base,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    marginBottom: spacing.md,
+    gap: spacing.sm,
+    borderWidth: 1,
+    borderColor: '#FFB74D55',
+  },
+  testModeLockText: {
+    flex: 1,
+    fontSize: typography.fontSize.sm,
+    color: '#E65100',
+    lineHeight: 18,
   },
 });

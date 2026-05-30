@@ -1,4 +1,4 @@
-import { db } from '../../database/config';
+import { getDb } from '../../database/config';
 import { tb_arbol } from '../../../db/schema';
 import { eq } from 'drizzle-orm';
 import { QR_URL_PREFIXES } from '@env';
@@ -33,7 +33,7 @@ export const extractTreeCodeFromUrl = (qrUrl: string): string | null => {
  */
 export const findTreeByCode = async (code: string): Promise<TreeData | null> => {
   try {
-    const result = await db
+    const result = await getDb()
       .select({
         id: tb_arbol.id_a,
         code: tb_arbol.codigo,

@@ -2,7 +2,7 @@
 
 ## Resumen
 
-Este documento describe el flujo de registro de árboles en el servidor desde la aplicación móvil ArbolEC. El sistema utiliza un enfoque multi-paso que registra secuencialmente el sitio, el árbol, y sus características en diferentes endpoints del backend.
+Este documento describe el flujo de registro de árboles en el servidor desde la aplicación móvil Árbol Ec. El sistema utiliza un enfoque multi-paso que registra secuencialmente el sitio, el árbol, y sus características en diferentes endpoints del backend.
 
 ## Arquitectura del Flujo
 

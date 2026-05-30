@@ -28,4 +28,9 @@ export const tb_caracteristica = sqliteTable("tb_caracteristica", {
   index("idArbol").on(table.idArbol),
   index("idMetaCaracteristica").on(table.idMetaCaracteristica),
   index("idUsuarioVerifico").on(table.idUsuarioVerifico),
+  index("idx_caracteristica_arbol_meta_habilitado").on(
+    table.idArbol,
+    table.idMetaCaracteristica,
+    table.habilitado,
+  ),
 ]));

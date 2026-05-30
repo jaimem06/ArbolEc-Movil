@@ -1,9 +1,9 @@
-import { StyleSheet, Platform, Dimensions } from 'react-native';
-import { colors, typography, spacing, borderRadius, shadows } from '@styles/theme';
+import { StyleSheet, Platform, Dimensions } from 'react-native'
+import { colors, typography, spacing, borderRadius, shadows } from '@styles/theme'
 
-const { width, height } = Dimensions.get('window');
-const wp = (p: number) => (width * p) / 100;
-const hp = (p: number) => (height * p) / 100;
+const { width, height } = Dimensions.get('window')
+const wp = (p: number) => (width * p) / 100
+const hp = (p: number) => (height * p) / 100
 
 export const LoginScreenStyles = StyleSheet.create({
   background: {
@@ -33,18 +33,6 @@ export const LoginScreenStyles = StyleSheet.create({
     width: wp(40),
     height: wp(40),
     resizeMode: 'contain',
-  },
-
-  headerWrapper: {
-    alignItems: 'center',
-    marginBottom: hp(4),
-  },
-
-  formWrapper: {
-    width: '100%',
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    padding: wp(4),
-    borderRadius: borderRadius.lg,
   },
 
   inputContainer: {
@@ -179,4 +167,4 @@ export const LoginScreenStyles = StyleSheet.create({
     fontWeight: '700',
     fontFamily: typography.fontFamily.primary,
   },
-});
+})

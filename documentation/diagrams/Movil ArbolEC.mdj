@@ -1,7 +1,7 @@
 {
 	"_type": "Project",
 	"_id": "AAAAAAFF+h6SjaM2Hec=",
-	"name": "Arbol Ec",
+	"name": "Árbol Ec",
 	"ownedElements": [
 		{
 			"_type": "UMLModel",
@@ -1692,7 +1692,7 @@
 											"top": 55,
 											"width": 551,
 											"height": 13,
-											"text": "Aplicacion movil ArbolEc"
+											"text": "Aplicacion movil Árbol Ec"
 										},
 										{
 											"_type": "LabelView",
@@ -7509,7 +7509,7 @@
 					"_parent": {
 						"$ref": "AAAAAAFF+qBWK6M3Z8Y="
 					},
-					"name": "Aplicacion movil ArbolEc"
+					"name": "Aplicacion movil Árbol Ec"
 				},
 				{
 					"_type": "UMLUseCase",
@@ -9561,7 +9561,7 @@
 											"width": 174,
 											"height": 13,
 											"underline": true,
-											"text": "Web ArbolEC"
+											"text": "Web Árbol Ec"
 										},
 										{
 											"_type": "LabelView",
@@ -11764,7 +11764,7 @@
 											"top": 806,
 											"width": 719,
 											"height": 13,
-											"text": "ArbolEc Mobile App"
+											"text": "Árbol Ec Mobile App"
 										},
 										{
 											"_type": "LabelView",
@@ -12110,7 +12110,7 @@
 											"top": -616,
 											"width": 152.43896484375,
 											"height": 13,
-											"text": "(from ArbolEc Mobile App)"
+											"text": "(from Árbol Ec Mobile App)"
 										},
 										{
 											"_type": "LabelView",
@@ -13239,7 +13239,7 @@
 					"_parent": {
 						"$ref": "AAAAAAFF+qBWK6M3Z8Y="
 					},
-					"name": "Web ArbolEC"
+					"name": "Web Árbol Ec"
 				},
 				{
 					"_type": "UMLNodeInstance",
@@ -13350,7 +13350,7 @@
 					"_parent": {
 						"$ref": "AAAAAAFF+qBWK6M3Z8Y="
 					},
-					"name": "ArbolEc Mobile App",
+					"name": "Árbol Ec Mobile App",
 					"ownedElements": [
 						{
 							"_type": "UMLPackage",

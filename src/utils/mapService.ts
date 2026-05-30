@@ -1,7 +1,7 @@
 import { API_CONFIG } from '../config/apiConfig';
 import { getDb } from '../modules/database/config';
 import { tb_arbol, tb_especie, tb_sitio, tb_sitio_seccion, tb_sitio_tenant, tb_caracteristica, tb_inconveniente, tb_tipo_categoria, tb_familia, tb_pseudonimo } from '../db/schema';
-import { tb_arbol_local, tb_caracteristica_local, tb_sitio_local, tb_inconveniente_local } from '../db/schema/local_drafts';
+import { tb_arbol_local, tb_caracteristica_local } from '../db/schema/local_drafts';
 import { eq, and, inArray, sql } from 'drizzle-orm';
 import NetInfo from '@react-native-community/netinfo';
 import { StorageService } from './storage';
@@ -703,10 +703,6 @@ async function fetchLocalDraftDetailById(localId: string): Promise<TransformedTr
  * Devuelve un objeto con la respuesta transformada o null si falla.
  */
 export async function fetchTreeDetailById(id: string): Promise<TransformedTreeDetail | null> {
-  if (id.startsWith('local:')) {
-    return fetchLocalDraftDetailById(id.slice(6));
-  }
-
   const [netState, publicMode] = await Promise.all([
     NetInfo.fetch(),
     StorageService.getPublicMode(),

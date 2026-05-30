@@ -38,9 +38,9 @@ export type RegisterTreeForm = {
   acciones: string;
 };
 
-export type PickerState = { 
-  open: boolean; 
-  field?: string; 
+export type PickerState = {
+  open: boolean;
+  field?: string;
   displayName?: string;
   options?: { label: string; value: any; estadoValidacion?: string }[]; 
   allOptions?: { label: string; value: any; estadoValidacion?: string }[]; // Opciones globales para búsqueda sin filtro

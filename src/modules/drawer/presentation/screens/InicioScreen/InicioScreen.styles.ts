@@ -37,6 +37,7 @@ export const createStyles = (isTablet: boolean) => StyleSheet.create({
   scrollContent: {
     padding: spacing.lg,
     paddingBottom: spacing.xl * 2,
+    flexGrow: 1,
   },
 
   // Loading State
@@ -366,6 +367,11 @@ export const lightStyles = StyleSheet.create({
     marginBottom: spacing.md,
     paddingHorizontal: spacing.sm,
   },
+  mapHeaderFullscreen: {
+    marginBottom: 0,
+    paddingHorizontal: 0,
+    width: '100%',
+  },
   sectionTitle: {
     fontSize: 16,
     fontWeight: '700',
@@ -507,6 +513,11 @@ export const lightStyles = StyleSheet.create({
     padding: spacing.xs,
     ...shadows.sm,
   },
+  styleSelectorFullscreen: {
+    backgroundColor: `${colors.primary.white}E6`,
+    flex: 1,
+    marginRight: spacing.sm,
+  },
   styleButton: {
     paddingVertical: spacing.xs,
     paddingHorizontal: spacing.md,
@@ -555,6 +566,12 @@ export const lightStyles = StyleSheet.create({
     padding: spacing.sm,
     ...shadows.md,
   },
+  mapCloseButtonFullscreen: {
+    backgroundColor: `${colors.primary.dark}E6`,
+    borderRadius: borderRadius.full,
+    padding: spacing.sm,
+    ...shadows.md,
+  },
   mapFullscreenModal: {
     flex: 1,
     backgroundColor: colors.background.dark,
@@ -573,16 +590,6 @@ export const lightStyles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingTop: spacing.sm,
     zIndex: 40,
-  },
-  mapHeaderFullscreen: {
-    marginBottom: 0,
-    paddingHorizontal: 0,
-    width: '100%',
-  },
-  styleSelectorFullscreen: {
-    backgroundColor: `${colors.primary.white}E6`,
-    flex: 1,
-    marginRight: spacing.sm,
   },
   speciesHeader: {
     marginBottom: spacing.md,

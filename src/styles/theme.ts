@@ -13,9 +13,10 @@ export const colors = {
   },
 
   pointsMap: {
-    unverified: '#d63384',  // Rojo para puntos no verificados
-    verified: '#0dcaf0', // Azul para puntos verificados
-    circleStroke: '#052c65',  // Color del borde de los círculos en el mapa
+    unverified: '#d63384',   // Magenta para puntos sincronizados no verificados
+    verified: '#0dcaf0',     // Cyan para puntos sincronizados verificados
+    localDraft: '#FFC107',   // Amber para borradores locales de días anteriores
+    circleStroke: '#052c65', // Color del borde de los círculos en el mapa
   },
 
   // Colores secundarios

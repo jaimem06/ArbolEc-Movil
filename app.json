@@ -9,7 +9,7 @@
     "newArchEnabled": true,
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "y",
+      "bundleIdentifier": "ec.arbolec.app",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "UIBackgroundModes": ["fetch"],
@@ -22,26 +22,30 @@
         "backgroundColor": "#ffffff"
       },
       "edgeToEdgeEnabled": true,
-      "package": "ec.arbolec.app",
-      "permissions": ["CAMERA"],
-      "softwareKeyboardLayoutMode": "adjustResize"
+      "package": "ec.arbolec.app"
     },
     "web": {
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
-      "expo-build-properties",
-      "@rnmapbox/maps",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ],
+      [
+        "@rnmapbox/maps",
+        {
+          "RNMapboxMapsVersion": "11.16.2"
+        }
+      ],
       "expo-font",
       "expo-sqlite",
       "expo-asset",
       "expo-task-manager",
-      [
-        "expo-camera",
-        {
-          "cameraPermission": "Permite que Árbol Ec acceda a la cámara para escanear códigos QR."
-        }
-      ],
       [
         "expo-notifications",
         {

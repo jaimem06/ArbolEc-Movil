@@ -180,6 +180,50 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
     }
   }, [step, scrollToField, scrollToPosition]);
 
+  const scrollToPosition = useCallback((y: number) => {
+    const scrollTarget = Math.max(y, 0);
+    if (scrollRef.current?.scrollTo) {
+      scrollRef.current.scrollTo({ y: scrollTarget, animated: true });
+      return;
+    }
+    if (scrollRef.current?.getScrollResponder) {
+      const responder = scrollRef.current.getScrollResponder();
+      responder?.scrollTo?.({ y: scrollTarget, animated: true });
+    }
+  }, []);
+
+  const registerFieldLayout = useCallback((stepIndex: number, fieldKey: string, y: number) => {
+    fieldLayoutsRef.current[stepIndex] = {
+      ...(fieldLayoutsRef.current[stepIndex] || {}),
+      [fieldKey]: y,
+    };
+  }, []);
+
+  const scrollToField = useCallback((targetStep: number, fieldKey: string) => {
+    const stepLayouts = fieldLayoutsRef.current[targetStep] || {};
+    const y = stepLayouts[fieldKey];
+    if (typeof y !== 'number') return false;
+
+    const topOffset = isTablet ? 28 : 20;
+    scrollToPosition(y - topOffset);
+    return true;
+  }, [isTablet, scrollToPosition]);
+
+  const handleGoToField = useCallback((field: RequiredFieldConfig) => {
+    setMissingFieldsOpen(false);
+
+    if (step !== field.step) {
+      pendingNavigationRef.current = field;
+      setStep(field.step);
+      return;
+    }
+
+    const couldScroll = scrollToField(field.step, field.keyPath);
+    if (!couldScroll) {
+      scrollToPosition(0);
+    }
+  }, [step, scrollToField, scrollToPosition]);
+
   // Alerta de error de cámara
   const [cameraErrorAlert, setCameraErrorAlert] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -189,9 +233,10 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
 
   const [selectedLocation, setSelectedLocation] = useState<[number, number] | null>(null);
   const [confirmRegister, setConfirmRegister] = useState(false);
+
   const [mapVisible, setMapVisible] = useState(false);
-  const [useOnlineCatalogs, setUseOnlineCatalogs] = useState<boolean | null>(null);
   const [isLocating, setIsLocating] = useState(false);
+  const [useOnlineCatalogs, setUseOnlineCatalogs] = useState<boolean | null>(null);
 
   const [collabModalVisible, setCollabModalVisible] = useState(false);
   const { role } = useCollabStore();
@@ -311,14 +356,19 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
     useCallback(() => {
       let mounted = true;
 
-      const checkConnectivity = async () => {
-        const isOnline = await hasInternetConnection();
-        if (mounted) {
-          setUseOnlineCatalogs(isOnline);
-        }
+    if (!tenantConfig.tenantId) {
+      return {
+        ok: false as const,
+        message: 'No hay un tenant activo válido. Activa un tenant antes de capturar la ubicación.',
       };
+    }
 
-      void checkConnectivity();
+    let boundaryGeoJson = tenantConfig.boundaryGeoJson;
+    if (!boundaryGeoJson) {
+      boundaryGeoJson = await syncTenantBoundaryFromApi(tenantConfig.tenantId, {
+        requireAreaBoundary: true,
+      });
+    }
 
       const unsubscribeNetInfo = NetInfo.addEventListener(state => {
         const isOnline = Boolean(state.isConnected) && state.isInternetReachable !== false;
@@ -483,6 +533,36 @@ return () => {
     setSelectedLocation(null);
   }, [form.lat, form.lng]);
 
+  useEffect(() => {
+    const pending = pendingNavigationRef.current;
+    if (!pending || pending.step !== step) return;
+
+    let isCancelled = false;
+    let attempts = 0;
+
+    const tryScroll = () => {
+      if (isCancelled) return;
+      attempts += 1;
+
+      const couldScroll = scrollToField(pending.step, pending.keyPath);
+      if (couldScroll || attempts >= 6) {
+        pendingNavigationRef.current = null;
+        if (!couldScroll) {
+          scrollToPosition(0);
+        }
+        return;
+      }
+
+      setTimeout(tryScroll, 120);
+    };
+
+    const timeoutId = setTimeout(tryScroll, 120);
+    return () => {
+      isCancelled = true;
+      clearTimeout(timeoutId);
+    };
+  }, [step, scrollToField, scrollToPosition]);
+
   const getCurrentLocation = async () => {
     setIsLocating(true);
     try {
@@ -599,6 +679,12 @@ return () => {
 
   const handleSaveDraft = useCallback(async () => {
     try {
+      const locationValidation = await validateCurrentFormLocation();
+      if (!locationValidation.ok) {
+        setErrorAlert(locationValidation.message);
+        return;
+      }
+
       if (isEditMode && localTreeId) {
         await updateLocalTree(localTreeId, form);
         showAlert({

@@ -581,6 +581,7 @@ const MapModalComponent = ({
             </View>
           </View>
         </View>
+        </View>
       </View>
     </Modal>
   );

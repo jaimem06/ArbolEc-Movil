@@ -84,19 +84,27 @@ const TreeDetailBottomSheet = React.memo(({
 
   const panResponder = useRef(
     PanResponder.create({
-      onStartShouldSetPanResponder: (evt) => evt.nativeEvent.locationY <= DRAG_HANDLE_HEIGHT && isScrollAtTop,
+      onStartShouldSetPanResponder: (evt, gestureState) =>
+        evt.nativeEvent.locationY <= DRAG_HANDLE_HEIGHT &&
+        isScrollAtTop &&
+        gestureState.numberActiveTouches === 1,
       onMoveShouldSetPanResponder: (evt, gestureState) =>
         evt.nativeEvent.locationY <= DRAG_HANDLE_HEIGHT &&
         isScrollAtTop &&
+        gestureState.numberActiveTouches === 1 &&
         gestureState.dy > 10 &&
         Math.abs(gestureState.dy) > Math.abs(gestureState.dx),
       onPanResponderMove: (_, gestureState) => {
+        if (gestureState.numberActiveTouches !== 1) return;
+
         if (gestureState.dy > 0 && isScrollAtTop) {
           translateY.setValue(gestureState.dy);
           opacity.setValue(1 - Math.min(gestureState.dy / screenHeight, 0.4));
         }
       },
       onPanResponderRelease: (_, gestureState) => {
+        if (gestureState.numberActiveTouches > 1) return;
+
         if (gestureState.dy > CLOSE_THRESHOLD || gestureState.vy > VELOCITY_THRESHOLD) {
           closeModal();
         } else {
@@ -424,4 +432,4 @@ const TreeDetailBottomSheet = React.memo(({
     );
     });
 
-    export default TreeDetailBottomSheet;
+export default TreeDetailBottomSheet;

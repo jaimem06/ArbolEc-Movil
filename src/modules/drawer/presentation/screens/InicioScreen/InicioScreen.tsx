@@ -31,14 +31,6 @@ import Loader from '@components/Loader/Loader';
 import Mapbox from '@rnmapbox/maps';
 import { createStyles, lightStyles } from './InicioScreen.styles';
 import { useMapStore, CameraState } from '@store/index';
-import PublicMapSelectorBar from '@modules/map/presentation/components/PublicMapSelectorBar';
-import {
-  PublicMapSelectorService,
-  type PublicCantonOption,
-  type PublicCountryOption,
-  type PublicMapSelectorData,
-  type PublicTenantOption,
-} from '@modules/map/data/publicMapSelectorService';
 import StatsDonutSection from '@components/StatsDonutSection';
 import Animated, {
   useAnimatedStyle,
@@ -56,8 +48,8 @@ interface InicioScreenProps {
 
 const MAP_STYLES = [
   { id: '3d', name: 'Mapa 3D', url: 'mapbox://styles/j4ime06/cmhyammdp00gi01schuoo5t3f' },
-  { id: 'satellite', name: 'Satelite', url: Mapbox.StyleURL.SatelliteStreet },
-  { id: 'street', name: 'Calle', url: Mapbox.StyleURL.Street },
+  { id: 'satellite', name: 'Satelite', url: MapboxGL.StyleURL.Satellite },
+  { id: 'street', name: 'Calle', url: MapboxGL.StyleURL.Street },
 ];
 
 
@@ -119,60 +111,43 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
   const [selectedCantonSlug, setSelectedCantonSlug] = useState<string | null>(null);
   const [selectedTenantSlug, setSelectedTenantSlug] = useState<string | null>(null);
 
-  // Accordion state
+  const { inventoryCameraState, setInventoryCameraState } = useMapStore();
+  const modalInitialCameraRef = useRef<CameraState | null>(null);
+  const dashboardDataRef = useRef<DashboardData | null>(null);
+
   const isMapOpen = useSharedValue(false);
   const styles = useMemo(() => createStyles(isTablet), [isTablet]);
 
-  const publicCantons = useMemo(
-    () => PublicMapSelectorService.getCantonsByCountry(selectorData.cantons, selectedCountryIso2),
-    [selectorData.cantons, selectedCountryIso2]
-  );
-
-  const publicTenants = useMemo(
-    () => PublicMapSelectorService.getTenantsForCanton(selectorData.cantons, selectedCantonSlug),
-    [selectorData.cantons, selectedCantonSlug]
-  );
-
   const loadData = useCallback(async (showLoader: boolean = true, forceRefresh: boolean = false) => {
     try {
-      const [selectedTenant, publicMode, selection] = await Promise.all([
+      const [selectedTenant, publicMode] = await Promise.all([
         StorageService.getSelectedTenant(),
         StorageService.getPublicMode(),
-        StorageService.getInicioTenantSelection(),
       ]);
-
       setTenantName(selectedTenant?.tenantName ?? null);
-      const isPublic = publicMode || !selectedTenant;
-      setIsPublicMapMode(isPublic);
-
       const tenantId = selectedTenant?.tenantId ?? null;
-      
-      // Manejo de caché
       const localTenantReady = tenantId ? await isTenantDashboardLocalReady(tenantId) : false;
-      const cachedDashboardData = forceRefresh || isPublic || (tenantId && !localTenantReady)
+      const cachedDashboardData = forceRefresh || publicMode || (tenantId && !localTenantReady)
         ? null
         : getCachedDashboardData(tenantId);
-
       if (cachedDashboardData) {
         dashboardDataRef.current = cachedDashboardData;
         setData(cachedDashboardData);
       } else if (showLoader && !dashboardDataRef.current) {
         setLoading(true);
       }
-      
+
       const filters: DashboardFilters = {
-        countryId: isPublic ? null : null, // El backend public usa slugs
-        cantonSlug: isPublic ? (selectedCantonSlug ?? selection.cantonSlug) : null,
-        tenantSlug: isPublic ? (selectedTenantSlug ?? selection.tenantSlug) : (selectedTenant?.tenantSlug ?? null),
-        tenantId: isPublic ? null : tenantId,
+        countryId: null,
+        cantonSlug: null,
+        tenantSlug: selectedTenant?.tenantSlug ?? null,
+        tenantId,
       };
-      
       const [dashboardData, draftLocations, draftStats] = await Promise.all([
         fetchDashboardData(filters, { forceRefresh }),
         fetchLocalDraftLocations(tenantId),
         fetchLocalDraftStats(tenantId),
       ]);
-
       dashboardDataRef.current = dashboardData;
       setData(dashboardData);
       setLocalDraftLocations(draftLocations);
@@ -249,9 +224,6 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    if (isPublicMapMode) {
-      await loadPublicSelectorData();
-    }
     await loadData(false, true);
     setRefreshing(false);
   };
@@ -337,7 +309,7 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
       {isFullscreen && (
         <TouchableOpacity
           onPress={() => setMapInteractive(false)}
-          style={lightStyles.mapCloseButton}
+          style={lightStyles.mapCloseButtonFullscreen}
         >
           <MaterialIcons name="close" size={22} color={colors.primary.white} />
         </TouchableOpacity>

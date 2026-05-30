@@ -44,6 +44,16 @@ export interface MetaFeature {
   options: string[];
 }
 
+export interface SelectData {
+  families: Family[];
+  species: Specie[];
+  parishes: Parish[];
+  commonNames: CommonName[];
+  sites: Site[];
+  categories: Category[];
+  metaFeatures: MetaFeature[];
+}
+
 const handleFetchError = (endpoint: string) => (error: any) => {
   console.error(`Error fetching ${endpoint}:`, error);
   throw new Error(`Error al cargar datos de ${endpoint}. Verifique su conexión.`);
@@ -316,12 +326,12 @@ export const uniqueSiteNames = (sites: Site[]) => Array.from(new Set(sites.map(s
 export const uniqueSectionsBySites = (sites: Site[]) => Array.from(new Set(sites.map(s => s.section).filter(Boolean)));
 export const uniqueAcronymsBySites = (sites: Site[]) => Array.from(new Set(sites.map(s => s.acronym).filter(Boolean)));
 
-export const fetchAllSelectData = async () => {
+export const fetchAllSelectData = async (): Promise<SelectData> => {
   try {
     const [families, species, commonNames, sites, categories, metaFeatures] = await Promise.all([
       fetchFamilies(), fetchSpecies(), fetchCommonNames(), fetchSites(), fetchCategories(), fetchMetaFeatures(),
     ]);
-    return { families, species, commonNames, sites, categories, metaFeatures };
+    return { families, species, parishes: [], commonNames, sites, categories, metaFeatures };
   } catch (e) {
     console.error('Error fetching all select data:', e);
     throw new Error('Error al cargar los datos del formulario');

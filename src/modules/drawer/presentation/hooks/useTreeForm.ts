@@ -253,20 +253,22 @@ export function useTreeForm(options: UseTreeFormOptions = {}): UseTreeFormReturn
           } else {
             // Save locally for later sync
             await saveLocalTree(form);
-            Alert.alert(
-              'Guardado Localmente',
-              `${result.message} Los cambios se sincronizarán cuando haya conexión.`,
-              [{ text: 'OK', onPress: onSuccess }]
-            );
+            showAlert({
+              title: 'Guardado Localmente',
+              message: `${result.message} Los cambios se sincronizarán cuando haya conexión.`,
+              variant: 'success',
+              onClose: onSuccess,
+            });
           }
         } else {
           // No connection - save locally
           await saveLocalTree(form);
-          Alert.alert(
-            'Guardado Localmente',
-            'Sin conexión. Los cambios se sincronizarán cuando haya conexión.',
-            [{ text: 'OK', onPress: onSuccess }]
-          );
+          showAlert({
+            title: 'Guardado Localmente',
+            message: 'Sin conexión. Los cambios se sincronizarán cuando haya conexión.',
+            variant: 'success',
+            onClose: onSuccess,
+          });
         }
       } else {
         // Register mode
@@ -274,31 +276,31 @@ export function useTreeForm(options: UseTreeFormOptions = {}): UseTreeFormReturn
           const result = await registerTree(form);
           
           if (result.success) {
-            Alert.alert('Éxito', 'Árbol registrado correctamente.', [
-              { text: 'OK', onPress: onSuccess }
-            ]);
+            showAlert({ title: 'Éxito', message: 'Árbol registrado correctamente.', variant: 'success', onClose: onSuccess });
           } else {
             // Save locally
             await saveLocalTree(form);
-            Alert.alert(
-              'Guardado Localmente',
-              `${result.message} El árbol se sincronizará cuando haya conexión.`,
-              [{ text: 'OK', onPress: onSuccess }]
-            );
+            showAlert({
+              title: 'Guardado Localmente',
+              message: `${result.message} El árbol se sincronizará cuando haya conexión.`,
+              variant: 'success',
+              onClose: onSuccess,
+            });
           }
         } else {
           // No connection - save locally
           await saveLocalTree(form);
-          Alert.alert(
-            'Guardado Localmente',
-            'Sin conexión. El árbol se sincronizará cuando haya conexión.',
-            [{ text: 'OK', onPress: onSuccess }]
-          );
+          showAlert({
+            title: 'Guardado Localmente',
+            message: 'Sin conexión. El árbol se sincronizará cuando haya conexión.',
+            variant: 'success',
+            onClose: onSuccess,
+          });
         }
       }
     } catch (error) {
       console.error('Submit error:', error);
-      Alert.alert('Error', 'No se pudo procesar la solicitud. Por favor intenta de nuevo.');
+      showAlert({ title: 'Error', message: 'No se pudo procesar la solicitud. Por favor intenta de nuevo.', variant: 'error' });
     } finally {
       setIsSubmitting(false);
     }
@@ -310,41 +312,36 @@ export function useTreeForm(options: UseTreeFormOptions = {}): UseTreeFormReturn
     
     if (useLocal) {
       // Force update with local data, ignoring server version
-      Alert.alert(
-        'Confirmar',
-        '¿Estás seguro de que deseas sobrescribir los datos del servidor con tus cambios locales?',
-        [
-          { text: 'Cancelar', style: 'cancel' },
-          {
-            text: 'Sí, sobrescribir',
-            onPress: async () => {
-              setIsSubmitting(true);
-              try {
-                if (treeId) {
-                  const result = await updateTree(treeId, form);
-                  if (result.success) {
-                    Alert.alert('Éxito', 'Árbol actualizado correctamente.', [
-                      { text: 'OK', onPress: onSuccess }
-                    ]);
-                  } else {
-                    Alert.alert('Error', result.message || 'No se pudo actualizar.');
-                  }
-                }
-              } finally {
-                setIsSubmitting(false);
-                setConflictData(null);
+      void showConfirm({
+        title: 'Confirmar',
+        message: '¿Estás seguro de que deseas sobrescribir los datos del servidor con tus cambios locales?',
+        cancelText: 'Cancelar',
+        confirmText: 'Sí, sobrescribir',
+        variant: 'warning',
+        onConfirm: async () => {
+          setIsSubmitting(true);
+          try {
+            if (treeId) {
+              const result = await updateTree(treeId, form);
+              if (result.success) {
+                showAlert({ title: 'Éxito', message: 'Árbol actualizado correctamente.', variant: 'success', onClose: onSuccess });
+              } else {
+                showAlert({ title: 'Error', message: result.message || 'No se pudo actualizar.', variant: 'error' });
               }
             }
+          } finally {
+            setIsSubmitting(false);
+            setConflictData(null);
           }
-        ]
-      );
+        },
+      });
     } else {
       // Use server data
       if (conflictData?.serverData) {
         const { transformServerToForm } = require('../screens/TreeList/data/TreeApiService');
         const serverForm = transformServerToForm(conflictData.serverData);
         setForm(serverForm);
-        Alert.alert('Datos Actualizados', 'Se han cargado los datos más recientes del servidor.');
+        showAlert({ title: 'Datos Actualizados', message: 'Se han cargado los datos más recientes del servidor.', variant: 'success' });
       }
       setConflictData(null);
     }

@@ -375,7 +375,7 @@ El PDF generado tiene la siguiente estructura visual:
 │  └─────────────────────────────────┘│
 ├─────────────────────────────────────┤
 │           FOOTER                     │
-│  🌲 ArbolEC                         │
+│  🌲 Árbol Ec                         │
 │  Sistema de Registro de Árboles     │
 └─────────────────────────────────────┘
 ```

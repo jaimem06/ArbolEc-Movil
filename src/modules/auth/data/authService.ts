@@ -265,6 +265,21 @@ export const getUserRoles = (token: string): string[] => {
   }
 };
 
+/**
+ * Verifica si el usuario puede crear nuevas entradas taxonómicas
+ * (familias, especies, nombres comunes con estado 'pendiente').
+ * Incluye administradores e investigadores.
+ */
+export const canCreateTaxonomy = (token: string): boolean => {
+  try {
+    const roles = getUserRoles(token);
+    return roles.includes('administrador') || roles.includes('investigador');
+  } catch (error) {
+    console.error('Error checking taxonomy creation permission:', error);
+    return false;
+  }
+};
+
 export interface Tenant {
   tenantId: number;
   tenantSlug: string;
@@ -335,47 +350,6 @@ export const fetchMyTenants = async (): Promise<Tenant[]> => {
 };
 
 /**
- * Lee el tenantId embebido en el JWT actual desde SecureStorage.
- * Retorna null si el token no existe o no tiene tenantId.
- */
-export const getTenantIdFromToken = async (): Promise<number | null> => {
-  try {
-    const token = await SecureStorage.getToken();
-    if (!token) return null;
-    const decoded = decodeJWT(token);
-    return decoded?.user?.tenantId ?? null;
-  } catch (error) {
-    console.error('Error reading tenantId from token:', error);
-    return null;
-  }
-};
-
-export const getTenantIdFromRawToken = (token: string): number | null => {
-  try {
-    const decoded = decodeJWT(token);
-    const tenantId = Number(decoded?.user?.tenantId);
-    return Number.isFinite(tenantId) && tenantId > 0 ? tenantId : null;
-  } catch {
-    return null;
-  }
-};
-
-/**
- * Verifica si el usuario puede crear nuevas entradas taxonómicas
- * (familias, especies, nombres comunes con estado 'pendiente').
- * Incluye administradores e investigadores.
- */
-export const canCreateTaxonomy = (token: string): boolean => {
-  try {
-    const roles = getUserRoles(token);
-    return roles.includes('administrador') || roles.includes('investigador');
-  } catch (error) {
-    console.error('Error checking taxonomy creation permission:', error);
-    return false;
-  }
-};
-
-/**
  * Obtiene el boundary del tenant solo cuando el flujo de mapa/validacion lo necesita.
  * `/user-tenants/me` debe mantenerse liviano para no cargar GeoJSON grande en el login.
  */
@@ -399,6 +373,32 @@ export const fetchTenantBoundary = async (tenantSlug: string): Promise<Record<st
     return data as Record<string, any>;
   } catch (error) {
     console.error('Error fetching tenant boundary:', error);
+    return null;
+  }
+};
+
+/**
+ * Lee el tenantId embebido en el JWT actual desde SecureStorage.
+ * Retorna null si el token no existe o no tiene tenantId.
+ */
+export const getTenantIdFromToken = async (): Promise<number | null> => {
+  try {
+    const token = await SecureStorage.getToken();
+    if (!token) return null;
+    const decoded = decodeJWT(token);
+    return decoded?.user?.tenantId ?? null;
+  } catch (error) {
+    console.error('Error reading tenantId from token:', error);
+    return null;
+  }
+};
+
+export const getTenantIdFromRawToken = (token: string): number | null => {
+  try {
+    const decoded = decodeJWT(token);
+    const tenantId = Number(decoded?.user?.tenantId);
+    return Number.isFinite(tenantId) && tenantId > 0 ? tenantId : null;
+  } catch {
     return null;
   }
 };

@@ -4,7 +4,12 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '@navigation/AppNavigator';
 import { StorageService } from '@utils/storage';
-import { getTenantIdFromRawToken, verifyToken } from '@modules/auth/data/authService';
+import {
+  getTenantIdFromRawToken,
+  verifyToken,
+  isTestSessionExpired,
+  getTestModeEndDateFromToken,
+} from '@modules/auth/data/authService';
 import { hasInternetConnection } from '@utils/networkService';
 import { TenantLocalRepository } from '@modules/auth/data/tenantLocalRepository';
 import { colors, typography, spacing } from '@styles/theme';
@@ -38,6 +43,23 @@ export default function SplashScreen() {
           const verifyResponse = await verifyToken(token);
           if (verifyResponse.auth) {
             const tokenTenantId = getTenantIdFromRawToken(token);
+
+            // Verificar si la sesión pública de pruebas ya expiró
+            const isPublicMode = await StorageService.getPublicMode();
+            if (isPublicMode) {
+              let testSessionEndDate = await StorageService.getTestModeEndDate();
+              if (!testSessionEndDate) {
+                testSessionEndDate = getTestModeEndDateFromToken(token);
+              }
+              if (testSessionEndDate && isTestSessionExpired(testSessionEndDate)) {
+                setStatusText('La sesión de pruebas ha finalizado.');
+                await StorageService.clearAll();
+                await ensureMinimumSplash(startTime);
+                if (!mounted) return;
+                navigation.replace('MainTabs', { screen: 'Login' });
+                return;
+              }
+            }
 
             try {
               const isOnline = await hasInternetConnection();

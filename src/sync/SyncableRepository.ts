@@ -1,5 +1,4 @@
 import SecureStorage from '@modules/auth/data/secureStorage'
-import { StorageService } from '@utils/storage'
 import { LocalVersionStore, ResourceVersion } from './LocalVersionStore'
 import { SyncEventBus } from './SyncEventBus'
 import { API_CONFIG } from '@config/apiConfig'
@@ -38,6 +37,15 @@ export interface SyncRepositoryOptions {
   isFullSync?: boolean
 }
 
+/**
+ * Clase base para todos los repositorios sincronizables.
+ *
+ * Contrato para implementar en subclases:
+ *  - resourceName: nombre del recurso ('species' | 'families' | ...)
+ *  - remoteEndpoint: URL base del endpoint de catálogo
+ *  - fetchRemote(since?): llama al backend y devuelve los registros
+ *  - upsertAll(records): inserta o actualiza en SQLite local
+ */
 export abstract class SyncableRepository<TRemote, TLocal> {
   abstract readonly resourceName: string
   abstract readonly remoteEndpoint: string
@@ -56,17 +64,14 @@ export abstract class SyncableRepository<TRemote, TLocal> {
   }
 
   protected async getAuthHeaders(): Promise<Record<string, string>> {
-    const [token, tenantId] = await Promise.all([
-      SecureStorage.getToken(),
-      StorageService.getSelectedTenantId()
-    ])
-    const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {}
-    if (tenantId) {
-      headers['x-tenant-id'] = String(tenantId)
-    }
-    return headers
+    const token = await SecureStorage.getToken()
+    return token ? { Authorization: `Bearer ${token}` } : {}
   }
 
+  /**
+   * Sincroniza este recurso si la versión remota difiere de la local.
+   * Llamado por SyncCoordinator — no llamar directamente desde la UI.
+   */
   async sync(
     remoteVersion: ResourceVersion,
     localVersion?: ResourceVersion | null,
@@ -146,14 +151,10 @@ export abstract class SyncableRepository<TRemote, TLocal> {
 
 export async function fetchSyncManifest(): Promise<SyncManifest | null> {
   try {
-    const [token, tenantId] = await Promise.all([
-      SecureStorage.getToken(),
-      StorageService.getSelectedTenantId()
-    ])
-    const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {}
-    if (tenantId) {
-      headers['x-tenant-id'] = String(tenantId)
-    }
+    const token = await SecureStorage.getToken()
+    const headers: Record<string, string> = token
+      ? { Authorization: `Bearer ${token}` }
+      : {}
 
     const res = await fetch(API_CONFIG.SYNC.MANIFEST, { headers })
     if (!res.ok) return null

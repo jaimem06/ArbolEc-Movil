@@ -200,12 +200,16 @@ export const StorageService = {
 
   async removeTenantPreparationMeta(tenantId?: number | null): Promise<void> {
     if (tenantId) {
-      await AsyncStorage.multiRemove([
-        STORAGE_KEYS.TENANT_PREPARATION_META,
-        `${STORAGE_KEYS.TENANT_PREPARATION_META_PREFIX}${tenantId}`,
-      ]);
-    } else {
-      await AsyncStorage.removeItem(STORAGE_KEYS.TENANT_PREPARATION_META);
+      await AsyncStorage.removeItem(`${STORAGE_KEYS.TENANT_PREPARATION_META_PREFIX}${tenantId}`);
+      return;
+    }
+    const keys = await AsyncStorage.getAllKeys();
+    const preparationKeys = keys.filter((key) =>
+      key === STORAGE_KEYS.TENANT_PREPARATION_META ||
+      key.startsWith(STORAGE_KEYS.TENANT_PREPARATION_META_PREFIX)
+    );
+    if (preparationKeys.length > 0) {
+      await AsyncStorage.multiRemove(preparationKeys);
     }
   },
 
@@ -266,21 +270,7 @@ export const StorageService = {
     return { countryId, cantonSlug, tenantSlug };
   },
 
-  // Public Mode
-  async savePublicMode(value: boolean): Promise<void> {
-    await AsyncStorage.setItem(STORAGE_KEYS.PUBLIC_MODE, value ? 'true' : 'false');
-  },
-
-  async getPublicMode(): Promise<boolean> {
-    const val = await AsyncStorage.getItem(STORAGE_KEYS.PUBLIC_MODE);
-    return val === 'true';
-  },
-
-  async removePublicMode(): Promise<void> {
-    await AsyncStorage.removeItem(STORAGE_KEYS.PUBLIC_MODE);
-  },
-
-  // Event / Test Session
+  // Test session ID (compat: eventId)
   async saveEventId(eventId: number): Promise<void> {
     await AsyncStorage.setItem(STORAGE_KEYS.EVENT_ID, String(eventId));
   },
@@ -341,9 +331,24 @@ export const StorageService = {
     return await this.getEventStartDate();
   },
 
+  // Public Mode
+  async savePublicMode(value: boolean): Promise<void> {
+    await AsyncStorage.setItem(STORAGE_KEYS.PUBLIC_MODE, value ? 'true' : 'false');
+  },
+
+  async getPublicMode(): Promise<boolean> {
+    const val = await AsyncStorage.getItem(STORAGE_KEYS.PUBLIC_MODE);
+    return val === 'true';
+  },
+
+  async removePublicMode(): Promise<void> {
+    await AsyncStorage.removeItem(STORAGE_KEYS.PUBLIC_MODE);
+  },
+
   // Clear all
   async clearAll(): Promise<void> {
     await clearMapCaches();
+    await this.removeTenantPreparationMeta();
     await AsyncStorage.multiRemove([
       STORAGE_KEYS.TOKEN,
       STORAGE_KEYS.USER_DATA,
@@ -352,7 +357,6 @@ export const StorageService = {
       STORAGE_KEYS.SELECTED_COUNTRY,
       STORAGE_KEYS.SELECTED_CANTON,
       STORAGE_KEYS.SELECTED_TENANT_FILTER,
-      STORAGE_KEYS.TENANT_PREPARATION_META,
       STORAGE_KEYS.OFFLINE_MAP_VERSION,
       STORAGE_KEYS.PUBLIC_MODE,
       STORAGE_KEYS.EVENT_ID,

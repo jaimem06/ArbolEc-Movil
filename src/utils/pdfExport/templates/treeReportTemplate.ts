@@ -135,7 +135,7 @@ export const generateTreeReportHtml = async (form: RegisterTreeForm): Promise<st
     config.images = await imagesToBase64(config.images);
   }
   
-  // Cargar los logos de ArbolEC en Base64
+  // Cargar los logos de Árbol Ec en Base64
   const [logoBase64, headerLogoBase64] = await Promise.all([
     getLogoBase64(),
     getHeaderLogoBase64()

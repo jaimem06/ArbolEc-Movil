@@ -132,6 +132,7 @@ const SliderInput = React.memo(({
 
   // --- Gesto de Arrastre ---
   const panGesture = Gesture.Pan()
+    .maxPointers(1)
     .activeOffsetX([-DEAD_ZONE, DEAD_ZONE])
     .failOffsetY([-10, 10])
     .onStart(() => {

@@ -1,4 +1,4 @@
-import { db } from '../../../../../database/config';
+import { getDb } from '../../../../../database/config';
 import {
   tb_familia,
   tb_especie,
@@ -10,14 +10,18 @@ import {
   tb_meta_caracteristica
 } from '../../../../../../db/schema';
 import { eq, and, isNotNull } from 'drizzle-orm';
-import { Family, Specie, Parish, CommonName, Site, MetaFeature, Category, CategoryType } from './selectService';
+import { Family, Specie, Parish, CommonName, Site, MetaFeature, Category, CategoryType, SelectData } from './selectService';
 
 // --- Local Fetchers ---
 
 export const getLocalFamilies = async (): Promise<Family[]> => {
   try {
-    const rows = await db.select().from(tb_familia).where(eq(tb_familia.habilitado, true));
-    return rows.map(r => ({ id: r.id_f, name: r.nombre }));
+    const rows = await getDb().select().from(tb_familia).where(eq(tb_familia.habilitado, true));
+    return rows.map(r => ({
+      id: r.id_f,
+      name: r.nombre,
+      estadoValidacion: r.estado_validacion ?? 'verificado',
+    }));
   } catch (e) {
     console.error('Error fetching local families:', e);
     return [];
@@ -26,11 +30,12 @@ export const getLocalFamilies = async (): Promise<Family[]> => {
 
 export const getLocalSpecies = async (): Promise<Specie[]> => {
   try {
-    const rows = await db.select().from(tb_especie).where(eq(tb_especie.habilitado, true));
+    const rows = await getDb().select().from(tb_especie).where(eq(tb_especie.habilitado, true));
     return rows.map(r => ({
       id: r.id_e,
       scientificName: r.nombre_cientifico,
-      familyId: r.idFamilia
+      familyId: r.idFamilia,
+      estadoValidacion: r.estado_validacion ?? 'verificado',
     }));
   } catch (e) {
     console.error('Error fetching local species:', e);
@@ -40,11 +45,12 @@ export const getLocalSpecies = async (): Promise<Specie[]> => {
 
 export const getLocalCommonNames = async (): Promise<CommonName[]> => {
   try {
-    const rows = await db.select().from(tb_pseudonimo).where(eq(tb_pseudonimo.habilitado, true));
+    const rows = await getDb().select().from(tb_pseudonimo).where(eq(tb_pseudonimo.habilitado, true));
     return rows.map(r => ({
       id: r.id_ps,
       name: r.nombre_comun,
-      specieId: r.idEspecie
+      specieId: r.idEspecie,
+      estadoValidacion: r.estado_validacion ?? 'verificado',
     }));
   } catch (e) {
     console.error('Error fetching local common names:', e);
@@ -54,7 +60,7 @@ export const getLocalCommonNames = async (): Promise<CommonName[]> => {
 
 export const getLocalParishes = async (): Promise<Parish[]> => {
   try {
-    const rows = await db.select().from(tb_parroquia).where(eq(tb_parroquia.habilitado, true));
+    const rows = await getDb().select().from(tb_parroquia).where(eq(tb_parroquia.habilitado, true));
     return rows.map(r => ({ id: r.id_pa, name: r.nombre }));
   } catch (e) {
     console.error('Error fetching local parishes:', e);
@@ -64,7 +70,7 @@ export const getLocalParishes = async (): Promise<Parish[]> => {
 
 export const getLocalSites = async (): Promise<Site[]> => {
   try {
-    const rows = await db.select().from(tb_sitio).where(eq(tb_sitio.habilitado, true));
+    const rows = await getDb().select().from(tb_sitio).where(eq(tb_sitio.habilitado, true));
     return rows.map(r => ({
       id: r.id_s,
       name: r.nombre,
@@ -81,7 +87,7 @@ export const getLocalSites = async (): Promise<Site[]> => {
 
 export const getLocalMetaFeatures = async (): Promise<MetaFeature[]> => {
   try {
-    const rows = await db.select().from(tb_meta_caracteristica).where(eq(tb_meta_caracteristica.habilitado, true));
+    const rows = await getDb().select().from(tb_meta_caracteristica).where(eq(tb_meta_caracteristica.habilitado, true));
     return rows.map(r => ({
       id: r.id_mc,
       key: r.key,
@@ -98,7 +104,7 @@ export const getLocalMetaFeatures = async (): Promise<MetaFeature[]> => {
 
 export const getLocalCategories = async (): Promise<Category[]> => {
   try {
-    const rows = await db.select().from(tb_categoria).where(eq(tb_categoria.habilitado, true));
+    const rows = await getDb().select().from(tb_categoria).where(eq(tb_categoria.habilitado, true));
     return rows.map(r => ({ id: r.id_ctg, name: r.nombre }));
   } catch (e) {
     console.error('Error fetching local categories:', e);
@@ -108,7 +114,7 @@ export const getLocalCategories = async (): Promise<Category[]> => {
 
 export const getLocalCategoryTypes = async (categoryId: number): Promise<CategoryType[]> => {
   try {
-    const rows = await db
+    const rows = await getDb()
       .select()
       .from(tb_tipo_categoria)
       .where(and(
@@ -131,33 +137,62 @@ export const getLocalCategoryTypes = async (categoryId: number): Promise<Categor
 
 // --- Local Catalog Inserters (persist new offline values for future dropdowns) ---
 
-export const insertLocalFamily = async (name: string): Promise<void> => {
+export const insertLocalFamily = async (
+  name: string,
+  estadoValidacion: 'pendiente' | 'verificado' = 'pendiente',
+): Promise<number | undefined> => {
   try {
-    const existing = await db.select({ id: tb_familia.id_f })
+    const existing = await getDb().select({ id: tb_familia.id_f })
       .from(tb_familia)
       .where(eq(tb_familia.nombre, name.trim()));
-    if (existing.length > 0) return;
-    await db.insert(tb_familia).values({ nombre: name.trim(), habilitado: true });
+    if (existing.length > 0) return existing[0].id;
+    const result = await getDb().insert(tb_familia).values({
+      nombre: name.trim(),
+      habilitado: true,
+      estado_validacion: estadoValidacion,
+    });
+    return result.lastInsertRowId as number | undefined;
   } catch (e) {
     console.warn('insertLocalFamily error:', e);
+    return undefined;
   }
 };
 
-export const insertLocalSpecie = async (name: string, familyId: number): Promise<void> => {
+export const insertLocalSpecie = async (
+  name: string,
+  familyId: number,
+  estadoValidacion: 'pendiente' | 'verificado' = 'pendiente',
+): Promise<number | undefined> => {
   try {
-    const existing = await db.select({ id: tb_especie.id_e })
+    const existing = await getDb().select({ id: tb_especie.id_e })
       .from(tb_especie)
       .where(eq(tb_especie.nombre_cientifico, name.trim()));
-    if (existing.length > 0) return;
-    await db.insert(tb_especie).values({ nombre_cientifico: name.trim(), idFamilia: familyId, habilitado: true });
+    if (existing.length > 0) return existing[0].id;
+    const result = await getDb().insert(tb_especie).values({
+      nombre_cientifico: name.trim(),
+      idFamilia: familyId,
+      habilitado: true,
+      estado_validacion: estadoValidacion,
+    });
+    return result.lastInsertRowId as number | undefined;
   } catch (e) {
     console.warn('insertLocalSpecie error:', e);
+    return undefined;
   }
 };
 
-export const insertLocalCommonName = async (name: string, specieId: number): Promise<void> => {
+export const insertLocalCommonName = async (
+  name: string,
+  specieId: number,
+  estadoValidacion: 'pendiente' | 'verificado' = 'pendiente',
+): Promise<void> => {
   try {
-    await db.insert(tb_pseudonimo).values({ nombre_comun: name.trim(), idEspecie: specieId, habilitado: true });
+    await getDb().insert(tb_pseudonimo).values({
+      nombre_comun: name.trim(),
+      idEspecie: specieId,
+      habilitado: true,
+      estado_validacion: estadoValidacion,
+    });
   } catch (e) {
     console.warn('insertLocalCommonName error:', e);
   }
@@ -165,17 +200,17 @@ export const insertLocalCommonName = async (name: string, specieId: number): Pro
 
 export const insertLocalSite = async (name: string): Promise<void> => {
   try {
-    const existing = await db.select({ id: tb_sitio.id_s })
+    const existing = await getDb().select({ id: tb_sitio.id_s })
       .from(tb_sitio)
       .where(eq(tb_sitio.nombre, name.trim()));
     if (existing.length > 0) return;
-    await db.insert(tb_sitio).values({ nombre: name.trim(), habilitado: true });
+    await getDb().insert(tb_sitio).values({ nombre: name.trim(), habilitado: true });
   } catch (e) {
     console.warn('insertLocalSite error:', e);
   }
 };
 
-export const getLocalAllSelectData = async () => {
+export const getLocalAllSelectData = async (): Promise<SelectData> => {
   try {
     const [families, species, parishes, commonNames, sites, categories, metaFeatures] = await Promise.all([
       getLocalFamilies(),

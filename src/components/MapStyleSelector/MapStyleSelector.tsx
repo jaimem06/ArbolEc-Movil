@@ -22,7 +22,7 @@ const mapStyles = [
   },
   {
     label: 'Satélite',
-    value: Mapbox.StyleURL.SatelliteStreet,
+    value: Mapbox.StyleURL.Satellite,
     icon: 'satellite-alt' as const
   },
   {
@@ -223,6 +223,4 @@ const MapStyleSelector = memo(function MapStyleSelector({
       </Modal>
     </>
   );
-});
-
-export default MapStyleSelector;
+}

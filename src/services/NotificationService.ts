@@ -1,3 +1,4 @@
+import * as Device from 'expo-device'
 import { Platform } from 'react-native'
 import { API_CONFIG } from '@config/apiConfig'
 import { StorageService } from '@utils/storage'
@@ -55,6 +56,7 @@ async function sendTokenToBackend(token: string): Promise<void> {
 export async function registerForPushNotifications(): Promise<void> {
   const Notifications = getNotificationsModule()
   if (!Notifications) return
+  if (!Device.isDevice) return
 
   const { status: existingStatus } = await Notifications.getPermissionsAsync()
   let finalStatus = existingStatus
