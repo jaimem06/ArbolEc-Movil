@@ -48,7 +48,7 @@ export const Input = (props: any) => {
   );
 };
 
-export const Select = ({ value, placeholder, onPress, disabled }: any) => {
+export const Select = ({ value, placeholder, onPress, disabled, onClear }: any) => {
   const { isTablet } = useScreenDimensions();
 
   const handlePress = () => {
@@ -75,6 +75,7 @@ export const Select = ({ value, placeholder, onPress, disabled }: any) => {
         style={[
           globalComponentStyles.inputText,
           {
+            flex: 1,
             color: value ? colors.text.dark : colors.text.medium,
             fontWeight: value ? '500' : '400',
           },
@@ -82,7 +83,17 @@ export const Select = ({ value, placeholder, onPress, disabled }: any) => {
         ]}>
         {value || placeholder}
       </Text>
-      <MaterialIcons name="arrow-drop-down" size={isTablet ? 32 : 24} color={value ? colors.primary.green : colors.text.dark} />
+      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+        {value && onClear && !disabled ? (
+          <TouchableOpacity
+            onPress={onClear}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            style={{ marginRight: spacing.xs }}>
+            <MaterialIcons name="close" size={isTablet ? 24 : 18} color={colors.text.medium} />
+          </TouchableOpacity>
+        ) : null}
+        <MaterialIcons name="arrow-drop-down" size={isTablet ? 32 : 24} color={value ? colors.primary.green : colors.text.dark} />
+      </View>
     </TouchableOpacity>
   );
 };
@@ -93,12 +104,14 @@ export const CommonNameChipSelect = ({
   lockedOptions = [],
   onPress,
   disabled,
+  onClear,
 }: {
   value?: string;
   placeholder?: string;
   lockedOptions?: string[];
   onPress?: () => void;
   disabled?: boolean;
+  onClear?: () => void;
 }) => {
   const { isTablet } = useScreenDimensions();
   const selectedValue = String(value || '').trim();
@@ -138,7 +151,7 @@ export const CommonNameChipSelect = ({
         isTablet && { marginBottom: 10 }
       ]}
     >
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, paddingRight: isTablet ? 36 : 28 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, paddingRight: selectedValue && onClear ? (isTablet ? 76 : 58) : (isTablet ? 36 : 28) }}>
         {displayChips.map((label) => {
           const isSelected = selectedValue && label.toLowerCase() === normalizedSelected;
           return (
@@ -182,6 +195,14 @@ export const CommonNameChipSelect = ({
           {selectedValue || displayChips.length ? 'Buscar o agregar' : placeholder}
         </Text>
       </View>
+      {selectedValue && onClear && !disabled ? (
+        <TouchableOpacity
+          onPress={onClear}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          style={{ position: 'absolute', right: isTablet ? 48 : 36, top: isTablet ? 16 : 13 }}>
+          <MaterialIcons name="close" size={isTablet ? 22 : 18} color={colors.text.medium} />
+        </TouchableOpacity>
+      ) : null}
       <MaterialIcons
         name="arrow-drop-down"
         size={isTablet ? 32 : 24}

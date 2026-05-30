@@ -48,6 +48,21 @@ export default function StepGeneral({
     onFieldLayout?.(fieldKey, event.nativeEvent.layout.y);
   };
 
+  // Reset en cascada de la taxonomía: limpiar un campo invalida sus dependientes
+  // (familia → especie → nombre común), igual que al seleccionar en SelectModal.
+  const handleResetTaxonomy = (field: 'familia' | 'especie' | 'nombreComun') => {
+    if (field === 'familia') {
+      setF('familia', '');
+      setF('familiaId', undefined);
+    }
+    if (field === 'familia' || field === 'especie') {
+      setF('especie', '');
+      setF('especieId', undefined);
+    }
+    setF('nombreComun', '');
+    setF('nombreComunId', undefined);
+  };
+
   // Verificar roles del usuario al montar el componente
   useEffect(() => {
     const checkUserRoles = async () => {
@@ -279,6 +294,7 @@ export default function StepGeneral({
             <Select
               value={form.especie}
               placeholder="Seleccionar especie"
+              onClear={() => handleResetTaxonomy('especie')}
               onPress={() => setPicker({
                 open: true,
                 field: 'especie',
@@ -300,6 +316,7 @@ export default function StepGeneral({
             <Select
               value={form.familia}
               placeholder="Seleccionar familia"
+              onClear={() => handleResetTaxonomy('familia')}
               onPress={() => setPicker({
                 open: true,
                 field: 'familia',
@@ -323,6 +340,7 @@ export default function StepGeneral({
             value={form.nombreComun}
             placeholder="Seleccionar nombre común"
             lockedOptions={commonNameOptions.map(option => option.label)}
+            onClear={() => handleResetTaxonomy('nombreComun')}
             onPress={() => setPicker({
               open: true,
               field: 'nombreComun',
