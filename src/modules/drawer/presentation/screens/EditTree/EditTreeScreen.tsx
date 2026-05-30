@@ -113,6 +113,7 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
     treeId: treeId || (treeData?.code ?? undefined),
     originalVersion,
     onSuccess: () => navigation.navigate('TreeList'),
+    onSaveDraftSuccess: () => navigation.replace('MyRecords', { initialTab: 'draft' }),
   });
 
   // Fetch complete tree data from server on mount
@@ -404,7 +405,7 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
           <StepPhytosanitary form={form} setF={setF} setPicker={setPicker} setForm={setForm} />
         )}
         {step === 4 && (
-          <StepRisks form={form} setF={setF} setPicker={setPicker} setForm={setForm} />
+          <StepRisks form={form} setF={setF} setPicker={setPicker} setForm={setForm} useOnlineCatalogs={true} />
         )}
         {step === 5 && (
           <StepReview form={{ ...form, photoUris: allPhotos }} />

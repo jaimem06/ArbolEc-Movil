@@ -1,17 +1,30 @@
-import React, { useCallback, useState } from 'react';
-import { View, Text, FlatList, TouchableOpacity, RefreshControl, LayoutAnimation, ImageBackground, Image, Modal, ScrollView, ActivityIndicator, Alert } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import PhotoCarousel from '@components/PhotoCarousel/PhotoCarousel';
-import CustomToggle from '@components/CustomToggle';
-import { ErrorAlert, ConfirmationAlert } from '@components/Alerts';
-import { MaterialIcons } from '@expo/vector-icons';
-import { colors, spacing } from '@styles/theme';
-import * as ImagePicker from 'expo-image-picker';
-import { updateLocalTreePhotos } from './RegisterTree/data/localTreeService';
-import { RegisterTreeForm } from './RegisterTree/types';
-import { useScreenDimensions } from '../hooks/useScreenDimensions';
-import { useMyRecords, TabKey, DateFilter } from '../hooks/useMyRecords';
-import HeaderBar from './RegisterTree/components/HeaderBar';
+import React, { useCallback, useState } from 'react'
+import {
+  View,
+  Text,
+  FlatList,
+  TouchableOpacity,
+  RefreshControl,
+  LayoutAnimation,
+  ImageBackground,
+  Image,
+  Modal,
+  ScrollView,
+  ActivityIndicator,
+  Alert,
+} from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import PhotoCarousel from '@components/PhotoCarousel/PhotoCarousel'
+import CustomToggle from '@components/CustomToggle'
+import { ErrorAlert, ConfirmationAlert } from '@components/Alerts'
+import { MaterialIcons } from '@expo/vector-icons'
+import { colors, spacing } from '@styles/theme'
+import * as ImagePicker from 'expo-image-picker'
+import { updateLocalTreePhotos } from './RegisterTree/data/localTreeService'
+import { RegisterTreeForm } from './RegisterTree/types'
+import { useScreenDimensions } from '../hooks/useScreenDimensions'
+import { useMyRecords, TabKey, DateFilter } from '../hooks/useMyRecords'
+import HeaderBar from './RegisterTree/components/HeaderBar'
 import {
   styles,
   cardStyles,
@@ -20,84 +33,151 @@ import {
   headerStyles,
   tabBarStyles,
   dateFilterStyles,
-} from './MyRecordsScreen.styles';
-
+} from './MyRecordsScreen.styles'
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
-const MONTHS_ES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
-const MONTHS_FULL_ES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+const MONTHS_ES = [
+  'Ene',
+  'Feb',
+  'Mar',
+  'Abr',
+  'May',
+  'Jun',
+  'Jul',
+  'Ago',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dic',
+]
+const MONTHS_FULL_ES = [
+  'Enero',
+  'Febrero',
+  'Marzo',
+  'Abril',
+  'Mayo',
+  'Junio',
+  'Julio',
+  'Agosto',
+  'Septiembre',
+  'Octubre',
+  'Noviembre',
+  'Diciembre',
+]
 
 const formatDateChip = (date: Date) =>
-  `${String(date.getDate()).padStart(2, '0')} ${MONTHS_ES[date.getMonth()]} ${date.getFullYear()}`;
+  `${String(date.getDate()).padStart(2, '0')} ${MONTHS_ES[date.getMonth()]} ${date.getFullYear()}`
+
+const safeDateLabel = (value: string | null | undefined, full = false): string => {
+  if (!value) return '—'
+  const d = new Date(value)
+  if (isNaN(d.getTime())) return '—'
+  return full
+    ? d.toLocaleString()
+    : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
+}
 
 const getDynamicItemWidth = (contentLength: number, isTablet?: boolean) => {
-  if (contentLength > 56) return '100%';
-  if (contentLength > 30) return isTablet ? '48%' : '100%';
-  return isTablet ? '31.8%' : '48.5%';
-};
+  if (contentLength > 56) return '100%'
+  if (contentLength > 30) return isTablet ? '48%' : '100%'
+  return isTablet ? '31.8%' : '48.5%'
+}
 
 // ---------------------------------------------------------------------------
 // DetailRow
 // ---------------------------------------------------------------------------
 
 interface DetailRowProps {
-  label: string;
-  value: string | number | null | undefined;
-  isTablet: boolean;
+  label: string
+  value: string | number | null | undefined
+  isTablet: boolean
 }
 
 const DetailRow = ({ label, value, isTablet }: DetailRowProps) => {
-  const safeValue = value !== null && value !== undefined && String(value).trim() !== ''
-    ? String(value)
-    : '—';
-  const contentLength = `${label}${safeValue}`.length;
-  const dynamicWidth = getDynamicItemWidth(contentLength, isTablet);
-  const isLongContent = contentLength > 56;
+  const safeValue =
+    value !== null && value !== undefined && String(value).trim() !== ''
+      ? String(value)
+      : '—'
+  const contentLength = `${label}${safeValue}`.length
+  const dynamicWidth = getDynamicItemWidth(contentLength, isTablet)
+  const isLongContent = contentLength > 56
 
   return (
-    <View style={[expandedStyles.detailRow, { width: dynamicWidth }, isTablet && expandedStyles.detailRowTablet]}>
-      <Text style={[expandedStyles.detailLabel, isTablet && expandedStyles.detailLabelTablet]} numberOfLines={1}>{label}</Text>
-      <Text style={[expandedStyles.detailValue, isTablet && expandedStyles.detailValueTablet]} numberOfLines={isLongContent ? undefined : 2}>{safeValue}</Text>
+    <View
+      style={[
+        expandedStyles.detailRow,
+        { width: dynamicWidth },
+        isTablet && expandedStyles.detailRowTablet,
+      ]}>
+      <Text
+        style={[expandedStyles.detailLabel, isTablet && expandedStyles.detailLabelTablet]}
+        numberOfLines={1}>
+        {label}
+      </Text>
+      <Text
+        style={[expandedStyles.detailValue, isTablet && expandedStyles.detailValueTablet]}
+        numberOfLines={isLongContent ? undefined : 2}>
+        {safeValue}
+      </Text>
     </View>
-  );
-};
+  )
+}
 
 // ---------------------------------------------------------------------------
 // SectionHeader
 // ---------------------------------------------------------------------------
 
 interface SectionHeaderProps {
-  title: string;
-  icon: any;
-  isTablet: boolean;
+  title: string
+  icon: any
+  isTablet: boolean
 }
 
 const SectionHeader = ({ title, icon, isTablet }: SectionHeaderProps) => (
-  <View style={[expandedStyles.sectionHeader, isTablet && expandedStyles.sectionHeaderTablet]}>
+  <View
+    style={[
+      expandedStyles.sectionHeader,
+      isTablet && expandedStyles.sectionHeaderTablet,
+    ]}>
     <MaterialIcons name={icon} size={isTablet ? 18 : 14} color={colors.primary.dark} />
-    <Text style={[expandedStyles.sectionTitle, isTablet && expandedStyles.sectionTitleTablet]}>{title}</Text>
+    <Text
+      style={[
+        expandedStyles.sectionTitle,
+        isTablet && expandedStyles.sectionTitleTablet,
+      ]}>
+      {title}
+    </Text>
   </View>
-);
+)
 
 // ---------------------------------------------------------------------------
 // StatsHeader
 // ---------------------------------------------------------------------------
 
 interface StatsHeaderProps {
-  registeredCount: number;
-  pendingCount: number;
-  serverCount: number;
-  isTablet: boolean;
-  autoSync: boolean;
-  onToggleSync: (value: boolean) => void;
-  showAutoSync?: boolean;
+  registeredCount: number
+  pendingCount: number
+  serverCount: number
+  isTablet: boolean
+  autoSync: boolean
+  onToggleSync: (value: boolean) => void
+  showAutoSync?: boolean
 }
 
-const StatsHeader = ({ registeredCount, pendingCount, serverCount, isTablet, autoSync, onToggleSync, showAutoSync = false }: StatsHeaderProps) => (
-  <View style={[headerStyles.statsContainer, isTablet && headerStyles.statsContainerTablet]}>
+const StatsHeader = ({
+  registeredCount,
+  pendingCount,
+  serverCount,
+  isTablet,
+  autoSync,
+  onToggleSync,
+  showAutoSync = false,
+}: StatsHeaderProps) => (
+  <View
+    style={[headerStyles.statsContainer, isTablet && headerStyles.statsContainerTablet]}>
     {showAutoSync && (
       <View style={headerStyles.syncRow}>
         <Text style={[headerStyles.syncLabel, isTablet && headerStyles.syncLabelTablet]}>
@@ -109,100 +189,196 @@ const StatsHeader = ({ registeredCount, pendingCount, serverCount, isTablet, aut
 
     <View style={headerStyles.statsRow}>
       <View style={headerStyles.statItem}>
-        <Text style={[headerStyles.statValue, isTablet && headerStyles.statValueTablet]}>{registeredCount}</Text>
-        <Text style={[headerStyles.statLabel, isTablet && headerStyles.statLabelTablet]}>Registrados</Text>
+        <Text style={[headerStyles.statValue, isTablet && headerStyles.statValueTablet]}>
+          {registeredCount}
+        </Text>
+        <Text style={[headerStyles.statLabel, isTablet && headerStyles.statLabelTablet]}>
+          Registros enviados
+        </Text>
       </View>
       <View style={headerStyles.statDivider} />
       <View style={headerStyles.statItem}>
-        <Text style={[headerStyles.statValue, isTablet && headerStyles.statValueTablet, { color: colors.status.warning }]}>
+        <Text
+          style={[
+            headerStyles.statValue,
+            isTablet && headerStyles.statValueTablet,
+            { color: colors.status.warning },
+          ]}>
           {pendingCount}
         </Text>
-        <Text style={[headerStyles.statLabel, isTablet && headerStyles.statLabelTablet]}>Pendientes</Text>
+        <Text style={[headerStyles.statLabel, isTablet && headerStyles.statLabelTablet]}>
+          Por sincronizar
+        </Text>
       </View>
       <View style={headerStyles.statDivider} />
       <View style={headerStyles.statItem}>
-        <Text style={[headerStyles.statValue, isTablet && headerStyles.statValueTablet, { color: colors.status.success }]}>
+        <Text
+          style={[
+            headerStyles.statValue,
+            isTablet && headerStyles.statValueTablet,
+            { color: colors.status.success },
+          ]}>
           {serverCount}
         </Text>
-        <Text style={[headerStyles.statLabel, isTablet && headerStyles.statLabelTablet]}>En servidor</Text>
+        <Text style={[headerStyles.statLabel, isTablet && headerStyles.statLabelTablet]}>
+          Total en servidor
+        </Text>
       </View>
     </View>
   </View>
-);
+)
 
 // ---------------------------------------------------------------------------
 // CodeChangedSection
 // ---------------------------------------------------------------------------
 
 interface CodeChangedSectionProps {
-  records: any[];
-  isTablet: boolean;
-  onMarkReviewed: (id: number) => void;
+  records: any[]
+  isTablet: boolean
+  onMarkReviewed: (id: number) => void
 }
 
-const CodeChangedSection = ({ records, isTablet, onMarkReviewed }: CodeChangedSectionProps) => {
-  const [expanded, setExpanded] = useState(true);
-  if (records.length === 0) return null;
+const CodeChangedSection = ({
+  records,
+  isTablet,
+  onMarkReviewed,
+}: CodeChangedSectionProps) => {
+  const [expanded, setExpanded] = useState(true)
+  if (records.length === 0) return null
 
   return (
-    <View style={{ marginHorizontal: spacing.md, marginTop: spacing.md, borderRadius: 10, overflow: 'hidden', borderWidth: 1.5, borderColor: '#e67e22', backgroundColor: '#fff8f0' }}>
+    <View
+      style={{
+        marginHorizontal: spacing.md,
+        marginTop: spacing.md,
+        borderRadius: 10,
+        overflow: 'hidden',
+        borderWidth: 1.5,
+        borderColor: '#e67e22',
+        backgroundColor: '#fff8f0',
+      }}>
       <TouchableOpacity
         onPress={() => {
-          LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-          setExpanded(v => !v);
+          LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut)
+          setExpanded(v => !v)
         }}
         activeOpacity={0.8}
-        style={{ flexDirection: 'row', alignItems: 'center', padding: spacing.md, gap: spacing.sm }}
-      >
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          padding: spacing.md,
+          gap: spacing.sm,
+        }}>
         <MaterialIcons name="sync-problem" size={isTablet ? 22 : 18} color="#e67e22" />
-        <Text style={{ flex: 1, fontWeight: '700', fontSize: isTablet ? 16 : 13, color: '#c0392b' }}>
+        <Text
+          style={{
+            flex: 1,
+            fontWeight: '700',
+            fontSize: isTablet ? 16 : 13,
+            color: '#c0392b',
+          }}>
           Códigos actualizados ({records.length})
         </Text>
-        <MaterialIcons name={expanded ? 'expand-less' : 'expand-more'} size={isTablet ? 22 : 18} color="#e67e22" />
+        <MaterialIcons
+          name={expanded ? 'expand-less' : 'expand-more'}
+          size={isTablet ? 22 : 18}
+          color="#e67e22"
+        />
       </TouchableOpacity>
-      {expanded && records.map(item => (
-        <View key={item.id} style={{ borderTopWidth: 1, borderTopColor: '#fde8d8', paddingHorizontal: spacing.md, paddingVertical: spacing.sm }}>
-          <Text style={{ fontSize: isTablet ? 13 : 11, color: colors.text.medium, marginBottom: 2 }}>
-            {item.especie || 'Árbol'} — {item.sitio || ''}
-          </Text>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-            <Text style={{ fontWeight: '600', fontSize: isTablet ? 14 : 12, color: colors.text.dark }}>
-              {item.codigoAnterior}
+      {expanded &&
+        records.map(item => (
+          <View
+            key={item.id}
+            style={{
+              borderTopWidth: 1,
+              borderTopColor: '#fde8d8',
+              paddingHorizontal: spacing.md,
+              paddingVertical: spacing.sm,
+            }}>
+            <Text
+              style={{
+                fontSize: isTablet ? 13 : 11,
+                color: colors.text.medium,
+                marginBottom: 2,
+              }}>
+              {item.especie || 'Árbol'} — {item.sitio || ''}
             </Text>
-            <MaterialIcons name="arrow-forward" size={isTablet ? 16 : 12} color={colors.text.medium} />
-            <Text style={{ fontWeight: '700', fontSize: isTablet ? 14 : 12, color: '#27ae60' }}>
-              {item.codigoFinal || item.codigoTemporal || '—'}
-            </Text>
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 6,
+                flexWrap: 'wrap',
+              }}>
+              <Text
+                style={{
+                  fontWeight: '600',
+                  fontSize: isTablet ? 14 : 12,
+                  color: colors.text.dark,
+                }}>
+                {item.codigoAnterior}
+              </Text>
+              <MaterialIcons
+                name="arrow-forward"
+                size={isTablet ? 16 : 12}
+                color={colors.text.medium}
+              />
+              <Text
+                style={{
+                  fontWeight: '700',
+                  fontSize: isTablet ? 14 : 12,
+                  color: '#27ae60',
+                }}>
+                {item.codigoFinal || item.codigoTemporal || '—'}
+              </Text>
+            </View>
+            <TouchableOpacity
+              onPress={() => onMarkReviewed(item.id)}
+              activeOpacity={0.8}
+              style={{
+                marginTop: spacing.xs,
+                alignSelf: 'flex-start',
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 4,
+                borderWidth: 1,
+                borderColor: '#e67e22',
+                borderRadius: 6,
+                paddingHorizontal: spacing.sm,
+                paddingVertical: 3,
+              }}>
+              <MaterialIcons name="check" size={14} color="#e67e22" />
+              <Text
+                style={{
+                  fontSize: isTablet ? 13 : 11,
+                  color: '#e67e22',
+                  fontWeight: '600',
+                }}>
+                Marcar como revisado
+              </Text>
+            </TouchableOpacity>
           </View>
-          <TouchableOpacity
-            onPress={() => onMarkReviewed(item.id)}
-            activeOpacity={0.8}
-            style={{ marginTop: spacing.xs, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderColor: '#e67e22', borderRadius: 6, paddingHorizontal: spacing.sm, paddingVertical: 3 }}
-          >
-            <MaterialIcons name="check" size={14} color="#e67e22" />
-            <Text style={{ fontSize: isTablet ? 13 : 11, color: '#e67e22', fontWeight: '600' }}>Marcar como revisado</Text>
-          </TouchableOpacity>
-        </View>
-      ))}
+        ))}
     </View>
-  );
-};
+  )
+}
 
 // ---------------------------------------------------------------------------
 // EmptyState
 // ---------------------------------------------------------------------------
 
 interface EmptyStateProps {
-  tab: TabKey;
-  onCreateNew: () => void;
-  isTablet: boolean;
+  tab: TabKey
+  onCreateNew: () => void
+  isTablet: boolean
 }
 
 const TAB_EMPTY_CONFIG: Record<TabKey, { icon: any; title: string; subtitle: string }> = {
   synced: {
     icon: 'cloud-done',
     title: 'Sin Registros Sincronizados',
-    subtitle: 'Aún no has sincronizado ningún árbol con el servidor. Registra árboles en campo y sincronízalos cuando tengas conexión.',
+    subtitle:
+      'Aún no has sincronizado ningún árbol con el servidor. Registra árboles en campo y sincronízalos cuando tengas conexión.',
   },
   pending: {
     icon: 'schedule',
@@ -212,92 +388,142 @@ const TAB_EMPTY_CONFIG: Record<TabKey, { icon: any; title: string; subtitle: str
   draft: {
     icon: 'edit-note',
     title: 'Sin Borradores',
-    subtitle: 'No tienes borradores guardados. Usa "Guardar como borrador" para completar registros más tarde.',
+    subtitle:
+      'No tienes borradores guardados. Usa "Guardar como borrador" para completar registros más tarde.',
   },
-};
+}
 
 const EmptyState = ({ tab, onCreateNew, isTablet }: EmptyStateProps) => {
-  const config = TAB_EMPTY_CONFIG[tab];
-  const showCreateBtn = tab === 'draft';
+  const config = TAB_EMPTY_CONFIG[tab]
+  const showCreateBtn = tab === 'draft'
 
   return (
-    <View style={[emptyStateStyles.container, isTablet && emptyStateStyles.containerTablet]}>
-      <View style={[emptyStateStyles.mainCard, isTablet && emptyStateStyles.mainCardTablet]}>
-        <View style={[emptyStateStyles.illustrationContainer, isTablet && emptyStateStyles.illustrationContainerTablet]}>
-          <View style={[emptyStateStyles.illustrationInner, isTablet && emptyStateStyles.illustrationInnerTablet]}>
-            <MaterialIcons name={config.icon} size={isTablet ? 64 : 48} color={colors.primary.dark} />
+    <View
+      style={[emptyStateStyles.container, isTablet && emptyStateStyles.containerTablet]}>
+      <View
+        style={[emptyStateStyles.mainCard, isTablet && emptyStateStyles.mainCardTablet]}>
+        <View
+          style={[
+            emptyStateStyles.illustrationContainer,
+            isTablet && emptyStateStyles.illustrationContainerTablet,
+          ]}>
+          <View
+            style={[
+              emptyStateStyles.illustrationInner,
+              isTablet && emptyStateStyles.illustrationInnerTablet,
+            ]}>
+            <MaterialIcons
+              name={config.icon}
+              size={isTablet ? 64 : 48}
+              color={colors.primary.dark}
+            />
           </View>
         </View>
 
         <Text style={[emptyStateStyles.title, isTablet && emptyStateStyles.titleTablet]}>
           {config.title}
         </Text>
-        <Text style={[emptyStateStyles.subtitle, isTablet && emptyStateStyles.subtitleTablet]}>
+        <Text
+          style={[
+            emptyStateStyles.subtitle,
+            isTablet && emptyStateStyles.subtitleTablet,
+          ]}>
           {config.subtitle}
         </Text>
 
         {showCreateBtn && (
           <TouchableOpacity
-            style={[emptyStateStyles.createButton, isTablet && emptyStateStyles.createButtonTablet]}
+            style={[
+              emptyStateStyles.createButton,
+              isTablet && emptyStateStyles.createButtonTablet,
+            ]}
             onPress={onCreateNew}
-            activeOpacity={0.8}
-          >
-            <MaterialIcons name="add-circle-outline" size={isTablet ? 28 : 20} color={colors.primary.green} />
-            <Text style={[emptyStateStyles.createButtonText, isTablet && emptyStateStyles.createButtonTextTablet]}>
+            activeOpacity={0.8}>
+            <MaterialIcons
+              name="add-circle-outline"
+              size={isTablet ? 28 : 20}
+              color={colors.primary.green}
+            />
+            <Text
+              style={[
+                emptyStateStyles.createButtonText,
+                isTablet && emptyStateStyles.createButtonTextTablet,
+              ]}>
               Registrar Nuevo Árbol
             </Text>
           </TouchableOpacity>
         )}
 
-        <View style={[emptyStateStyles.tipContainer, isTablet && emptyStateStyles.tipContainerTablet]}>
-          <MaterialIcons name="lightbulb-outline" size={isTablet ? 18 : 14} color={colors.primary.green} />
-          <Text style={[emptyStateStyles.tipText, isTablet && emptyStateStyles.tipTextTablet]}>
+        <View
+          style={[
+            emptyStateStyles.tipContainer,
+            isTablet && emptyStateStyles.tipContainerTablet,
+          ]}>
+          <MaterialIcons
+            name="lightbulb-outline"
+            size={isTablet ? 18 : 14}
+            color={colors.primary.green}
+          />
+          <Text
+            style={[
+              emptyStateStyles.tipText,
+              isTablet && emptyStateStyles.tipTextTablet,
+            ]}>
             {tab === 'draft'
               ? 'Tip: Guarda como borrador para completar después'
               : tab === 'pending'
-              ? 'Tip: Activa la sincronización automática por WiFi'
-              : 'Tip: Sincroniza tus registros cuando tengas conexión'}
+                ? 'Tip: Activa la sincronización automática por WiFi'
+                : 'Tip: Sincroniza tus registros cuando tengas conexión'}
           </Text>
         </View>
       </View>
     </View>
-  );
-};
+  )
+}
 
 // ---------------------------------------------------------------------------
 // TabBar
 // ---------------------------------------------------------------------------
 
 interface TabBarProps {
-  activeTab: TabKey;
-  counts: { synced: number; pending: number; draft: number };
-  onSelect: (tab: TabKey) => void;
-  isTablet: boolean;
+  activeTab: TabKey
+  counts: { synced: number; pending: number; draft: number }
+  onSelect: (tab: TabKey) => void
+  isTablet: boolean
 }
 
 const TABS: { key: TabKey; label: string; icon: any }[] = [
   { key: 'synced', label: 'Sincronizados', icon: 'cloud-done' },
   { key: 'pending', label: 'Pendientes', icon: 'schedule' },
   { key: 'draft', label: 'Borradores', icon: 'edit-note' },
-];
+]
 
 const TabBar = ({ activeTab, counts, onSelect, isTablet }: TabBarProps) => (
   <View style={[tabBarStyles.container, isTablet && tabBarStyles.containerTablet]}>
     {TABS.map(({ key, label, icon }) => {
-      const isActive = activeTab === key;
-      const count = counts[key];
-      const badgeStyle = key === 'synced' ? tabBarStyles.badgeSynced : key === 'pending' ? tabBarStyles.badgePending : tabBarStyles.badgeDraft;
-      const badgeTextStyle = key === 'synced' ? tabBarStyles.badgeTextSynced : key === 'pending' ? tabBarStyles.badgeTextPending : tabBarStyles.badgeTextDraft;
+      const isActive = activeTab === key
+      const count = counts[key]
+      const badgeStyle =
+        key === 'synced'
+          ? tabBarStyles.badgeSynced
+          : key === 'pending'
+            ? tabBarStyles.badgePending
+            : tabBarStyles.badgeDraft
+      const badgeTextStyle =
+        key === 'synced'
+          ? tabBarStyles.badgeTextSynced
+          : key === 'pending'
+            ? tabBarStyles.badgeTextPending
+            : tabBarStyles.badgeTextDraft
       return (
         <TouchableOpacity
           key={key}
           style={[tabBarStyles.tab, isActive && tabBarStyles.tabActive]}
           onPress={() => {
-            LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-            onSelect(key);
+            LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut)
+            onSelect(key)
           }}
-          activeOpacity={0.7}
-        >
+          activeOpacity={0.7}>
           <View style={tabBarStyles.tabRow}>
             <MaterialIcons
               name={icon}
@@ -305,49 +531,63 @@ const TabBar = ({ activeTab, counts, onSelect, isTablet }: TabBarProps) => (
               color={isActive ? colors.primary.dark : colors.text.medium}
             />
             <View style={[tabBarStyles.badge, isActive && badgeStyle]}>
-              <Text style={[tabBarStyles.badgeText, isActive && badgeTextStyle]}>{count}</Text>
+              <Text style={[tabBarStyles.badgeText, isActive && badgeTextStyle]}>
+                {count}
+              </Text>
             </View>
           </View>
-          <Text style={[tabBarStyles.tabLabel, isTablet && tabBarStyles.tabLabelTablet, isActive && tabBarStyles.tabLabelActive]} numberOfLines={1}>
+          <Text
+            style={[
+              tabBarStyles.tabLabel,
+              isTablet && tabBarStyles.tabLabelTablet,
+              isActive && tabBarStyles.tabLabelActive,
+            ]}
+            numberOfLines={1}>
             {label}
           </Text>
         </TouchableOpacity>
-      );
+      )
     })}
   </View>
-);
+)
 
 // ---------------------------------------------------------------------------
 // DatePickerModal
 // ---------------------------------------------------------------------------
 
 interface DatePickerModalProps {
-  visible: boolean;
-  title: string;
-  value: Date | null;
-  onConfirm: (date: Date) => void;
-  onClose: () => void;
+  visible: boolean
+  title: string
+  value: Date | null
+  onConfirm: (date: Date) => void
+  onClose: () => void
 }
 
-const DatePickerModal = ({ visible, title, value, onConfirm, onClose }: DatePickerModalProps) => {
-  const [day, setDay] = useState(() => (value ?? new Date()).getDate());
-  const [month, setMonth] = useState(() => (value ?? new Date()).getMonth());
-  const [year, setYear] = useState(() => (value ?? new Date()).getFullYear());
+const DatePickerModal = ({
+  visible,
+  title,
+  value,
+  onConfirm,
+  onClose,
+}: DatePickerModalProps) => {
+  const [day, setDay] = useState(() => (value ?? new Date()).getDate())
+  const [month, setMonth] = useState(() => (value ?? new Date()).getMonth())
+  const [year, setYear] = useState(() => (value ?? new Date()).getFullYear())
 
   // Sync state every time the modal opens (avoids stale initial value on re-open)
   React.useEffect(() => {
     if (visible) {
-      const date = value ?? new Date();
-      setDay(date.getDate());
-      setMonth(date.getMonth());
-      setYear(date.getFullYear());
+      const date = value ?? new Date()
+      setDay(date.getDate())
+      setMonth(date.getMonth())
+      setYear(date.getFullYear())
     }
-  }, [visible]);
+  }, [visible])
 
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const safeDay = Math.min(day, daysInMonth);
+  const daysInMonth = new Date(year, month + 1, 0).getDate()
+  const safeDay = Math.min(day, daysInMonth)
 
-  const currentYear = new Date().getFullYear();
+  const currentYear = new Date().getFullYear()
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -359,11 +599,17 @@ const DatePickerModal = ({ visible, title, value, onConfirm, onClose }: DatePick
             {/* Day */}
             <View style={dateFilterStyles.spinnerCol}>
               <Text style={dateFilterStyles.spinnerLabel}>Día</Text>
-              <TouchableOpacity style={dateFilterStyles.spinnerBtn} onPress={() => setDay(d => Math.max(1, d - 1))}>
+              <TouchableOpacity
+                style={dateFilterStyles.spinnerBtn}
+                onPress={() => setDay(d => Math.max(1, d - 1))}>
                 <MaterialIcons name="expand-less" size={22} color={colors.primary.dark} />
               </TouchableOpacity>
-              <Text style={dateFilterStyles.spinnerValue}>{String(safeDay).padStart(2, '0')}</Text>
-              <TouchableOpacity style={dateFilterStyles.spinnerBtn} onPress={() => setDay(d => Math.min(daysInMonth, d + 1))}>
+              <Text style={dateFilterStyles.spinnerValue}>
+                {String(safeDay).padStart(2, '0')}
+              </Text>
+              <TouchableOpacity
+                style={dateFilterStyles.spinnerBtn}
+                onPress={() => setDay(d => Math.min(daysInMonth, d + 1))}>
                 <MaterialIcons name="expand-more" size={22} color={colors.primary.dark} />
               </TouchableOpacity>
             </View>
@@ -371,11 +617,33 @@ const DatePickerModal = ({ visible, title, value, onConfirm, onClose }: DatePick
             {/* Month */}
             <View style={dateFilterStyles.spinnerCol}>
               <Text style={dateFilterStyles.spinnerLabel}>Mes</Text>
-              <TouchableOpacity style={dateFilterStyles.spinnerBtn} onPress={() => setMonth(m => (m - 1 + 12) % 12)}>
+              <TouchableOpacity
+                style={dateFilterStyles.spinnerBtn}
+                onPress={() => {
+                  if (month === 0) {
+                    setMonth(11)
+                    setYear(y => y - 1)
+                  } else {
+                    setMonth(m => m - 1)
+                  }
+                }}>
                 <MaterialIcons name="expand-less" size={22} color={colors.primary.dark} />
               </TouchableOpacity>
-              <Text style={[dateFilterStyles.spinnerValue, { fontSize: 16 }]}>{MONTHS_FULL_ES[month]}</Text>
-              <TouchableOpacity style={dateFilterStyles.spinnerBtn} onPress={() => setMonth(m => (m + 1) % 12)}>
+              <Text style={[dateFilterStyles.spinnerValue, { fontSize: 16 }]}>
+                {MONTHS_FULL_ES[month]}
+              </Text>
+              <TouchableOpacity
+                style={dateFilterStyles.spinnerBtn}
+                onPress={() => {
+                  if (month === 11) {
+                    if (year < currentYear) {
+                      setMonth(0)
+                      setYear(y => y + 1)
+                    }
+                  } else {
+                    setMonth(m => m + 1)
+                  }
+                }}>
                 <MaterialIcons name="expand-more" size={22} color={colors.primary.dark} />
               </TouchableOpacity>
             </View>
@@ -383,61 +651,85 @@ const DatePickerModal = ({ visible, title, value, onConfirm, onClose }: DatePick
             {/* Year */}
             <View style={dateFilterStyles.spinnerCol}>
               <Text style={dateFilterStyles.spinnerLabel}>Año</Text>
-              <TouchableOpacity style={dateFilterStyles.spinnerBtn} onPress={() => setYear(y => y - 1)}>
+              <TouchableOpacity
+                style={dateFilterStyles.spinnerBtn}
+                onPress={() => setYear(y => y - 1)}>
                 <MaterialIcons name="expand-less" size={22} color={colors.primary.dark} />
               </TouchableOpacity>
               <Text style={dateFilterStyles.spinnerValue}>{year}</Text>
-              <TouchableOpacity style={dateFilterStyles.spinnerBtn} onPress={() => setYear(y => Math.min(currentYear, y + 1))}>
+              <TouchableOpacity
+                style={dateFilterStyles.spinnerBtn}
+                onPress={() => setYear(y => Math.min(currentYear, y + 1))}>
                 <MaterialIcons name="expand-more" size={22} color={colors.primary.dark} />
               </TouchableOpacity>
             </View>
           </View>
 
           <View style={dateFilterStyles.modalActions}>
-            <TouchableOpacity style={dateFilterStyles.modalBtnSecondary} onPress={onClose}>
+            <TouchableOpacity
+              style={dateFilterStyles.modalBtnSecondary}
+              onPress={onClose}>
               <Text style={dateFilterStyles.modalBtnSecondaryText}>Cancelar</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={dateFilterStyles.modalBtnPrimary}
-              onPress={() => onConfirm(new Date(year, month, safeDay))}
-            >
+              onPress={() => onConfirm(new Date(year, month, safeDay))}>
               <Text style={dateFilterStyles.modalBtnPrimaryText}>Aplicar</Text>
             </TouchableOpacity>
           </View>
         </View>
       </View>
     </Modal>
-  );
-};
+  )
+}
 
 // ---------------------------------------------------------------------------
 // DateFilterRow
 // ---------------------------------------------------------------------------
 
 interface DateFilterRowProps {
-  dateFilter: DateFilter;
-  onFilterChange: (filter: DateFilter) => void;
-  isTablet: boolean;
+  dateFilter: DateFilter
+  onFilterChange: (filter: DateFilter) => void
+  isTablet: boolean
 }
 
 const DateFilterRow = ({ dateFilter, onFilterChange, isTablet }: DateFilterRowProps) => {
-  const [showFromPicker, setShowFromPicker] = useState(false);
-  const [showToPicker, setShowToPicker] = useState(false);
-  const hasFilter = dateFilter.from !== null || dateFilter.to !== null;
+  const [showFromPicker, setShowFromPicker] = useState(false)
+  const [showToPicker, setShowToPicker] = useState(false)
+  const hasFilter = dateFilter.from !== null || dateFilter.to !== null
 
   return (
     <>
-      <View style={[dateFilterStyles.container, isTablet && dateFilterStyles.containerTablet]}>
-        <MaterialIcons name="date-range" size={16} color={colors.primary.dark} style={dateFilterStyles.icon} />
+      <View
+        style={[
+          dateFilterStyles.container,
+          isTablet && dateFilterStyles.containerTablet,
+        ]}>
+        <MaterialIcons
+          name="date-range"
+          size={16}
+          color={colors.primary.dark}
+          style={dateFilterStyles.icon}
+        />
         <Text style={dateFilterStyles.label}>Filtrar:</Text>
 
         <TouchableOpacity
-          style={[dateFilterStyles.chip, dateFilter.from !== null && dateFilterStyles.chipActive]}
+          style={[
+            dateFilterStyles.chip,
+            dateFilter.from !== null && dateFilterStyles.chipActive,
+          ]}
           onPress={() => setShowFromPicker(true)}
-          activeOpacity={0.7}
-        >
-          <MaterialIcons name="calendar-today" size={12} color={dateFilter.from ? colors.primary.dark : colors.text.medium} />
-          <Text style={[dateFilterStyles.chipText, !dateFilter.from && dateFilterStyles.chipPlaceholder]}>
+          activeOpacity={0.7}>
+          <MaterialIcons
+            name="calendar-today"
+            size={12}
+            color={dateFilter.from ? colors.primary.dark : colors.text.medium}
+          />
+          <Text
+            style={[
+              dateFilterStyles.chipText,
+              !dateFilter.from && dateFilterStyles.chipPlaceholder,
+            ]}>
             {dateFilter.from ? formatDateChip(dateFilter.from) : 'Desde'}
           </Text>
         </TouchableOpacity>
@@ -445,12 +737,22 @@ const DateFilterRow = ({ dateFilter, onFilterChange, isTablet }: DateFilterRowPr
         <Text style={dateFilterStyles.separator}>→</Text>
 
         <TouchableOpacity
-          style={[dateFilterStyles.chip, dateFilter.to !== null && dateFilterStyles.chipActive]}
+          style={[
+            dateFilterStyles.chip,
+            dateFilter.to !== null && dateFilterStyles.chipActive,
+          ]}
           onPress={() => setShowToPicker(true)}
-          activeOpacity={0.7}
-        >
-          <MaterialIcons name="event" size={12} color={dateFilter.to ? colors.primary.dark : colors.text.medium} />
-          <Text style={[dateFilterStyles.chipText, !dateFilter.to && dateFilterStyles.chipPlaceholder]}>
+          activeOpacity={0.7}>
+          <MaterialIcons
+            name="event"
+            size={12}
+            color={dateFilter.to ? colors.primary.dark : colors.text.medium}
+          />
+          <Text
+            style={[
+              dateFilterStyles.chipText,
+              !dateFilter.to && dateFilterStyles.chipPlaceholder,
+            ]}>
             {dateFilter.to ? formatDateChip(dateFilter.to) : 'Hasta'}
           </Text>
         </TouchableOpacity>
@@ -459,8 +761,7 @@ const DateFilterRow = ({ dateFilter, onFilterChange, isTablet }: DateFilterRowPr
           <TouchableOpacity
             style={dateFilterStyles.clearBtn}
             onPress={() => onFilterChange({ from: null, to: null })}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          >
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
             <MaterialIcons name="close" size={18} color={colors.text.medium} />
           </TouchableOpacity>
         )}
@@ -470,9 +771,9 @@ const DateFilterRow = ({ dateFilter, onFilterChange, isTablet }: DateFilterRowPr
         visible={showFromPicker}
         title="Fecha de inicio"
         value={dateFilter.from}
-        onConfirm={(date) => {
-          onFilterChange({ ...dateFilter, from: date });
-          setShowFromPicker(false);
+        onConfirm={date => {
+          onFilterChange({ ...dateFilter, from: date })
+          setShowFromPicker(false)
         }}
         onClose={() => setShowFromPicker(false)}
       />
@@ -480,287 +781,677 @@ const DateFilterRow = ({ dateFilter, onFilterChange, isTablet }: DateFilterRowPr
         visible={showToPicker}
         title="Fecha de fin"
         value={dateFilter.to}
-        onConfirm={(date) => {
-          onFilterChange({ ...dateFilter, to: date });
-          setShowToPicker(false);
+        onConfirm={date => {
+          onFilterChange({ ...dateFilter, to: date })
+          setShowToPicker(false)
         }}
         onClose={() => setShowToPicker(false)}
       />
     </>
-  );
-};
+  )
+}
 
 // ---------------------------------------------------------------------------
 // RecordItem
 // ---------------------------------------------------------------------------
 
-const RecordItem = React.memo(({ item, onDelete, onSync, onEdit, onManagePhotos, isSyncing }: { item: any; onDelete: (id: number) => void; onSync: (id: number) => void; onEdit: (item: any) => void; onManagePhotos: (item: any) => void; isSyncing: boolean }) => {
-  const [expanded, setExpanded] = useState(false);
-  const { isTablet } = useScreenDimensions();
+const RecordItem = React.memo(
+  ({
+    item,
+    onDelete,
+    onSync,
+    onEdit,
+    onManagePhotos,
+    isSyncing,
+  }: {
+    item: any
+    onDelete: (id: number) => void
+    onSync: (id: number) => void
+    onEdit: (item: any) => void
+    onManagePhotos: (item: any) => void
+    isSyncing: boolean
+  }) => {
+    const [expanded, setExpanded] = useState(false)
+    const { isTablet } = useScreenDimensions()
 
-  const withUnit = (raw: any, unit: string) => {
-    if (raw === null || raw === undefined || String(raw).trim() === '') return undefined;
-    return `${raw} ${unit}`;
-  };
+    const withUnit = (raw: any, unit: string) => {
+      if (raw === null || raw === undefined || String(raw).trim() === '') return undefined
+      return `${raw} ${unit}`
+    }
 
-  const isPendingPhotos = item.syncStatus === 'pending_photos';
-  const isPendingDraft = item.syncStatus === 'pending_draft';
-  const isPendingUpdate = item.syncStatus === 'pending_update';
-  const isSynced = item.syncStatus === 'synced' || item.sincronizado;
-  const badgeStyle = isSynced
-    ? cardStyles.badgeSincronizado
-    : isPendingPhotos
-      ? cardStyles.badgeFotosPendientes
-      : cardStyles.badgePendiente;
-  const badgeTextStyle = isSynced
-    ? cardStyles.badgeSincronizadoText
-    : isPendingPhotos
-      ? cardStyles.badgeFotosPendientesText
-      : cardStyles.badgePendienteText;
-  const badgeIcon = isSynced ? 'check-circle' : isPendingPhotos ? 'add-photo-alternate' : isPendingDraft ? 'edit-note' : isPendingUpdate ? 'update' : 'schedule';
-  const badgeColor = isSynced
-    ? colors.status.successDark
-    : isPendingPhotos
-      ? colors.status.infoDark
-      : colors.status.warningDark;
-  const badgeLabel = isSynced ? 'Sincronizado' : isPendingPhotos ? 'Fotos pendientes' : isPendingDraft ? 'Borrador' : isPendingUpdate ? 'Actualización pendiente' : 'Pendiente';
-  const displayTreeCode = item.codigoFinal || item.codigoTemporal || item.acronimo || '—';
-  const treeCodeLabel = item.codigoFinal ? 'CÓDIGO FINAL' : 'CÓDIGO TEMPORAL';
+    const isPendingPhotos = item.syncStatus === 'pending_photos'
+    const isPendingDraft = item.syncStatus === 'pending_draft'
+    const isPendingUpdate = item.syncStatus === 'pending_update'
+    const isSynced = item.syncStatus === 'synced' || item.sincronizado
+    const badgeStyle = isSynced
+      ? cardStyles.badgeSincronizado
+      : isPendingPhotos
+        ? cardStyles.badgeFotosPendientes
+        : cardStyles.badgePendiente
+    const badgeTextStyle = isSynced
+      ? cardStyles.badgeSincronizadoText
+      : isPendingPhotos
+        ? cardStyles.badgeFotosPendientesText
+        : cardStyles.badgePendienteText
+    const badgeIcon = isSynced
+      ? 'check-circle'
+      : isPendingPhotos
+        ? 'add-photo-alternate'
+        : isPendingDraft
+          ? 'edit-note'
+          : isPendingUpdate
+            ? 'update'
+            : 'schedule'
+    const badgeColor = isSynced
+      ? colors.status.successDark
+      : isPendingPhotos
+        ? colors.status.infoDark
+        : colors.status.warningDark
+    const badgeLabel = isSynced
+      ? 'Sincronizado'
+      : isPendingPhotos
+        ? 'Fotos pendientes'
+        : isPendingDraft
+          ? 'Borrador'
+          : isPendingUpdate
+            ? 'Actualización pendiente'
+            : 'Pendiente'
+    const displayTreeCode =
+      item.codigoFinal || item.codigoTemporal || item.acronimo || '—'
+    const treeCodeLabel = item.codigoFinal ? 'CÓDIGO FINAL' : 'CÓDIGO TEMPORAL'
 
-  const toggleExpand = () => {
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-    setExpanded(!expanded);
-  };
+    const toggleExpand = () => {
+      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut)
+      setExpanded(!expanded)
+    }
 
-  return (
-    <View style={[cardStyles.card, isTablet && cardStyles.cardTablet]}>
-      {/* IMAGE AREA */}
-      {item.photoUris?.length > 0 ? (
-        <View style={[cardStyles.cardImageContainer, isTablet && cardStyles.cardImageContainerTablet]}>
-          <PhotoCarousel uris={item.photoUris} previewHeight={isTablet ? 240 : 170} />
-          <View pointerEvents="none" style={[cardStyles.badgeContainer, badgeStyle]}>
-            <MaterialIcons name={badgeIcon} size={12} color={badgeColor} />
-            <Text style={badgeTextStyle}>{badgeLabel}</Text>
-          </View>
-        </View>
-      ) : (
-        <View style={cardStyles.noImageBadgeRow}>
-          <View style={[cardStyles.badgeInline, badgeStyle]}>
-            <MaterialIcons name={badgeIcon} size={12} color={badgeColor} />
-            <Text style={badgeTextStyle}>{badgeLabel}</Text>
-          </View>
-        </View>
-      )}
-
-      <View style={cardStyles.cardHeader}>
-        {/* CONTENT AREA */}
-        <View style={[cardStyles.contentContainer, isTablet && cardStyles.contentContainerTablet]}>
-          <TouchableOpacity activeOpacity={0.7} onPress={toggleExpand} style={{ paddingBottom: spacing.sm }}>
-            <Text style={[cardStyles.eyebrowText, isTablet && cardStyles.eyebrowTextTablet]} numberOfLines={1}>
-              {item.nombreComun || 'DESCONOCIDO'}
-            </Text>
-            <Text style={[cardStyles.mainTitleText, isTablet && cardStyles.mainTitleTextTablet]} numberOfLines={1}>
-              {item.especie || 'Especie desconocida'}
-            </Text>
-
-            <View style={[cardStyles.minimalDivider, isTablet && cardStyles.minimalDividerTablet]} />
-
-            <View style={cardStyles.infoRow}>
-              <View style={[cardStyles.infoColumn, cardStyles.infoColumnCode, isTablet && cardStyles.infoColumnTablet]}>
-                <Text style={[cardStyles.infoLabel, isTablet && cardStyles.infoLabelTablet]}>{treeCodeLabel}</Text>
-                <View style={cardStyles.infoValueContainer}>
-                  <MaterialIcons name="tag" size={isTablet ? 16 : 14} color={colors.text.dark} />
-                  <Text style={[cardStyles.infoValue, isTablet && cardStyles.infoValueTablet]} numberOfLines={1}>
-                    {displayTreeCode}
-                  </Text>
-                </View>
-              </View>
-              <View style={[cardStyles.infoColumn, cardStyles.infoColumnHalf, isTablet && cardStyles.infoColumnTablet]}>
-                <Text style={[cardStyles.infoLabel, isTablet && cardStyles.infoLabelTablet]}>UBICACIÓN</Text>
-                <View style={cardStyles.infoValueContainer}>
-                  <MaterialIcons name="place" size={isTablet ? 16 : 14} color={colors.text.dark} />
-                  <Text style={[cardStyles.infoValue, isTablet && cardStyles.infoValueTablet]} numberOfLines={1}>
-                    {item.sitio}
-                  </Text>
-                </View>
-              </View>
-              <View style={[cardStyles.infoColumn, cardStyles.infoColumnHalf, isTablet && cardStyles.infoColumnTablet]}>
-                <Text style={[cardStyles.infoLabel, isTablet && cardStyles.infoLabelTablet]}>FECHA</Text>
-                <View style={cardStyles.infoValueContainer}>
-                  <MaterialIcons name="event" size={isTablet ? 16 : 14} color={colors.text.dark} />
-                  <Text style={[cardStyles.infoValue, isTablet && cardStyles.infoValueTablet]}>
-                    {new Date(item.fechaRegistro).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
-                  </Text>
-                </View>
-              </View>
+    return (
+      <View style={[cardStyles.card, isTablet && cardStyles.cardTablet]}>
+        {/* IMAGE AREA */}
+        {item.photoUris?.length > 0 ? (
+          <View
+            style={[
+              cardStyles.cardImageContainer,
+              isTablet && cardStyles.cardImageContainerTablet,
+            ]}>
+            <PhotoCarousel uris={item.photoUris} previewHeight={isTablet ? 240 : 170} />
+            <View pointerEvents="none" style={[cardStyles.badgeContainer, badgeStyle]}>
+              <MaterialIcons name={badgeIcon} size={12} color={badgeColor} />
+              <Text style={badgeTextStyle}>{badgeLabel}</Text>
             </View>
-          </TouchableOpacity>
-
-          {/* ACTION BAR */}
-          <View style={cardStyles.actionBar}>
-            <View style={cardStyles.actionsLeft}>
-              <TouchableOpacity onPress={() => onDelete(item.id)} style={[cardStyles.actionIconBtn, cardStyles.actionDelete]}>
-                <MaterialIcons name="delete-outline" size={18} color={colors.status.errorDark} />
-              </TouchableOpacity>
-              {!isPendingPhotos && (
-                <TouchableOpacity onPress={() => onEdit(item)} style={[cardStyles.actionIconBtn, cardStyles.actionEdit]}>
-                  <MaterialIcons name="edit" size={18} color={colors.status.infoDark} />
-                </TouchableOpacity>
-              )}
-              <TouchableOpacity onPress={() => onManagePhotos(item)} style={[cardStyles.actionIconBtn, { borderColor: colors.primary.dark }]}>
-                <MaterialIcons name="photo-library" size={18} color={colors.primary.dark} />
-              </TouchableOpacity>
-              {!isSynced && !isPendingUpdate && !isPendingDraft && (
-                <TouchableOpacity onPress={() => onSync(item.id)} disabled={isSyncing}
-                  style={[cardStyles.actionIconBtn, cardStyles.actionSync, isSyncing && { opacity: 0.5 }]}>
-                  <MaterialIcons name="sync" size={18} color={isSyncing ? colors.text.medium : colors.status.successDark} />
-                </TouchableOpacity>
-              )}
-              {isPendingUpdate && (
-                <TouchableOpacity onPress={() => onSync(item.id)} disabled={isSyncing}
-                  style={[cardStyles.actionIconBtn, cardStyles.actionSync, isSyncing && { opacity: 0.5 }]}>
-                  <MaterialIcons name="cloud-upload" size={18} color={isSyncing ? colors.text.medium : colors.status.infoDark} />
-                </TouchableOpacity>
-              )}
+          </View>
+        ) : (
+          <View style={cardStyles.noImageBadgeRow}>
+            <View style={[cardStyles.badgeInline, badgeStyle]}>
+              <MaterialIcons name={badgeIcon} size={12} color={badgeColor} />
+              <Text style={badgeTextStyle}>{badgeLabel}</Text>
             </View>
-            <TouchableOpacity onPress={toggleExpand} activeOpacity={0.7} style={cardStyles.actionExpand} hitSlop={{ top: 15, bottom: 15, left: 15, right: 15 }}>
-              <Text style={{ fontSize: 13, fontWeight: '600', color: colors.text.medium, marginRight: 2 }}>
-                {expanded ? 'Menos info' : 'Más info'}
+          </View>
+        )}
+
+        <View style={cardStyles.cardHeader}>
+          {/* CONTENT AREA */}
+          <View
+            style={[
+              cardStyles.contentContainer,
+              isTablet && cardStyles.contentContainerTablet,
+            ]}>
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={toggleExpand}
+              style={{ paddingBottom: spacing.sm }}>
+              <Text
+                style={[cardStyles.eyebrowText, isTablet && cardStyles.eyebrowTextTablet]}
+                numberOfLines={1}>
+                {item.nombreComun || 'DESCONOCIDO'}
               </Text>
-              <MaterialIcons
-                name={expanded ? 'expand-less' : 'expand-more'}
-                size={isTablet ? 24 : 18}
-                color={colors.text.medium}
+              <Text
+                style={[
+                  cardStyles.mainTitleText,
+                  isTablet && cardStyles.mainTitleTextTablet,
+                ]}
+                numberOfLines={1}>
+                {item.especie || 'Especie desconocida'}
+              </Text>
+
+              <View
+                style={[
+                  cardStyles.minimalDivider,
+                  isTablet && cardStyles.minimalDividerTablet,
+                ]}
               />
-            </TouchableOpacity>
-          </View>
-        </View>
-      </View>
 
-      {expanded && (
-        <View style={[expandedStyles.expandedContent, isTablet && expandedStyles.expandedContentTablet]}>
-          <SectionHeader title="Ubicación" icon="location-on" isTablet={isTablet} />
-          <View style={[expandedStyles.detailGrid, isTablet && expandedStyles.detailGridTablet]}>
-            <DetailRow label="Sitio" value={item.sitio} isTablet={isTablet} />
-            <DetailRow label="Referencia" value={item.referencia_ubicacion} isTablet={isTablet} />
-            <DetailRow label="Latitud" value={item.lat} isTablet={isTablet} />
-            <DetailRow label="Longitud" value={item.lng} isTablet={isTablet} />
-            <DetailRow label="Altitud" value={withUnit(item.altitud, 'msnm')} isTablet={isTablet} />
-          </View>
-
-          <View style={[expandedStyles.divider, isTablet && expandedStyles.dividerTablet]} />
-          <SectionHeader title="Información General" icon="nature" isTablet={isTablet} />
-          <View style={[expandedStyles.detailGrid, isTablet && expandedStyles.detailGridTablet]}>
-            <DetailRow label="Familia" value={item.familia} isTablet={isTablet} />
-            <DetailRow label="Especie" value={item.especie} isTablet={isTablet} />
-            <DetailRow label="Nombre Común" value={item.nombreComun} isTablet={isTablet} />
-            <DetailRow label="Estado Actual" value={item.estadoActual} isTablet={isTablet} />
-            <DetailRow label="Estado Registro" value={item.estadoRegistro} isTablet={isTablet} />
-            <DetailRow label="Colector" value={item.colector} isTablet={isTablet} />
-            <DetailRow label="Comentarios" value={item.comentario} isTablet={isTablet} />
-            <DetailRow label="Prioridad" value={item.prioridadAtencion} isTablet={isTablet} />
-          </View>
-
-          <View style={[expandedStyles.divider, isTablet && expandedStyles.dividerTablet]} />
-          <SectionHeader title="Mediciones" icon="straighten" isTablet={isTablet} />
-          <View style={[expandedStyles.detailGrid, isTablet && expandedStyles.detailGridTablet]}>
-            <DetailRow label="Altura Total" value={withUnit(item.alturaTotal, 'm')} isTablet={isTablet} />
-            <DetailRow label="Altura Comercial" value={withUnit(item.alturaComercial, 'm')} isTablet={isTablet} />
-            <DetailRow label="Circunferencia Fuste" value={withUnit(item.circunferencia, 'cm')} isTablet={isTablet} />
-            <DetailRow label="Diámetro" value={withUnit(item.diametro, 'cm')} isTablet={isTablet} />
-            <DetailRow label="Bifurcaciones raíz" value={item.bifurcaciones} isTablet={isTablet} />
-            <DetailRow label="Inclinación Fuste" value={withUnit(item.inclArbol, 'grados')} isTablet={isTablet} />
-            <DetailRow label="Compensación Inclinación" value={withUnit(item.compInclArbol, 'm')} isTablet={isTablet} />
-            <DetailRow label="Copa N-S" value={withUnit(item.copaNS, 'm')} isTablet={isTablet} />
-            <DetailRow label="Copa E-O" value={withUnit(item.copaEO, 'm')} isTablet={isTablet} />
-            <DetailRow label="Follaje" value={withUnit(item.follaje, '%')} isTablet={isTablet} />
-            <DetailRow label="Madurez" value={item.madurez} isTablet={isTablet} />
-            <DetailRow label="Floración" value={item.floracion} isTablet={isTablet} />
-            <DetailRow label="Fructificación" value={item.fructificacion} isTablet={isTablet} />
-            <DetailRow label="Rectitud" value={item.rectitud} isTablet={isTablet} />
-            <DetailRow label="Espacio Crecimiento" value={item.espacioCrec} isTablet={isTablet} />
-          </View>
-
-          <View style={[expandedStyles.divider, isTablet && expandedStyles.dividerTablet]} />
-          <SectionHeader title="Estado Fitosanitario" icon="health-and-safety" isTablet={isTablet} />
-          <View style={[expandedStyles.detailGrid, isTablet && expandedStyles.detailGridTablet]}>
-            <DetailRow label="Raíz" value={item.fitoRaiz} isTablet={isTablet} />
-            <DetailRow label="Fuste" value={item.fitoFuste} isTablet={isTablet} />
-            <DetailRow label="Corteza" value={item.fitoCorteza} isTablet={isTablet} />
-            <DetailRow label="Ramas" value={item.fitoRamas} isTablet={isTablet} />
-            <DetailRow label="Hojas" value={item.fitoHojas} isTablet={isTablet} />
-            <DetailRow label="Copa" value={item.fitoCopa} isTablet={isTablet} />
-            <DetailRow label="Cima" value={item.fitoCima} isTablet={isTablet} />
-          </View>
-
-          {(item.enfermedades || item.plagas || item.problemasFisicos) && (
-            <>
-              <View style={[expandedStyles.divider, isTablet && expandedStyles.dividerTablet]} />
-              <SectionHeader title="Enfermedades y Plagas" icon="bug-report" isTablet={isTablet} />
-              <View style={[expandedStyles.detailGrid, isTablet && expandedStyles.detailGridTablet]}>
-                <DetailRow label="Enfermedades" value={item.enfermedades} isTablet={isTablet} />
-                <DetailRow label="Ubicación Enfermedades" value={item.ubicEnfermedades} isTablet={isTablet} />
-                <DetailRow label="Plagas" value={item.plagas} isTablet={isTablet} />
-                <DetailRow label="Ubicación Plagas" value={item.ubicPlagas} isTablet={isTablet} />
-                <DetailRow label="Problemas Físicos" value={item.problemasFisicos} isTablet={isTablet} />
+              <View style={cardStyles.infoRow}>
+                <View
+                  style={[
+                    cardStyles.infoColumn,
+                    cardStyles.infoColumnCode,
+                    isTablet && cardStyles.infoColumnTablet,
+                  ]}>
+                  <Text
+                    style={[
+                      cardStyles.infoLabel,
+                      isTablet && cardStyles.infoLabelTablet,
+                    ]}>
+                    {treeCodeLabel}
+                  </Text>
+                  <View style={cardStyles.infoValueContainer}>
+                    <MaterialIcons
+                      name="tag"
+                      size={isTablet ? 16 : 14}
+                      color={colors.text.dark}
+                    />
+                    <Text
+                      style={[
+                        cardStyles.infoValue,
+                        isTablet && cardStyles.infoValueTablet,
+                      ]}
+                      numberOfLines={1}>
+                      {displayTreeCode}
+                    </Text>
+                  </View>
+                </View>
+                <View
+                  style={[
+                    cardStyles.infoColumn,
+                    cardStyles.infoColumnHalf,
+                    isTablet && cardStyles.infoColumnTablet,
+                  ]}>
+                  <Text
+                    style={[
+                      cardStyles.infoLabel,
+                      isTablet && cardStyles.infoLabelTablet,
+                    ]}>
+                    UBICACIÓN
+                  </Text>
+                  <View style={cardStyles.infoValueContainer}>
+                    <MaterialIcons
+                      name="place"
+                      size={isTablet ? 16 : 14}
+                      color={colors.text.dark}
+                    />
+                    <Text
+                      style={[
+                        cardStyles.infoValue,
+                        isTablet && cardStyles.infoValueTablet,
+                      ]}
+                      numberOfLines={1}>
+                      {item.sitio}
+                    </Text>
+                  </View>
+                </View>
+                <View
+                  style={[
+                    cardStyles.infoColumn,
+                    cardStyles.infoColumnHalf,
+                    isTablet && cardStyles.infoColumnTablet,
+                  ]}>
+                  <Text
+                    style={[
+                      cardStyles.infoLabel,
+                      isTablet && cardStyles.infoLabelTablet,
+                    ]}>
+                    FECHA
+                  </Text>
+                  <View style={cardStyles.infoValueContainer}>
+                    <MaterialIcons
+                      name="event"
+                      size={isTablet ? 16 : 14}
+                      color={colors.text.dark}
+                    />
+                    <Text
+                      style={[
+                        cardStyles.infoValue,
+                        isTablet && cardStyles.infoValueTablet,
+                      ]}>
+                      {safeDateLabel(item.fechaRegistro)}
+                    </Text>
+                  </View>
+                </View>
               </View>
-            </>
-          )}
+            </TouchableOpacity>
 
-          <View style={[expandedStyles.divider, isTablet && expandedStyles.dividerTablet]} />
-          <SectionHeader title="Riesgos Potenciales" icon="warning" isTablet={isTablet} />
-          <View style={[expandedStyles.detailGrid, isTablet && expandedStyles.detailGridTablet]}>
-            <DetailRow label="Caída de ramas" value={item.riesgoCaida} isTablet={isTablet} />
-            <DetailRow label="Afect. Construcciones" value={item.riesgoConstrucciones} isTablet={isTablet} />
-            <DetailRow label="Interf. Circulación" value={item.riesgoCirculacion} isTablet={isTablet} />
-            <DetailRow label="Interf. Redes Aéreas" value={item.riesgoRedesAereas} isTablet={isTablet} />
-            <DetailRow label="Daño por Raíces" value={item.riesgoDanoRaices} isTablet={isTablet} />
-            <DetailRow label="Otros Riesgos" value={item.riesgoOtros} isTablet={isTablet} />
-          </View>
-
-          <View style={[expandedStyles.divider, isTablet && expandedStyles.dividerTablet]} />
-          <SectionHeader title="Acciones Recomendadas" icon="build" isTablet={isTablet} />
-          <View style={[expandedStyles.detailGrid, isTablet && expandedStyles.detailGridTablet]}>
-            <DetailRow label="Acciones" value={item.acciones} isTablet={isTablet} />
-          </View>
-
-          <View style={[expandedStyles.divider, isTablet && expandedStyles.dividerTablet]} />
-          <SectionHeader title="Auditoría" icon="update" isTablet={isTablet} />
-          <View style={[expandedStyles.detailGrid, isTablet && expandedStyles.detailGridTablet]}>
-            <DetailRow label="Última modificación" value={item.fechaActualizacion ? new Date(item.fechaActualizacion).toLocaleString() : '—'} isTablet={isTablet} />
-            <DetailRow label="Sincronizaciones" value={item.totalSincronizaciones ?? 0} isTablet={isTablet} />
-          </View>
-
-          <View style={[expandedStyles.footerExpanded, isTablet && expandedStyles.footerExpandedTablet]} >
-            <Text style={[expandedStyles.dateText, isTablet && expandedStyles.dateTextTablet]}>
-              Registrado: {new Date(item.fechaRegistro).toLocaleString()}
-            </Text>
-            <View style={[expandedStyles.statusBadge, isTablet && expandedStyles.statusBadgeTablet]}>
-              <Text style={[expandedStyles.statusText, isTablet && expandedStyles.statusTextTablet]}>
-                {isSynced ? 'SINCRONIZADO' : isPendingPhotos ? 'FOTOS PENDIENTES' : 'PENDIENTE DE SINCRONIZACIÓN'}
-              </Text>
+            {/* ACTION BAR */}
+            <View style={cardStyles.actionBar}>
+              <View style={cardStyles.actionsLeft}>
+                <TouchableOpacity
+                  onPress={() => onDelete(item.id)}
+                  style={[cardStyles.actionIconBtn, cardStyles.actionDelete]}>
+                  <MaterialIcons
+                    name="delete-outline"
+                    size={18}
+                    color={colors.status.errorDark}
+                  />
+                </TouchableOpacity>
+                {!isPendingPhotos && (
+                  <TouchableOpacity
+                    onPress={() => onEdit(item)}
+                    style={[cardStyles.actionIconBtn, cardStyles.actionEdit]}>
+                    <MaterialIcons name="edit" size={18} color={colors.status.infoDark} />
+                  </TouchableOpacity>
+                )}
+                <TouchableOpacity
+                  onPress={() => onManagePhotos(item)}
+                  style={[
+                    cardStyles.actionIconBtn,
+                    { borderColor: colors.primary.dark },
+                  ]}>
+                  <MaterialIcons
+                    name="photo-library"
+                    size={18}
+                    color={colors.primary.dark}
+                  />
+                </TouchableOpacity>
+                {!isSynced && !isPendingUpdate && !isPendingDraft && (
+                  <TouchableOpacity
+                    onPress={() => onSync(item.id)}
+                    disabled={isSyncing}
+                    style={[
+                      cardStyles.actionIconBtn,
+                      cardStyles.actionSync,
+                      isSyncing && { opacity: 0.5 },
+                    ]}>
+                    <MaterialIcons
+                      name="sync"
+                      size={18}
+                      color={isSyncing ? colors.text.medium : colors.status.successDark}
+                    />
+                  </TouchableOpacity>
+                )}
+                {isPendingUpdate && (
+                  <TouchableOpacity
+                    onPress={() => onSync(item.id)}
+                    disabled={isSyncing}
+                    style={[
+                      cardStyles.actionIconBtn,
+                      cardStyles.actionSync,
+                      isSyncing && { opacity: 0.5 },
+                    ]}>
+                    <MaterialIcons
+                      name="cloud-upload"
+                      size={18}
+                      color={isSyncing ? colors.text.medium : colors.status.infoDark}
+                    />
+                  </TouchableOpacity>
+                )}
+              </View>
+              <TouchableOpacity
+                onPress={toggleExpand}
+                activeOpacity={0.7}
+                style={cardStyles.actionExpand}
+                hitSlop={{ top: 15, bottom: 15, left: 15, right: 15 }}>
+                <Text
+                  style={{
+                    fontSize: 13,
+                    fontWeight: '600',
+                    color: colors.text.medium,
+                    marginRight: 2,
+                  }}>
+                  {expanded ? 'Menos info' : 'Más info'}
+                </Text>
+                <MaterialIcons
+                  name={expanded ? 'expand-less' : 'expand-more'}
+                  size={isTablet ? 24 : 18}
+                  color={colors.text.medium}
+                />
+              </TouchableOpacity>
             </View>
           </View>
         </View>
-      )}
-    </View>
-  );
-});
+
+        {expanded && (
+          <View
+            style={[
+              expandedStyles.expandedContent,
+              isTablet && expandedStyles.expandedContentTablet,
+            ]}>
+            <SectionHeader title="Ubicación" icon="location-on" isTablet={isTablet} />
+            <View
+              style={[
+                expandedStyles.detailGrid,
+                isTablet && expandedStyles.detailGridTablet,
+              ]}>
+              <DetailRow label="Sitio" value={item.sitio} isTablet={isTablet} />
+              <DetailRow
+                label="Referencia"
+                value={item.referencia_ubicacion}
+                isTablet={isTablet}
+              />
+              <DetailRow label="Latitud" value={item.lat} isTablet={isTablet} />
+              <DetailRow label="Longitud" value={item.lng} isTablet={isTablet} />
+              <DetailRow
+                label="Altitud"
+                value={withUnit(item.altitud, 'msnm')}
+                isTablet={isTablet}
+              />
+            </View>
+
+            <View
+              style={[expandedStyles.divider, isTablet && expandedStyles.dividerTablet]}
+            />
+            <SectionHeader
+              title="Información General"
+              icon="nature"
+              isTablet={isTablet}
+            />
+            <View
+              style={[
+                expandedStyles.detailGrid,
+                isTablet && expandedStyles.detailGridTablet,
+              ]}>
+              <DetailRow label="Familia" value={item.familia} isTablet={isTablet} />
+              <DetailRow label="Especie" value={item.especie} isTablet={isTablet} />
+              <DetailRow
+                label="Nombre Común"
+                value={item.nombreComun}
+                isTablet={isTablet}
+              />
+              <DetailRow
+                label="Estado Actual"
+                value={item.estadoActual}
+                isTablet={isTablet}
+              />
+              <DetailRow
+                label="Estado Registro"
+                value={item.estadoRegistro}
+                isTablet={isTablet}
+              />
+              <DetailRow label="Colector" value={item.colector} isTablet={isTablet} />
+              <DetailRow
+                label="Comentarios"
+                value={item.comentario}
+                isTablet={isTablet}
+              />
+              <DetailRow
+                label="Prioridad"
+                value={item.prioridadAtencion}
+                isTablet={isTablet}
+              />
+            </View>
+
+            <View
+              style={[expandedStyles.divider, isTablet && expandedStyles.dividerTablet]}
+            />
+            <SectionHeader title="Mediciones" icon="straighten" isTablet={isTablet} />
+            <View
+              style={[
+                expandedStyles.detailGrid,
+                isTablet && expandedStyles.detailGridTablet,
+              ]}>
+              <DetailRow
+                label="Altura Total"
+                value={withUnit(item.alturaTotal, 'm')}
+                isTablet={isTablet}
+              />
+              <DetailRow
+                label="Altura Comercial"
+                value={withUnit(item.alturaComercial, 'm')}
+                isTablet={isTablet}
+              />
+              <DetailRow
+                label="Circunferencia Fuste"
+                value={withUnit(item.circunferencia, 'cm')}
+                isTablet={isTablet}
+              />
+              <DetailRow
+                label="Diámetro"
+                value={withUnit(item.diametro, 'cm')}
+                isTablet={isTablet}
+              />
+              <DetailRow
+                label="Bifurcaciones raíz"
+                value={item.bifurcaciones}
+                isTablet={isTablet}
+              />
+              <DetailRow
+                label="Inclinación Fuste"
+                value={withUnit(item.inclArbol, 'grados')}
+                isTablet={isTablet}
+              />
+              <DetailRow
+                label="Compensación Inclinación"
+                value={withUnit(item.compInclArbol, 'm')}
+                isTablet={isTablet}
+              />
+              <DetailRow
+                label="Copa N-S"
+                value={withUnit(item.copaNS, 'm')}
+                isTablet={isTablet}
+              />
+              <DetailRow
+                label="Copa E-O"
+                value={withUnit(item.copaEO, 'm')}
+                isTablet={isTablet}
+              />
+              <DetailRow
+                label="Follaje"
+                value={withUnit(item.follaje, '%')}
+                isTablet={isTablet}
+              />
+              <DetailRow label="Madurez" value={item.madurez} isTablet={isTablet} />
+              <DetailRow label="Floración" value={item.floracion} isTablet={isTablet} />
+              <DetailRow
+                label="Fructificación"
+                value={item.fructificacion}
+                isTablet={isTablet}
+              />
+              <DetailRow label="Rectitud" value={item.rectitud} isTablet={isTablet} />
+              <DetailRow
+                label="Espacio Crecimiento"
+                value={item.espacioCrec}
+                isTablet={isTablet}
+              />
+            </View>
+
+            <View
+              style={[expandedStyles.divider, isTablet && expandedStyles.dividerTablet]}
+            />
+            <SectionHeader
+              title="Estado Fitosanitario"
+              icon="health-and-safety"
+              isTablet={isTablet}
+            />
+            <View
+              style={[
+                expandedStyles.detailGrid,
+                isTablet && expandedStyles.detailGridTablet,
+              ]}>
+              <DetailRow label="Raíz" value={item.fitoRaiz} isTablet={isTablet} />
+              <DetailRow label="Fuste" value={item.fitoFuste} isTablet={isTablet} />
+              <DetailRow label="Corteza" value={item.fitoCorteza} isTablet={isTablet} />
+              <DetailRow label="Ramas" value={item.fitoRamas} isTablet={isTablet} />
+              <DetailRow label="Hojas" value={item.fitoHojas} isTablet={isTablet} />
+              <DetailRow label="Copa" value={item.fitoCopa} isTablet={isTablet} />
+              <DetailRow label="Cima" value={item.fitoCima} isTablet={isTablet} />
+            </View>
+
+            {(item.enfermedades || item.plagas || item.problemasFisicos) && (
+              <>
+                <View
+                  style={[
+                    expandedStyles.divider,
+                    isTablet && expandedStyles.dividerTablet,
+                  ]}
+                />
+                <SectionHeader
+                  title="Enfermedades y Plagas"
+                  icon="bug-report"
+                  isTablet={isTablet}
+                />
+                <View
+                  style={[
+                    expandedStyles.detailGrid,
+                    isTablet && expandedStyles.detailGridTablet,
+                  ]}>
+                  <DetailRow
+                    label="Enfermedades"
+                    value={item.enfermedades}
+                    isTablet={isTablet}
+                  />
+                  <DetailRow
+                    label="Ubicación Enfermedades"
+                    value={item.ubicEnfermedades}
+                    isTablet={isTablet}
+                  />
+                  <DetailRow label="Plagas" value={item.plagas} isTablet={isTablet} />
+                  <DetailRow
+                    label="Ubicación Plagas"
+                    value={item.ubicPlagas}
+                    isTablet={isTablet}
+                  />
+                  <DetailRow
+                    label="Problemas Físicos"
+                    value={item.problemasFisicos}
+                    isTablet={isTablet}
+                  />
+                </View>
+              </>
+            )}
+
+            <View
+              style={[expandedStyles.divider, isTablet && expandedStyles.dividerTablet]}
+            />
+            <SectionHeader
+              title="Riesgos Potenciales"
+              icon="warning"
+              isTablet={isTablet}
+            />
+            <View
+              style={[
+                expandedStyles.detailGrid,
+                isTablet && expandedStyles.detailGridTablet,
+              ]}>
+              <DetailRow
+                label="Caída de ramas"
+                value={item.riesgoCaida}
+                isTablet={isTablet}
+              />
+              <DetailRow
+                label="Afect. Construcciones"
+                value={item.riesgoConstrucciones}
+                isTablet={isTablet}
+              />
+              <DetailRow
+                label="Interf. Circulación"
+                value={item.riesgoCirculacion}
+                isTablet={isTablet}
+              />
+              <DetailRow
+                label="Interf. Redes Aéreas"
+                value={item.riesgoRedesAereas}
+                isTablet={isTablet}
+              />
+              <DetailRow
+                label="Daño por Raíces"
+                value={item.riesgoDanoRaices}
+                isTablet={isTablet}
+              />
+              <DetailRow
+                label="Otros Riesgos"
+                value={item.riesgoOtros}
+                isTablet={isTablet}
+              />
+            </View>
+
+            <View
+              style={[expandedStyles.divider, isTablet && expandedStyles.dividerTablet]}
+            />
+            <SectionHeader
+              title="Acciones Recomendadas"
+              icon="build"
+              isTablet={isTablet}
+            />
+            <View
+              style={[
+                expandedStyles.detailGrid,
+                isTablet && expandedStyles.detailGridTablet,
+              ]}>
+              <DetailRow label="Acciones" value={item.acciones} isTablet={isTablet} />
+            </View>
+
+            <View
+              style={[expandedStyles.divider, isTablet && expandedStyles.dividerTablet]}
+            />
+            <SectionHeader title="Auditoría" icon="update" isTablet={isTablet} />
+            <View
+              style={[
+                expandedStyles.detailGrid,
+                isTablet && expandedStyles.detailGridTablet,
+              ]}>
+              <DetailRow
+                label="Última modificación"
+                value={
+                  item.fechaActualizacion
+                    ? new Date(item.fechaActualizacion).toLocaleString()
+                    : '—'
+                }
+                isTablet={isTablet}
+              />
+              <DetailRow
+                label="Sincronizaciones"
+                value={item.totalSincronizaciones ?? 0}
+                isTablet={isTablet}
+              />
+            </View>
+
+            <View
+              style={[
+                expandedStyles.footerExpanded,
+                isTablet && expandedStyles.footerExpandedTablet,
+              ]}>
+              <Text
+                style={[
+                  expandedStyles.dateText,
+                  isTablet && expandedStyles.dateTextTablet,
+                ]}>
+                Registrado: {safeDateLabel(item.fechaRegistro, true)}
+              </Text>
+              <View
+                style={[
+                  expandedStyles.statusBadge,
+                  isTablet && expandedStyles.statusBadgeTablet,
+                ]}>
+                <Text
+                  style={[
+                    expandedStyles.statusText,
+                    isTablet && expandedStyles.statusTextTablet,
+                  ]}>
+                  {isSynced
+                    ? 'SINCRONIZADO'
+                    : isPendingPhotos
+                      ? 'FOTOS PENDIENTES'
+                      : 'PENDIENTE DE SINCRONIZACIÓN'}
+                </Text>
+              </View>
+            </View>
+          </View>
+        )}
+      </View>
+    )
+  },
+)
 
 // ---------------------------------------------------------------------------
 // Main screen
 // ---------------------------------------------------------------------------
 
-const backgroundImage = require('@assets/backgrounds/screen_registers.png');
+const backgroundImage = require('@assets/backgrounds/screen_registers.png')
 
-export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
-  const { isTablet } = useScreenDimensions();
-  const insets = useSafeAreaInsets();
+export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: any) {
+  const { isTablet } = useScreenDimensions()
+  const insets = useSafeAreaInsets()
+
+  const initialTab: TabKey =
+    route?.params?.initialTab === 'draft' ||
+    route?.params?.initialTab === 'pending' ||
+    route?.params?.initialTab === 'synced'
+      ? route.params.initialTab
+      : 'synced'
 
   const {
     records,
     serverTrees,
-    registeredCount,
+    totalServerCount,
     loading,
     activeTab,
     setActiveTab,
@@ -782,23 +1473,23 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
     isSyncing,
     syncingId,
     toggleAutoSync,
-  } = useMyRecords();
+  } = useMyRecords(initialTab)
 
-  const [confirmAutoSync, setConfirmAutoSync] = useState(false);
-  const [photoManagerItem, setPhotoManagerItem] = useState<any | null>(null);
+  const [confirmAutoSync, setConfirmAutoSync] = useState(false)
+  const [photoManagerItem, setPhotoManagerItem] = useState<any | null>(null)
 
   const handleToggleSync = (value: boolean) => {
     if (value) {
-      setConfirmAutoSync(true);
+      setConfirmAutoSync(true)
     } else {
-      toggleAutoSync(false);
+      toggleAutoSync(false)
     }
-  };
+  }
 
   const confirmAutoSyncAction = () => {
-    toggleAutoSync(true);
-    setConfirmAutoSync(false);
-  };
+    toggleAutoSync(true)
+    setConfirmAutoSync(false)
+  }
 
   const mapToForm = (item: any): RegisterTreeForm => ({
     familia: item.familia || '',
@@ -863,34 +1554,37 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
       otros: item.riesgoOtros || '',
     },
     acciones: item.acciones || '',
-  });
+  })
 
-  const handleEditLocal = useCallback((item: any) => {
-    const isSynced = item.syncStatus === 'synced';
-    navigation.navigate('RegisterTree', {
-      localTreeId: item.id,
-      initialData: mapToForm(item),
-      preserveCode: isSynced,
-      editSyncStatus: item.syncStatus,
-    });
-  }, [navigation]);
+  const handleEditLocal = useCallback(
+    (item: any) => {
+      const isSynced = item.syncStatus === 'synced'
+      navigation.navigate('RegisterTree', {
+        localTreeId: item.id,
+        initialData: mapToForm(item),
+        preserveCode: isSynced,
+        editSyncStatus: item.syncStatus,
+      })
+    },
+    [navigation],
+  )
 
   const handleManagePhotos = useCallback((item: any) => {
-    setPhotoManagerItem(item);
-  }, []);
+    setPhotoManagerItem(item)
+  }, [])
 
   const renderHeader = () => {
-    const hasAny = serverTrees.length + counts.pending + counts.draft > 0;
+    const hasAny = serverTrees.length + counts.pending + counts.draft > 0
     // codigoAnterior only exists on local records (pending/draft trees)
-    const codeChangedRecords = records.filter(r => !!r.codigoAnterior);
+    const codeChangedRecords = records.filter(r => !!r.codigoAnterior)
 
     return (
       <View>
         {hasAny && (
           <StatsHeader
-            registeredCount={registeredCount}
+            registeredCount={counts.synced}
             pendingCount={counts.pending}
-            serverCount={counts.synced}
+            serverCount={totalServerCount}
             isTablet={isTablet}
             autoSync={autoSync}
             onToggleSync={handleToggleSync}
@@ -918,18 +1612,25 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
           />
         )}
       </View>
-    );
-  };
+    )
+  }
 
   return (
     <>
-      <ImageBackground source={backgroundImage} style={styles.container} resizeMode="cover">
-        <HeaderBar onMenu={onToggleDrawer} onBack={() => navigation.goBack()} title="Mis Registros" />
+      <ImageBackground
+        source={backgroundImage}
+        style={styles.container}
+        resizeMode="cover">
+        <HeaderBar
+          onMenu={onToggleDrawer}
+          onBack={() => navigation.goBack()}
+          title="Mis Registros"
+        />
 
         <View style={styles.contentContainer}>
           <FlatList
             data={activeRecords}
-            keyExtractor={(item) => String(item.id)}
+            keyExtractor={item => String(item.id)}
             renderItem={({ item }) => (
               <RecordItem
                 item={item}
@@ -950,11 +1651,13 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
             ListEmptyComponent={
               <EmptyState
                 tab={activeTab}
-                onCreateNew={() => navigation.navigate('RegisterTree', {
-                  formSessionKey: String(Date.now()),
-                  localTreeId: undefined,
-                  initialData: undefined,
-                })}
+                onCreateNew={() =>
+                  navigation.navigate('RegisterTree', {
+                    formSessionKey: String(Date.now()),
+                    localTreeId: undefined,
+                    initialData: undefined,
+                  })
+                }
                 isTablet={isTablet}
               />
             }
@@ -1007,14 +1710,14 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
           item={photoManagerItem}
           onClose={() => setPhotoManagerItem(null)}
           onSaved={() => {
-            setPhotoManagerItem(null);
-            loadRecords();
+            setPhotoManagerItem(null)
+            loadRecords()
           }}
-          onError={(msg) => setErrorAlert(msg)}
+          onError={msg => setErrorAlert(msg)}
         />
       )}
     </>
-  );
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -1022,107 +1725,183 @@ export default function MyRecordsScreen({ navigation, onToggleDrawer }: any) {
 // ---------------------------------------------------------------------------
 
 interface PhotoManagerModalProps {
-  item: any;
-  onClose: () => void;
-  onSaved: () => void;
-  onError: (msg: string) => void;
+  item: any
+  onClose: () => void
+  onSaved: () => void
+  onError: (msg: string) => void
 }
 
 function PhotoManagerModal({ item, onClose, onSaved, onError }: PhotoManagerModalProps) {
-  const { isTablet } = useScreenDimensions();
-  const [photos, setPhotos] = useState<string[]>(item.photoUris || []);
-  const [isSaving, setIsSaving] = useState(false);
-  const isSynced = item.syncStatus === 'synced';
+  const { isTablet } = useScreenDimensions()
+  const [photos, setPhotos] = useState<string[]>(item.photoUris || [])
+  const [isSaving, setIsSaving] = useState(false)
+  const isSynced = item.syncStatus === 'synced'
 
   const pickFromGallery = async () => {
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
       allowsMultipleSelection: true,
       quality: 0.85,
-    });
+    })
     if (!result.canceled && result.assets.length > 0) {
-      const newUris = result.assets.map(a => a.uri);
+      const newUris = result.assets.map(a => a.uri)
       setPhotos(prev => {
-        const combined = [...prev, ...newUris];
-        return combined.slice(0, 6);
-      });
+        const combined = [...prev, ...newUris]
+        return combined.slice(0, 6)
+      })
     }
-  };
+  }
 
   const pickFromCamera = async () => {
-    const permission = await ImagePicker.requestCameraPermissionsAsync();
+    const permission = await ImagePicker.requestCameraPermissionsAsync()
     if (!permission.granted) {
-      onError('Se necesita permiso para acceder a la cámara.');
-      return;
+      onError('Se necesita permiso para acceder a la cámara.')
+      return
     }
     const result = await ImagePicker.launchCameraAsync({
       quality: 0.85,
-    });
+    })
     if (!result.canceled && result.assets.length > 0) {
       setPhotos(prev => {
-        const combined = [...prev, result.assets[0].uri];
-        return combined.slice(0, 6);
-      });
+        const combined = [...prev, result.assets[0].uri]
+        return combined.slice(0, 6)
+      })
     }
-  };
+  }
 
   const removePhoto = (index: number) => {
-    setPhotos(prev => prev.filter((_, i) => i !== index));
-  };
+    setPhotos(prev => prev.filter((_, i) => i !== index))
+  }
 
   const handleSave = async () => {
-    setIsSaving(true);
+    setIsSaving(true)
     try {
-      await updateLocalTreePhotos(item.id, photos);
-      onSaved();
+      await updateLocalTreePhotos(item.id, photos)
+      onSaved()
     } catch {
-      onError('No se pudieron guardar los cambios en las fotos.');
+      onError('No se pudieron guardar los cambios en las fotos.')
     } finally {
-      setIsSaving(false);
+      setIsSaving(false)
     }
-  };
+  }
 
   return (
     <Modal visible animationType="slide" transparent onRequestClose={onClose}>
-      <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }}>
-        <View style={{ backgroundColor: '#fff', borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: '85%' }}>
+      <View
+        style={{
+          flex: 1,
+          backgroundColor: 'rgba(0,0,0,0.5)',
+          justifyContent: 'flex-end',
+        }}>
+        <View
+          style={{
+            backgroundColor: '#fff',
+            borderTopLeftRadius: 20,
+            borderTopRightRadius: 20,
+            maxHeight: '85%',
+          }}>
           {/* Header */}
-          <View style={{ flexDirection: 'row', alignItems: 'center', padding: spacing.md, borderBottomWidth: 1, borderBottomColor: '#eee' }}>
-            <MaterialIcons name="photo-library" size={isTablet ? 24 : 20} color={colors.primary.dark} />
-            <Text style={{ flex: 1, marginLeft: spacing.sm, fontWeight: '700', fontSize: isTablet ? 18 : 15, color: colors.text.dark }}>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              padding: spacing.md,
+              borderBottomWidth: 1,
+              borderBottomColor: '#eee',
+            }}>
+            <MaterialIcons
+              name="photo-library"
+              size={isTablet ? 24 : 20}
+              color={colors.primary.dark}
+            />
+            <Text
+              style={{
+                flex: 1,
+                marginLeft: spacing.sm,
+                fontWeight: '700',
+                fontSize: isTablet ? 18 : 15,
+                color: colors.text.dark,
+              }}>
               Gestionar Fotos
             </Text>
-            <TouchableOpacity onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-              <MaterialIcons name="close" size={isTablet ? 26 : 22} color={colors.text.medium} />
+            <TouchableOpacity
+              onPress={onClose}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+              <MaterialIcons
+                name="close"
+                size={isTablet ? 26 : 22}
+                color={colors.text.medium}
+              />
             </TouchableOpacity>
           </View>
 
           <ScrollView contentContainerStyle={{ padding: spacing.md }}>
             {isSynced && (
-              <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6, backgroundColor: '#fff8e1', borderRadius: 8, padding: spacing.sm, marginBottom: spacing.md }}>
-                <MaterialIcons name="info-outline" size={16} color='#f59e0b' style={{ marginTop: 1 }} />
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'flex-start',
+                  gap: 6,
+                  backgroundColor: '#fff8e1',
+                  borderRadius: 8,
+                  padding: spacing.sm,
+                  marginBottom: spacing.md,
+                }}>
+                <MaterialIcons
+                  name="info-outline"
+                  size={16}
+                  color="#f59e0b"
+                  style={{ marginTop: 1 }}
+                />
                 <Text style={{ flex: 1, fontSize: isTablet ? 13 : 11, color: '#92400e' }}>
-                  Las fotos eliminadas se quitarán de tu dispositivo. Para eliminarlas del servidor, usa el panel web.
+                  Las fotos eliminadas se quitarán de tu dispositivo. Para eliminarlas del
+                  servidor, usa el panel web.
                 </Text>
               </View>
             )}
 
             {photos.length === 0 ? (
               <View style={{ alignItems: 'center', paddingVertical: spacing.lg }}>
-                <MaterialIcons name="photo-library" size={48} color={colors.text.medium} />
-                <Text style={{ marginTop: spacing.sm, color: colors.text.medium, fontSize: isTablet ? 15 : 13 }}>
+                <MaterialIcons
+                  name="photo-library"
+                  size={48}
+                  color={colors.text.medium}
+                />
+                <Text
+                  style={{
+                    marginTop: spacing.sm,
+                    color: colors.text.medium,
+                    fontSize: isTablet ? 15 : 13,
+                  }}>
                   Sin fotos
                 </Text>
               </View>
             ) : (
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: spacing.md }}>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  flexWrap: 'wrap',
+                  gap: 8,
+                  marginBottom: spacing.md,
+                }}>
                 {photos.map((uri, index) => (
-                  <View key={`${uri}-${index}`} style={{ width: isTablet ? 120 : 90, height: isTablet ? 120 : 90 }}>
-                    <Image source={{ uri }} style={{ width: '100%', height: '100%', borderRadius: 8 }} />
+                  <View
+                    key={`${uri}-${index}`}
+                    style={{ width: isTablet ? 120 : 90, height: isTablet ? 120 : 90 }}>
+                    <Image
+                      source={{ uri }}
+                      style={{ width: '100%', height: '100%', borderRadius: 8 }}
+                    />
                     <TouchableOpacity
                       onPress={() => removePhoto(index)}
-                      style={{ position: 'absolute', top: 4, right: 4, backgroundColor: 'rgba(0,0,0,0.6)', borderRadius: 12, padding: 2 }}
-                    >
+                      style={{
+                        position: 'absolute',
+                        top: 4,
+                        right: 4,
+                        backgroundColor: 'rgba(0,0,0,0.6)',
+                        borderRadius: 12,
+                        padding: 2,
+                      }}>
                       <MaterialIcons name="close" size={14} color="#fff" />
                     </TouchableOpacity>
                   </View>
@@ -1130,25 +1909,75 @@ function PhotoManagerModal({ item, onClose, onSaved, onError }: PhotoManagerModa
               </View>
             )}
 
-            <Text style={{ fontSize: isTablet ? 13 : 11, color: colors.text.medium, marginBottom: spacing.sm }}>
+            <Text
+              style={{
+                fontSize: isTablet ? 13 : 11,
+                color: colors.text.medium,
+                marginBottom: spacing.sm,
+              }}>
               {photos.length}/6 fotos
             </Text>
 
             {photos.length < 6 && (
-              <View style={{ flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.md }}>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  gap: spacing.sm,
+                  marginBottom: spacing.md,
+                }}>
                 <TouchableOpacity
                   onPress={pickFromCamera}
-                  style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderWidth: 1.5, borderColor: colors.primary.dark, borderRadius: 8, paddingVertical: spacing.sm }}
-                >
-                  <MaterialIcons name="camera-alt" size={isTablet ? 20 : 18} color={colors.primary.dark} />
-                  <Text style={{ fontSize: isTablet ? 14 : 12, fontWeight: '600', color: colors.primary.dark }}>Cámara</Text>
+                  style={{
+                    flex: 1,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 6,
+                    borderWidth: 1.5,
+                    borderColor: colors.primary.dark,
+                    borderRadius: 8,
+                    paddingVertical: spacing.sm,
+                  }}>
+                  <MaterialIcons
+                    name="camera-alt"
+                    size={isTablet ? 20 : 18}
+                    color={colors.primary.dark}
+                  />
+                  <Text
+                    style={{
+                      fontSize: isTablet ? 14 : 12,
+                      fontWeight: '600',
+                      color: colors.primary.dark,
+                    }}>
+                    Cámara
+                  </Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   onPress={pickFromGallery}
-                  style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderWidth: 1.5, borderColor: colors.primary.dark, borderRadius: 8, paddingVertical: spacing.sm }}
-                >
-                  <MaterialIcons name="photo" size={isTablet ? 20 : 18} color={colors.primary.dark} />
-                  <Text style={{ fontSize: isTablet ? 14 : 12, fontWeight: '600', color: colors.primary.dark }}>Galería</Text>
+                  style={{
+                    flex: 1,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 6,
+                    borderWidth: 1.5,
+                    borderColor: colors.primary.dark,
+                    borderRadius: 8,
+                    paddingVertical: spacing.sm,
+                  }}>
+                  <MaterialIcons
+                    name="photo"
+                    size={isTablet ? 20 : 18}
+                    color={colors.primary.dark}
+                  />
+                  <Text
+                    style={{
+                      fontSize: isTablet ? 14 : 12,
+                      fontWeight: '600',
+                      color: colors.primary.dark,
+                    }}>
+                    Galería
+                  </Text>
                 </TouchableOpacity>
               </View>
             )}
@@ -1156,17 +1985,29 @@ function PhotoManagerModal({ item, onClose, onSaved, onError }: PhotoManagerModa
             <TouchableOpacity
               onPress={handleSave}
               disabled={isSaving}
-              style={{ backgroundColor: colors.primary.dark, borderRadius: 10, paddingVertical: spacing.md, alignItems: 'center', opacity: isSaving ? 0.6 : 1 }}
-            >
+              style={{
+                backgroundColor: colors.primary.dark,
+                borderRadius: 10,
+                paddingVertical: spacing.md,
+                alignItems: 'center',
+                opacity: isSaving ? 0.6 : 1,
+              }}>
               {isSaving ? (
                 <ActivityIndicator size="small" color="#fff" />
               ) : (
-                <Text style={{ color: '#fff', fontWeight: '700', fontSize: isTablet ? 16 : 14 }}>Guardar cambios</Text>
+                <Text
+                  style={{
+                    color: '#fff',
+                    fontWeight: '700',
+                    fontSize: isTablet ? 16 : 14,
+                  }}>
+                  Guardar cambios
+                </Text>
               )}
             </TouchableOpacity>
           </ScrollView>
         </View>
       </View>
     </Modal>
-  );
+  )
 }

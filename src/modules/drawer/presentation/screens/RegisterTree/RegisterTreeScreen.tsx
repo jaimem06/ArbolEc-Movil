@@ -111,6 +111,8 @@ const stripConfirmedCodeCoordinates = (code: ConfirmedOnlineTreeCode): ResolvedT
 export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }: any) {
   const localTreeId: number | undefined = route?.params?.localTreeId;
   const initialData = route?.params?.initialData;
+  const preserveCode: boolean = route?.params?.preserveCode ?? false;
+  const editSyncStatus: string | undefined = route?.params?.editSyncStatus;
   const [activeDraftId, setActiveDraftId] = useState<number | undefined>(localTreeId);
   const isEditMode = !!activeDraftId;
 
@@ -166,6 +168,9 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
 
 
   useEffect(() => {
+    // Para registros synced en modo edición: el código ya fue asignado por el backend, no recalcular
+    if (preserveCode) return;
+
     const lat = form.lat;
     const lng = form.lng;
     const latSnapshot = normalizeCoordinateText(lat);
@@ -314,7 +319,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
   // Estados para alertas personalizadas
   const [errorAlert, setErrorAlert] = useState<string | null>(null);
   const [warningAlert, setWarningAlert] = useState<{ title: string; message: string } | null>(null);
-  const [successAlert, setSuccessAlert] = useState<{ title: string; message: string; navigateTo?: 'MyRecords' } | null>(null);
+  const [successAlert, setSuccessAlert] = useState<{ title: string; message: string; navigateTo?: 'MyRecords'; navigateParams?: { initialTab?: 'synced' | 'pending' | 'draft' } } | null>(null);
   const [confirmRegister, setConfirmRegister] = useState(false);
 
   const [mapVisible, setMapVisible] = useState(false);
@@ -463,6 +468,17 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
   }, []);
 
   const resolveFreshCode = async (localId?: number): Promise<ResolvedTreeCode> => {
+    // Para registros synced: el código final ya fue asignado por el backend, preservarlo
+    if (preserveCode && form.codigoFinal && form.googleCode) {
+      return {
+        googleCode: form.googleCode,
+        googleCodeSuffix: (form.googleCodeSuffix || null) as string | null,
+        codigoFinal: form.codigoFinal,
+        allLocalOccupiedSuffixes: [],
+        pendingLocalOccupiedSuffixes: [],
+      };
+    }
+
     const latText = normalizeCoordinateText(form.lat);
     const lngText = normalizeCoordinateText(form.lng);
     if (
@@ -513,7 +529,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
         // Local edit mode: resolver código fresco excluyendo el borrador actual
         const freshCode = await resolveFreshCode(activeDraftId);
         const isOnline = await hasInternetConnection();
-        await updateLocalTree(activeDraftId, formToSubmit, freshCode);
+        await updateLocalTree(activeDraftId, formToSubmit, freshCode, { preserveCode });
         didSave = true;
         if (isOnline) {
           try {
@@ -801,12 +817,12 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
 
       const freshCode = await resolveFreshCode(activeDraftId);
       if (activeDraftId) {
-        await updateLocalTree(activeDraftId, form, freshCode, { isDraft: true });
-        setSuccessAlert({ title: 'Cambios Guardados', message: 'Los cambios se han guardado localmente.', navigateTo: 'MyRecords' });
+        await updateLocalTree(activeDraftId, form, freshCode, { isDraft: true, preserveCode });
+        setSuccessAlert({ title: 'Cambios Guardados', message: 'Los cambios se han guardado localmente.', navigateTo: 'MyRecords', navigateParams: { initialTab: 'draft' } });
       } else {
         const newId = await saveLocalTree(form, freshCode, { isDraft: true });
         setActiveDraftId(newId);
-        setSuccessAlert({ title: 'Borrador Guardado', message: 'Los datos se han guardado localmente.', navigateTo: 'MyRecords' });
+        setSuccessAlert({ title: 'Borrador Guardado', message: 'Los datos se han guardado localmente.', navigateTo: 'MyRecords', navigateParams: { initialTab: 'draft' } });
       }
     } catch (error) {
       console.error('Error saving draft:', error);
@@ -970,7 +986,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
 
   return (
     <ImageBackground source={backgroundImage} style={globalComponentStyles.container} resizeMode="cover">
-      <HeaderBar onMenu={onToggleDrawer} onBack={() => navigation.goBack()} title={isEditMode ? 'Editar Árbol Local' : 'Registro de Árbol'} />
+      <HeaderBar onMenu={onToggleDrawer} onBack={() => navigation.goBack()} title={isEditMode ? (editSyncStatus === 'synced' ? 'Actualizar Árbol' : 'Editar Árbol Local') : 'Registro de Árbol'} />
       <Stepper
         step={step}
         total={total}
@@ -1221,9 +1237,10 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
           message={successAlert.message}
           onClose={() => {
             const nav = successAlert?.navigateTo;
+            const navParams = successAlert?.navigateParams;
             setSuccessAlert(null);
             if (nav === 'MyRecords') {
-              navigation.replace('MyRecords');
+              navigation.replace('MyRecords', navParams);
             }
           }}
         />

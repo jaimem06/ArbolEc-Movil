@@ -23,12 +23,12 @@ export interface DateFilter {
 
 const PENDING_STATUSES = ['pending_full', 'pending_photos', 'pending_update'];
 
-export function useMyRecords() {
+export function useMyRecords(initialTab: TabKey = 'synced') {
   const [records, setRecords] = useState<any[]>([]);       // local drafts (tb_arbol_local)
   const [serverTrees, setServerTrees] = useState<any[]>([]); // server trees by user (tb_arbol)
   const [totalServerCount, setTotalServerCount] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<TabKey>('synced');
+  const [activeTab, setActiveTab] = useState<TabKey>(initialTab);
   const [dateFilter, setDateFilter] = useState<DateFilter>({ from: null, to: null });
   const [confirmDelete, setConfirmDelete] = useState<{ id: number } | null>(null);
   const [errorAlert, setErrorAlert] = useState<string | null>(null);

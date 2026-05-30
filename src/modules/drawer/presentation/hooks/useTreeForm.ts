@@ -15,6 +15,7 @@ export interface UseTreeFormOptions {
   treeId?: string;
   originalVersion?: number;
   onSuccess?: () => void;
+  onSaveDraftSuccess?: () => void;
 }
 
 export interface UseTreeFormReturn {
@@ -70,7 +71,7 @@ const defaultForm: RegisterTreeForm = {
 };
 
 export function useTreeForm(options: UseTreeFormOptions = {}): UseTreeFormReturn {
-  const { initialData, isEditMode = false, treeId, originalVersion, onSuccess } = options;
+  const { initialData, isEditMode = false, treeId, originalVersion, onSuccess, onSaveDraftSuccess } = options;
   const totalSteps = 6;
 
   // Merge initial data with defaults
@@ -194,12 +195,12 @@ export function useTreeForm(options: UseTreeFormOptions = {}): UseTreeFormReturn
   const handleSaveDraft = useCallback(async () => {
     try {
       await saveLocalTree(form);
-      showAlert({ title: 'Borrador Guardado', message: 'Los datos se han guardado localmente.', variant: 'success' });
+      showAlert({ title: 'Borrador Guardado', message: 'Los datos se han guardado localmente.', variant: 'success', onClose: onSaveDraftSuccess });
     } catch (error) {
       console.error('Error saving draft:', error);
       showAlert({ title: 'Error', message: 'No se pudo guardar el borrador.', variant: 'error' });
     }
-  }, [form]);
+  }, [form, onSaveDraftSuccess]);
 
   // Validation function for required fields (used by screens and final guard)
   const validateRequiredFields = useCallback(() => {

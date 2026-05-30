@@ -12,8 +12,8 @@ import { RegisterTreeForm } from '@modules/drawer/presentation/screens/RegisterT
 
 export type DrawerParamList = {
   Inicio: undefined;
-  MyRecords: undefined;
-  RegisterTree: { localTreeId?: number; initialData?: RegisterTreeForm; formSessionKey?: string } | undefined;
+  MyRecords: { initialTab?: 'synced' | 'pending' | 'draft' } | undefined;
+  RegisterTree: { localTreeId?: number; initialData?: RegisterTreeForm; formSessionKey?: string; preserveCode?: boolean; editSyncStatus?: string } | undefined;
   EditTree: { treeData: TreeDataItem; treeId?: string };
   TreeList: undefined;
   Map3D: undefined;
