@@ -426,7 +426,7 @@ export default function MapScreen() {
     if (isOfflineStyleForced) return;
 
     setMapStyle(nextStyle);
-  }, [isOfflineStyleForced]);
+  };
 
   const handleLocationFound = useCallback((coordinates: [number, number]) => {
     setUserLocation(coordinates);

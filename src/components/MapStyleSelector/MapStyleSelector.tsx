@@ -223,4 +223,6 @@ const MapStyleSelector = memo(function MapStyleSelector({
       </Modal>
     </>
   );
-}
+});
+
+export default MapStyleSelector;
