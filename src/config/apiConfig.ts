@@ -110,6 +110,8 @@ export const API_CONFIG = {
 
     // Photos
     PHOTO_UPLOAD: (treeId: string) => `${API_BASE_URL}/tree-photos/upload/${treeId}`,
+    PHOTO_LIST: (treeId: string) => `${API_BASE_URL}/tree-photos/${treeId}`,
+    PHOTO_DELETE: (photoId: number | string) => `${API_BASE_URL}/tree-photos/${photoId}`,
 
     // Locations
     LOCATIONS: `${API_BASE_URL}/feature/locations`,
@@ -120,6 +122,9 @@ export const API_CONFIG = {
 
     // Preview/validate Plus Code before registration
     PREVIEW_GOOGLE_CODE: `${API_BASE_URL}/tree/preview-google-code`,
+
+    // Count of trees registered by the current user in the active tenant
+    MY_COUNT: `${API_BASE_URL}/tree/my-count`,
   },
 
   // Public Reports
@@ -130,6 +135,12 @@ export const API_CONFIG = {
   // Public Events
   PUBLIC_EVENTS: {
     FEEDBACK: `${API_BASE_URL}/public-events/feedback`,
+  },
+
+  // Catalogs (zone/site types)
+  CATALOGS: {
+    ZONE_TYPES: `${API_BASE_URL}/zone-types`,
+    SITE_TYPES: `${API_BASE_URL}/site-types`,
   },
 
   // Sync

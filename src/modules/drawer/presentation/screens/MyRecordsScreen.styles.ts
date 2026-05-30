@@ -35,6 +35,10 @@ export const cardStyles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(0,0,0,0.03)',
   },
+  cardNotToday: {
+    backgroundColor: '#EFEDE8',
+    borderColor: 'rgba(0,0,0,0.06)',
+  },
   cardTablet: {
     width: '100%',
     maxWidth: '95%',
@@ -210,7 +214,7 @@ export const cardStyles = StyleSheet.create({
   actionExpand: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.primary.green + '5A',
+    backgroundColor: colors.primary.green + '9A',
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 16,

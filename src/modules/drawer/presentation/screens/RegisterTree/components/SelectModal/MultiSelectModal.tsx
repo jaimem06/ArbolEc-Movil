@@ -64,6 +64,7 @@ export default function MultiSelectModal({
 
   useEffect(() => {
     if (picker.open) {
+      dragY.setValue(0);
       setModalVisible(true);
       Animated.timing(fadeAnim, { toValue: 1, duration: 150, useNativeDriver: true }).start();
     } else {
@@ -204,11 +205,26 @@ export default function MultiSelectModal({
   const handleCloseRef = useRef(handleClose);
   handleCloseRef.current = handleClose;
 
+  const dragY = useRef(new Animated.Value(0)).current;
+
+  const dragSnapBack = useRef(() => {
+    Animated.spring(dragY, { toValue: 0, useNativeDriver: true, bounciness: 4 }).start();
+  });
+
+  const dragClose = useRef(() => {
+    Animated.timing(dragY, { toValue: 600, duration: 200, useNativeDriver: true }).start(() => {
+      handleCloseRef.current();
+    });
+  });
+
   const handleBarPan = useRef(
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
+      onPanResponderMove: (_, { dy }) => { if (dy > 0) dragY.setValue(dy); },
       onPanResponderRelease: (_, { dy, vy }) => {
-        if (dy > 40 || vy > 0.5) handleCloseRef.current();
+        const goingUp = vy < 0;
+        if (!goingUp && (vy > 0.5 || dy > 80)) dragClose.current();
+        else dragSnapBack.current();
       },
     })
   ).current;
@@ -217,8 +233,11 @@ export default function MultiSelectModal({
     PanResponder.create({
       onStartShouldSetPanResponder: () => false,
       onMoveShouldSetPanResponder: (_, { dy, dx }) => dy > 10 && dy > Math.abs(dx),
+      onPanResponderMove: (_, { dy }) => { if (dy > 0) dragY.setValue(dy); },
       onPanResponderRelease: (_, { dy, vy }) => {
-        if (dy > 40 || vy > 0.5) handleCloseRef.current();
+        const goingUp = vy < 0;
+        if (!goingUp && (vy > 0.5 || dy > 80)) dragClose.current();
+        else dragSnapBack.current();
       },
     })
   ).current;
@@ -269,6 +288,7 @@ export default function MultiSelectModal({
       <Animated.View style={{ flex: 1, opacity: fadeAnim }}>
         <View style={styles.overlayContainer}>
         <View style={styles.keyboardAvoidContainer}>
+          <Animated.View style={{ transform: [{ translateY: dragY }] }}>
           <View
             style={[styles.modalContainer, { marginBottom: keyboardPanelOffset }]}
             onTouchStart={(event) => event.stopPropagation()}
@@ -390,6 +410,7 @@ export default function MultiSelectModal({
               </View>
             )}
           </View>
+          </Animated.View>
         </View>
       </View>
       </Animated.View>

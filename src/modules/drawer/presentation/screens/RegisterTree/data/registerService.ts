@@ -575,6 +575,61 @@ export const registerTreePhotos = async (
   return payload;
 };
 
+export const getTreePhotos = async (treeId: string): Promise<UploadedPhoto[]> => {
+  if (!treeId) return [];
+
+  const token = await SecureStorage.getToken();
+  if (!token) {
+    throw new Error('Token de autenticación no encontrado.');
+  }
+
+  const tenantId = await StorageService.getSelectedTenantId();
+
+  const response = await fetch(API_CONFIG.TREE.PHOTO_LIST(treeId), {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/json',
+      ...(tenantId ? { 'x-tenant-id': String(tenantId) } : {}),
+    },
+  });
+
+  if (!response.ok) {
+    const errorBody = await response.text();
+    throw new Error(
+      `Error de API (${response.status}) al listar fotos del árbol: ${errorBody || response.statusText}`,
+    );
+  }
+
+  const payload = await response.json();
+  return Array.isArray(payload?.photos) ? (payload.photos as UploadedPhoto[]) : [];
+};
+
+export const deleteTreePhoto = async (photoId: number | string): Promise<void> => {
+  const token = await SecureStorage.getToken();
+  if (!token) {
+    throw new Error('Token de autenticación no encontrado.');
+  }
+
+  const tenantId = await StorageService.getSelectedTenantId();
+
+  const response = await fetch(API_CONFIG.TREE.PHOTO_DELETE(photoId), {
+    method: 'DELETE',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/json',
+      ...(tenantId ? { 'x-tenant-id': String(tenantId) } : {}),
+    },
+  });
+
+  if (!response.ok) {
+    const errorBody = await response.text();
+    throw new Error(
+      `Error de API (${response.status}) al eliminar foto: ${errorBody || response.statusText}`,
+    );
+  }
+};
+
 // --- Inconveniences Body Builder (pure function, reusable for offline sync) ---
 
 export const buildInconveniencesBody = (

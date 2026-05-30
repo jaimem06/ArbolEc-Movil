@@ -261,6 +261,7 @@ export default function StepRisks({ form, setF, setPicker, setForm, useOnlineCat
           <TrafficLightSelector
             value={form.nivelRiesgoGeneral || ''}
             onChange={val => setF('nivelRiesgoGeneral', val)}
+            options={riesgos?.nivelRiesgoGeneral?.options || []}
             fallbackLevels={['Bajo', 'Medio', 'Alto', 'Crítico']}
           />
         </View>

@@ -35,6 +35,22 @@ const toISOSafe = (value: Date | number | null | undefined): string | null => {
   }
 };
 
+export const getTenantTreeCount = async (tenantId: number | null): Promise<number> => {
+  if (!tenantId) return 0;
+  try {
+    const result = await getDb()
+      .select({ value: sql<number>`COUNT(*)` })
+      .from(tb_arbol)
+      .where(and(
+        eq(tb_arbol.tenantId, tenantId),
+        eq(tb_arbol.habilitado, true),
+      ));
+    return Number(result[0]?.value ?? 0);
+  } catch {
+    return 0;
+  }
+};
+
 export const getCurrentUserId = async (): Promise<string | null> => {
   const token = await StorageService.getToken();
   if (!token) return null;

@@ -56,9 +56,17 @@ interface TenantTreePageResponse {
   }
 }
 
+// Hermes (React Native) rechaza el formato MySQL DATETIME 'YYYY-MM-DD HH:MM:SS'
+// (con espacio en vez de T). Sequelize a veces devuelve fechas así. Normalizamos
+// a ISO 8601 antes de pasarlo al constructor de Date.
 const toDate = (value?: string | null): Date | null => {
   if (!value) return null
-  const date = new Date(value)
+  let candidate = value.trim()
+  const mysqlMatch = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2}(?:\.\d+)?)(Z|[+-]\d{2}:?\d{2})?$/.exec(candidate)
+  if (mysqlMatch) {
+    candidate = `${mysqlMatch[1]}T${mysqlMatch[2]}${mysqlMatch[3] ?? 'Z'}`
+  }
+  const date = new Date(candidate)
   return Number.isNaN(date.getTime()) ? null : date
 }
 

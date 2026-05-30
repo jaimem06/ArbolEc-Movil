@@ -374,6 +374,7 @@ export default function StepGeneral({
                   { label: 'Verificado', value: 'Verificado' },
                   { label: 'No verificado', value: 'No verificado' },
                 ],
+                hideSearch: true,
               })}
             />
           </>

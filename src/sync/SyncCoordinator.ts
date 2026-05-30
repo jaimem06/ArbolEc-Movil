@@ -14,6 +14,8 @@ import { SiteTenantRepository } from './repositories/SiteTenantRepository'
 import { SiteSectionRepository } from './repositories/SiteSectionRepository'
 import { CategoryRepository } from './repositories/CategoryRepository'
 import { CategoryTypeRepository } from './repositories/CategoryTypeRepository'
+import { ZoneTypeRepository } from './repositories/ZoneTypeRepository'
+import { SiteTypeRepository } from './repositories/SiteTypeRepository'
 import { TenantTreeRepository } from './repositories/TenantTreeRepository'
 import NetInfo from '@react-native-community/netinfo'
 import { ensureOfflinePreparationSchema } from '@modules/database/config'
@@ -23,6 +25,8 @@ const repositories = [
   new SpeciesRepository(),
   new PseudonymRepository(),
   new SiteRepository(),
+  new ZoneTypeRepository(),
+  new SiteTypeRepository(),
   new SiteTenantRepository(),
   new SiteSectionRepository(),
   new CategoryRepository(),
@@ -33,7 +37,9 @@ const repositories = [
 const RESOURCE_DEPENDENCIES: Record<string, string[]> = {
   species:        ['families'],
   pseudonyms:     ['species'],
-  site_tenants:   ['sites'],
+  zone_types:     [],
+  site_types:     [],
+  site_tenants:   ['sites', 'zone_types', 'site_types'],
   site_sections:  ['site_tenants'],
   category_types: ['categories'],
   trees:          ['species', 'sites', 'site_tenants', 'site_sections'],
@@ -133,7 +139,16 @@ export const SyncCoordinator = {
     // ── VALIDACIÓN TEMPRANA: prereqs de trees deben estar en el manifest ──
     const syncIncludesTrees = !scope || scope.includes('trees')
     if (syncIncludesTrees) {
-      const TREES_REQUIRED_IN_MANIFEST = ['families', 'species', 'sites', 'site_tenants', 'site_sections', 'trees']
+      const TREES_REQUIRED_IN_MANIFEST = [
+        'families',
+        'species',
+        'sites',
+        'zone_types',
+        'site_types',
+        'site_tenants',
+        'site_sections',
+        'trees',
+      ]
       const missingFromManifest = TREES_REQUIRED_IN_MANIFEST.filter(r => !manifest.resources[r])
       if (missingFromManifest.length > 0) {
         const errMsg = `Manifest incompleto: faltan recursos ${missingFromManifest.join(', ')}. Sync abortado.`
@@ -156,6 +171,40 @@ export const SyncCoordinator = {
         targets.push({ repo, versionKey, remote, local })
       }
     }
+
+    // ── GUARDIA FK PARA trees ──────────────────────────────────────────────
+    // Si trees va a sincronizarse, forzar re-sync de sus deps FK críticos
+    // (site_tenants → site_sections) aunque sus versiones locales coincidan.
+    // Previene el error "Sync incompleto: faltan tb_sitio_seccion [N]" cuando
+    // una sección nueva fue añadida en el servidor entre el último sync de
+    // secciones y el sync de trees actual.
+    if (targets.some(t => t.repo.resourceName === 'trees')) {
+      const FK_PREREQS_FOR_TREES = ['site_tenants', 'site_sections']
+      let added = false
+      for (const depName of FK_PREREQS_FOR_TREES) {
+        if (!targets.some(t => t.repo.resourceName === depName)) {
+          const depRepo = repositories.find(r => r.resourceName === depName)
+          const depRemote = manifest.resources[depName]
+          if (depRepo && depRemote) {
+            const depVersionKey = await depRepo.getVersionKey()
+            targets.push({
+              repo: depRepo,
+              versionKey: depVersionKey,
+              remote: depRemote,
+              local: localVersions[depVersionKey] ?? null,
+            })
+            added = true
+          }
+        }
+      }
+      if (added) {
+        const repoOrder = new Map(repositories.map((r, i) => [r.resourceName, i]))
+        targets.sort((a, b) =>
+          (repoOrder.get(a.repo.resourceName) ?? 999) - (repoOrder.get(b.repo.resourceName) ?? 999),
+        )
+      }
+    }
+    // ──────────────────────────────────────────────────────────────────────
 
     if (targets.length === 0) {
       options.onProgress?.({ phase: 'skipped', total: 0 })
