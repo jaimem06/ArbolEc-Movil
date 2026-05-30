@@ -17,7 +17,7 @@ import ConflictResolutionModal from '../../components/ConflictResolutionModal';
 import { spacing, globalComponentStyles, colors } from '@styles/theme';
 import { RegisterTreeForm, PickerState } from '../RegisterTree/types';
 import { useTreeForm } from '../../hooks/useTreeForm';
-import { ErrorAlert, showAlert } from '@components/Alerts';
+import { ErrorAlert, showAlert, showConfirm } from '@components/Alerts';
 import { useScreenDimensions } from '../../hooks/useScreenDimensions';
 import { TreeDataItem } from '../TreeList/data/treeListService';
 import { getTreeById, transformServerToForm, TreeServerData, validateTreeCode } from '../TreeList/data/TreeApiService';
@@ -108,7 +108,9 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
     isEditMode: true,
     treeId: treeId || (treeData?.code ?? undefined),
     originalVersion,
-    onSuccess: () => navigation.navigate('TreeList'),
+    reconcilePhotos: photosLoaded,
+    onSuccess: () => navigation.navigate('TreeList', { refreshAt: Date.now() }),
+    onSaveDraftSuccess: () => navigation.replace('MyRecords', { initialTab: 'draft' }),
   });
 
   // Fetch complete tree data from server on mount
@@ -176,7 +178,22 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
 
           setForm(prev => mergeWithPriority(prev, formData));
           setOriginalVersion(serverData.version);
-          setServerPhotos(serverData.fotos || []);
+
+          // Cargar las fotos reales del árbol (/tree-photos) como fuente única del form.
+          // Sus url son absolutas y renderizables; permiten ver, agregar y quitar.
+          // Se usa el UUID confirmado del servidor (no `idForFeature`, que puede ser el
+          // code): el endpoint filtra por id_a y un code devolvería [] sin error, lo que
+          // borraría todas las fotos al reconciliar. photosLoaded habilita esa reconciliación.
+          if (serverData.id) {
+            try {
+              const photos = await getTreePhotos(serverData.id);
+              setForm(prev => ({ ...prev, photoUris: photos.map(p => p.url) }));
+              setPhotosLoaded(true);
+            } catch (photoError) {
+              console.error('Error loading tree photos:', photoError);
+              setPhotosLoaded(false);
+            }
+          }
 
           if (serverData.ubicacion?.latitud && serverData.ubicacion?.longitud) {
             setSelectedLocation([
@@ -420,6 +437,17 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
             const v = validateRequiredFields();
             if (!v.ok) {
               showAlert({ title: 'Datos incompletos', message: 'Faltan campos importantes marcados con *. Revisa los campos requeridos e intenta nuevamente.', variant: 'warning' });
+              return;
+            }
+            if ((form.photoUris || []).length === 0) {
+              void showConfirm({
+                title: 'Sin fotografías',
+                message: 'Este árbol quedará sin fotografías. ¿Deseas continuar?',
+                cancelText: 'Cancelar',
+                confirmText: 'Sí, guardar',
+                variant: 'warning',
+                onConfirm: () => handleSubmit(),
+              });
               return;
             }
             handleSubmit();

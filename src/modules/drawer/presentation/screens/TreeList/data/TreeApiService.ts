@@ -704,7 +704,8 @@ const transformFormToInconveniences = (form: RegisterTreeForm): Record<string, a
 export const updateTree = async (
   treeId: string,
   form: RegisterTreeForm,
-  originalVersion?: number
+  originalVersion?: number,
+  reconcilePhotos: boolean = false
 ): Promise<TreeApiResponse> => {
   try {
     const isOnline = await hasInternetConnection();
@@ -769,6 +770,23 @@ export const updateTree = async (
       };
     }
 
+    // 5. Reconciliar fotos (borrar quitadas, subir nuevas) usando los endpoints
+    // dedicados de /tree-photos. Se hace SOLO tras confirmar que los datos se
+    // guardaron OK (evita modificar fotos en el servidor cuando el árbol terminará
+    // marcado como pendiente local y se re-sincronizaría, duplicando subidas).
+    // reconcilePhotos garantiza que el caller cargó el set actual del servidor.
+    if (reconcilePhotos) {
+      try {
+        await reconcileTreePhotos(treeId, form.photoUris || []);
+      } catch (photoError) {
+        console.error('Error reconciling tree photos:', photoError);
+        return {
+          success: false,
+          error: 'PHOTO_SYNC_ERROR',
+          message: 'Los datos se actualizaron, pero hubo un problema al guardar las fotos. Vuelve a intentarlo.',
+        };
+      }
+    }
     // Check if all were no-changes (nothing to update)
     const allNoChanges = results.every(r => r.error === 'NO_CHANGES' || r.success);
     if (results.length === 0 || (allNoChanges && results.every(r => r.error === 'NO_CHANGES'))) {

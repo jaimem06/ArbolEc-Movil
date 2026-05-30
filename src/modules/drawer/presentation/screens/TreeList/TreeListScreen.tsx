@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useRoute } from '@react-navigation/native';
 import {
   View,
   Text,
@@ -26,6 +27,8 @@ interface TreeListScreenProps {
 }
 
 export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListScreenProps) {
+  const route = useRoute<any>();
+  const refreshAt = route.params?.refreshAt;
   const [trees, setTrees] = useState<TreeDataItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -107,6 +110,13 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
     loadTrees(1, filters);
   }, []);
 
+  // Refrescar al volver de editar un árbol (param refreshAt desde EditTreeScreen).
+  // En el montaje inicial refreshAt es undefined, así que no duplica la carga inicial.
+  useEffect(() => {
+    if (refreshAt) loadTrees(1, filters);
+  }, [refreshAt]);
+
+  // Handle refresh
   const onRefresh = useCallback(() => {
     setRefreshing(true);
     setPage(1);
