@@ -165,6 +165,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
   const [form, setForm] = useState<RegisterTreeForm>(
     () => (localTreeId && initialData ? hydrateForm(initialData) : createDefaultForm())
   );
+  const [codeResolveSession, setCodeResolveSession] = useState(0);
 
 
   useEffect(() => {
@@ -251,7 +252,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
       isMounted = false;
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [form.lat, form.lng, activeDraftId]);
+  }, [form.lat, form.lng, activeDraftId, codeResolveSession]);
 
   const setF = useNestedSetter(setForm);
 
@@ -953,7 +954,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
     setConfirmRegister(false);
     setMapVisible(false);
     setPicker({ open: false });
-    codeResolveRequestRef.current += 1;
+    setCodeResolveSession(s => s + 1);
     fieldLayoutsRef.current = {};
     pendingNavigationRef.current = null;
     scrollRef.current?.scrollTo?.({ y: 0, animated: false });
