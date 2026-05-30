@@ -1,8 +1,9 @@
 import { API_CONFIG } from '../../../../../../config/apiConfig';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import SecureStorage from '@modules/auth/data/secureStorage';
 import { hasInternetConnection } from '../../../../../../utils/networkService';
 import { RegisterTreeForm } from '../../RegisterTree/types';
-import { getLocalSiteTypes, getLocalZoneTypes } from '../../RegisterTree/data/localSelectService';
+import { getLocalSiteTypes, getLocalZoneTypes, getLocalMetaFeatures } from '../../RegisterTree/data/localSelectService';
+import { buildInconveniencesBody, fetchCategoryTypes, getAuthHeaders } from '../../RegisterTree/data/registerService';
 
 
 
@@ -46,6 +47,7 @@ export interface TreeServerData {
   };
   caracteristicas: {
     dap: number;
+    cap?: number;
     alturaTotal: number;
     alturaComercial: number;
     bifurcaciones?: number | string;
@@ -108,12 +110,9 @@ export interface FieldDifference {
   serverValue: any;
 }
 
-/**
- * Get auth token from storage
- */
 const getAuthToken = async (): Promise<string | null> => {
   try {
-    return await AsyncStorage.getItem('accessToken');
+    return await SecureStorage.getToken();
   } catch (error) {
     console.error('Error getting auth token:', error);
     return null;
@@ -146,6 +145,9 @@ const toOptionalNumber = (value: unknown): number | undefined => {
   const numeric = Number(value);
   return Number.isFinite(numeric) ? numeric : undefined;
 };
+
+// Normaliza un nombre de catálogo para comparar por texto (trim + lowercase).
+const normalizeCatalogName = (value?: string | null): string => (value ?? '').trim().toLowerCase();
 
 const toOptionalLabel = (value: unknown): string | undefined => {
   if (value === null || value === undefined) return undefined;
@@ -303,6 +305,7 @@ interface FeatureApiResponse {
     dateLog: string;
     referencia_ubicacion?: string;
     referenciaUbicacion?: string;
+    locationReference?: string;
     prioridadAtencion?: string;
     treeVerified: boolean | 'Y' | 'N';
     alive: boolean;
@@ -375,7 +378,7 @@ const transformFeatureResponseToServerData = (response: FeatureApiResponse): Tre
   return {
     id: props.id,
     codigo: props.code,
-    referencia_ubicacion: props.referencia_ubicacion || props.referenciaUbicacion || '',
+    referencia_ubicacion: props.referencia_ubicacion || props.referenciaUbicacion || props.locationReference || '',
     prioridadAtencion: props.prioridadAtencion || '',
     nivelRiesgoGeneral: getFirstInconvenienceValue('Riesgos potenciales', [
       'nivelRiesgoGeneral',
@@ -410,6 +413,7 @@ const transformFeatureResponseToServerData = (response: FeatureApiResponse): Tre
     },
     caracteristicas: {
       dap: parseFloat(props.dap || getAttrValue('dap')) || 0,
+      cap: parseFloat(getAttrValue('cap')) || 0,
       alturaTotal: parseFloat(props.ht || getAttrValue('ht')) || 0,
       alturaComercial: parseFloat(getAttrValue('hc')) || 0,
       bifurcaciones: parseFloat(getAttrValue('bifurcaciones')) || 0,
@@ -469,6 +473,8 @@ export const transformServerToForm = (data: TreeServerData): RegisterTreeForm =>
     especieId: data.especie?.id,
     nombreComunId: undefined,
     sitio: data.sitio?.nombre || '',
+    sitioLabel: data.sitio?.nombre || '',
+    sitioId: data.sitio?.id,
 
     estadoActual: data.estado || 'Vivo',
     estadoRegistro: data.verificado ? 'Verificado' : 'No verificado',
@@ -482,7 +488,7 @@ export const transformServerToForm = (data: TreeServerData): RegisterTreeForm =>
     lng: data.ubicacion?.longitud ? String(data.ubicacion.longitud) : '',
     altitud: data.ubicacion?.altitud ? String(data.ubicacion.altitud) : '',
 
-    circunferencia: '',
+    circunferencia: data.caracteristicas?.cap ? String(data.caracteristicas.cap) : '',
     diametro: data.caracteristicas?.dap ? String(data.caracteristicas.dap) : '',
     alturaTotal: data.caracteristicas?.alturaTotal ? String(data.caracteristicas.alturaTotal) : '',
     alturaComercial: data.caracteristicas?.alturaComercial ? String(data.caracteristicas.alturaComercial) : '',
@@ -533,22 +539,37 @@ export const transformServerToForm = (data: TreeServerData): RegisterTreeForm =>
   };
 };
 
+// Completa la clasificación de sitio en ambas direcciones usando los catálogos locales:
+// - id presente sin nombre  -> resuelve el nombre (label para mostrar en el Select)
+// - nombre presente sin id   -> resuelve el id (necesario para guardar; el backend resuelve por id)
+// El segundo caso es el habitual al editar un árbol synced, porque /feature/{id} devuelve
+// eje verde/emplazamiento solo como nombre.
 const hydrateSiteClassificationLabels = async (data: TreeServerData): Promise<TreeServerData> => {
-  const needsZoneLabel = Boolean(data.sitio?.idTipoZona && !data.sitio?.tipoZona);
-  const needsSiteTypeLabel = Boolean(data.sitio?.idTipoSitio && !data.sitio?.tipoSitio);
-  if (!needsZoneLabel && !needsSiteTypeLabel) return data;
+  const sitio = data.sitio;
+  const hasZoneName = Boolean(sitio?.tipoZona);
+  const hasZoneId = sitio?.idTipoZona !== undefined && sitio?.idTipoZona !== null;
+  const hasSiteName = Boolean(sitio?.tipoSitio);
+  const hasSiteId = sitio?.idTipoSitio !== undefined && sitio?.idTipoSitio !== null;
+
+  const needsZone = (hasZoneId && !hasZoneName) || (hasZoneName && !hasZoneId);
+  const needsSite = (hasSiteId && !hasSiteName) || (hasSiteName && !hasSiteId);
+  if (!needsZone && !needsSite) return data;
 
   const [zoneTypes, siteTypes] = await Promise.all([
-    needsZoneLabel ? getLocalZoneTypes() : Promise.resolve([]),
-    needsSiteTypeLabel ? getLocalSiteTypes() : Promise.resolve([]),
+    needsZone ? getLocalZoneTypes() : Promise.resolve([]),
+    needsSite ? getLocalSiteTypes() : Promise.resolve([]),
   ]);
 
   return {
     ...data,
     sitio: {
-      ...data.sitio,
-      tipoZona: data.sitio.tipoZona || zoneTypes.find(z => z.id === data.sitio.idTipoZona)?.nombre || '',
-      tipoSitio: data.sitio.tipoSitio || siteTypes.find(s => s.id === data.sitio.idTipoSitio)?.nombre || '',
+      ...sitio,
+      tipoZona: sitio.tipoZona || zoneTypes.find(z => z.id === sitio.idTipoZona)?.nombre || '',
+      idTipoZona: sitio.idTipoZona ??
+        zoneTypes.find(z => normalizeCatalogName(z.nombre) === normalizeCatalogName(sitio.tipoZona))?.id,
+      tipoSitio: sitio.tipoSitio || siteTypes.find(s => s.id === sitio.idTipoSitio)?.nombre || '',
+      idTipoSitio: sitio.idTipoSitio ??
+        siteTypes.find(s => normalizeCatalogName(s.nombre) === normalizeCatalogName(sitio.tipoSitio))?.id,
     },
   };
 };
@@ -661,6 +682,21 @@ const updateSiteTable = async (
   }
 };
 
+// Extrae los mensajes de las acciones fallidas que devuelven los endpoints de
+// feature/inconveniente, para no colapsar todo en un genérico "Error 400".
+const extractFailedActionMessages = (result: any): string => {
+  const failedTypes = ['notCreated', 'Not created', 'error', 'validation'];
+  const actions: any[] =
+    result?.response?.operationReport?.report?.features?.failed ||
+    result?.response?.actions ||
+    result?.res?.actions ||
+    [];
+  const messages = actions
+    .filter(a => a?.message && (failedTypes.includes(a?.typeAction) || a?.ok === false))
+    .map(a => a.message);
+  return messages.length ? messages.join(' | ') : '';
+};
+
 /**
  * Update features/characteristics - POST /feature/update-feature/:id
  * Updates phenotypic characteristics
@@ -680,7 +716,12 @@ const updateFeatures = async (
     const result = await response.json();
 
     if (!response.ok) {
-      return { success: false, error: 'API_ERROR', message: result.message || `Error ${response.status}` };
+      const detail = extractFailedActionMessages(result);
+      return {
+        success: false,
+        error: 'API_ERROR',
+        message: result.message || detail || `Error ${response.status} al actualizar características`,
+      };
     }
 
     return { success: true, data: result.data };
@@ -709,7 +750,12 @@ const updateInconveniences = async (
     const result = await response.json();
 
     if (!response.ok) {
-      return { success: false, error: 'API_ERROR', message: result.message || `Error ${response.status}` };
+      const detail = extractFailedActionMessages(result);
+      return {
+        success: false,
+        error: 'API_ERROR',
+        message: result.message || detail || `Error ${response.status} al actualizar inconvenientes`,
+      };
     }
 
     return { success: true, data: result.data };
@@ -726,7 +772,7 @@ const transformFormToTreeTable = (form: RegisterTreeForm): Record<string, any> =
   return {
     especieId: form.especieId,
     alive: form.estadoActual === 'Vivo',
-    treeVerified: form.estadoRegistro === 'Verificado' ? 'Y' : 'N',
+    treeVerified: form.estadoRegistro === 'Verificado',
     commit: form.comentario,
     referencia_ubicacion: form.referencia_ubicacion || null,
     prioridadAtencion: form.prioridadAtencion || null,
@@ -746,80 +792,53 @@ const transformFormToSite = (form: RegisterTreeForm): Record<string, any> => {
   };
 };
 
-/**
- * Transform form to features format for update
- * Uses the correct metaFeature keys from the backend
- */
-const transformFormToFeatures = (form: RegisterTreeForm): Record<string, any> => {
-  const features: Record<string, any> = {};
-
-  // Map form fields to metaFeature keys (using actual backend keys)
-  if (form.lat) features['latY'] = { value: form.lat };
-  if (form.lng) features['longX'] = { value: form.lng };
-  if (form.altitud) features['altitud'] = { value: form.altitud };
-  if (form.diametro) features['dap'] = { value: form.diametro };
-  if (form.circunferencia) features['cap'] = { value: form.circunferencia };
-  if (form.alturaTotal) features['ht'] = { value: form.alturaTotal };
-  if (form.alturaComercial) features['hc'] = { value: form.alturaComercial };
-  if (form.bifurcaciones) features['bifurcaciones'] = { value: form.bifurcaciones };
-  if (form.inclArbol) features['inclArbol'] = { value: form.inclArbol };
-  if (form.compInclArbol) features['compInclArbol'] = { value: form.compInclArbol };
-  if (form.copaNS) features['copaNS'] = { value: form.copaNS };
-  if (form.copaEO) features['copaEW'] = { value: form.copaEO };
-  if (form.madurez) features['madurez'] = { value: form.madurez };
-  if (form.follaje) features['follaje'] = { value: form.follaje };
-  if (form.floracion) features['floracion'] = { value: form.floracion };
-  if (form.fructificacion) features['fructificacion'] = { value: form.fructificacion };
-  if (form.rectitud) features['fusteRectitud'] = { value: form.rectitud };
-  if (form.espacioCrec) features['espaciamiento'] = { value: form.espacioCrec };
-
-  return features;
+// IDs de metaCaracterística por clave (catálogo sembrado, idéntico a la web).
+// Respaldo cuando el catálogo local no resuelve una clave.
+const META_FEATURE_ID_BY_KEY: Record<string, number> = {
+  altitud: 1, longX: 2, latY: 3, cap: 4, dap: 5, ht: 6, hc: 7,
+  copaNS: 8, copaEW: 9, follaje: 10, madurez: 11, floracion: 12,
+  fructificacion: 13, fusteRectitud: 14, espaciamiento: 15,
+  bifurcaciones: 16, inclArbol: 17, compInclArbol: 18,
 };
 
 /**
- * Transform form to inconveniences format for update
- * Uses the correct type keys from the backend
+ * Transform form to features format for update.
+ * El endpoint /feature/update-feature exige el metaFeatureId (`id`) por cada característica;
+ * se resuelve por clave desde el catálogo local y, si falta, desde META_FEATURE_ID_BY_KEY.
+ * Las características sin id resuelto se omiten (enviarlas sin id provoca 400).
  */
-const transformFormToInconveniences = (form: RegisterTreeForm): Record<string, any> => {
-  const inconveniences: Record<string, any> = {};
+const transformFormToFeatures = async (form: RegisterTreeForm): Promise<Record<string, any>> => {
+  // Clave de metaCaracterística -> valor del formulario (solo no vacíos)
+  const valueByKey: Record<string, string> = {};
+  if (form.lat) valueByKey['latY'] = form.lat;
+  if (form.lng) valueByKey['longX'] = form.lng;
+  if (form.altitud) valueByKey['altitud'] = form.altitud;
+  if (form.diametro) valueByKey['dap'] = form.diametro;
+  if (form.circunferencia) valueByKey['cap'] = form.circunferencia;
+  if (form.alturaTotal) valueByKey['ht'] = form.alturaTotal;
+  if (form.alturaComercial) valueByKey['hc'] = form.alturaComercial;
+  if (form.bifurcaciones) valueByKey['bifurcaciones'] = form.bifurcaciones;
+  if (form.inclArbol) valueByKey['inclArbol'] = form.inclArbol;
+  if (form.compInclArbol) valueByKey['compInclArbol'] = form.compInclArbol;
+  if (form.copaNS) valueByKey['copaNS'] = form.copaNS;
+  if (form.copaEO) valueByKey['copaEW'] = form.copaEO;
+  if (form.madurez) valueByKey['madurez'] = form.madurez;
+  if (form.follaje) valueByKey['follaje'] = form.follaje;
+  if (form.floracion) valueByKey['floracion'] = form.floracion;
+  if (form.fructificacion) valueByKey['fructificacion'] = form.fructificacion;
+  if (form.rectitud) valueByKey['fusteRectitud'] = form.rectitud;
+  if (form.espacioCrec) valueByKey['espaciamiento'] = form.espacioCrec;
 
-  // Estado Fitosanitario (Category 1)
-  if (form.fitosanitario) {
-    if (form.fitosanitario.raiz) inconveniences['calidadRaiz'] = { value: form.fitosanitario.raiz, category: 1 };
-    if (form.fitosanitario.fuste) inconveniences['calidadFuste'] = { value: form.fitosanitario.fuste, category: 1 };
-    if (form.fitosanitario.corteza) inconveniences['calidadCorteza'] = { value: form.fitosanitario.corteza, category: 1 };
-    if (form.fitosanitario.ramas) inconveniences['calidadRamas'] = { value: form.fitosanitario.ramas, category: 1 };
-    if (form.fitosanitario.hojas) inconveniences['calidadHojas'] = { value: form.fitosanitario.hojas, category: 1 };
-    if (form.fitosanitario.cima) inconveniences['calidadCima'] = { value: form.fitosanitario.cima, category: 1 };
-    if (form.fitosanitario.copa) inconveniences['calidadCopa'] = { value: form.fitosanitario.copa, category: 1 };
+  const localMetaFeatures = await getLocalMetaFeatures();
+  const idByKey = new Map(localMetaFeatures.map(mf => [mf.key, mf.id]));
+
+  const features: Record<string, { id: number; value: string }> = {};
+  for (const [key, value] of Object.entries(valueByKey)) {
+    const id = idByKey.get(key) ?? META_FEATURE_ID_BY_KEY[key];
+    if (!id) continue; // sin id no se puede actualizar; se omite
+    features[key] = { id, value };
   }
-
-  // Enfermedades (Category 2) - these are chip/multi-select type
-  if (form.enfermedades) inconveniences['enfermedades'] = { value: form.enfermedades, category: 2 };
-  if (form.ubicEnfermedades) inconveniences['ubicEnfermedades'] = { value: form.ubicEnfermedades, category: 3 };
-
-  // Plagas (Category 4)
-  if (form.plagas) inconveniences['plagas'] = { value: form.plagas, category: 4 };
-  if (form.ubicPlagas) inconveniences['ubicPlagas'] = { value: form.ubicPlagas, category: 5 };
-
-  // Problemas físicos (Category 6)
-  if (form.problemasFisicos) inconveniences['problemasFisicos'] = { value: form.problemasFisicos, category: 6 };
-
-  // Riesgos potenciales (Category 7) - using actual backend keys with rsgo prefix
-  if (form.riesgos) {
-    if (form.riesgos.caida) inconveniences['rsgoCaida'] = { value: form.riesgos.caida, category: 7 };
-    if (form.riesgos.construcciones) inconveniences['rsgoAfeccionConstr'] = { value: form.riesgos.construcciones, category: 7 };
-    if (form.riesgos.circulacion) inconveniences['rsgoInterfCirculacion'] = { value: form.riesgos.circulacion, category: 7 };
-    if (form.riesgos.redesAereas) inconveniences['rsgoRedesElectricas'] = { value: form.riesgos.redesAereas, category: 7 };
-    if (form.riesgos.danoRaices) inconveniences['rsgoInfraestructura'] = { value: form.riesgos.danoRaices, category: 7 };
-    if (form.riesgos.otros) inconveniences['rsgoOtros'] = { value: form.riesgos.otros, category: 7 };
-  }
-  if (form.nivelRiesgoGeneral) inconveniences['nivelRiesgoGeneral'] = { value: form.nivelRiesgoGeneral, category: 7 };
-
-  // Acciones recomendadas (Category 8)
-  if (form.acciones) inconveniences['acciones'] = { value: form.acciones, category: 8 };
-
-  return inconveniences;
+  return features;
 };
 
 /**
@@ -870,15 +889,18 @@ export const updateTree = async (
       results.push(siteResult);
     }
 
-    // 3. Update features/characteristics
-    const featuresData = transformFormToFeatures(form);
+    // 3. Update features/characteristics (cada feature requiere su metaFeatureId)
+    const featuresData = await transformFormToFeatures(form);
     if (Object.keys(featuresData).length > 0) {
       const featuresResult = await updateFeatures(treeId, featuresData, headers);
       results.push(featuresResult);
     }
 
-    // 4. Update inconveniences (fitosanitario, enfermedades, riesgos)
-    const inconveniencesData = transformFormToInconveniences(form);
+    // 4. Update inconveniences (fitosanitario, enfermedades, riesgos).
+    // Se reutiliza buildInconveniencesBody del registro, que resuelve el categorytype
+    // (id_ctgT) que exige el endpoint de actualización.
+    const categoryTypes = (await fetchCategoryTypes(await getAuthHeaders())).res;
+    const inconveniencesData = buildInconveniencesBody(form, categoryTypes);
     if (Object.keys(inconveniencesData).length > 0) {
       const inconveniencesResult = await updateInconveniences(treeId, inconveniencesData, headers);
       results.push(inconveniencesResult);

@@ -11,12 +11,16 @@ import {
 } from '../../../../../../db/schema';
 import { RegisterTreeForm } from '../types';
 import {
+  deleteTreePhoto,
+  getTreePhotos,
   isPendingPhotoUploadError,
   MIN_TREE_PHOTOS,
   registerTreePhotos,
   submitFullRegistration,
   type SubmitFullRegistrationResult,
 } from './registerService';
+import { updateTree } from '../../TreeList/data/TreeApiService';
+import { getLocalZoneTypes, getLocalSiteTypes } from './localSelectService';
 import { desc, eq, sql, lt, and, ne, or, isNull, isNotNull } from 'drizzle-orm';
 import * as FileSystem from 'expo-file-system';
 import { StorageService } from '@utils/storage';
@@ -24,11 +28,12 @@ import { generatePlusCodeFromStrings } from '@utils/plusCode';
 import { resolveLocalTreeCode, SUFFIX_ORDER, type ResolvedTreeCode } from '@utils/treeCodeResolver';
 import { tb_arbol } from '../../../../../../db/schema/arbol';
 
-export type LocalTreeSyncStatus = 'pending_full' | 'pending_draft' | 'pending_photos' | 'synced';
+export type LocalTreeSyncStatus = 'pending_full' | 'pending_draft' | 'pending_photos' | 'pending_update' | 'synced';
 
 const SYNC_STATUS_PENDING_FULL: LocalTreeSyncStatus = 'pending_full';
 const SYNC_STATUS_PENDING_DRAFT: LocalTreeSyncStatus = 'pending_draft';
 const SYNC_STATUS_PENDING_PHOTOS: LocalTreeSyncStatus = 'pending_photos';
+const SYNC_STATUS_PENDING_UPDATE: LocalTreeSyncStatus = 'pending_update';
 const SYNC_STATUS_SYNCED: LocalTreeSyncStatus = 'synced';
 
 type TreeCodePayload = Pick<
@@ -332,6 +337,7 @@ const normalizeSyncStatus = (
 ): LocalTreeSyncStatus => {
   if (syncStatus === SYNC_STATUS_PENDING_PHOTOS || syncStatus === SYNC_STATUS_SYNCED) return syncStatus;
   if (syncStatus === SYNC_STATUS_PENDING_DRAFT) return SYNC_STATUS_PENDING_DRAFT;
+  if (syncStatus === SYNC_STATUS_PENDING_UPDATE) return SYNC_STATUS_PENDING_UPDATE;
   if (synced === true || synced === 1) return SYNC_STATUS_SYNCED;
   return SYNC_STATUS_PENDING_FULL;
 };
@@ -365,6 +371,8 @@ const saveLocalTreeWithSyncStatus = async (
         acronimoSitio: 'GPS',
         seccion: null,
         idParroquia: null,
+        idTipoZona: form.ejeVerdeId ?? null,
+        idTipoSitio: form.emplazamientoId ?? null,
         habilitado: true,
       }).returning({ id: tb_sitio_local.id_s });
 
@@ -511,6 +519,8 @@ export const getLocalTrees = async (tenantId?: number | null) => {
       acronimo: tb_arbol_local.codigo,
       fechaRegistro: tb_arbol_local.fechaRegistro,
       sitio: tb_sitio_local.nombre,
+      idTipoZona: tb_sitio_local.idTipoZona,
+      idTipoSitio: tb_sitio_local.idTipoSitio,
       idEspecie: tb_arbol_local.idEspecie,
       colector: tb_arbol_local.colectorRegistro,
       comentario: tb_arbol_local.comentario,
@@ -547,6 +557,11 @@ export const getLocalTrees = async (tenantId?: number | null) => {
       .leftJoin(tb_inconveniente_local, eq(tb_arbol_local.id_a, tb_inconveniente_local.idArbol))
       .where(eq(tb_arbol_local.tenantId, resolvedTenantId))
       .orderBy(desc(tb_arbol_local.fechaRegistro));
+
+    // Catálogos id->nombre para resolver eje verde/emplazamiento offline (catálogos pequeños).
+    const [zoneTypes, siteTypes] = await Promise.all([getLocalZoneTypes(), getLocalSiteTypes()]);
+    const zoneNameById = new Map(zoneTypes.map(z => [z.id, z.nombre]));
+    const siteNameById = new Map(siteTypes.map(s => [s.id, s.nombre]));
 
     return trees.map((t) => {
       const features = safeJsonParse<LocalFeatures>(t.featuresJson) || {};
@@ -596,7 +611,7 @@ export const getLocalTrees = async (tenantId?: number | null) => {
 
       const storedCode = cleanCode(t.acronimo);
       const storedDisplayCode = storedCode && !isTechnicalUuidCode(storedCode) ? storedCode : null;
-      const canTreatStoredAsFinal = syncStatus === SYNC_STATUS_SYNCED || syncStatus === SYNC_STATUS_PENDING_PHOTOS;
+      const canTreatStoredAsFinal = syncStatus === SYNC_STATUS_SYNCED || syncStatus === SYNC_STATUS_PENDING_PHOTOS || syncStatus === SYNC_STATUS_PENDING_UPDATE;
       const codigoTemporal = cleanCode(t.codigoTemporal) ||
         generatePlusCodeFromStrings(features.lat, features.lng) ||
         (!canTreatStoredAsFinal ? storedDisplayCode : null);
@@ -623,6 +638,10 @@ export const getLocalTrees = async (tenantId?: number | null) => {
         nombreComun: t.nombreComunLocal || 'Sin nombre común',
         referencia_ubicacion: t.referencia_ubicacion || undefined,
         prioridadAtencion: t.prioridadAtencion || undefined,
+        ejeVerde: t.idTipoZona != null ? (zoneNameById.get(t.idTipoZona) || '') : '',
+        ejeVerdeId: t.idTipoZona ?? undefined,
+        emplazamiento: t.idTipoSitio != null ? (siteNameById.get(t.idTipoSitio) || '') : '',
+        emplazamientoId: t.idTipoSitio ?? undefined,
         codigoAnterior: t.codigoAnterior ?? null,
         featuresJson: undefined,
         inconveniencesJson: undefined,
@@ -690,6 +709,8 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       syncStatus: tb_arbol_local.syncStatus,
       sincronizado: tb_arbol_local.sincronizado,
       tenantId: tb_arbol_local.tenantId,
+      syncedPhotoUris: tb_arbol_local.syncedPhotoUris,
+      photoOnlyUpdate: tb_arbol_local.photoOnlyUpdate,
       sitioNombre: tb_sitio_local.nombre,
       especieNombre: tb_especie.nombre_cientifico,
       familiaNombre: tb_familia.nombre,
@@ -711,6 +732,155 @@ export const syncLocalTree = async (id: number): Promise<void> => {
 
     const photoUris = (await resolveSyncPhotoUris(tree.foto)).slice(0, MAX_LOCAL_PHOTOS);
     const syncStatus = normalizeSyncStatus(tree.syncStatus, tree.sincronizado);
+
+    if (syncStatus === SYNC_STATUS_PENDING_UPDATE) {
+      if (!tree.remoteTreeId) {
+        throw new Error('El árbol remoto no está identificado para actualizar. Sincroniza el árbol original primero.');
+      }
+
+      // Caso photo-only: el árbol estaba sincronizado y solo se gestionaron fotos
+      // desde PhotoManagerModal — no llamar a updateTree (que dispara los 4 endpoints
+      // de edición completa). Reconciliar el set de fotos del servidor con el local:
+      // borrar las que el usuario quitó y subir las nuevas, en ese orden para no
+      // exceder el límite del backend.
+      if (tree.photoOnlyUpdate) {
+        const serverPhotos = await getTreePhotos(tree.remoteTreeId);
+        const extractFilename = (uri: string) => uri.split('?')[0].split('/').pop() || '';
+        const currentSet = new Set(photoUris);
+        const currentFilenames = new Set(photoUris.map(extractFilename));
+        const toDelete = serverPhotos.filter(sp => {
+          if (currentSet.has(sp.url)) return false;
+          return !currentFilenames.has(extractFilename(sp.url));
+        });
+
+        for (const photo of toDelete) {
+          await deleteTreePhoto(photo.id_tp);
+        }
+
+        const toUpload = photoUris.filter(uri => uri.startsWith('file://'));
+        if (toUpload.length > 0) {
+          await registerTreePhotos(tree.remoteTreeId, toUpload);
+        }
+
+        await getDb().update(tb_arbol_local)
+          .set({
+            sincronizado: true,
+            syncStatus: SYNC_STATUS_SYNCED,
+            syncedPhotoUris: stringifyPhotoUris(photoUris),
+            photoOnlyUpdate: false,
+            fechaSincronizacion: sql`(datetime('now', 'localtime'))`,
+            fechaActualizacion: sql`(datetime('now', 'localtime'))`,
+            totalSincronizaciones: sql`COALESCE(${tb_arbol_local.totalSincronizaciones}, 0) + 1`,
+          })
+          .where(eq(tb_arbol_local.idInterno, id));
+        return;
+      }
+
+      const features = safeJsonParse<LocalFeatures>(tree.featuresJson) || {};
+      const inconveniences = safeJsonParse<LocalInconveniences>(tree.inconveniencesJson) || {};
+      const isNewTaxonomy = tree.idEspecie === 0;
+      const familyName = isNewTaxonomy ? tree.familiaNombreLocal : tree.familiaNombre;
+      const specieName = isNewTaxonomy ? tree.especieNombreLocal : tree.especieNombre;
+
+      const updateFormData: RegisterTreeForm = {
+        familia: familyName || '',
+        familiaId: isNewTaxonomy ? undefined : (tree.familiaId || undefined),
+        especie: specieName || '',
+        nombreComun: tree.nombreComunLocal || '',
+        sitio: tree.sitioNombre || '',
+        estadoActual: tree.vivo ? 'Vivo' : 'Muerto',
+        estadoRegistro: tree.arbolVerificado ? 'Verificado' : 'No verificado',
+        colector: tree.colector,
+        comentario: tree.comentario || '',
+        photoUris,
+        especieId: isNewTaxonomy ? undefined : tree.idEspecie,
+        referencia_ubicacion: tree.referencia_ubicacion || '',
+        prioridadAtencion: tree.prioridadAtencion || '',
+        codigoTemporal: cleanCode(tree.codigoTemporal) || '',
+        codigoFinal: cleanCode(tree.codigoFinal) || '',
+        googleCode: cleanCode(tree.googleCode) || '',
+        googleCodeSuffix: cleanCode(tree.googleCodeSuffix) || '',
+        codeMode: cleanCode(tree.codeMode) || 'PLUS_CODE',
+        altitud: features.altitud || '',
+        lat: features.lat || '',
+        lng: features.lng || '',
+        circunferencia: features.cap || '',
+        diametro: features.dap || '',
+        alturaTotal: features.ht || '',
+        alturaComercial: features.hc || '',
+        bifurcaciones: features.bifurcaciones || '1',
+        inclArbol: features.inclArbol || '',
+        compInclArbol: features.compInclArbol || '',
+        copaNS: features.copaNS || '',
+        copaEO: features.copaEW || '',
+        follaje: features.follaje || '',
+        madurez: features.madurez || '',
+        floracion: features.floracion || '',
+        fructificacion: features.fructificacion || '',
+        rectitud: features.fusteRectitud || '',
+        espacioCrec: features.espaciamiento || '',
+        ejeVerde: features.ejeVerde || '',
+        ejeVerdeId: features.idTipoZona,
+        emplazamiento: features.emplazamiento || '',
+        emplazamientoId: features.idTipoSitio,
+        fitosanitario: {
+          raiz: inconveniences.calidadRaiz || '',
+          fuste: inconveniences.calidadFuste || '',
+          corteza: inconveniences.calidadCorteza || '',
+          ramas: inconveniences.calidadRamas || '',
+          hojas: inconveniences.calidadHojas || '',
+          cima: inconveniences.calidadCima || '',
+          copa: inconveniences.calidadCopa || '',
+        },
+        tipoEnfermedad: inconveniences.tipoEnfermedad || '',
+        enfermedades: inconveniences.enfermedades || '',
+        ubicEnfermedades: inconveniences.ubicEnfermedades || '',
+        plagas: inconveniences.plagas || '',
+        ubicPlagas: inconveniences.ubicPlagas || '',
+        problemasFisicos: inconveniences.problemasFisicos || '',
+        nivelRiesgoGeneral: inconveniences.nivelRiesgoGeneral || '',
+        riesgos: {
+          caida: inconveniences.rsgoCaida || '',
+          construcciones: inconveniences.rsgoAfeccionConstr || '',
+          circulacion: inconveniences.rsgoInterfCirculacion || '',
+          redesAereas: inconveniences.rsgoRedesElectricas || '',
+          danoRaices: inconveniences.rsgoInfraestructura || '',
+          otros: inconveniences.riesgoOtros || '',
+        },
+        acciones: inconveniences.acciones || '',
+        duracionRegistroSeg: tree.duracionRegistroSeg ?? undefined,
+      };
+
+      const updateResult = await updateTree(tree.remoteTreeId, updateFormData);
+      if (!updateResult.success) {
+        throw new Error(updateResult.message || 'Error al actualizar el árbol en el servidor.');
+      }
+
+      // Subir solo las fotos nuevas (no presentes en la última sincronización)
+      const prevSyncedUris = parseStoredPhotoUris(tree.syncedPhotoUris);
+      const newPhotoUris = photoUris.filter(uri => !prevSyncedUris.includes(uri));
+      if (newPhotoUris.length > 0) {
+        try {
+          await registerTreePhotos(tree.remoteTreeId, newPhotoUris);
+        } catch {
+          // Fallo de fotos no es fatal en update — metadata ya se actualizó
+        }
+      }
+
+      await getDb().update(tb_arbol_local)
+        .set({
+          sincronizado: true,
+          syncStatus: SYNC_STATUS_SYNCED,
+          syncedPhotoUris: stringifyPhotoUris(photoUris),
+          photoOnlyUpdate: false,
+          fechaSincronizacion: sql`(datetime('now', 'localtime'))`,
+          fechaActualizacion: sql`(datetime('now', 'localtime'))`,
+          totalSincronizaciones: sql`COALESCE(${tb_arbol_local.totalSincronizaciones}, 0) + 1`,
+        })
+        .where(eq(tb_arbol_local.idInterno, id));
+
+      return;
+    }
 
     if (syncStatus === SYNC_STATUS_PENDING_PHOTOS) {
       if (!tree.remoteTreeId) {
@@ -904,6 +1074,7 @@ export const syncLocalTree = async (id: number): Promise<void> => {
         codeMode: registrationResult?.codeMode || 'PLUS_CODE',
         codigoAnterior: codeCambiado ? codigoPropuesto : null,
         syncStatus: SYNC_STATUS_SYNCED,
+        syncedPhotoUris: stringifyPhotoUris(photoUris),
         fechaSincronizacion: sql`(datetime('now', 'localtime'))`,
         fechaActualizacion: sql`(datetime('now', 'localtime'))`,
         totalSincronizaciones: sql`COALESCE(${tb_arbol_local.totalSincronizaciones}, 0) + 1`
@@ -928,77 +1099,103 @@ const persistNewLocalPhotoUris = async (photoUris?: string[] | null): Promise<st
   return results.filter((uri): uri is string => Boolean(uri));
 };
 
-export const updateLocalTree = async (id: number, form: RegisterTreeForm, codePayload: ResolvedTreeCode, options?: { isDraft?: boolean }): Promise<void> => {
+export const updateLocalTree = async (
+  id: number,
+  form: RegisterTreeForm,
+  codePayload: ResolvedTreeCode,
+  options?: { isDraft?: boolean; preserveCode?: boolean },
+): Promise<void> => {
   const [tree] = await getDb().select({
-      id_a: tb_arbol_local.id_a,
-      idSitio: tb_arbol_local.idSitio,
-      syncStatus: tb_arbol_local.syncStatus,
-      sincronizado: tb_arbol_local.sincronizado,
-    }).from(tb_arbol_local).where(eq(tb_arbol_local.idInterno, id));
+    id_a: tb_arbol_local.id_a,
+    idSitio: tb_arbol_local.idSitio,
+    syncStatus: tb_arbol_local.syncStatus,
+    sincronizado: tb_arbol_local.sincronizado,
+    remoteTreeId: tb_arbol_local.remoteTreeId,
+  }).from(tb_arbol_local).where(eq(tb_arbol_local.idInterno, id));
 
-    if (!tree) throw new Error('Local tree not found');
-    if (normalizeSyncStatus(tree.syncStatus, tree.sincronizado) === SYNC_STATUS_PENDING_PHOTOS) {
-      throw new Error('Este registro ya existe en el servidor y solo tiene fotos pendientes. Sincroniza las fotos antes de editarlo.');
-    }
+  if (!tree) throw new Error('Local tree not found');
+  if (normalizeSyncStatus(tree.syncStatus, tree.sincronizado) === SYNC_STATUS_PENDING_PHOTOS) {
+    throw new Error('Este registro ya existe en el servidor y solo tiene fotos pendientes. Sincroniza las fotos antes de editarlo.');
+  }
 
-    const mappedFeatures = mapFormToFeatures(form);
-    const mappedInconveniences = mapFormToInconveniences(form);
-    const resolvedCodes = resolveTreeCodes(form);
-    const persistedPhotoUris = await persistNewLocalPhotoUris(form.photoUris);
-    const storedPhotoValue = persistedPhotoUris.length > 0
-      ? JSON.stringify(persistedPhotoUris)
-      : null;
+  const currentStatus = normalizeSyncStatus(tree.syncStatus, tree.sincronizado);
+  const wasSynced = currentStatus === SYNC_STATUS_SYNCED || currentStatus === SYNC_STATUS_PENDING_UPDATE;
+  const preserveCode = options?.preserveCode ?? false;
 
-    await getDb().transaction(async (tx) => {
-      await tx.update(tb_sitio_local)
-        .set({ nombre: form.sitio })
-        .where(eq(tb_sitio_local.id_s, tree.idSitio));
+  const mappedFeatures = mapFormToFeatures(form);
+  const mappedInconveniences = mapFormToInconveniences(form);
+  const resolvedCodes = resolveTreeCodes(form);
+  const persistedPhotoUris = await persistNewLocalPhotoUris(form.photoUris);
+  const storedPhotoValue = persistedPhotoUris.length > 0
+    ? JSON.stringify(persistedPhotoUris)
+    : null;
 
-      await tx.update(tb_arbol_local)
-        .set({
-          colectorRegistro: form.colector,
-          idEspecie: form.especieId || 0,
-          comentario: form.comentario,
-          foto: storedPhotoValue,
-          vivo: form.estadoActual === 'Vivo',
-          arbolVerificado: form.estadoRegistro === 'Verificado',
-          nombre_comun: form.nombreComun || null,
-          sincronizado: false,
-          remoteTreeId: null,
-          syncStatus: options?.isDraft && normalizeSyncStatus(tree.syncStatus, tree.sincronizado) === SYNC_STATUS_PENDING_DRAFT
-            ? SYNC_STATUS_PENDING_DRAFT
-            : SYNC_STATUS_PENDING_FULL,
-          fechaSincronizacion: null,
-          fechaActualizacion: sql`(datetime('now', 'localtime'))`,
-          familia_nombre: !form.familiaId ? form.familia : null,
-          especie_nombre: !form.especieId ? form.especie : null,
-          referencia_ubicacion: form.referencia_ubicacion || null,
-          prioridadAtencion: form.prioridadAtencion || null,
+  // Determinar nuevo syncStatus
+  let newSyncStatus: LocalTreeSyncStatus;
+  if (wasSynced) {
+    newSyncStatus = SYNC_STATUS_PENDING_UPDATE;
+  } else if (options?.isDraft && currentStatus === SYNC_STATUS_PENDING_DRAFT) {
+    newSyncStatus = SYNC_STATUS_PENDING_DRAFT;
+  } else {
+    newSyncStatus = SYNC_STATUS_PENDING_FULL;
+  }
+
+  await getDb().transaction(async (tx) => {
+    await tx.update(tb_sitio_local)
+      .set({ nombre: form.sitio })
+      .where(eq(tb_sitio_local.id_s, tree.idSitio));
+
+    await tx.update(tb_arbol_local)
+      .set({
+        colectorRegistro: form.colector,
+        idEspecie: form.especieId || 0,
+        comentario: form.comentario,
+        foto: storedPhotoValue,
+        vivo: form.estadoActual === 'Vivo',
+        arbolVerificado: form.estadoRegistro === 'Verificado',
+        nombre_comun: form.nombreComun || null,
+        sincronizado: false,
+        // Preservar remoteTreeId si era synced para poder hacer update en el backend
+        remoteTreeId: wasSynced ? tree.remoteTreeId : null,
+        syncStatus: newSyncStatus,
+        photoOnlyUpdate: false,
+        fechaSincronizacion: wasSynced ? undefined : null,
+        fechaActualizacion: sql`(datetime('now', 'localtime'))`,
+        familia_nombre: !form.familiaId ? form.familia : null,
+        especie_nombre: !form.especieId ? form.especie : null,
+        referencia_ubicacion: form.referencia_ubicacion || null,
+        prioridadAtencion: form.prioridadAtencion || null,
+        // Si preserveCode, no tocar los campos de código (ya asignados por backend)
+        ...(preserveCode ? {} : {
           codigoTemporal: codePayload.googleCode ?? null,
           codigoFinal: codePayload.codigoFinal ?? null,
           googleCode: codePayload.googleCode ?? null,
           googleCodeSuffix: codePayload.googleCodeSuffix ?? null,
           codeMode: 'PLUS_CODE',
           codigo: codePayload.codigoFinal ?? resolvedCodes.codigoTemporal ?? null,
-          duracionRegistroSeg: form.duracionRegistroSeg ?? null,
-        })
-        .where(eq(tb_arbol_local.idInterno, id));
+        }),
+        duracionRegistroSeg: form.duracionRegistroSeg ?? null,
+      })
+      .where(eq(tb_arbol_local.idInterno, id));
 
-      await tx.update(tb_caracteristica_local)
-        .set({ contenido: JSON.stringify(mappedFeatures) })
-        .where(eq(tb_caracteristica_local.idArbol, tree.id_a));
+    await tx.update(tb_caracteristica_local)
+      .set({ contenido: JSON.stringify(mappedFeatures) })
+      .where(eq(tb_caracteristica_local.idArbol, tree.id_a));
 
-      await tx.update(tb_inconveniente_local)
-        .set({ contenido: JSON.stringify(mappedInconveniences) })
-        .where(eq(tb_inconveniente_local.idArbol, tree.id_a));
-    });
+    await tx.update(tb_inconveniente_local)
+      .set({ contenido: JSON.stringify(mappedInconveniences) })
+      .where(eq(tb_inconveniente_local.idArbol, tree.id_a));
+  });
 
+  // Solo reorganizar sufijos para registros no-synced (los synced ya tienen código fijo)
+  if (!wasSynced) {
     const googleCode = codePayload?.googleCode ?? form.googleCode;
     const tenantId = await StorageService.getSelectedTenantId();
     if (googleCode && typeof tenantId === 'number') {
       try { await reorganizeLocalDrafts(googleCode, tenantId); }
       catch (err) { console.error('[localTreeService] reorganizeLocalDrafts failed after updateLocalTree:', err); }
     }
+  }
 };
 
 const normalizeSuf = (s: string | null | undefined): string | null =>
@@ -1034,6 +1231,10 @@ export const reorganizeLocalDrafts = async (
             eq(tb_arbol_local.syncStatus, 'synced'),
             and(
               eq(tb_arbol_local.syncStatus, 'pending_photos'),
+              isNotNull(tb_arbol_local.remoteTreeId),
+            ),
+            and(
+              eq(tb_arbol_local.syncStatus, 'pending_update'),
               isNotNull(tb_arbol_local.remoteTreeId),
             ),
           ),
@@ -1098,10 +1299,11 @@ export const getPendingLocalTreeIds = async (): Promise<number[]> => {
           isNull(tb_arbol_local.syncStatus),
           eq(tb_arbol_local.syncStatus, SYNC_STATUS_PENDING_FULL),
           eq(tb_arbol_local.syncStatus, SYNC_STATUS_PENDING_PHOTOS),
+          eq(tb_arbol_local.syncStatus, SYNC_STATUS_PENDING_UPDATE),
         ),
       ))
       .orderBy(
-        sql`CASE WHEN ${tb_arbol_local.syncStatus} = 'pending_full' THEN 0 ELSE 1 END`,
+        sql`CASE WHEN ${tb_arbol_local.syncStatus} = 'pending_full' THEN 0 WHEN ${tb_arbol_local.syncStatus} = 'pending_update' THEN 1 ELSE 2 END`,
         tb_arbol_local.fechaRegistro,
         tb_arbol_local.idInterno,
       );
@@ -1122,10 +1324,11 @@ export const getPendingLocalTreeIdsByTenant = async (tenantId: number): Promise<
           isNull(tb_arbol_local.syncStatus),
           eq(tb_arbol_local.syncStatus, SYNC_STATUS_PENDING_FULL),
           eq(tb_arbol_local.syncStatus, SYNC_STATUS_PENDING_PHOTOS),
+          eq(tb_arbol_local.syncStatus, SYNC_STATUS_PENDING_UPDATE),
         ),
       ))
       .orderBy(
-        sql`CASE WHEN ${tb_arbol_local.syncStatus} = 'pending_full' THEN 0 ELSE 1 END`,
+        sql`CASE WHEN ${tb_arbol_local.syncStatus} = 'pending_full' THEN 0 WHEN ${tb_arbol_local.syncStatus} = 'pending_update' THEN 1 ELSE 2 END`,
         tb_arbol_local.fechaRegistro,
         tb_arbol_local.idInterno,
       );
@@ -1133,6 +1336,38 @@ export const getPendingLocalTreeIdsByTenant = async (tenantId: number): Promise<
   } catch {
     return [];
   }
+};
+
+export const updateLocalTreePhotos = async (
+  id: number,
+  newPhotoUris: string[],
+): Promise<void> => {
+  const [tree] = await getDb().select({
+    syncStatus: tb_arbol_local.syncStatus,
+    sincronizado: tb_arbol_local.sincronizado,
+    remoteTreeId: tb_arbol_local.remoteTreeId,
+  }).from(tb_arbol_local).where(eq(tb_arbol_local.idInterno, id));
+
+  if (!tree) throw new Error('Local tree not found');
+
+  const persistedUris = await persistLocalPhotoUris(newPhotoUris);
+  const storedPhotoValue = stringifyPhotoUris(persistedUris);
+
+  const currentStatus = normalizeSyncStatus(tree.syncStatus, tree.sincronizado);
+  const wasSynced = currentStatus === SYNC_STATUS_SYNCED || currentStatus === SYNC_STATUS_PENDING_UPDATE;
+
+  await getDb().update(tb_arbol_local)
+    .set({
+      foto: storedPhotoValue,
+      fechaActualizacion: sql`(datetime('now', 'localtime'))`,
+      ...(wasSynced ? {
+        sincronizado: false,
+        syncStatus: SYNC_STATUS_PENDING_UPDATE,
+        photoOnlyUpdate: true,
+        // Preservar remoteTreeId para poder hacer update en backend
+      } : {}),
+    })
+    .where(eq(tb_arbol_local.idInterno, id));
 };
 
 export const getPendingOtherTenantCount = async (activeTenantId: number): Promise<number> => {

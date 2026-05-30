@@ -21,6 +21,7 @@ import { MaterialIcons } from '@expo/vector-icons'
 import { colors, spacing } from '@styles/theme'
 import * as ImagePicker from 'expo-image-picker'
 import { updateLocalTreePhotos } from './RegisterTree/data/localTreeService'
+import { getTreeById, transformServerToForm } from './TreeList/data/TreeApiService'
 import { RegisterTreeForm } from './RegisterTree/types'
 import { useScreenDimensions } from '../hooks/useScreenDimensions'
 import { useMyRecords, TabKey, DateFilter } from '../hooks/useMyRecords'
@@ -78,6 +79,18 @@ const safeDateLabel = (value: string | null | undefined, full = false): string =
   return full
     ? d.toLocaleString()
     : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
+}
+
+const isRegisteredToday = (value: string | null | undefined): boolean => {
+  if (!value) return false
+  const d = new Date(value)
+  if (isNaN(d.getTime())) return false
+  const today = new Date()
+  return (
+    d.getFullYear() === today.getFullYear() &&
+    d.getMonth() === today.getMonth() &&
+    d.getDate() === today.getDate()
+  )
 }
 
 const getDynamicItemWidth = (contentLength: number, isTablet?: boolean) => {
@@ -865,8 +878,15 @@ const RecordItem = React.memo(
       setExpanded(!expanded)
     }
 
+    const notToday = !isRegisteredToday(item.fechaRegistro)
+
     return (
-      <View style={[cardStyles.card, isTablet && cardStyles.cardTablet]}>
+      <View
+        style={[
+          cardStyles.card,
+          isTablet && cardStyles.cardTablet,
+          notToday && cardStyles.cardNotToday,
+        ]}>
         {/* IMAGE AREA */}
         {item.photoUris?.length > 0 ? (
           <View
@@ -1084,7 +1104,7 @@ const RecordItem = React.memo(
                   style={{
                     fontSize: 13,
                     fontWeight: '600',
-                    color: colors.text.medium,
+                    color: colors.text.dark,
                     marginRight: 2,
                   }}>
                   {expanded ? 'Menos info' : 'Más info'}
@@ -1092,7 +1112,7 @@ const RecordItem = React.memo(
                 <MaterialIcons
                   name={expanded ? 'expand-less' : 'expand-more'}
                   size={isTablet ? 24 : 18}
-                  color={colors.text.medium}
+                  color={colors.text.dark}
                 />
               </TouchableOpacity>
             </View>
@@ -1477,6 +1497,7 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
 
   const [confirmAutoSync, setConfirmAutoSync] = useState(false)
   const [photoManagerItem, setPhotoManagerItem] = useState<any | null>(null)
+  const [isPreparingEdit, setIsPreparingEdit] = useState(false)
 
   const handleToggleSync = (value: boolean) => {
     if (value) {
@@ -1497,6 +1518,10 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
     nombreComun: item.nombreComun || '',
     sitio: item.sitio || '',
     sitioLabel: item.sitio || '',
+    ejeVerde: item.ejeVerde || '',
+    ejeVerdeId: item.ejeVerdeId,
+    emplazamiento: item.emplazamiento || '',
+    emplazamientoId: item.emplazamientoId,
     estadoActual: item.estadoActual || 'Vivo',
     estadoRegistro: item.estadoRegistro === 'Verificado' ? 'Verificado' : 'No verificado',
     colector: item.colector || '',
@@ -1557,11 +1582,61 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
   })
 
   const handleEditLocal = useCallback(
-    (item: any) => {
+    async (item: any) => {
       const isSynced = item.syncStatus === 'synced'
+      const localForm = mapToForm(item)
+
+      // Árboles synced: la cache local no contiene Eje Verde, Emplazamiento, Nivel de
+      // Riesgos ni mediciones. Se trae el detalle completo del servidor para poblar
+      // todos los campos del formulario de edición.
+      const serverTreeId = item.remoteTreeId || item.id_a
+      if (isSynced && serverTreeId) {
+        setIsPreparingEdit(true)
+        try {
+          const result = await getTreeById(serverTreeId)
+          if (result.success && result.data) {
+            const serverForm = transformServerToForm(result.data)
+            navigation.navigate('RegisterTree', {
+              localTreeId: item.id,
+              // El detalle del servidor no incluye googleCode/suffix; se preservan los
+              // códigos resueltos localmente para no romper el flujo preserveCode.
+              initialData: {
+                ...serverForm,
+                codigoTemporal: localForm.codigoTemporal,
+                codigoFinal: localForm.codigoFinal,
+                googleCode: localForm.googleCode,
+                googleCodeSuffix: localForm.googleCodeSuffix,
+                codeMode: localForm.codeMode,
+                // Las fotos se gestionan desde la card (cache local). El detalle del
+                // servidor puede no incluir las URIs locales, así que se preservan
+                // las que ve la card para mostrarlas (solo lectura) en el formulario.
+                photoUris: localForm.photoUris,
+              },
+              preserveCode: true,
+              editSyncStatus: item.syncStatus,
+            })
+            return
+          }
+          Alert.alert(
+            result.error === 'NO_CONNECTION' ? 'Sin conexión' : 'Datos incompletos',
+            result.error === 'NO_CONNECTION'
+              ? 'Sin conexión no se pueden cargar todos los campos (Eje Verde, Emplazamiento, Nivel de Riesgos). Se editará con los datos disponibles localmente.'
+              : 'No se pudo obtener el detalle completo del árbol. Se editará con los datos disponibles localmente.',
+          )
+        } catch (error) {
+          console.warn('[MyRecords] No se pudo cargar el detalle del árbol synced:', error)
+          Alert.alert(
+            'Datos incompletos',
+            'No se pudo obtener el detalle completo del árbol. Se editará con los datos disponibles localmente.',
+          )
+        } finally {
+          setIsPreparingEdit(false)
+        }
+      }
+
       navigation.navigate('RegisterTree', {
         localTreeId: item.id,
-        initialData: mapToForm(item),
+        initialData: localForm,
         preserveCode: isSynced,
         editSyncStatus: item.syncStatus,
       })
@@ -1716,6 +1791,24 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
           onError={msg => setErrorAlert(msg)}
         />
       )}
+      {isPreparingEdit && (
+        <View
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: 'rgba(0,0,0,0.35)',
+            justifyContent: 'center',
+            alignItems: 'center',
+          }}>
+          <ActivityIndicator size="large" color="#fff" />
+          <Text style={{ marginTop: spacing.md, color: '#fff', fontWeight: '600' }}>
+            Cargando datos del árbol...
+          </Text>
+        </View>
+      )}
     </>
   )
 }
@@ -1854,8 +1947,7 @@ function PhotoManagerModal({ item, onClose, onSaved, onError }: PhotoManagerModa
                   style={{ marginTop: 1 }}
                 />
                 <Text style={{ flex: 1, fontSize: isTablet ? 13 : 11, color: '#92400e' }}>
-                  Las fotos eliminadas se quitarán de tu dispositivo. Para eliminarlas del
-                  servidor, usa el panel web.
+                  Las fotos eliminadas se quitarán también del servidor al sincronizar.
                 </Text>
               </View>
             )}

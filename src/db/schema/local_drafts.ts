@@ -9,6 +9,10 @@ export const tb_sitio_local = sqliteTable("tb_sitio_local", {
   acronimoSitio: text("acronimoSitio").notNull(),
   seccion: text("seccion"),
   idParroquia: integer("idParroquia"),
+  // Clasificación de sitio para edición offline-first (eje verde / emplazamiento).
+  // Nullable: las agrega runtime migration con ALTER TABLE ADD COLUMN (sin default NOT NULL).
+  idTipoZona: integer("idTipoZona"),
+  idTipoSitio: integer("idTipoSitio"),
   habilitado: integer("habilitado", { mode: 'boolean' }).default(true),
 });
 
@@ -49,6 +53,8 @@ export const tb_arbol_local = sqliteTable("tb_arbol_local", {
   syncStatus: text("syncStatus").default("pending_full"),
   codigoAnterior: text("codigoAnterior"),
   duracionRegistroSeg: integer("duracionRegistroSeg"),
+  syncedPhotoUris: text("syncedPhotoUris"),  // JSON array de URIs de fotos ya confirmadas en servidor
+  photoOnlyUpdate: integer("photoOnlyUpdate", { mode: 'boolean' }).default(false),
 });
 
 export const tb_caracteristica_local = sqliteTable("tb_caracteristica_local", {
