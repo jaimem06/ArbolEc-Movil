@@ -21,6 +21,7 @@ import { ErrorAlert, showAlert } from '@components/Alerts';
 import { useScreenDimensions } from '../../hooks/useScreenDimensions';
 import { TreeDataItem } from '../TreeList/data/treeListService';
 import { getTreeById, transformServerToForm, TreeServerData, validateTreeCode } from '../TreeList/data/TreeApiService';
+import { getTreePhotos } from '../RegisterTree/data/registerService';
 import { hasInternetConnection } from '../../../../../utils/networkService';
 import { styles, emptyStateStyles, offlineStyles } from './EditTreeScreen.styles';
 
@@ -50,7 +51,9 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [originalVersion, setOriginalVersion] = useState<number | undefined>(undefined);
-  const [serverPhotos, setServerPhotos] = useState<string[]>([]);
+  // Solo true cuando getTreePhotos cargó el set actual del servidor. Habilita la
+  // reconciliación de fotos al guardar y evita borrados accidentales si la carga falla.
+  const [photosLoaded, setPhotosLoaded] = useState(false);
 
   // Convert TreeDataItem to initial form data
   const initialFormData = useMemo((): Partial<RegisterTreeForm> => {
@@ -112,6 +115,7 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
     isEditMode: true,
     treeId: treeId || (treeData?.code ?? undefined),
     originalVersion,
+    reconcilePhotos: photosLoaded,
     onSuccess: () => navigation.navigate('TreeList'),
     onSaveDraftSuccess: () => navigation.replace('MyRecords', { initialTab: 'draft' }),
   });
@@ -159,7 +163,10 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
           const serverData = result.data as TreeServerData;
           const formData = transformServerToForm(serverData);
 
-          // Merge data - only override if server has non-empty value
+          // Merge data - only override if server has non-empty value.
+          // photoUris se excluye: /feature solo devuelve el campo legacy `tree.foto`,
+          // las fotos reales se cargan aparte con getTreePhotos.
+          const { photoUris: _ignoredPhotoUris, ...formDataWithoutPhotos } = formData;
           const mergeWithPriority = (prev: any, serverForm: any): any => {
             const merged = { ...prev };
             for (const key of Object.keys(serverForm)) {
@@ -179,9 +186,19 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
             return merged;
           };
 
-          setForm(prev => mergeWithPriority(prev, formData));
+          setForm(prev => mergeWithPriority(prev, formDataWithoutPhotos));
           setOriginalVersion(serverData.version);
-          setServerPhotos(serverData.fotos || []);
+
+          // Cargar las fotos reales del árbol (/tree-photos) como fuente única del form.
+          // Sus url son absolutas y renderizables; permiten ver, agregar y quitar.
+          try {
+            const photos = await getTreePhotos(idForFeature);
+            setForm(prev => ({ ...prev, photoUris: photos.map(p => p.url) }));
+            setPhotosLoaded(true);
+          } catch (photoError) {
+            console.error('Error loading tree photos:', photoError);
+            setPhotosLoaded(false);
+          }
 
           if (serverData.ubicacion?.latitud && serverData.ubicacion?.longitud) {
             setSelectedLocation([
@@ -204,29 +221,6 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
 
     fetchTreeData();
   }, [treeId, treeData?.id, treeData?.code]);
-
-  // Combine server photos with new photos
-  const allPhotos = useMemo(() => {
-    const formPhotos = form.photoUris || [];
-    // Filter out duplicates
-    const combined = [...serverPhotos];
-    formPhotos.forEach(uri => {
-      if (!combined.includes(uri)) {
-        combined.push(uri);
-      }
-    });
-    return combined;
-  }, [serverPhotos, form.photoUris]);
-
-  // Handle photo deletion (including server photos)
-  const handleDeletePhotoWithServer = (uri: string) => {
-    // Remove from server photos if present
-    if (serverPhotos.includes(uri)) {
-      setServerPhotos(prev => prev.filter(p => p !== uri));
-    }
-    // Remove from form photos
-    handleDeletePhoto(uri);
-  };
 
   if (isLoading) {
     return (
@@ -390,12 +384,12 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
         )}
         {step === 1 && (
           <StepGeneral
-            form={{ ...form, photoUris: allPhotos }}
+            form={form}
             setPicker={setPicker}
             setF={setF}
             onTakePhoto={handleTakePhoto}
             onPickImage={handlePickImage}
-            onDeletePhoto={handleDeletePhotoWithServer}
+            onDeletePhoto={handleDeletePhoto}
           />
         )}
         {step === 2 && (
@@ -408,7 +402,7 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
           <StepRisks form={form} setF={setF} setPicker={setPicker} setForm={setForm} useOnlineCatalogs={true} />
         )}
         {step === 5 && (
-          <StepReview form={{ ...form, photoUris: allPhotos }} />
+          <StepReview form={form} />
         )}
       </ScrollView>
 

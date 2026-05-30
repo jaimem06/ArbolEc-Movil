@@ -630,6 +630,40 @@ export const deleteTreePhoto = async (photoId: number | string): Promise<void> =
   }
 };
 
+const getPhotoFilename = (uri: string): string => uri.split('?')[0].split('/').pop() || '';
+
+/**
+ * Reconcilia el set de fotos de un árbol sincronizado con el servidor:
+ * borra las que el usuario quitó y sube las nuevas (file://), en ese orden
+ * para no exceder el límite del backend. Compara por url y por filename
+ * (una foto del servidor puede venir como url absoluta o como nombre de archivo).
+ * No-op si no hay remoteTreeId (p. ej. borradores no sincronizados).
+ */
+export const reconcileTreePhotos = async (
+  remoteTreeId: string | null | undefined,
+  desiredPhotoUris: string[],
+): Promise<void> => {
+  if (!remoteTreeId) return;
+
+  const desired = getUploadablePhotoUris(desiredPhotoUris);
+  const serverPhotos = await getTreePhotos(remoteTreeId);
+
+  const desiredSet = new Set(desired);
+  const desiredFilenames = new Set(desired.map(getPhotoFilename));
+  const toDelete = serverPhotos.filter(
+    (sp) => !desiredSet.has(sp.url) && !desiredFilenames.has(getPhotoFilename(sp.url)),
+  );
+
+  for (const photo of toDelete) {
+    await deleteTreePhoto(photo.id_tp);
+  }
+
+  const toUpload = desired.filter((uri) => uri.startsWith('file://'));
+  if (toUpload.length > 0) {
+    await registerTreePhotos(remoteTreeId, toUpload);
+  }
+};
+
 // --- Inconveniences Body Builder (pure function, reusable for offline sync) ---
 
 export const buildInconveniencesBody = (

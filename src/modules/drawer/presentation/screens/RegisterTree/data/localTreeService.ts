@@ -11,10 +11,9 @@ import {
 } from '../../../../../../db/schema';
 import { RegisterTreeForm } from '../types';
 import {
-  deleteTreePhoto,
-  getTreePhotos,
   isPendingPhotoUploadError,
   MIN_TREE_PHOTOS,
+  reconcileTreePhotos,
   registerTreePhotos,
   submitFullRegistration,
   type SubmitFullRegistrationResult,
@@ -740,27 +739,9 @@ export const syncLocalTree = async (id: number): Promise<void> => {
 
       // Caso photo-only: el árbol estaba sincronizado y solo se gestionaron fotos
       // desde PhotoManagerModal — no llamar a updateTree (que dispara los 4 endpoints
-      // de edición completa). Reconciliar el set de fotos del servidor con el local:
-      // borrar las que el usuario quitó y subir las nuevas, en ese orden para no
-      // exceder el límite del backend.
+      // de edición completa). Reconciliar el set de fotos del servidor con el local.
       if (tree.photoOnlyUpdate) {
-        const serverPhotos = await getTreePhotos(tree.remoteTreeId);
-        const extractFilename = (uri: string) => uri.split('?')[0].split('/').pop() || '';
-        const currentSet = new Set(photoUris);
-        const currentFilenames = new Set(photoUris.map(extractFilename));
-        const toDelete = serverPhotos.filter(sp => {
-          if (currentSet.has(sp.url)) return false;
-          return !currentFilenames.has(extractFilename(sp.url));
-        });
-
-        for (const photo of toDelete) {
-          await deleteTreePhoto(photo.id_tp);
-        }
-
-        const toUpload = photoUris.filter(uri => uri.startsWith('file://'));
-        if (toUpload.length > 0) {
-          await registerTreePhotos(tree.remoteTreeId, toUpload);
-        }
+        await reconcileTreePhotos(tree.remoteTreeId, photoUris);
 
         await getDb().update(tb_arbol_local)
           .set({

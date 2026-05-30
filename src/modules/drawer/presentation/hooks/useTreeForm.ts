@@ -14,6 +14,9 @@ export interface UseTreeFormOptions {
   isEditMode?: boolean;
   treeId?: string;
   originalVersion?: number;
+  // Solo true cuando el formulario cargó el set actual de fotos del servidor.
+  // Habilita la reconciliación de fotos en updateTree (evita borrados por carga fallida).
+  reconcilePhotos?: boolean;
   onSuccess?: () => void;
   onSaveDraftSuccess?: () => void;
 }
@@ -71,7 +74,7 @@ const defaultForm: RegisterTreeForm = {
 };
 
 export function useTreeForm(options: UseTreeFormOptions = {}): UseTreeFormReturn {
-  const { initialData, isEditMode = false, treeId, originalVersion, onSuccess, onSaveDraftSuccess } = options;
+  const { initialData, isEditMode = false, treeId, originalVersion, reconcilePhotos = false, onSuccess, onSaveDraftSuccess } = options;
   const totalSteps = 6;
 
   // Merge initial data with defaults
@@ -316,8 +319,8 @@ export function useTreeForm(options: UseTreeFormOptions = {}): UseTreeFormReturn
 
         // Try to update on server
         if (isOnline) {
-          const result = await updateTree(treeId, form, originalVersion);
-          
+          const result = await updateTree(treeId, form, originalVersion, reconcilePhotos);
+
           if (result.success) {
             showAlert({ title: 'Éxito', message: 'Árbol actualizado correctamente.', variant: 'success', onClose: onSuccess });
           } else if (result.error === 'CONFLICT') {
@@ -383,7 +386,7 @@ export function useTreeForm(options: UseTreeFormOptions = {}): UseTreeFormReturn
     } finally {
       setIsSubmitting(false);
     }
-  }, [form, isEditMode, treeId, originalVersion, onSuccess]);
+  }, [form, isEditMode, treeId, originalVersion, reconcilePhotos, onSuccess]);
 
   // Handle conflict resolution
   const handleResolveConflict = useCallback((useLocal: boolean) => {
@@ -401,7 +404,7 @@ export function useTreeForm(options: UseTreeFormOptions = {}): UseTreeFormReturn
           setIsSubmitting(true);
           try {
             if (treeId) {
-              const result = await updateTree(treeId, form);
+              const result = await updateTree(treeId, form, undefined, reconcilePhotos);
               if (result.success) {
                 showAlert({ title: 'Éxito', message: 'Árbol actualizado correctamente.', variant: 'success', onClose: onSuccess });
               } else {
@@ -424,7 +427,7 @@ export function useTreeForm(options: UseTreeFormOptions = {}): UseTreeFormReturn
       }
       setConflictData(null);
     }
-  }, [form, treeId, conflictData, onSuccess]);
+  }, [form, treeId, conflictData, reconcilePhotos, onSuccess]);
 
   return {
     form,

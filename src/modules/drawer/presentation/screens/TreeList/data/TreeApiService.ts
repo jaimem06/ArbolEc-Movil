@@ -3,7 +3,7 @@ import SecureStorage from '@modules/auth/data/secureStorage';
 import { hasInternetConnection } from '../../../../../../utils/networkService';
 import { RegisterTreeForm } from '../../RegisterTree/types';
 import { getLocalSiteTypes, getLocalZoneTypes, getLocalMetaFeatures } from '../../RegisterTree/data/localSelectService';
-import { buildInconveniencesBody, fetchCategoryTypes, getAuthHeaders } from '../../RegisterTree/data/registerService';
+import { buildInconveniencesBody, fetchCategoryTypes, getAuthHeaders, reconcileTreePhotos } from '../../RegisterTree/data/registerService';
 
 
 
@@ -869,7 +869,8 @@ const diffPayloadByKey = <T extends { value?: any }>(
 export const updateTree = async (
   treeId: string,
   form: RegisterTreeForm,
-  originalVersion?: number
+  originalVersion?: number,
+  reconcilePhotos = false
 ): Promise<TreeApiResponse> => {
   try {
     const isOnline = await hasInternetConnection();
@@ -889,10 +890,14 @@ export const updateTree = async (
     // características e inconvenientes (evita entradas de historial falsas y reduce locks).
     // Si no se puede obtener, se hace fallback a enviar todo (comportamiento previo).
     let originalForm: RegisterTreeForm | null = null;
+    // UUID del árbol en el servidor: requerido por los endpoints de fotos
+    // (/tree-photos), que no aceptan el `code`.
+    let serverTreeId: string | undefined;
     try {
       const original = await getTreeById(treeId);
       if (original.success && original.data) {
         originalForm = transformServerToForm(original.data);
+        serverTreeId = (original.data as TreeServerData).id;
       }
     } catch {
       originalForm = null;
@@ -944,6 +949,22 @@ export const updateTree = async (
     if (Object.keys(inconveniencesData).length > 0) {
       const inconveniencesResult = await updateInconveniences(treeId, inconveniencesData, headers);
       results.push(inconveniencesResult);
+    }
+
+    // 5. Reconciliar fotos (borrar quitadas, subir nuevas) usando los endpoints
+    // dedicados de /tree-photos. Solo cuando el caller confirma que cargó el set
+    // actual de fotos del servidor (reconcilePhotos), para no borrarlas por error.
+    if (reconcilePhotos) {
+      try {
+        await reconcileTreePhotos(serverTreeId, form.photoUris || []);
+      } catch (photoError) {
+        console.error('Error reconciling tree photos:', photoError);
+        return {
+          success: false,
+          error: 'PHOTO_SYNC_ERROR',
+          message: 'Los datos se actualizaron, pero hubo un problema al guardar las fotos. Vuelve a intentarlo.',
+        };
+      }
     }
 
     // Check if any request failed
