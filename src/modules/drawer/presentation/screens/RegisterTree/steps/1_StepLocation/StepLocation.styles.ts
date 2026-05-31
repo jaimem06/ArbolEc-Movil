@@ -4,10 +4,11 @@ import { colors, spacing, borderRadius, shadows, globalTextStyles } from '@style
 export const styles = StyleSheet.create({
   container: {
     flex: 1,
-    gap: spacing.xs,
+    padding: 0,
+    marginTop: 0,
   },
   locationSection: {
-    marginBottom: spacing.xl,
+    marginBottom: spacing.sm,
   },
   headerRow: {
     flexDirection: 'row',

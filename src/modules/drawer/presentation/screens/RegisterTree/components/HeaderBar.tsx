@@ -21,9 +21,6 @@ export default function HeaderBar({ onMenu, onBack, title, icon = 'nature', righ
       rightAction={
         <View style={styles.rightContainer}>
           {rightAction}
-          <TouchableOpacity onPress={onBack} style={styles.backButton}>
-            <MaterialIcons name="arrow-back" size={22} color={colors.text.primary} />
-          </TouchableOpacity>
         </View>
       }
     />

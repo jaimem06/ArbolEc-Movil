@@ -179,9 +179,9 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
     if (activeDraftId && initialData) {
       setForm(hydrateForm(initialData));
     } else if (!form$.get().familia && !activeDraftId) {
-       setForm(createDefaultForm());
+      setForm(createDefaultForm());
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeDraftId]);
 
   useEffect(() => {
@@ -267,7 +267,7 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
     return () => {
       isMounted = false;
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form.lat, form.lng, activeDraftId, codeResolveSession]);
 
   const setF = useNestedSetter(setForm);
@@ -458,12 +458,12 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
         const isOnline = Boolean(state.isConnected) && state.isInternetReachable !== false;
         if (mounted) setUseOnlineCatalogs(isOnline);
       });
-return () => {
-  mounted = false;
-  unsubscribeNetInfo();
-};
-}, [])
-);
+      return () => {
+        mounted = false;
+        unsubscribeNetInfo();
+      };
+    }, [])
+  );
 
   // OPTIMIZACIÓN: Detectar ubicación automáticamente al abrir por primera vez (solo si es nuevo registro)
   useEffect(() => {
@@ -747,7 +747,7 @@ return () => {
         capturedLocation,
         'La ubicación GPS actual no se encuentra dentro de los límites permitidos para el registro institucional.',
       );
-      
+
       if (validation.ok === false) {
         showAlert({
           variant: 'warning',
@@ -762,7 +762,7 @@ return () => {
       const altitude = coords.altitude !== null ? String(Math.round(coords.altitude)) : '';
 
       const nextCoords: [number, number] = [parseFloat(limitedLng), parseFloat(limitedLat)];
-      
+
       setInventoryCameraState({
         center: nextCoords,
         zoom: 18,
@@ -1003,39 +1003,6 @@ return () => {
         onStepPress={handleStepPress}
       />
 
-      <View style={{
-        width: '100%',
-        maxWidth: isTablet ? '90%' : 800,
-        alignSelf: 'center',
-        marginTop: spacing.sm,
-        paddingHorizontal: spacing.lg,
-      }}>
-        <View style={{
-          borderRadius: 10,
-          paddingVertical: 8,
-          paddingHorizontal: 12,
-          backgroundColor: useOnlineCatalogs
-            ? 'rgba(76, 175, 80, 0.15)'
-            : 'rgba(255, 152, 0, 0.15)',
-          borderWidth: 1,
-          borderColor: useOnlineCatalogs
-            ? 'rgba(76, 175, 80, 0.45)'
-            : 'rgba(255, 152, 0, 0.45)',
-        }}>
-          <Text style={{
-            color: useOnlineCatalogs ? colors.primary.dark : colors.text.dark,
-            fontSize: isTablet ? 14 : 12,
-            fontWeight: '600',
-          }}>
-            {useOnlineCatalogs === null
-              ? 'Verificando conectividad para catálogos...'
-              : useOnlineCatalogs
-                ? 'Catálogos: modo online (con respaldo local)'
-                : 'Catálogos: modo local offline'}
-          </Text>
-        </View>
-      </View>
-
       <KeyboardAwareScrollView
         ref={scrollRef}
         style={{
@@ -1227,14 +1194,14 @@ return () => {
           <Loader />
         </View>
       )}
-      <CollabSessionModal 
-        visible={collabModalVisible} 
-        onClose={() => setCollabModalVisible(false)} 
+      <CollabSessionModal
+        visible={collabModalVisible}
+        onClose={() => setCollabModalVisible(false)}
       />
 
-      <FloatingObservationButton 
-        value={form.comentario} 
-        onChange={(text) => setF('comentario', text)} 
+      <FloatingObservationButton
+        value={form.comentario}
+        onChange={(text) => setF('comentario', text)}
       />
     </View>
   );
