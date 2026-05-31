@@ -14,7 +14,8 @@
     "build:development": "eas build --platform android --profile development",
     "build:production": "eas build --platform android --profile production",
     "update:preview": "eas update --branch preview",
-    "update:production": "eas update --branch production"
+    "update:production": "eas update --branch production",
+    "postinstall": "patch-package"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.1.1",
@@ -75,6 +76,8 @@
     "better-sqlite3": "^12.5.0",
     "dotenv": "^17.2.3",
     "drizzle-kit": "^0.31.6",
+    "patch-package": "^8.0.1",
+    "postinstall-postinstall": "^2.1.0",
     "react-native-dotenv": "^3.4.11",
     "tsx": "^4.21.0",
     "typescript": "~6.0.3"

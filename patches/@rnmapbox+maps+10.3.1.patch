@@ -1,0 +1,91 @@
+diff --git a/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/annotation/RNMBXCalloutManager.kt b/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/annotation/RNMBXCalloutManager.kt
+index 4162260..93d65ca 100644
+--- a/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/annotation/RNMBXCalloutManager.kt
++++ b/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/annotation/RNMBXCalloutManager.kt
+@@ -12,7 +12,7 @@ class RNMBXCalloutManager : ViewGroupManager<RNMBXCallout>(),
+     private val mDelegate: ViewManagerDelegate<RNMBXCallout>
+ 
+     init {
+-        mDelegate = RNMBXCalloutManagerDelegate(this)
++        mDelegate = RNMBXCalloutManagerDelegate<RNMBXCallout, RNMBXCalloutManager>(this)
+     }
+ 
+     override fun getDelegate(): ViewManagerDelegate<RNMBXCallout> {
+diff --git a/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/annotation/RNMBXMarkerViewManager.kt b/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/annotation/RNMBXMarkerViewManager.kt
+index 55dc04c..1923a75 100644
+--- a/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/annotation/RNMBXMarkerViewManager.kt
++++ b/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/annotation/RNMBXMarkerViewManager.kt
+@@ -26,7 +26,7 @@ class RNMBXMarkerViewManager(reactApplicationContext: ReactApplicationContext) :
+     private val mDelegate: ViewManagerDelegate<RNMBXMarkerView>
+ 
+     init {
+-        mDelegate = RNMBXMarkerViewManagerDelegate(this)
++        mDelegate = RNMBXMarkerViewManagerDelegate<RNMBXMarkerView, RNMBXMarkerViewManager>(this)
+     }
+ 
+     override fun getDelegate(): ViewManagerDelegate<RNMBXMarkerView> {
+diff --git a/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/annotation/RNMBXPointAnnotationManager.kt b/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/annotation/RNMBXPointAnnotationManager.kt
+index b9088c5..9777f4a 100644
+--- a/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/annotation/RNMBXPointAnnotationManager.kt
++++ b/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/annotation/RNMBXPointAnnotationManager.kt
+@@ -22,7 +22,7 @@ class RNMBXPointAnnotationManager(reactApplicationContext: ReactApplicationConte
+     private val mDelegate: ViewManagerDelegate<RNMBXPointAnnotation>
+ 
+     init {
+-        mDelegate = RNMBXPointAnnotationManagerDelegate(this)
++        mDelegate = RNMBXPointAnnotationManagerDelegate<RNMBXPointAnnotation, RNMBXPointAnnotationManager>(this)
+     }
+ 
+     override fun getDelegate(): ViewManagerDelegate<RNMBXPointAnnotation> {
+diff --git a/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/atmosphere/RNMBXAtmosphereManager.kt b/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/atmosphere/RNMBXAtmosphereManager.kt
+index fc50e20..8f5abef 100644
+--- a/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/atmosphere/RNMBXAtmosphereManager.kt
++++ b/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/atmosphere/RNMBXAtmosphereManager.kt
+@@ -14,7 +14,7 @@ class RNMBXAtmosphereManager : ViewGroupManager<RNMBXAtmosphere>(), RNMBXAtmosph
+     private val mDelegate: ViewManagerDelegate<RNMBXAtmosphere>
+ 
+     init {
+-        mDelegate = RNMBXAtmosphereManagerDelegate(this)
++        mDelegate = RNMBXAtmosphereManagerDelegate<RNMBXAtmosphere, RNMBXAtmosphereManager>(this)
+     }
+ 
+     override fun getDelegate(): ViewManagerDelegate<RNMBXAtmosphere> {
+diff --git a/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/rain/RNMBXRainManager.kt b/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/rain/RNMBXRainManager.kt
+index 5d1d409..013d4dd 100644
+--- a/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/rain/RNMBXRainManager.kt
++++ b/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/rain/RNMBXRainManager.kt
+@@ -14,7 +14,7 @@ class RNMBXRainManager : ViewGroupManager<RNMBXRain>(), RNMBXRainManagerInterfac
+     private val mDelegate: ViewManagerDelegate<RNMBXRain>
+ 
+     init {
+-        mDelegate = RNMBXRainManagerDelegate(this)
++        mDelegate = RNMBXRainManagerDelegate<RNMBXRain, RNMBXRainManager>(this)
+     }
+ 
+     override fun getDelegate(): ViewManagerDelegate<RNMBXRain> {
+diff --git a/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/snow/RNMBXSnowManager.kt b/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/snow/RNMBXSnowManager.kt
+index 31edfb5..367eb0a 100644
+--- a/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/snow/RNMBXSnowManager.kt
++++ b/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/snow/RNMBXSnowManager.kt
+@@ -14,7 +14,7 @@ class RNMBXSnowManager : ViewGroupManager<RNMBXSnow>(), RNMBXSnowManagerInterfac
+     private val mDelegate: ViewManagerDelegate<RNMBXSnow>
+ 
+     init {
+-        mDelegate = RNMBXSnowManagerDelegate(this)
++        mDelegate = RNMBXSnowManagerDelegate<RNMBXSnow, RNMBXSnowManager>(this)
+     }
+ 
+     override fun getDelegate(): ViewManagerDelegate<RNMBXSnow> {
+diff --git a/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/events/RNMBXCameraGestureObserverManager.kt b/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/events/RNMBXCameraGestureObserverManager.kt
+index 7708ced..456ec6c 100644
+--- a/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/events/RNMBXCameraGestureObserverManager.kt
++++ b/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/events/RNMBXCameraGestureObserverManager.kt
+@@ -19,7 +19,7 @@ class RNMBXCameraGestureObserverManager(private val mContext: ReactApplicationCo
+     RNMBXCameraGestureObserverManagerInterface<RNMBXCameraGestureObserver> {
+ 
+     private val delegate: RNMBXCameraGestureObserverManagerDelegate<RNMBXCameraGestureObserver, RNMBXCameraGestureObserverManager> =
+-        RNMBXCameraGestureObserverManagerDelegate(this)
++        RNMBXCameraGestureObserverManagerDelegate<RNMBXCameraGestureObserver, RNMBXCameraGestureObserverManager>(this)
+ 
+     override fun getName(): String = REACT_CLASS
+ 
