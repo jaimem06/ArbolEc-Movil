@@ -332,7 +332,7 @@ const styles = StyleSheet.create({
   subtitle: { color: '#fff', fontSize: 18, fontWeight: 'bold' },
   cameraContainer: { width: '100%', aspectRatio: 1, borderRadius: borderRadius.xl, overflow: 'hidden', borderWidth: 2, borderColor: colors.primary.green },
   camera: { flex: 1 },
-  scanOverlay: { ...StyleSheet.absoluteFillObject, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.2)' },
+  scanOverlay: { ...StyleSheet.absoluteFill, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.2)' },
   scanBox: { width: '70%', height: '70%', borderWidth: 2, borderColor: '#fff', borderRadius: borderRadius.lg, borderStyle: 'dashed' },
   cancelBtn: { padding: spacing.lg },
   cancelBtnText: { color: colors.text.secondary, fontWeight: 'bold', textDecorationLine: 'underline' },

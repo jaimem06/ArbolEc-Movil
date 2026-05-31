@@ -86,7 +86,7 @@ const styles = StyleSheet.create({
     elevation: 6,
   },
   glassBackground: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: colors.primary.dark,
     opacity: 1, // Solid background for maximum daylight contrast
   },

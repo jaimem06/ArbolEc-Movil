@@ -262,7 +262,7 @@ export default function StepLocation({
                 <TouchableOpacity
                   onPress={openMapModal}
                   activeOpacity={0.9}
-                  style={StyleSheet.absoluteFillObject}
+                  style={StyleSheet.absoluteFill}
                 />
               </>
             ) : (
@@ -287,13 +287,13 @@ export default function StepLocation({
                   containerStyle={{ flex: 1 }}
                 />
                 <View
-                  style={[StyleSheet.absoluteFillObject, { backgroundColor: 'rgba(20, 44, 60, 0.58)' }]}
+                  style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(20, 44, 60, 0.58)' }]}
                   pointerEvents="none"
                 />
                 <TouchableOpacity
                   onPress={openMapModal}
                   activeOpacity={0.9}
-                  style={[StyleSheet.absoluteFillObject, styles.emptyMapContainer]}>
+                  style={[StyleSheet.absoluteFill, styles.emptyMapContainer]}>
                   <View style={styles.emptyMapIcon}>
                     <MaterialIcons name="map" size={40} color={colors.primary.green} />
                   </View>

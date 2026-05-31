@@ -58,15 +58,15 @@ export async function registerForPushNotifications(): Promise<void> {
   if (!Notifications) return
 
 
-  const { status: existingStatus } = await Notifications.getPermissionsAsync()
-  let finalStatus = existingStatus
+  const permissions: any = await Notifications.getPermissionsAsync()
+  let finalGranted = permissions.granted
 
-  if (existingStatus !== 'granted') {
-    const { status } = await Notifications.requestPermissionsAsync()
-    finalStatus = status
+  if (!permissions.granted) {
+    const request: any = await Notifications.requestPermissionsAsync()
+    finalGranted = request.granted
   }
 
-  if (finalStatus !== 'granted') return
+  if (!finalGranted) return
 
   if (Platform.OS === 'android') {
     await Notifications.setNotificationChannelAsync('catalog-updates', {

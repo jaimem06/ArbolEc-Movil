@@ -540,7 +540,7 @@ export const lightStyles = StyleSheet.create({
     ...shadows.lg,
   },
   mapOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(30, 59, 79, 0.4)',
     justifyContent: 'center',
     alignItems: 'center',

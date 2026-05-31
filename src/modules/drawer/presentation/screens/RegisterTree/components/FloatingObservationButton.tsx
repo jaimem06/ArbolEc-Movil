@@ -177,7 +177,7 @@ export default function FloatingObservationButton({ value, onChange }: Props) {
       </GestureDetector>
 
       <Animated.View style={[styles.backdrop, backdropAnimatedStyle]}>
-        <Pressable style={StyleSheet.absoluteFillObject} onPress={() => toggleSheet(false)} />
+        <Pressable style={StyleSheet.absoluteFill} onPress={() => toggleSheet(false)} />
       </Animated.View>
 
       <Animated.View 
