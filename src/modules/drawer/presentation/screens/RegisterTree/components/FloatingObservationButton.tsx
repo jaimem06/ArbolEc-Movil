@@ -138,10 +138,10 @@ export default function FloatingObservationButton({ value, onChange }: Props) {
     });
 
   const sheetAnimatedStyle = useAnimatedStyle(() => {
-    const keyboardPadding = Math.max(0, keyboardHeight.value - FOOTER_APPROX_HEIGHT);
+    const keyboardPadding = Math.max(0, keyboardHeight.value);
     return {
       transform: [{ translateY: sheetTranslateY.value }],
-      paddingBottom: Math.max(keyboardPadding, spacing.xl),
+      paddingBottom: Math.max(keyboardPadding, insets.bottom + spacing.xl),
     };
   });
 
@@ -183,7 +183,7 @@ export default function FloatingObservationButton({ value, onChange }: Props) {
       <Animated.View 
         style={[
           styles.sheetContainer, 
-          { maxHeight: SHEET_MAX_HEIGHT, bottom: FOOTER_APPROX_HEIGHT },
+          { maxHeight: SHEET_MAX_HEIGHT, bottom: 0 },
           sheetAnimatedStyle
         ]}
         pointerEvents={isRendered ? 'auto' : 'none'}
@@ -215,6 +215,7 @@ export default function FloatingObservationButton({ value, onChange }: Props) {
               autoFocus={isRendered}
               textAlignVertical="top"
               cursorColor={colors.primary.dark}
+              scrollEnabled={true}
             />
           </View>
         </View>
@@ -346,7 +347,7 @@ const styles = StyleSheet.create({
   input: {
     color: colors.text.dark,
     minHeight: 120,
-    maxHeight: 200,
+    maxHeight: 180,
     padding: spacing.md,
     fontSize: 16,
     lineHeight: 22,

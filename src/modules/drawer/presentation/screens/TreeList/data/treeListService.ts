@@ -28,6 +28,7 @@ export interface TreeDataItem {
   weighing: string;
   commit: string;
   dateLog: string;
+  isLocal?: boolean;
   registeredByUserId: string; // idUsuarioHabilito — UUID of the user who registered the tree
 }
 

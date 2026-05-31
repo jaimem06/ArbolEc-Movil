@@ -66,6 +66,42 @@ export const styles = StyleSheet.create({
     ...shadows.md,
     borderWidth: 1.5,
   },
+  temporaryCodeField: {
+    marginTop: spacing.md,
+    borderRadius: borderRadius.md,
+    backgroundColor: 'rgba(160, 230, 126, 0.12)',
+    paddingVertical: spacing.md,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+  },
+  temporaryCodeLabelRow: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    gap: spacing.xs,
+    marginBottom: spacing.xs,
+  },
+  temporaryCodeLabel: {
+    ...globalTextStyles.caption,
+    color: colors.primary.green,
+    fontWeight: '600' as const,
+    textTransform: 'uppercase' as const,
+    letterSpacing: 1.2,
+  },
+  temporaryCodeLabelTablet: {
+    fontSize: 18,
+  },
+  temporaryCodeValue: {
+    ...globalTextStyles.heading2,
+    color: colors.primary.white,
+    fontWeight: '800' as const,
+    letterSpacing: 2,
+    textAlign: 'center' as const,
+    marginTop: 2,
+  },
+  temporaryCodeValueTablet: {
+    fontSize: 22,
+  },
   mapMarkerOuter: {
     position: 'absolute' as const,
     top: 0,

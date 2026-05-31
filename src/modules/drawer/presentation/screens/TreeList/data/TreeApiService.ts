@@ -358,67 +358,87 @@ const transformFeatureResponseToServerData = (response: FeatureApiResponse): Tre
 };
 
 // Transform server data to form format
-export const transformServerToForm = (data: TreeServerData): RegisterTreeForm => {
+const extractStringValue = (val: any): string => {
+  if (!val) return '';
+  if (typeof val === 'string') return val;
+  if (typeof val === 'object') {
+    return val.nombre_cientifico || val.nombre_comun || val.familia || val.nombre || val.descripcion || val.label || '';
+  }
+  return String(val);
+};
+
+export const transformServerToForm = (item: any): RegisterTreeForm => {
   return {
-    familia: data.especie?.familia?.nombre || '',
-    especie: data.especie?.nombre_cientifico || '',
-    nombreComun: data.especie?.nombre_comun || '',
+    familia: extractStringValue(item.familia),
+    especie: extractStringValue(item.especie),
+    nombreComun: extractStringValue(item.nombreComun),
+    familiaId: item.familiaId,
+    especieId: item.especieId,
+    nombreComunId: item.nombreComunId,
+    sitio: extractStringValue(item.sitio),
+    sitioId: item.sitioId,
+    ejeVerde: extractStringValue(item.ejeVerde),
+    ejeVerdeId: item.ejeVerdeId,
+    emplazamiento: extractStringValue(item.emplazamiento),
+    emplazamientoId: item.emplazamientoId,
+    estadoActual: extractStringValue(item.estadoActual) || 'Vivo',
+    estadoRegistro: extractStringValue(item.estadoRegistro) || 'No verificado',
+    colector: extractStringValue(item.colector),
+    comentario: extractStringValue(item.comentario),
+    photoUris: item.photoUris || [],
 
-    familiaId: data.especie?.familia?.id,
-    especieId: data.especie?.id,
-    nombreComunId: undefined,
-    sitio: data.sitio?.nombre || '',
+    lat: item.lat || '',
+    lng: item.lng || '',
+    altitud: item.altitud || '',
 
-    estadoActual: data.estado || 'Vivo',
-    estadoRegistro: data.verificado ? 'Verificado' : 'No verificado',
-    colector: data.colector || '',
-    comentario: data.comentario || '',
-    photoUris: data.fotos || [],
-
-    lat: data.ubicacion?.latitud ? String(data.ubicacion.latitud) : '',
-    lng: data.ubicacion?.longitud ? String(data.ubicacion.longitud) : '',
-    altitud: data.ubicacion?.altitud ? String(data.ubicacion.altitud) : '',
-
-    circunferencia: '',
-    diametro: data.caracteristicas?.dap ? String(data.caracteristicas.dap) : '',
-    alturaTotal: data.caracteristicas?.alturaTotal ? String(data.caracteristicas.alturaTotal) : '',
-    alturaComercial: data.caracteristicas?.alturaComercial ? String(data.caracteristicas.alturaComercial) : '',
-    copaNS: data.caracteristicas?.copaNS ? String(data.caracteristicas.copaNS) : '',
-    copaEO: data.caracteristicas?.copaEW ? String(data.caracteristicas.copaEW) : '',
-
-    follaje: data.caracteristicas?.follaje || '',
-    madurez: data.caracteristicas?.madurez || '',
-    floracion: data.caracteristicas?.floracion || '',
-    fructificacion: data.caracteristicas?.fructificacion || '',
-    rectitud: data.caracteristicas?.rectitud || '',
-    espacioCrec: data.caracteristicas?.espaciamiento || '',
+    circunferencia: item.circunferencia || '',
+    diametro: item.diametro || '',
+    alturaTotal: item.alturaTotal || '',
+    alturaComercial: item.alturaComercial || '',
+    copaNS: item.copaNS || '',
+    copaEO: item.copaEO || '',
+    bifurcaciones: item.bifurcaciones || '1',
+    inclArbol: item.inclArbol || '',
+    compInclArbol: item.compInclArbol || '',
+    follaje: item.follaje || '',
+    madurez: item.madurez || '',
+    floracion: item.floracion || '',
+    fructificacion: item.fructificacion || '',
+    rectitud: item.rectitud || '',
+    espacioCrec: item.espacioCrec || '',
 
     fitosanitario: {
-      raiz: data.fitosanitario?.raiz || '',
-      fuste: data.fitosanitario?.fuste || '',
-      corteza: data.fitosanitario?.corteza || '',
-      ramas: data.fitosanitario?.ramas || '',
-      hojas: data.fitosanitario?.hojas || '',
-      cima: data.fitosanitario?.cima || '',
-      copa: data.fitosanitario?.copa || '',
+      raiz: item.fitosanitario?.raiz || '',
+      fuste: item.fitosanitario?.fuste || '',
+      corteza: item.fitosanitario?.corteza || '',
+      ramas: item.fitosanitario?.ramas || '',
+      hojas: item.fitosanitario?.hojas || '',
+      cima: item.fitosanitario?.cima || '',
+      copa: item.fitosanitario?.copa || '',
     },
-    tipoEnfermedad: data.fitosanitario?.tipoEnfermedad || '',
-    enfermedades: data.fitosanitario?.enfermedades || '',
-    ubicEnfermedades: data.fitosanitario?.ubicEnfermedades || '',
-    plagas: data.fitosanitario?.plagas || '',
-    ubicPlagas: data.fitosanitario?.ubicPlagas || '',
-    problemasFisicos: data.fitosanitario?.problemasFisicos || '',
+    tipoEnfermedad: item.tipoEnfermedad || '',
+    enfermedades: item.enfermedades || '',
+    ubicEnfermedades: item.ubicEnfermedades || '',
+    plagas: item.plagas || '',
+    ubicPlagas: item.ubicPlagas || '',
+    problemasFisicos: item.problemasFisicos || '',
 
     // Riesgos
     riesgos: {
-      caida: data.riesgos?.caida || '',
-      construcciones: data.riesgos?.construcciones || '',
-      circulacion: data.riesgos?.circulacion || '',
-      redesAereas: data.riesgos?.redesAereas || '',
-      danoRaices: data.riesgos?.danoRaices || '',
-      otros: data.riesgos?.otros || '',
+      caida: item.riesgos?.caida || '',
+      construcciones: item.riesgos?.construcciones || '',
+      circulacion: item.riesgos?.circulacion || '',
+      redesAereas: item.riesgos?.redesAereas || '',
+      danoRaices: item.riesgos?.danoRaices || '',
+      otros: item.riesgos?.otros || '',
     },
-    acciones: data.fitosanitario?.acciones || '',
+    nivelRiesgoGeneral: item.nivelRiesgoGeneral || '',
+    acciones: item.acciones || '',
+    codigoTemporal: item.codigoTemporal || '',
+    codigoFinal: item.codigoFinal || '',
+    googleCode: item.googleCode || '',
+    googleCodeSuffix: item.googleCodeSuffix || '',
+    codeMode: item.codeMode || 'PLUS_CODE',
   };
 };
 

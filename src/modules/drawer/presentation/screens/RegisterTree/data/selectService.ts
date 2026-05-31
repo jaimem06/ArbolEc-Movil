@@ -82,10 +82,10 @@ export const fetchFamilies = async (): Promise<Family[]> => {
   try {
     const data = await validateResponse(await fetch(API_CONFIG.TAXONOMY.FAMILY), 'familias');
     if (!data.res || !Array.isArray(data.res)) throw new Error('Formato de respuesta inválido para familias');
-    return data.res.map((f: FamilyResponse) => ({ 
-      id: f.id_f, 
+    return data.res.map((f: FamilyResponse) => ({
+      id: f.id_f,
       name: f.nombre,
-      estadoValidacion: f.estado_validacion,
+      estadoValidacion: f.estado_validacion ?? 'verificado',
     }));
   } catch (e) { return handleFetchError('familias')(e); }
 };
@@ -98,7 +98,7 @@ export const fetchSpecies = async (): Promise<Specie[]> => {
       id: s.id_e,
       scientificName: s.nombre_cientifico,
       familyId: s.idFamilia,
-      estadoValidacion: s.estado_validacion,
+      estadoValidacion: s.estado_validacion ?? 'verificado',
     }));
   } catch (e) { return handleFetchError('especies')(e); }
 };
@@ -130,16 +130,11 @@ export const fetchCommonNames = async (): Promise<CommonName[]> => {
         name: x.nombreComun ?? x.nombre_comun,
         specieId: x.id_especie ?? x.idEspecie,
         enabled: Array.isArray(x?.habilitado?.data) ? x.habilitado.data[0] : 1, // fallback si no viene
-        estadoValidacion: x.estado_validacion,
+        estadoValidacion: (x.estado_validacion as string) ?? 'verificado',
       }))
       .filter((x) => x.enabled === 1 && x.id != null && x.name && x.specieId != null);
 
-    return normalized.map(({ id, name, specieId, estadoValidacion }) => ({ 
-      id, 
-      name, 
-      specieId,
-      estadoValidacion,
-    }));
+    return normalized.map(({ id, name, specieId, estadoValidacion }) => ({ id, name, specieId, estadoValidacion: estadoValidacion ?? 'verificado' }));
   } catch (e) {
     console.error('Full error in fetchCommonNames:', e);
     return handleFetchError('nombres comunes')(e);

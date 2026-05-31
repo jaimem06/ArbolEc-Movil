@@ -5,10 +5,10 @@ import { scale } from './scaling';
 export const colors = {
   // Colores primarios
   primary: {
-    dark: '#1E3B4F',      // Azul oscuro principal
-    green: '#A0E67E',     // Verde principal
-    medium: '#2C495F',    // Azul medio para elementos secundarios
-    light: '#304D63',     // Azul claro para bordes y divisores
+    dark: '#222222',      // Azul oscuro principal
+    green: '#a0e67e',     // Verde principal
+    medium: '#1e3b4f',    // Azul medio para elementos secundarios
+    light: '#4d3311',     // Azul claro para bordes y divisores
     white: '#FFFFFF',     // Blanco puro
   },
 

@@ -12,7 +12,7 @@ const getToneByKeywords = (normalizedValue: string): TrafficTone | 'other' => {
     normalizedValue.includes('muy alto') ||
     normalizedValue.includes('severo') ||
     normalizedValue.includes('extremo') ||
-    normalizedValue.includes('critical+')
+    normalizedValue.includes('critic')
   ) {
     return 'extended';
   }
@@ -20,7 +20,6 @@ const getToneByKeywords = (normalizedValue: string): TrafficTone | 'other' => {
   if (
     normalizedValue.includes('alto') ||
     normalizedValue.includes('high') ||
-    normalizedValue.includes('critic') ||
     normalizedValue.includes('malo') ||
     normalizedValue.includes('mal estado') ||
     normalizedValue.includes('muerto')

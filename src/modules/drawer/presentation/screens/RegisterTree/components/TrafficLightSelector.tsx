@@ -91,7 +91,7 @@ export default function TrafficLightSelector({
             key={`${normalizeTrafficValue(level)}-${index}`}
             activeOpacity={0.9}
             onPress={() => !isLocked && onChange(level)}
-            disabled={isLocked}
+            disabled={!!isLocked}
             style={{
               flex: useMultiRow ? undefined : 1,
               width: useMultiRow ? itemWidthPercentage : undefined,

@@ -12,7 +12,6 @@ import {
   getDefaultTenantMapConfig,
   syncTenantBoundaryFromApi,
   TENANT_BOUNDARY_LAYER_STYLES,
-  syncTenantBoundaryFromApi,
 } from '@utils/tenantMapConfig';
 import { MapComponentStyles as styles } from './MapComponentStyles';
 
@@ -121,7 +120,7 @@ const useUserLocationStyle = () =>
   );
 
 export default function MapComponent({
-  mapStyle = MapboxGL.StyleURL.Satellite,
+  mapStyle = Mapbox.StyleURL.Satellite,
   lightingPreset = 'day',
   initialCenter,
   initialZoom = 12,
@@ -378,7 +377,7 @@ export default function MapComponent({
   const isSatelliteStyle = useMemo(() => {
     if (!mapStyle) return false;
     return (
-      mapStyle === MapboxGL.StyleURL.Satellite ||
+      mapStyle === Mapbox.StyleURL.Satellite ||
       mapStyle.toLowerCase().includes('satellite')
     );
   }, [mapStyle]);

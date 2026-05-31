@@ -4,7 +4,7 @@ import { RouteProp, useRoute } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import HeaderBar from '../RegisterTree/components/HeaderBar';
 import Stepper from '../RegisterTree/components/Stepper';
-import SelectModal from '../RegisterTree/components/SelectModal';
+import OptionSelectModal from '../RegisterTree/components/OptionSelectModal';
 import MapModal from '../RegisterTree/components/MapModal';
 import FooterActionsEdit from './components/FooterActionsEdit';
 import StepGeneral from '../RegisterTree/steps/StepGeneral';
@@ -24,7 +24,6 @@ import { getTreeById, transformServerToForm, TreeServerData, validateTreeCode } 
 import { hasInternetConnection } from '../../../../../utils/networkService';
 import { styles, emptyStateStyles, offlineStyles } from './EditTreeScreen.styles';
 
-const backgroundImage = require('@assets/backgrounds/screen_edit.png');
 
 type EditTreeRouteParams = {
   EditTree: {
@@ -226,7 +225,7 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
 
   if (isLoading) {
     return (
-      <ImageBackground source={backgroundImage} style={globalComponentStyles.container} resizeMode="cover">
+    <View style={[globalComponentStyles.container, { backgroundColor: '#F0F4F8' }]}>
         <HeaderBar onMenu={onToggleDrawer} onBack={() => navigation.goBack()} title="Editar Árbol" />
         <View style={[styles.loadingContainer, isTablet && styles.loadingContainerTablet]}>
           <ActivityIndicator size="large" color={colors.primary.green} />
@@ -234,7 +233,7 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
             Cargando datos del árbol...
           </Text>
         </View>
-      </ImageBackground>
+      </View>
     );
   }
 
@@ -243,7 +242,7 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
 
     if (isOfflineError) {
       return (
-        <ImageBackground source={backgroundImage} style={globalComponentStyles.container} resizeMode="cover">
+        <View style={[globalComponentStyles.container, { backgroundColor: '#F0F4F8' }]}>
           <HeaderBar onMenu={onToggleDrawer} onBack={() => navigation.goBack()} title="Editar Árbol" />
           <View style={[offlineStyles.container, isTablet && offlineStyles.containerTablet]}>
             <View style={[offlineStyles.card, isTablet && offlineStyles.cardTablet]}>
@@ -265,13 +264,13 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
               </TouchableOpacity>
             </View>
           </View>
-        </ImageBackground>
+        </View>
       );
     }
 
     // Friendly empty state for no tree selected
     return (
-      <ImageBackground source={backgroundImage} style={globalComponentStyles.container} resizeMode="cover">
+      <View style={[globalComponentStyles.container, { backgroundColor: '#F0F4F8' }]}>
         <HeaderBar onMenu={onToggleDrawer} onBack={() => navigation.goBack()} title="Editar Árbol" />
         <ScrollView
           style={{ flex: 1 }}
@@ -341,12 +340,12 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
             </View>
           </View>
         </ScrollView>
-      </ImageBackground>
+      </View>
     );
   }
 
   return (
-    <ImageBackground source={backgroundImage} style={globalComponentStyles.container} resizeMode="cover">
+    <View style={[globalComponentStyles.container, { backgroundColor: '#F0F4F8' }]}>
       <HeaderBar onMenu={onToggleDrawer} onBack={() => navigation.goBack()} title="Editar Árbol" />
       <View style={isTablet ? { maxWidth: 900, alignSelf: 'center', width: '100%' } : undefined}>
         <Stepper step={step} total={totalSteps} />
@@ -369,6 +368,7 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
       >
         {step === 0 && (
           <StepLocation
+            useOnlineCatalogs={true}
             form={form}
             setF={(k: string, v: any) => {
               setF(k, v);
@@ -429,7 +429,7 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
       </View>
 
       {/* Modals */}
-      <SelectModal picker={picker} setPicker={setPicker} setForm={setForm} form={form} />
+      <OptionSelectModal picker={picker} setPicker={setPicker} setForm={setForm} form={form} />
       <MapModal
         visible={mapVisible}
         onClose={() => setMapVisible(false)}
@@ -454,6 +454,6 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
         message="El módulo de cámara no está disponible. Asegúrate de haber reconstruido tu app de desarrollo después de instalar expo-image-picker."
         onClose={() => setCameraErrorAlert(false)}
       />
-    </ImageBackground>
+    </View>
   );
 }

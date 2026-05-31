@@ -12,11 +12,18 @@ export type RegisterTreeForm = {
   sitio: string;
   sitioLabel?: string;
   sitioId?: number;
+  ejeVerde?: string; ejeVerdeId?: number;
+  emplazamiento?: string; emplazamientoId?: number;
   estadoActual: string; estadoRegistro: string;
   colector: string; comentario: string;
   photoUris?: string[];
   referencia_ubicacion?: string;
   prioridadAtencion?: string;
+  codigoTemporal?: string;
+  codigoFinal?: string;
+  googleCode?: string;
+  googleCodeSuffix?: string;
+  codeMode?: string;
 
   // IDs internos para cascadas
   familiaId?: number; especieId?: number; nombreComunId?: number;
@@ -25,6 +32,7 @@ export type RegisterTreeForm = {
   altitud: string; lat: string; lng: string;
   circunferencia: string; diametro: string; alturaTotal: string;
   alturaComercial: string; copaNS: string; copaEO: string;
+  bifurcaciones: string; inclArbol: string; compInclArbol: string;
   follaje: string; madurez: string; floracion: string; fructificacion: string;
   rectitud: string; espacioCrec: string;
 
@@ -34,8 +42,12 @@ export type RegisterTreeForm = {
   enfermedades: string; ubicEnfermedades: string;
   plagas: string; ubicPlagas: string;
   problemasFisicos: string;
+  nivelRiesgoGeneral?: string;
   riesgos: Riesgos;
   acciones: string;
+
+  // Analítica
+  duracionRegistroSeg?: number;
 };
 
 export type PickerState = {
@@ -49,5 +61,8 @@ export type PickerState = {
   isAdminField?: boolean; // Indica si el usuario es admin y puede agregar nuevos elementos
   parentId?: number; // ID del elemento padre para crear relaciones (ej: familiaId para especie)
   allowAddNew?: boolean; // Permite agregar nuevos elementos sin validar admin
+  addNewLabel?: string; // Texto del botón fijo para agregar una nueva opción
+  optionLayout?: 'auto' | 'grid' | 'list'; // Controla si las opciones se muestran en columnas o filas
+  hideSearch?: boolean; // Oculta el buscador en el modal
   extraData?: Record<string, any>; // Datos extra necesarios para crear el elemento (ej: tipo de sitio)
 };

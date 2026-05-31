@@ -18,7 +18,7 @@ import ScreenHeader from '@components/ScreenHeader';
 import { StorageService } from '@utils/storage';
 import { decodeJWT } from '@modules/auth/data/authService';
 
-const backgroundImage = require('@assets/backgrounds/screen_list.png');
+
 
 interface TreeListScreenProps {
   navigation: any;
@@ -241,7 +241,7 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
   };
 
   return (
-    <ImageBackground source={backgroundImage} style={styles.backgroundImage} resizeMode="cover">
+    <View style={[styles.backgroundImage, { backgroundColor: '#F0F4F8' }]}>
       <View style={[globalComponentStyles.container, { backgroundColor: 'transparent' }]}>
         {renderHeader()}
 
@@ -292,7 +292,7 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
           initialFilters={filters}
         />
       </View>
-    </ImageBackground>
+    </View>
   );
 }
 

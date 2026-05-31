@@ -101,7 +101,7 @@ export const Select = React.memo(({ value, placeholder, onPress, disabled, secti
             },
             isTablet && { fontSize: 18 }
             ]}>
-            {value || placeholder}
+            {typeof value === 'object' && value !== null ? (value.label || value.nombre_cientifico || value.descripcion || value.nombre || String(value)) : (value || placeholder)}
         </Text>
         <View style={{ flexDirection: 'row', alignItems: 'center' }}>
             {isLocked && (

@@ -9,13 +9,18 @@ import * as FileSystem from 'expo-file-system';
 const defaultForm: RegisterTreeForm = {
   familia: '', especie: '', nombreComun: '', sitio: '',
   estadoActual: 'Vivo', estadoRegistro: 'No verificado', colector: '', comentario: '',
-  photoUris: [], referencia_ubicacion: '', prioridadAtencion: '',
+  photoUris: [],
+  referencia_ubicacion: '', prioridadAtencion: '',
+  ejeVerde: '', ejeVerdeId: undefined, emplazamiento: '', emplazamientoId: undefined,
+  nivelRiesgoGeneral: '',
+  codigoTemporal: '', codigoFinal: '', googleCode: '', googleCodeSuffix: '', codeMode: 'PLUS_CODE',
+  familiaId: undefined, especieId: undefined, nombreComunId: undefined,
   altitud: '', lat: '', lng: '', circunferencia: '', diametro: '', alturaTotal: '',
-  alturaComercial: '', copaNS: '', copaEO: '', follaje: '', madurez: '', floracion: '', fructificacion: '',
+  alturaComercial: '', copaNS: '', copaEO: '', bifurcaciones: '1', inclArbol: '', compInclArbol: '',
+  follaje: '', madurez: '', floracion: '', fructificacion: '',
   rectitud: '', espacioCrec: '',
   fitosanitario: { raiz: '', fuste: '', corteza: '', ramas: '', hojas: '', cima: '', copa: '' },
-  tipoEnfermedad: '',
-  enfermedades: '', ubicEnfermedades: '', plagas: '', ubicPlagas: '', problemasFisicos: '',
+  tipoEnfermedad: '', enfermedades: '', ubicEnfermedades: '', plagas: '', ubicPlagas: '', problemasFisicos: '',
   riesgos: { caida: '', construcciones: '', circulacion: '', redesAereas: '', danoRaices: '', otros: '' },
   acciones: '',
 };
@@ -32,16 +37,16 @@ export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setConnected, addClient, removeClient, 
     setLock, releaseLock, role, 
     isConnected, resetSession, 
-    clients, locks, setMyName 
+    clients, locks, setMyName, myName 
   } = useCollabStore();
   
   const isUpdatingFromNetwork = useRef(false);
   const lastSentData = useRef<string>('');
 
-  const stateRef = useRef({ clients, locks, role });
+  const stateRef = useRef({ clients, locks, role, myName });
   useEffect(() => {
-    stateRef.current = { clients, locks, role };
-  }, [clients, locks, role]);
+    stateRef.current = { clients, locks, role, myName };
+  }, [clients, locks, role, myName]);
 
   const isInitialMount = useRef(true);
   useEffect(() => {
@@ -128,7 +133,7 @@ export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                     if (JSON.stringify(localVal) !== JSON.stringify(remoteVal)) {
                         if (typeof remoteVal === 'object' && remoteVal !== null && !Array.isArray(remoteVal)) {
                             // Fitosanitario y Riesgos son objetos anidados
-                            form$[k].assign(remoteVal);
+                            (form$[k] as any).assign(remoteVal);
                         } else {
                             // Evitar sobrescribir campos que el usuario está editando activamente
                             form$[k].set(remoteVal);

@@ -7,7 +7,9 @@ import {
   tb_categoria,
   tb_tipo_categoria,
   tb_pseudonimo,
-  tb_meta_caracteristica
+  tb_meta_caracteristica,
+  tb_tipo_zona,
+  tb_tipo_sitio,
 } from '../../../../../../db/schema';
 import { eq, and, isNotNull } from 'drizzle-orm';
 import { Family, Specie, Parish, CommonName, Site, MetaFeature, Category, CategoryType, SelectData } from './selectService';
@@ -195,6 +197,26 @@ export const insertLocalCommonName = async (
     });
   } catch (e) {
     console.warn('insertLocalCommonName error:', e);
+  }
+};
+
+export const getLocalZoneTypes = async (): Promise<{ id: number; nombre: string }[]> => {
+  try {
+    const rows = await getDb().select().from(tb_tipo_zona).where(eq(tb_tipo_zona.habilitado, true));
+    return rows.map(r => ({ id: r.id_tz, nombre: r.nombre }));
+  } catch (e) {
+    console.error('Error fetching local zone types:', e);
+    return [];
+  }
+};
+
+export const getLocalSiteTypes = async (): Promise<{ id: number; nombre: string }[]> => {
+  try {
+    const rows = await getDb().select().from(tb_tipo_sitio).where(eq(tb_tipo_sitio.habilitado, true));
+    return rows.map(r => ({ id: r.id_ts, nombre: r.nombre }));
+  } catch (e) {
+    console.error('Error fetching local site types:', e);
+    return [];
   }
 };
 

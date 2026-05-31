@@ -88,7 +88,7 @@ const styles = StyleSheet.create({
   glassBackground: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: colors.primary.dark,
-    opacity: 0.80,
+    opacity: 1, // Solid background for maximum daylight contrast
   },
   headerContainer: {
     backgroundColor: colors.primary.green,

@@ -9,7 +9,6 @@ import { TenantTreeDashboardService } from '@modules/map/data/tenantTreeDashboar
 
 export type RegisterMapTreeLocation = TreeLocation & {
   source?: 'tenant' | 'local';
-  isNewRegistration?: boolean;
 };
 
 const resolveTenantId = async (tenantId?: number | null): Promise<number | null> => {

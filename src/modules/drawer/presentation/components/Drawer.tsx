@@ -144,8 +144,7 @@ export default function CustomDrawer({
           setHasActiveTenant(false)
         }
 
-        const count = await getLocalTreeCount(selectedTenantId ?? undefined);
-        if (mounted) setRecordsCount(count);
+
 
       } catch (error) {
         console.error('Error loading user data in drawer:', error)
@@ -159,7 +158,7 @@ export default function CustomDrawer({
     }
 
     if (isOpen) {
-      loadUserData()
+      loadData()
       loadRecordsCount()
       checkTestSessionExpiration()
       Animated.parallel([

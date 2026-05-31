@@ -10,11 +10,41 @@ export const LoginScreenStyles = StyleSheet.create({
     flex: 1,
     width: '100%',
     height: '100%',
+    backgroundColor: colors.background.primary,
+  },
+
+  animatedCircle: {
+    position: 'absolute',
+    borderRadius: 999,
+  },
+  
+  circle1: {
+    width: wp(60),
+    height: wp(60),
+    backgroundColor: colors.primary.green,
+    top: -hp(10),
+    left: -wp(20),
+  },
+  
+  circle2: {
+    width: wp(80),
+    height: wp(80),
+    backgroundColor: colors.primary.light,
+    bottom: -hp(15),
+    right: -wp(30),
+  },
+  
+  circle3: {
+    width: wp(50),
+    height: wp(50),
+    backgroundColor: colors.status.info,
+    top: hp(30),
+    right: -wp(10),
   },
 
   overlay: {
     flex: 1,
-    backgroundColor: 'transparent', // Sin sombra de fondo
+    backgroundColor: colors.secondary.darkOverlay, // Overlay oscuro para resaltar las animaciones
     justifyContent: 'center',
     paddingHorizontal: wp(8),
   },

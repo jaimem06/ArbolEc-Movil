@@ -4,6 +4,7 @@ import Constants from 'expo-constants';
 
 /**
  * Centralized API configuration.
+ * All backend endpoints are defined here to ensure consistency and maintainability.
  */
 
 const getDevHost = (): string | null => {
@@ -21,6 +22,10 @@ const resolveBaseUrl = (rawBaseUrl: string): string => {
 
   const isLocalhost = /:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(trimmed);
   if (!__DEV__ || !isLocalhost) return trimmed.replace(/\/+$/, '');
+
+  // On Android, adb reverse tcp:4000 tcp:4000 tunnels localhost to the host machine.
+  // Replacing localhost with the LAN IP bypasses the tunnel and fails if the backend
+  // only listens on 127.0.0.1. Keep localhost for Android so adb reverse works.
   if (Platform.OS === 'android') return trimmed.replace(/\/+$/, '');
 
   const devHost = getDevHost();
@@ -105,6 +110,8 @@ export const API_CONFIG = {
 
     // Photos
     PHOTO_UPLOAD: (treeId: string) => `${API_BASE_URL}/tree-photos/upload/${treeId}`,
+    PHOTO_LIST: (treeId: string) => `${API_BASE_URL}/tree-photos/${treeId}`,
+    PHOTO_DELETE: (photoId: number | string) => `${API_BASE_URL}/tree-photos/${photoId}`,
 
     // Locations
     LOCATIONS: `${API_BASE_URL}/feature/locations`,
@@ -112,6 +119,12 @@ export const API_CONFIG = {
 
     // New v2 unified registration endpoint
     REGISTER_COMPLETE: `${API_BASE_URL}/tree/register-complete`,
+
+    // Preview/validate Plus Code before registration
+    PREVIEW_GOOGLE_CODE: `${API_BASE_URL}/tree/preview-google-code`,
+
+    // Count of trees registered by the current user in the active tenant
+    MY_COUNT: `${API_BASE_URL}/tree/my-count`,
   },
 
   // Public Reports
@@ -124,9 +137,17 @@ export const API_CONFIG = {
     FEEDBACK: `${API_BASE_URL}/public-events/feedback`,
   },
 
+  // Catalogs (zone/site types)
+  CATALOGS: {
+    ZONE_TYPES: `${API_BASE_URL}/zone-types`,
+    SITE_TYPES: `${API_BASE_URL}/site-types`,
+  },
+
   // Sync
   SYNC: {
     MANIFEST: `${API_BASE_URL}/sync/manifest`,
     PUSH_TOKEN: `${API_BASE_URL}/app-user/push-token`,
+    SITE_TENANTS: `${API_BASE_URL}/sync/site-tenants`,
+    SITE_SECTIONS: `${API_BASE_URL}/sync/site-sections`,
   },
 };

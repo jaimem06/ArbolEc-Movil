@@ -47,6 +47,7 @@ export interface UseTreeFormReturn {
   handleSubmit: () => Promise<void>;
   handleResolveConflict: (useLocal: boolean) => void;
   validateRequiredFields: () => { ok: boolean; missing: string[] };
+  resetForm: () => void;
 }
 
 const defaultForm: RegisterTreeForm = {
@@ -54,9 +55,13 @@ const defaultForm: RegisterTreeForm = {
   estadoActual: 'Vivo', estadoRegistro: 'No verificado', colector: '', comentario: '',
   photoUris: [],
   referencia_ubicacion: '', prioridadAtencion: '',
+  ejeVerde: '', ejeVerdeId: undefined, emplazamiento: '', emplazamientoId: undefined,
+  nivelRiesgoGeneral: '',
+  codigoTemporal: '', codigoFinal: '', googleCode: '', googleCodeSuffix: '', codeMode: 'PLUS_CODE',
   familiaId: undefined, especieId: undefined, nombreComunId: undefined,
   altitud: '', lat: '', lng: '', circunferencia: '', diametro: '', alturaTotal: '',
-  alturaComercial: '', copaNS: '', copaEO: '', follaje: '', madurez: '', floracion: '', fructificacion: '',
+  alturaComercial: '', copaNS: '', copaEO: '', bifurcaciones: '1', inclArbol: '', compInclArbol: '',
+  follaje: '', madurez: '', floracion: '', fructificacion: '',
   rectitud: '', espacioCrec: '',
   fitosanitario: { raiz: '', fuste: '', corteza: '', ramas: '', hojas: '', cima: '', copa: '' },
   tipoEnfermedad: '', enfermedades: '', ubicEnfermedades: '', plagas: '', ubicPlagas: '', problemasFisicos: '',
@@ -347,6 +352,17 @@ export function useTreeForm(options: UseTreeFormOptions = {}): UseTreeFormReturn
     }
   }, [form, treeId, conflictData, onSuccess]);
 
+  const resetForm = useCallback(() => {
+    setForm({
+      ...defaultForm,
+      ...initialData,
+      fitosanitario: { ...defaultForm.fitosanitario, ...initialData?.fitosanitario },
+      riesgos: { ...defaultForm.riesgos, ...initialData?.riesgos },
+    });
+    setStep(0);
+    setSelectedLocation(null);
+  }, [initialData]);
+
   return {
     form,
     setForm,
@@ -378,5 +394,6 @@ export function useTreeForm(options: UseTreeFormOptions = {}): UseTreeFormReturn
     handleSubmit,
     handleResolveConflict,
     validateRequiredFields,
+    resetForm,
   };
 }

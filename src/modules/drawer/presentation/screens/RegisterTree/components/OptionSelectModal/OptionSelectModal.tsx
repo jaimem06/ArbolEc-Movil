@@ -1,7 +1,6 @@
 import React, { useMemo, useState, memo, useCallback, useEffect, useRef } from 'react';
-import { Keyboard, TouchableOpacity, View, Text, StyleSheet, Dimensions, ActivityIndicator, Platform } from 'react-native';
-import Animated, { useSharedValue, useAnimatedStyle, withTiming } from 'react-native-reanimated';
-import { globalTextStyles, colors, spacing, borderRadius } from '@styles/theme';
+import { Keyboard, TouchableOpacity, View, Text, StyleSheet, Dimensions, ActivityIndicator } from 'react-native';
+import { globalTextStyles, colors } from '@styles/theme';
 import { PickerState } from '../../types';
 import { useNestedSetter } from '../../useNestedSetter';
 import { MaterialIcons } from '@expo/vector-icons';
@@ -62,18 +61,10 @@ const MultiOptionItem = memo(({ option, isSelected, onPress }: any) => (
     <Text style={isSelected ? localStyles.selectedItemText : localStyles.unselectedItemText}>
       {option.label}
     </Text>
-    {isSelected && (
-      <MaterialIcons 
-        name="check-circle" 
-        size={16} 
-        color={colors.primary.dark} 
-        style={{ marginLeft: 6 }} 
-      />
-    )}
   </TouchableOpacity>
 ));
 
-export default function SelectModal({
+export default function OptionSelectModal({
   picker, setPicker, setForm, form, lookupFamilyBySpecie, lookupSpecieByCommonName,
 }: {
   picker: PickerState; setPicker: (p: PickerState) => void; setForm: React.Dispatch<any>; form?: any;
@@ -82,34 +73,12 @@ export default function SelectModal({
   const insets = useSafeAreaInsets();
   const setField = useNestedSetter(setForm);
   const bottomSheetRef = useRef<BottomSheet>(null);
-  const keyboardHeight = useSharedValue(0);
 
   const [query, setQuery] = useState('');
   const [showAddNew, setShowAddNew] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
   const [selectedItems, setSelectedItems] = useState<string[]>([]);
   const [customInputBaseOption, setCustomInputBaseOption] = useState<string | null>(null);
-
-  useEffect(() => {
-    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
-    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-
-    const showSub = Keyboard.addListener(showEvent, (e) => {
-      keyboardHeight.value = withTiming(e.endCoordinates.height, { duration: 250 });
-    });
-    const hideSub = Keyboard.addListener(hideEvent, () => {
-      keyboardHeight.value = withTiming(0, { duration: 250 });
-    });
-
-    return () => {
-      showSub.remove();
-      hideSub.remove();
-    };
-  }, []);
-
-  const animatedContentStyle = useAnimatedStyle(() => ({
-    paddingBottom: keyboardHeight.value > 0 ? keyboardHeight.value - insets.bottom + 20 : 0,
-  }));
 
   const getFieldValue = useCallback((path?: string) => {
     if (!path || !form) return null;
@@ -151,7 +120,10 @@ export default function SelectModal({
     return [...filteredOptions, ...customOptions];
   }, [filteredOptions, selectedItems, picker.multiSelect]);
 
-  const handleClose = useCallback(() => setPicker({ ...picker, open: false }), [picker, setPicker]);
+  const handleClose = useCallback(() => {
+    Keyboard.dismiss();
+    setPicker({ ...picker, open: false });
+  }, [picker, setPicker]);
 
   const handleSelectSingle = (option: { label: string; value: any }) => {
     if (!picker.field) return;
@@ -176,6 +148,10 @@ export default function SelectModal({
       }
     } else if (picker.field === 'sitio') {
       setField('sitio', option.label); setField('sitioLabel', option.label);
+    } else if (picker.field === 'ejeVerde') {
+      setField('ejeVerde', option.label); setField('ejeVerdeId', option.value);
+    } else if (picker.field === 'emplazamiento') {
+      setField('emplazamiento', option.label); setField('emplazamientoId', option.value);
     } else {
       setField(picker.field, option.value);
     }
@@ -208,6 +184,7 @@ export default function SelectModal({
         setSelectedItems(newSelected);
         setField(picker.field, newSelected.join(', '));
       }
+      Keyboard.dismiss();
       setShowAddNew(false);
       setCustomInputBaseOption(null);
     } else {
@@ -279,85 +256,87 @@ export default function SelectModal({
       backdropComponent={renderBackdrop}
       backgroundStyle={styles.sheetBackground}
       handleIndicatorStyle={styles.dragHandle}
-      keyboardBehavior="fillParent"
+      keyboardBehavior="interactive"
+      keyboardBlurBehavior="restore"
     >
-      <Animated.View style={[styles.animatedWrapper, animatedContentStyle]}>
-        {showAddNew ? (
-          <BottomSheetView style={{ padding: 16 }}>
-            {renderHeader()}
-            {isCreating ? (
-              <View style={styles.loadingContainer}>
-                <ActivityIndicator size="large" color={colors.primary.green} />
-                <Text style={styles.loadingText}>Guardando...</Text>
-              </View>
-            ) : (
-              <AddNewItemModal 
-                fieldName={customInputBaseOption || picker.field || ''} 
-                onAdd={handleAddNewItem} 
-                onCancel={() => { setShowAddNew(false); setCustomInputBaseOption(null); }} 
-              />
-            )}
-          </BottomSheetView>
-        ) : picker.multiSelect ? (
-          <BottomSheetScrollView 
-            contentContainerStyle={[styles.contentWrapper, { paddingBottom: insets.bottom + 40 }]}
-            keyboardShouldPersistTaps="handled"
-            stickyHeaderIndices={[0]}
-          >
-            {renderHeader()}
-            {combinedOptions.length === 0 ? (
-              <BottomSheetView style={styles.emptyContainer}>
-                <MaterialIcons name="search-off" size={48} color={colors.text.tertiary} />
-                <Text style={styles.emptyText}>No hay opciones disponibles</Text>
-              </BottomSheetView>
-            ) : (
-              <View style={styles.selectedItemsContainer}>
-                {combinedOptions.map((option, index) => (
-                  <MultiOptionItem 
-                    key={`${option.value}-${index}`} 
-                    option={option} 
-                    isSelected={selectedItems.includes(option.label)} 
-                    onPress={handleSelectMulti} 
-                  />
-                ))}
-              </View>
-            )}
-          </BottomSheetScrollView>
-        ) : (
-          <BottomSheetFlatList
-            data={filteredOptions}
-            keyExtractor={(item, i) => `${item.value}-${i}`}
-            ListHeaderComponent={renderHeader}
-            stickyHeaderIndices={[0]}
-            renderItem={({ item }) => (
-              <OptionItem
-                option={item}
-                isSelected={item.label === getFieldValue(picker.field)}
-                onPress={handleSelectSingle}
-                style={styles.optionItem}
-                textStyle={styles.optionText}
-              />
-            )}
-            contentContainerStyle={{ paddingBottom: insets.bottom + 40, paddingHorizontal: 16 }}
-            keyboardShouldPersistTaps="handled"
-          />
-        )}
-      </Animated.View>
+      {showAddNew ? (
+        <BottomSheetView style={{ padding: 16 }}>
+          {renderHeader()}
+          {isCreating ? (
+            <View style={styles.loadingContainer}>
+              <ActivityIndicator size="large" color={colors.primary.green} />
+              <Text style={styles.loadingText}>Guardando...</Text>
+            </View>
+          ) : (
+            <AddNewItemModal 
+              fieldName={customInputBaseOption || picker.field || ''} 
+              onAdd={handleAddNewItem} 
+              onCancel={() => { 
+                Keyboard.dismiss();
+                setShowAddNew(false); 
+                setCustomInputBaseOption(null); 
+              }} 
+            />
+          )}
+        </BottomSheetView>
+      ) : picker.multiSelect ? (
+        <BottomSheetScrollView 
+          contentContainerStyle={[styles.contentWrapper, { paddingBottom: insets.bottom + 40 }]}
+          keyboardShouldPersistTaps="handled"
+          stickyHeaderIndices={[0]}
+        >
+          {renderHeader()}
+          {combinedOptions.length === 0 ? (
+            <BottomSheetView style={styles.emptyContainer}>
+              <MaterialIcons name="search-off" size={48} color={colors.text.tertiary} />
+              <Text style={styles.emptyText}>No hay opciones disponibles</Text>
+            </BottomSheetView>
+          ) : (
+            <View style={styles.selectedItemsContainer}>
+              {combinedOptions.map((option, index) => (
+                <MultiOptionItem 
+                  key={`${option.value}-${index}`} 
+                  option={option} 
+                  isSelected={selectedItems.includes(option.label)} 
+                  onPress={handleSelectMulti} 
+                />
+              ))}
+            </View>
+          )}
+        </BottomSheetScrollView>
+      ) : (
+        <BottomSheetFlatList
+          data={filteredOptions}
+          keyExtractor={(item, i) => `${item.value}-${i}`}
+          ListHeaderComponent={renderHeader}
+          stickyHeaderIndices={[0]}
+          renderItem={({ item }) => (
+            <OptionItem
+              option={item}
+              isSelected={item.label === getFieldValue(picker.field)}
+              onPress={handleSelectSingle}
+              style={styles.optionItem}
+              textStyle={styles.optionText}
+            />
+          )}
+          contentContainerStyle={{ paddingBottom: insets.bottom + 40, paddingHorizontal: 16 }}
+          keyboardShouldPersistTaps="handled"
+        />
+      )}
     </BottomSheet>
   );
 }
 
-const localStyles = {
+const localStyles = StyleSheet.create({
   selectedItemChip: { backgroundColor: colors.primary.green, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 12, borderWidth: 1.5, borderColor: colors.primary.green },
   selectedItemText: { ...globalTextStyles.bodyMedium, color: colors.primary.dark, fontWeight: '800', fontSize: 14 },
   unselectedItemChip: { backgroundColor: '#F3F4F6', paddingHorizontal: 16, paddingVertical: 10, borderRadius: 12, borderWidth: 1.5, borderColor: '#E5E7EB' },
   unselectedItemText: { ...globalTextStyles.bodyMedium, color: colors.text.dark, fontWeight: '600', fontSize: 14 },
-};
+});
 
 const styles = StyleSheet.create({
   sheetBackground: { backgroundColor: colors.primary.white, borderTopLeftRadius: 24, borderTopRightRadius: 24 },
   dragHandle: { width: 40, height: 4, backgroundColor: '#E5E7EB', alignSelf: 'center', marginBottom: 8 },
-  animatedWrapper: { flex: 0 },
   headerContainer: { backgroundColor: colors.primary.white, paddingTop: 4, paddingBottom: 12, paddingHorizontal: 16 },
   modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
   headerTitle: { ...globalTextStyles.heading3, color: colors.primary.dark, fontSize: 18, fontWeight: '800', flex: 1, textTransform: 'capitalize' },

@@ -25,6 +25,14 @@ import {
   getCachedDashboardData,
   isTenantDashboardLocalReady,
 } from '@utils/mapService';
+import { 
+  PublicMapSelectorData, 
+  PublicMapSelectorService,
+  PublicCountryOption,
+  PublicCantonOption,
+  PublicTenantOption 
+} from '@modules/map/data/publicMapSelectorService';
+import PublicMapSelectorBar from '@modules/map/presentation/components/PublicMapSelectorBar';
 import { StorageService } from '@utils/storage';
 import MapComponent from '@components/MapComponent/MapComponent';
 import Loader from '@components/Loader/Loader';
@@ -39,7 +47,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-const backgroundImage = require('@assets/backgrounds/screen_home.png');
+
 
 interface InicioScreenProps {
   navigation: any;
@@ -48,8 +56,8 @@ interface InicioScreenProps {
 
 const MAP_STYLES = [
   { id: '3d', name: 'Mapa 3D', url: 'mapbox://styles/j4ime06/cmhyammdp00gi01schuoo5t3f' },
-  { id: 'satellite', name: 'Satelite', url: MapboxGL.StyleURL.Satellite },
-  { id: 'street', name: 'Calle', url: MapboxGL.StyleURL.Street },
+  { id: 'satellite', name: 'Satelite', url: Mapbox.StyleURL.Satellite },
+  { id: 'street', name: 'Calle', url: Mapbox.StyleURL.Street },
 ];
 
 
@@ -111,9 +119,7 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
   const [selectedCantonSlug, setSelectedCantonSlug] = useState<string | null>(null);
   const [selectedTenantSlug, setSelectedTenantSlug] = useState<string | null>(null);
 
-  const { inventoryCameraState, setInventoryCameraState } = useMapStore();
-  const modalInitialCameraRef = useRef<CameraState | null>(null);
-  const dashboardDataRef = useRef<DashboardData | null>(null);
+
 
   const isMapOpen = useSharedValue(false);
   const styles = useMemo(() => createStyles(isTablet), [isTablet]);
@@ -167,9 +173,13 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
         StorageService.getInicioTenantSelection(),
       ]);
       setSelectorData(data);
-      setSelectedCountryIso2(selection.countryIso2 || 'EC');
-      setSelectedCantonSlug(selection.cantonSlug || 'loja');
-      setSelectedTenantSlug(selection.tenantSlug);
+      let initialIso2 = 'EC';
+      if (selection && selection.countryId) {
+        initialIso2 = data.countries.find(c => c.id === selection.countryId)?.iso2 || 'EC';
+      }
+      setSelectedCountryIso2(initialIso2);
+      setSelectedCantonSlug(selection?.cantonSlug || 'loja');
+      setSelectedTenantSlug(selection?.tenantSlug || null);
     } catch (error) {
       console.warn('[InicioScreen] No se pudieron cargar selectores públicos:', error);
     } finally {
@@ -206,21 +216,31 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
   const handlePublicCantonSelect = useCallback((canton: PublicCantonOption) => {
     setSelectedCantonSlug(canton.slug);
     setSelectedTenantSlug(null);
+    const countryId = selectorData.countries.find(c => c.iso2 === selectedCountryIso2)?.id ?? null;
     void StorageService.saveInicioTenantSelection({
-      countryIso2: selectedCountryIso2 || 'EC',
+      countryId,
       cantonSlug: canton.slug,
       tenantSlug: null,
     });
-  }, [selectedCountryIso2]);
+  }, [selectedCountryIso2, selectorData.countries]);
 
   const handlePublicTenantSelect = useCallback((tenant: PublicTenantOption | null) => {
     setSelectedTenantSlug(tenant?.slug ?? null);
+    const countryId = selectorData.countries.find(c => c.iso2 === selectedCountryIso2)?.id ?? null;
     void StorageService.saveInicioTenantSelection({
-      countryIso2: selectedCountryIso2 || 'EC',
+      countryId,
       cantonSlug: selectedCantonSlug || 'loja',
       tenantSlug: tenant?.slug ?? null,
     });
-  }, [selectedCountryIso2, selectedCantonSlug]);
+  }, [selectedCountryIso2, selectedCantonSlug, selectorData.countries]);
+
+  const publicCantons = useMemo(() =>
+    PublicMapSelectorService.getCantonsByCountry(selectorData.cantons, selectedCountryIso2),
+  [selectorData.cantons, selectedCountryIso2]);
+
+  const publicTenants = useMemo(() =>
+    PublicMapSelectorService.getTenantsForCanton(selectorData.cantons, selectedCantonSlug),
+  [selectorData.cantons, selectedCantonSlug]);
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -357,7 +377,7 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
   );
 
   return (
-    <ImageBackground source={backgroundImage} style={{ flex: 1 }} resizeMode="cover">
+    <View style={{ flex: 1, backgroundColor: '#F0F4F8' }}>
       <View style={[globalComponentStyles.container, { backgroundColor: 'transparent' }]}>
         <ScreenHeader
           title={tenantName ? `Bienvenido a Árbol EC - ${tenantName}` : 'Bienvenido a Árbol EC'}
@@ -482,6 +502,6 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
           </View>
         </Modal>
       </View>
-    </ImageBackground>
+    </View>
   );
 }

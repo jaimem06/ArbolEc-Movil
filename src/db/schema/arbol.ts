@@ -41,8 +41,4 @@ export const tb_arbol = sqliteTable("tb_arbol", {
   index("idSitioSeccion").on(table.idSitioSeccion),
   index("idUsuarioHabilito").on(table.idUsuarioHabilito),
   index("idAdminDeshabilito").on(table.idAdminDeshabilito),
-  index("idx_arbol_verificacion").on(table.verificacionCodigo),
-  index("idx_arbol_vivo").on(table.vivo),
-  index("idx_arbol_verificado").on(table.arbolVerificado),
-  index("idx_arbol_fecha").on(table.fechaRegistro),
 ]));

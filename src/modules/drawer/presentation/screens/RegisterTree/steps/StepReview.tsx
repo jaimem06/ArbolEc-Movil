@@ -86,7 +86,7 @@ const ReviewSectionCard = ({ section, isTablet, missingCount }: { section: Revie
       </View>
       {missingCount > 0 && (
         <View style={styles.errorBadge}>
-          <Text style={styles.errorBadgeText}>{missingCount} PENDIENTES</Text>
+          <Text style={styles.errorBadgeText}>Faltan: {missingCount}</Text>
         </View>
       )}
     </View>

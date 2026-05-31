@@ -1,5 +1,12 @@
-import { StyleSheet } from 'react-native';
-import { colors, spacing, globalTextStyles, borderRadius, shadows, typography } from '@styles/theme';
+import { StyleSheet } from 'react-native'
+import {
+  colors,
+  spacing,
+  globalTextStyles,
+  borderRadius,
+  shadows,
+  typography,
+} from '@styles/theme'
 
 export const styles = StyleSheet.create({
   container: {
@@ -16,7 +23,7 @@ export const styles = StyleSheet.create({
     paddingHorizontal: spacing.xl,
     paddingVertical: spacing.xl,
   },
-});
+})
 
 export const cardStyles = StyleSheet.create({
   card: {
@@ -27,6 +34,10 @@ export const cardStyles = StyleSheet.create({
     ...shadows.sm,
     borderWidth: 1,
     borderColor: 'rgba(0,0,0,0.03)',
+  },
+  cardNotToday: {
+    backgroundColor: '#EFEDE8',
+    borderColor: 'rgba(0,0,0,0.06)',
   },
   cardTablet: {
     width: '100%',
@@ -74,6 +85,11 @@ export const cardStyles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.status.warning,
   },
+  badgeFotosPendientes: {
+    backgroundColor: colors.primary.white,
+    borderWidth: 1,
+    borderColor: colors.status.info,
+  },
   badgeSincronizadoText: {
     fontSize: 10,
     fontWeight: '700',
@@ -83,6 +99,11 @@ export const cardStyles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '700',
     color: colors.status.warningDark,
+  },
+  badgeFotosPendientesText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.status.infoDark,
   },
   contentContainer: {
     paddingTop: spacing.md,
@@ -120,10 +141,22 @@ export const cardStyles = StyleSheet.create({
   },
   infoRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
+    gap: spacing.sm,
   },
   infoColumn: {
     flex: 1,
+    minWidth: 0,
+  },
+  infoColumnCode: {
+    flexBasis: '100%',
+  },
+  infoColumnHalf: {
+    flexBasis: '47%',
+  },
+  infoColumnTablet: {
+    flexBasis: '31%',
   },
   infoLabel: {
     fontSize: 9,
@@ -181,12 +214,25 @@ export const cardStyles = StyleSheet.create({
   actionExpand: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.primary.green + '5A',
+    backgroundColor: colors.primary.green + '9A',
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 16,
   },
-});
+  noImageBadgeRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    marginBottom: spacing.xs,
+  },
+  badgeInline: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 12,
+    gap: 4,
+  },
+})
 
 export const expandedStyles = StyleSheet.create({
   expandedContent: {
@@ -324,7 +370,7 @@ export const expandedStyles = StyleSheet.create({
   statusTextTablet: {
     fontSize: typography.fontSize.xs,
   },
-});
+})
 
 export const emptyStateStyles = StyleSheet.create({
   container: {
@@ -515,7 +561,7 @@ export const emptyStateStyles = StyleSheet.create({
   tipTextTablet: {
     fontSize: typography.fontSize.xs,
   },
-});
+})
 
 export const headerStyles = StyleSheet.create({
   statsContainer: {
@@ -582,7 +628,239 @@ export const headerStyles = StyleSheet.create({
     fontSize: typography.fontSize.xs,
     marginTop: 4,
   },
-});
+})
+
+export const tabBarStyles = StyleSheet.create({
+  container: {
+    flexDirection: 'row',
+    backgroundColor: colors.primary.white,
+    marginHorizontal: spacing.sm,
+    marginTop: spacing.sm,
+    borderRadius: borderRadius.md,
+    ...shadows.sm,
+    overflow: 'hidden',
+  },
+  containerTablet: {
+    marginHorizontal: spacing.xl,
+    maxWidth: '95%',
+    alignSelf: 'center',
+    width: '100%',
+  },
+  tab: {
+    flex: 1,
+    paddingVertical: spacing.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    borderBottomWidth: 3,
+    borderBottomColor: 'transparent',
+  },
+  tabActive: {
+    borderBottomColor: colors.primary.dark,
+  },
+  tabRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  tabLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.text.medium,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  tabLabelActive: {
+    color: colors.primary.dark,
+    fontWeight: '700',
+  },
+  tabLabelTablet: {
+    fontSize: 13,
+  },
+  badge: {
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: 'rgba(0,0,0,0.08)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  badgeSynced: {
+    backgroundColor: 'rgba(39, 174, 96, 0.15)',
+  },
+  badgePending: {
+    backgroundColor: 'rgba(230, 126, 34, 0.15)',
+  },
+  badgeDraft: {
+    backgroundColor: 'rgba(33, 150, 243, 0.12)',
+  },
+  badgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.text.medium,
+  },
+  badgeTextSynced: {
+    color: '#27ae60',
+  },
+  badgeTextPending: {
+    color: '#e67e22',
+  },
+  badgeTextDraft: {
+    color: colors.status.infoDark,
+  },
+})
+
+export const dateFilterStyles = StyleSheet.create({
+  container: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255,255,255,0.85)',
+    marginHorizontal: spacing.sm,
+    marginTop: spacing.sm,
+    marginBottom: spacing.md,
+    borderRadius: borderRadius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    gap: spacing.sm,
+    ...shadows.sm,
+  },
+  containerTablet: {
+    marginHorizontal: spacing.xl,
+    maxWidth: '95%',
+    alignSelf: 'center',
+    width: '100%',
+  },
+  icon: {
+    marginRight: 2,
+  },
+  label: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.text.medium,
+    textTransform: 'uppercase',
+    letterSpacing: 0.3,
+  },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.primary.white,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(0,0,0,0.12)',
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 5,
+    gap: 4,
+  },
+  chipActive: {
+    borderColor: colors.primary.dark,
+    backgroundColor: 'rgba(30,59,79,0.06)',
+  },
+  chipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.text.dark,
+  },
+  chipPlaceholder: {
+    color: colors.text.medium,
+    fontWeight: '400',
+  },
+  separator: {
+    fontSize: 14,
+    color: colors.text.medium,
+    fontWeight: '300',
+  },
+  clearBtn: {
+    marginLeft: 'auto' as any,
+    padding: 4,
+  },
+  // Date picker modal
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  modalCard: {
+    backgroundColor: colors.primary.white,
+    borderRadius: borderRadius.lg,
+    padding: spacing.lg,
+    width: '85%',
+    maxWidth: 340,
+    ...shadows.sm,
+  },
+  modalTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: colors.primary.dark,
+    textAlign: 'center',
+    marginBottom: spacing.lg,
+  },
+  spinnerRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: spacing.md,
+    marginBottom: spacing.lg,
+  },
+  spinnerCol: {
+    alignItems: 'center',
+    gap: spacing.sm,
+    minWidth: 68,
+  },
+  spinnerLabel: {
+    fontSize: 9,
+    fontWeight: '700',
+    color: colors.text.medium,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    marginBottom: 2,
+  },
+  spinnerValue: {
+    fontSize: 22,
+    fontWeight: '700',
+    color: colors.primary.dark,
+    minWidth: 50,
+    textAlign: 'center',
+  },
+  spinnerBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(30,59,79,0.07)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  modalActions: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    marginTop: spacing.sm,
+  },
+  modalBtnSecondary: {
+    flex: 1,
+    paddingVertical: spacing.md,
+    borderRadius: borderRadius.md,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(0,0,0,0.12)',
+  },
+  modalBtnPrimary: {
+    flex: 1,
+    paddingVertical: spacing.md,
+    borderRadius: borderRadius.md,
+    alignItems: 'center',
+    backgroundColor: colors.primary.dark,
+  },
+  modalBtnSecondaryText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.text.medium,
+  },
+  modalBtnPrimaryText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: colors.primary.white,
+  },
+})
 
 export const syncSettingsStyles = StyleSheet.create({
   container: {
@@ -621,5 +899,4 @@ export const syncSettingsStyles = StyleSheet.create({
   descriptionTablet: {
     fontSize: typography.fontSize.sm,
   },
-});
-
+})

@@ -1,7 +1,14 @@
 import { API_CONFIG } from '../../../../../../config/apiConfig';
-import SecureStorage from '@modules/auth/data/secureStorage';
 import { StorageService } from '@utils/storage';
+import SecureStorage from '@modules/auth/data/secureStorage';
+import { getDb } from '@modules/database/config';
+import { getAuthHeaders, apiFetch, type ApiHeaders } from '@utils/apiUtils';
+import { type ResolvedTreeCode } from '@utils/treeCodeResolver';
+import { tb_tipo_sitio, tb_tipo_zona } from '@db/schema/sitio';
+import { and, eq } from 'drizzle-orm';
 import { RegisterTreeForm } from '../types';
+
+export { getAuthHeaders, type ApiHeaders };
 
 export interface MetaFeature {
   id_mc: number;
@@ -14,18 +21,34 @@ export interface MetaFeature {
 // Metadata for inconvenience endpoints
 export interface CategoryType {
   id_ctgT: number;
+  idCategoria?: number;
   key: string;
   descripcion: string;
   enum: { id: number; value: string;[key: string]: any }[] | null;
 }
 
-// --- API Response Interfaces ---
+// El key del backend para "Nivel de Riesgo General" ha cambiado entre deployments.
+// Se resuelve dinámicamente para no depender de un nombre fijo.
+const GENERAL_RISK_ALIASES = [
+  'nivelRiesgoGeneral',
+  'generalRiskLevel',
+  'nivel_riesgo_general',
+  'disabled_generalRiskLevel',
+];
 
-interface ApiHeaders {
-  'Content-Type': 'application/json';
-  Authorization: string;
-  [key: string]: string;
-}
+const resolveGeneralRiskKey = (categoryTypes: CategoryType[]): string | null => {
+  const cat7 = categoryTypes.filter(ct => ct.idCategoria === 7 || ct.idCategoria == null);
+  for (const alias of GENERAL_RISK_ALIASES) {
+    if (cat7.some(ct => ct.key === alias)) return alias;
+  }
+  const byDesc = cat7.find(ct =>
+    ct.descripcion?.toLowerCase().includes('riesgo') &&
+    ct.descripcion?.toLowerCase().includes('general')
+  );
+  return byDesc?.key ?? null;
+};
+
+// --- API Response Interfaces ---
 
 interface FamilyApiResponse {
   message?: string;
@@ -45,12 +68,27 @@ interface SpecieApiResponse {
   };
 }
 
-interface RegisterCompleteApiResponse {
-  action: string;
-  tree: { id: string; codigo?: string; googleCode?: string | null } | string;
+interface RegisterCompleteTreeObject {
+  id?: string | number;
+  id_a?: string | number;
+  treeId?: string | number;
+  codigo?: string | null;
+  code?: string | null;
+  googleCode?: string | null;
+  googleCodeSuffix?: string | null;
+  codeMode?: string | null;
 }
 
-interface UploadedPhoto {
+interface RegisterCompleteApiResponse {
+  action: string;
+  tree: RegisterCompleteTreeObject | string;
+  codeConflictWarning?: string | null;
+  codigoFinal?: string | null;
+  googleCode?: string | null;
+  googleCodeSuffix?: string | null;
+}
+
+export interface UploadedPhoto {
   id_tp: number;
   idArbol: string;
   filename: string;
@@ -61,7 +99,7 @@ interface UploadedPhoto {
   createdAt: string;
 }
 
-interface TreePhotosUploadResponse {
+export interface TreePhotosUploadResponse {
   saved: boolean;
   message: string;
   photos: UploadedPhoto[];
@@ -69,7 +107,210 @@ interface TreePhotosUploadResponse {
 
 const DEFAULT_ZONE_TYPE_ID = 1;       // idTipoZona (from web payload reference)
 const DEFAULT_SITE_TYPE_ID = 5;       // idTipoSitio (from web payload reference)
-const MAX_PHOTOS_PER_REQUEST = 6;
+export const MAX_TREE_PHOTOS = 6;
+export const MIN_TREE_PHOTOS = 5;
+
+const getDefaultZoneTypeId = async (): Promise<number | null> => {
+  try {
+    const rows = await getDb()
+      .select({ id: tb_tipo_zona.id_tz })
+      .from(tb_tipo_zona)
+      .where(and(
+        eq(tb_tipo_zona.habilitado, true),
+        eq(tb_tipo_zona.por_defecto, true),
+      ))
+      .limit(1);
+    return rows[0]?.id ?? null;
+  } catch {
+    return null;
+  }
+};
+
+const getDefaultSiteTypeId = async (): Promise<number | null> => {
+  try {
+    const rows = await getDb()
+      .select({ id: tb_tipo_sitio.id_ts })
+      .from(tb_tipo_sitio)
+      .where(and(
+        eq(tb_tipo_sitio.habilitado, true),
+        eq(tb_tipo_sitio.por_defecto, true),
+      ))
+      .limit(1);
+    return rows[0]?.id ?? null;
+  } catch {
+    return null;
+  }
+};
+
+const resolveSiteClassificationIds = async (formData: RegisterTreeForm): Promise<{
+  idTipoZona: number;
+  idTipoSitio: number;
+}> => {
+  const [defaultZoneTypeId, defaultSiteTypeId] = await Promise.all([
+    formData.ejeVerdeId !== undefined && formData.ejeVerdeId !== null
+      ? Promise.resolve(null)
+      : getDefaultZoneTypeId(),
+    formData.emplazamientoId !== undefined && formData.emplazamientoId !== null
+      ? Promise.resolve(null)
+      : getDefaultSiteTypeId(),
+  ]);
+
+  return {
+    idTipoZona: formData.ejeVerdeId ?? defaultZoneTypeId ?? DEFAULT_ZONE_TYPE_ID,
+    idTipoSitio: formData.emplazamientoId ?? defaultSiteTypeId ?? DEFAULT_SITE_TYPE_ID,
+  };
+};
+
+const toCodeText = (value: unknown): string | null => {
+  if (value === null || value === undefined) return null;
+  const text = String(value).trim();
+  return text ? text.toUpperCase() : null;
+};
+
+const buildCodigoFinal = (
+  googleCode?: string | null,
+  googleCodeSuffix?: string | null,
+  codigo?: string | null,
+  codigoTemporal?: string | null,
+): string | null => {
+  const normalizedGoogleCode = toCodeText(googleCode);
+  const normalizedSuffix = toCodeText(googleCodeSuffix);
+
+  if (normalizedGoogleCode) {
+    return `${normalizedGoogleCode}${normalizedSuffix || ''}`;
+  }
+
+  return toCodeText(codigo) || toCodeText(codigoTemporal);
+};
+
+const parseRegisterCompleteTree = (
+  tree: RegisterCompleteApiResponse['tree'],
+  codigoTemporal?: string | null,
+): Pick<
+  SubmitFullRegistrationResult,
+  'treeId' | 'codigoTemporal' | 'codigoFinal' | 'codigo' | 'googleCode' | 'googleCodeSuffix' | 'codeMode'
+> & { codeConflictWarning: string | null } => {
+  if (typeof tree === 'string') {
+    const treeId = String(tree).trim();
+    return {
+      treeId,
+      codigoTemporal: toCodeText(codigoTemporal),
+      codigoFinal: toCodeText(codigoTemporal),
+      codigo: null,
+      googleCode: null,
+      googleCodeSuffix: null,
+      codeMode: 'PLUS_CODE',
+      codeConflictWarning: null,
+    };
+  }
+
+  const treeId = String(tree?.id ?? tree?.id_a ?? tree?.treeId ?? '').trim();
+  const codigo = toCodeText(tree?.codigo ?? tree?.code);
+  const googleCode = toCodeText(tree?.googleCode);
+  const googleCodeSuffix = toCodeText(tree?.googleCodeSuffix);
+  const normalizedTemporal = toCodeText(codigoTemporal);
+  const codigoFinal = buildCodigoFinal(googleCode, googleCodeSuffix, codigo, normalizedTemporal);
+
+  return {
+    treeId,
+    codigoTemporal: normalizedTemporal,
+    codigoFinal,
+    codigo,
+    googleCode,
+    googleCodeSuffix,
+    codeMode: toCodeText(tree?.codeMode) || 'PLUS_CODE',
+    codeConflictWarning: null,
+  };
+};
+
+export interface SubmitFullRegistrationResult {
+  treeId: string;
+  codigoTemporal: string | null;
+  codigoFinal: string | null;
+  codigo: string | null;
+  googleCode: string | null;
+  googleCodeSuffix: string | null;
+  codeMode: string | null;
+  codeConflictWarning: string | null;
+  message: string;
+  expectedPhotoCount: number;
+  confirmedPhotoCount: number;
+  photoUpload: TreePhotosUploadResponse | null;
+}
+
+type PendingPhotoUploadErrorArgs = {
+  treeId: string;
+  codigoTemporal?: string | null;
+  codigoFinal?: string | null;
+  codigo?: string | null;
+  googleCode?: string | null;
+  googleCodeSuffix?: string | null;
+  codeMode?: string | null;
+  expectedPhotoCount: number;
+  confirmedPhotoCount: number;
+  pendingPhotoUris: string[];
+  message?: string;
+  cause?: unknown;
+};
+
+export class PendingPhotoUploadError extends Error {
+  treeId: string;
+  codigoTemporal: string | null;
+  codigoFinal: string | null;
+  codigo: string | null;
+  googleCode: string | null;
+  googleCodeSuffix: string | null;
+  codeMode: string | null;
+  expectedPhotoCount: number;
+  confirmedPhotoCount: number;
+  pendingPhotoUris: string[];
+  cause?: unknown;
+
+  constructor({
+    treeId,
+    codigoTemporal,
+    codigoFinal,
+    codigo,
+    googleCode,
+    googleCodeSuffix,
+    codeMode,
+    expectedPhotoCount,
+    confirmedPhotoCount,
+    pendingPhotoUris,
+    message,
+    cause,
+  }: PendingPhotoUploadErrorArgs) {
+    super(
+      message ||
+      `El árbol ${treeId} fue creado, pero solo se confirmaron ${confirmedPhotoCount} de ${expectedPhotoCount} foto(s).`
+    );
+    this.name = 'PendingPhotoUploadError';
+    this.treeId = treeId;
+    this.codigoTemporal = codigoTemporal || null;
+    this.codigoFinal = codigoFinal || null;
+    this.codigo = codigo || null;
+    this.googleCode = googleCode || null;
+    this.googleCodeSuffix = googleCodeSuffix || null;
+    this.codeMode = codeMode || null;
+    this.expectedPhotoCount = expectedPhotoCount;
+    this.confirmedPhotoCount = confirmedPhotoCount;
+    this.pendingPhotoUris = pendingPhotoUris;
+    this.cause = cause;
+  }
+}
+
+export const isPendingPhotoUploadError = (error: unknown): error is PendingPhotoUploadError =>
+  error instanceof PendingPhotoUploadError ||
+  Boolean(
+    error &&
+    typeof error === 'object' &&
+    (error as any).name === 'PendingPhotoUploadError' &&
+    typeof (error as any).treeId === 'string'
+  );
+
+export const getUploadablePhotoUris = (photoUris?: string[] | null): string[] =>
+  Array.from(new Set((photoUris || []).map((uri) => String(uri || '').trim()).filter(Boolean)))
+    .slice(0, MAX_TREE_PHOTOS);
 
 const getMimeTypeFromUri = (uri: string): string => {
   const normalized = uri.toLowerCase();
@@ -92,42 +333,6 @@ const getPhotoMetadata = (uri: string): { uri: string; mimeType: string } => ({
   uri,
   mimeType: getMimeTypeFromUri(uri),
 });
-
-// --- Auth & Fetch Helper ---
-
-const getAuthHeaders = async (): Promise<ApiHeaders> => {
-  const token = await SecureStorage.getToken();
-  if (!token) {
-    throw new Error('Token de autenticación no encontrado.');
-  }
-  return {
-    'Content-Type': 'application/json',
-    Authorization: `Bearer ${token}`,
-  };
-};
-
-const apiFetch = async <T>(
-  endpoint: string,
-  options: RequestInit = {},
-  headers: ApiHeaders
-): Promise<T> => {
-  const fullUrl = endpoint.startsWith('http') ? endpoint : `${API_CONFIG.BASE_URL}${endpoint}`;
-
-  const response = await fetch(fullUrl, {
-    ...options,
-    headers,
-  });
-
-  if (!response.ok) {
-    const errorBody = await response.text();
-    console.error(`[API Error] Status: ${response.status} URL: ${fullUrl} Body: ${errorBody}`);
-    throw new Error(
-      `Error de API (${response.status}): ${errorBody || response.statusText}`
-    );
-  }
-
-  return (await response.json()) as T;
-};
 
 // --- Metadata Functions ---
 
@@ -304,9 +509,7 @@ export const registerTreePhotos = async (
     throw new Error('Token de autenticación no encontrado.');
   }
 
-  const photosToUpload = photoUris
-    .filter((uri) => !!uri)
-    .slice(0, MAX_PHOTOS_PER_REQUEST);
+  const photosToUpload = getUploadablePhotoUris(photoUris);
 
   if (photosToUpload.length === 0) return null;
 
@@ -336,16 +539,129 @@ export const registerTreePhotos = async (
 
   if (!response.ok) {
     const errorBody = await response.text();
-    throw new Error(`Error de API (${response.status}): ${errorBody || response.statusText}`);
+    throw new PendingPhotoUploadError({
+      treeId,
+      expectedPhotoCount: photosToUpload.length,
+      confirmedPhotoCount: 0,
+      pendingPhotoUris: photosToUpload,
+      message: `Error de API (${response.status}) al subir fotos: ${errorBody || response.statusText}`,
+    });
   }
 
-  const payload = (await response.json()) as TreePhotosUploadResponse;
+  let payload: TreePhotosUploadResponse;
+  try {
+    payload = (await response.json()) as TreePhotosUploadResponse;
+  } catch (error) {
+    throw new PendingPhotoUploadError({
+      treeId,
+      expectedPhotoCount: photosToUpload.length,
+      confirmedPhotoCount: 0,
+      pendingPhotoUris: photosToUpload,
+      message: 'El servidor respondió, pero no confirmó el guardado de imágenes del árbol.',
+      cause: error,
+    });
+  }
   const savedPhotosCount = Array.isArray(payload?.photos) ? payload.photos.length : 0;
-  if (photosToUpload.length > 0 && savedPhotosCount === 0) {
-    throw new Error('El servidor no confirmó el guardado de imágenes del árbol.');
+  if (savedPhotosCount !== photosToUpload.length) {
+    const pendingStart = Math.min(Math.max(savedPhotosCount, 0), photosToUpload.length);
+    throw new PendingPhotoUploadError({
+      treeId,
+      expectedPhotoCount: photosToUpload.length,
+      confirmedPhotoCount: savedPhotosCount,
+      pendingPhotoUris: photosToUpload.slice(pendingStart),
+    });
   }
 
   return payload;
+};
+
+export const getTreePhotos = async (treeId: string): Promise<UploadedPhoto[]> => {
+  if (!treeId) return [];
+
+  const token = await SecureStorage.getToken();
+  if (!token) {
+    throw new Error('Token de autenticación no encontrado.');
+  }
+
+  const tenantId = await StorageService.getSelectedTenantId();
+
+  const response = await fetch(API_CONFIG.TREE.PHOTO_LIST(treeId), {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/json',
+      ...(tenantId ? { 'x-tenant-id': String(tenantId) } : {}),
+    },
+  });
+
+  if (!response.ok) {
+    const errorBody = await response.text();
+    throw new Error(
+      `Error de API (${response.status}) al listar fotos del árbol: ${errorBody || response.statusText}`,
+    );
+  }
+
+  const payload = await response.json();
+  return Array.isArray(payload?.photos) ? (payload.photos as UploadedPhoto[]) : [];
+};
+
+export const deleteTreePhoto = async (photoId: number | string): Promise<void> => {
+  const token = await SecureStorage.getToken();
+  if (!token) {
+    throw new Error('Token de autenticación no encontrado.');
+  }
+
+  const tenantId = await StorageService.getSelectedTenantId();
+
+  const response = await fetch(API_CONFIG.TREE.PHOTO_DELETE(photoId), {
+    method: 'DELETE',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/json',
+      ...(tenantId ? { 'x-tenant-id': String(tenantId) } : {}),
+    },
+  });
+
+  if (!response.ok) {
+    const errorBody = await response.text();
+    throw new Error(
+      `Error de API (${response.status}) al eliminar foto: ${errorBody || response.statusText}`,
+    );
+  }
+};
+
+const getPhotoFilename = (uri: string): string => uri.split('?')[0].split('/').pop() || '';
+
+/**
+ * Reconcilia el set de fotos de un árbol sincronizado con el servidor:
+ * borra las que el usuario quitó y sube las nuevas (file://), en ese orden
+ * para no exceder el límite del backend. Compara por url y por filename
+ * (una foto del servidor puede venir como url absoluta o como nombre de archivo).
+ * No-op si no hay remoteTreeId (p. ej. borradores no sincronizados).
+ */
+export const reconcileTreePhotos = async (
+  remoteTreeId: string | null | undefined,
+  desiredPhotoUris: string[],
+): Promise<void> => {
+  if (!remoteTreeId) return;
+
+  const desired = getUploadablePhotoUris(desiredPhotoUris);
+  const serverPhotos = await getTreePhotos(remoteTreeId);
+
+  const desiredSet = new Set(desired);
+  const desiredFilenames = new Set(desired.map(getPhotoFilename));
+  const toDelete = serverPhotos.filter(
+    (sp) => !desiredSet.has(sp.url) && !desiredFilenames.has(getPhotoFilename(sp.url)),
+  );
+
+  for (const photo of toDelete) {
+    await deleteTreePhoto(photo.id_tp);
+  }
+
+  const toUpload = desired.filter((uri) => uri.startsWith('file://'));
+  if (toUpload.length > 0) {
+    await registerTreePhotos(remoteTreeId, toUpload);
+  }
 };
 
 // --- Inconveniences Body Builder (pure function, reusable for offline sync) ---
@@ -357,6 +673,7 @@ export const buildInconveniencesBody = (
   const body: Record<string, { categorytype: number; value: string; beforeValue: null }> = {};
 
   // 1. Enum Fields (Fitosanitario & Risks)
+  const riskLevelKey = resolveGeneralRiskKey(categoryTypes);
   const enumFieldsMap: { [key: string]: string } = {
     calidadRaiz: formData.fitosanitario.raiz,
     calidadFuste: formData.fitosanitario.fuste,
@@ -370,6 +687,7 @@ export const buildInconveniencesBody = (
     rsgoInterfCirculacion: formData.riesgos.circulacion,
     rsgoRedesElectricas: formData.riesgos.redesAereas,
     rsgoInfraestructura: formData.riesgos.danoRaices,
+    ...(riskLevelKey ? { [riskLevelKey]: formData.nivelRiesgoGeneral || '' } : {}),
   };
 
   for (const [apiKey, formValue] of Object.entries(enumFieldsMap)) {
@@ -402,7 +720,6 @@ export const buildInconveniencesBody = (
 
   // 2. Multi-select Fields (with keyPrefix)
   const multiSelectFields: { formField: string; formValue: string; keyPrefix: string }[] = [
-    { formField: 'tipoEnfermedad', formValue: formData.tipoEnfermedad, keyPrefix: 'enfTipo' },
     { formField: 'enfermedades', formValue: formData.enfermedades, keyPrefix: 'enf' },
     { formField: 'ubicEnfermedades', formValue: formData.ubicEnfermedades, keyPrefix: 'enfUbic' },
     { formField: 'plagas', formValue: formData.plagas, keyPrefix: 'plg' },
@@ -465,10 +782,12 @@ export const buildInconveniencesBody = (
 
 export const submitFullRegistration = async (
   formData: RegisterTreeForm,
+  freshCode: ResolvedTreeCode,
   options?: { requirePhotoUpload?: boolean }
-): Promise<string> => {
+): Promise<SubmitFullRegistrationResult> => {
   try {
     const headers = await getAuthHeaders();
+    const uploadablePhotoUris = getUploadablePhotoUris(formData.photoUris).slice(0, MAX_TREE_PHOTOS);
 
     // 1. Get category types (needed to build inconveniences body)
     const categoryTypesRes = await fetchCategoryTypes(headers);
@@ -493,6 +812,7 @@ export const submitFullRegistration = async (
 
     // 4. Build inconveniences body
     const inconveniencesBody = buildInconveniencesBody(formData, categoryTypes);
+    const siteClassificationIds = await resolveSiteClassificationIds(formData);
 
     // 5. Single call to register-complete
     const completeBody = {
@@ -502,8 +822,8 @@ export const submitFullRegistration = async (
       sitio: formData.sitio,
       acronimoSitio: 'GPS',
       seccion: 'S1',
-      idTipoZona: DEFAULT_ZONE_TYPE_ID,
-      idTipoSitio: DEFAULT_SITE_TYPE_ID,
+      idTipoZona: siteClassificationIds.idTipoZona,
+      idTipoSitio: siteClassificationIds.idTipoSitio,
       modoCodigoPlusCode: true,
       colector: formData.colector,
       comentario: formData.comentario,
@@ -517,6 +837,9 @@ export const submitFullRegistration = async (
       ht: formData.alturaTotal,
       cap: formData.circunferencia,
       hc: formData.alturaComercial,
+      bifurcaciones: formData.bifurcaciones,
+      inclArbol: formData.inclArbol,
+      compInclArbol: formData.compInclArbol,
       copaNS: formData.copaNS,
       copaEW: formData.copaEO,
       follaje: formData.follaje,
@@ -525,6 +848,13 @@ export const submitFullRegistration = async (
       fructificacion: formData.fructificacion,
       fusteRectitud: formData.rectitud,
       espaciamiento: formData.espacioCrec,
+      duracionRegistroSeg: formData.duracionRegistroSeg ?? undefined,
+      // Código propuesto por el móvil — el backend valida y confirma
+      googleCode: freshCode.googleCode,
+      googleCodeSuffix: freshCode.googleCodeSuffix ?? undefined,
+      codigoFinal: freshCode.codigoFinal,
+      codigoTemporal: freshCode.googleCode,  // Plus Code base sin sufijo (backward compat)
+      pendingLocalOccupiedSuffixes: freshCode.pendingLocalOccupiedSuffixes,
     };
 
     const completeResponse = await apiFetch<RegisterCompleteApiResponse>(
@@ -532,9 +862,22 @@ export const submitFullRegistration = async (
       { method: 'POST', body: JSON.stringify(completeBody) },
       headers
     );
-    const rawTree = completeResponse.tree;
-    const treeId = typeof rawTree === 'object' ? String(rawTree.id) : rawTree;
+    const registrationCodes = parseRegisterCompleteTree(
+      completeResponse.tree,
+      freshCode.googleCode,  // codigoTemporal = googleCode base (sin sufijo)
+    );
+    // Los campos de código en el root de la respuesta son autoritativos — el backend los confirma.
+    // Siempre sobrescribir lo que parseRegisterCompleteTree extrajo del tree sub-objeto,
+    // porque el tree puede estar stale (árbol previo) o no tener googleCode en instancias viejas.
+    if (completeResponse.googleCode) (registrationCodes as any).googleCode = completeResponse.googleCode;
+    if (completeResponse.googleCodeSuffix !== undefined) (registrationCodes as any).googleCodeSuffix = completeResponse.googleCodeSuffix ?? null;
+    if (completeResponse.codigoFinal) (registrationCodes as any).codigoFinal = completeResponse.codigoFinal;
+
+    // Leer codeConflictWarning del root de la respuesta
+    const codeConflictWarning = completeResponse.codeConflictWarning ?? null;
+    const treeId = registrationCodes.treeId;
     if (!treeId) throw new Error('No se pudo obtener el ID del árbol.');
+    const { treeId: _registrationTreeId, codeConflictWarning: _ccw, ...registrationCodePayload } = registrationCodes as typeof registrationCodes & { codeConflictWarning?: string | null };
 
     // 6. Register Pseudonym (Optional)
     if (!formData.nombreComunId && formData.nombreComun && formData.especie) {
@@ -547,13 +890,56 @@ export const submitFullRegistration = async (
     }
 
     // 7. Upload photos
-    const photoUpload = registerTreePhotos(treeId, formData.photoUris || []);
-    const requirePhotoUpload = options?.requirePhotoUpload === true && (formData.photoUris || []).length > 0;
-    await (requirePhotoUpload ? photoUpload : photoUpload.catch(() => null));
+    const requirePhotoUpload = options?.requirePhotoUpload === true && uploadablePhotoUris.length > 0;
+    let photoUpload: TreePhotosUploadResponse | null = null;
+    if (uploadablePhotoUris.length > 0) {
+      try {
+        photoUpload = await registerTreePhotos(treeId, uploadablePhotoUris);
+      } catch (photoError) {
+        if (requirePhotoUpload) {
+          if (isPendingPhotoUploadError(photoError)) {
+            throw new PendingPhotoUploadError({
+              treeId,
+              ...registrationCodePayload,
+              expectedPhotoCount: photoError.expectedPhotoCount,
+              confirmedPhotoCount: photoError.confirmedPhotoCount,
+              pendingPhotoUris: photoError.pendingPhotoUris,
+              message: photoError.message,
+              cause: photoError.cause || photoError,
+            });
+          }
+          throw new PendingPhotoUploadError({
+            treeId,
+            ...registrationCodePayload,
+            expectedPhotoCount: uploadablePhotoUris.length,
+            confirmedPhotoCount: 0,
+            pendingPhotoUris: uploadablePhotoUris,
+            cause: photoError,
+          });
+        }
+      }
+    }
 
-    return `Árbol ${treeId} registrado exitosamente.`;
+    const confirmedPhotoCount = Array.isArray(photoUpload?.photos) ? photoUpload.photos.length : 0;
+    return {
+      treeId,
+      codigoTemporal: registrationCodes.codigoTemporal,
+      codigoFinal: registrationCodes.codigoFinal,
+      codigo: registrationCodes.codigo,
+      googleCode: registrationCodes.googleCode,
+      googleCodeSuffix: registrationCodes.googleCodeSuffix,
+      codeMode: registrationCodes.codeMode,
+      codeConflictWarning,
+      message: `Árbol ${treeId} registrado exitosamente.`,
+      expectedPhotoCount: uploadablePhotoUris.length,
+      confirmedPhotoCount,
+      photoUpload,
+    };
   } catch (error: any) {
     console.error('Error en registro de árbol:', error.message);
+    if (isPendingPhotoUploadError(error)) {
+      throw error;
+    }
     throw new Error(error.message || 'Ocurrió un error durante el registro.');
   }
 };

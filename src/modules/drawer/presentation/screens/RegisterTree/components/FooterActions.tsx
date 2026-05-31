@@ -38,12 +38,17 @@ export default function FooterActions({
   return (
     <View style={{
       width: '100%',
-      backgroundColor: colors.primary.white + 'CC',
+      backgroundColor: colors.primary.white, // Solid for better outdoor visibility
       paddingHorizontal: spacing.md,
       paddingTop: spacing.md,
       paddingBottom: Math.max(spacing.lg, insets.bottom),
       borderTopWidth: 1,
-      borderTopColor: colors.primary.green + '40'
+      borderTopColor: 'rgba(0,0,0,0.05)',
+      shadowColor: colors.primary.dark,
+      shadowOffset: { width: 0, height: -4 },
+      shadowOpacity: 0.08,
+      shadowRadius: 8,
+      elevation: 8,
     }}>
       <View style={{
         flexDirection: 'row',
