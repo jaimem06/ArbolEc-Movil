@@ -11,6 +11,7 @@
     "db:generate": "tsx scripts/generate-db.ts",
     "measure:tenant": "tsx scripts/measure-login-tenant-payloads.ts",
     "build:preview": "eas build --platform android --profile preview",
+    "build:development": "eas build --platform android --profile development",
     "build:production": "eas build --platform android --profile production",
     "update:preview": "eas update --branch preview",
     "update:production": "eas update --branch production"
