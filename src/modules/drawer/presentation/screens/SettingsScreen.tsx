@@ -1,0 +1,612 @@
+import React, { useCallback, useMemo, useState } from 'react';
+import {
+  View,
+  Text,
+  FlatList,
+  TouchableOpacity,
+  StyleSheet,
+  ActivityIndicator,
+  Alert,
+  ScrollView,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
+import { MaterialIcons } from '@expo/vector-icons';
+import { colors, spacing, typography, borderRadius, shadows } from '@styles/theme';
+import { StorageService } from '@utils/storage';
+import { showAlert } from '@components/Alerts';
+import {
+  activateTenant,
+  fetchMyTenants,
+  Tenant,
+} from '@modules/auth/data/authService';
+import {
+  TenantPreparationProgress,
+  TenantPreparationService,
+} from '@modules/auth/data/tenantPreparationService';
+import { TenantLocalRepository, TenantSelectorOption } from '@modules/auth/data/tenantLocalRepository';
+import HeaderBar from './RegisterTree/components/HeaderBar';
+import { hasInternetConnection } from '../../../../utils/networkService';
+import { TenantPreparationProgressView } from './SettingsScreen/components/TenantPreparationProgressView';
+import { isTenantDashboardLocalReady } from '@utils/mapService';
+
+interface SettingsScreenProps {
+  navigation: any;
+  route?: {
+    params?: {
+      requiredTenantSetup?: boolean;
+    };
+  };
+  onToggleDrawer?: () => void;
+}
+
+const mapLocalSelectorOptionToTenant = (item: TenantSelectorOption): Tenant => ({
+  tenantId: item.tenantId,
+  tenantSlug: item.tenantSlug,
+  tenantName: item.tenantName,
+  cantonName: item.cantonName,
+  isPrimary: item.isPrimary,
+  center: item.center ?? null,
+  zoom: item.zoom ?? null,
+  bounds: item.bounds ?? null,
+  boundaryGeoJson: item.boundaryGeoJson ?? null,
+  mapVersion: item.mapVersion ?? null,
+});
+
+export default function SettingsScreen({ navigation, route, onToggleDrawer }: SettingsScreenProps) {
+  const insets = useSafeAreaInsets();
+  const requiredTenantSetup = route?.params?.requiredTenantSetup === true;
+  
+  const [tenants, setTenants] = useState<Tenant[]>([]);
+  const [activeTenantId, setActiveTenantId] = useState<number | null>(null);
+  const [activating, setActivating] = useState<number | null>(null);
+  const [preparing, setPreparing] = useState<number | null>(null);
+  const [preparationProgress, setPreparationProgress] = useState<TenantPreparationProgress | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [isOffline, setIsOffline] = useState(false);
+  const [isPublicMode, setIsPublicMode] = useState(false);
+  const [lastPreparedAt, setLastPreparedAt] = useState<string | null>(null);
+
+  const loadTenants = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [currentTenantId, selectedTenant, online, publicMode] = await Promise.all([
+        StorageService.getSelectedTenantId(),
+        StorageService.getSelectedTenant(),
+        hasInternetConnection(),
+        StorageService.getPublicMode(),
+      ]);
+      const resolvedTenantId = selectedTenant?.tenantId ?? currentTenantId;
+      const preparationMeta = resolvedTenantId
+        ? await TenantPreparationService.getPreparationMeta(resolvedTenantId)
+        : null;
+      const localTenantReady = resolvedTenantId
+        ? await isTenantDashboardLocalReady(resolvedTenantId)
+        : false;
+
+      setIsPublicMode(publicMode);
+      setActiveTenantId(resolvedTenantId);
+      setLastPreparedAt(localTenantReady ? preparationMeta?.preparedAt ?? null : null);
+      setIsOffline(!online);
+
+      // En modo pruebas no se cargan ni muestran otros tenants
+      if (publicMode) {
+        if (selectedTenant) {
+          setTenants([selectedTenant as unknown as Tenant]);
+        }
+        return;
+      }
+
+      if (online) {
+        const result = await fetchMyTenants();
+        if (result.length > 0) {
+          setTenants(result);
+          await TenantLocalRepository.saveCurrentUserAssignments(result).catch(() => {});
+        } else {
+          const localAssignments = await TenantLocalRepository.listSelectorTenants();
+          setTenants(localAssignments.map(mapLocalSelectorOptionToTenant));
+        }
+      } else {
+        const localAssignments = await TenantLocalRepository.listSelectorTenants();
+        setTenants(localAssignments.map(mapLocalSelectorOptionToTenant));
+      }
+    } catch (error) {
+      console.error('[SettingsScreen] Error loading tenants:', error);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadTenants();
+    }, [loadTenants])
+  );
+
+  const prepareTenantOffline = useCallback(async (tenant: Tenant) => {
+    setPreparing(tenant.tenantId);
+    setPreparationProgress({
+      stage: 'connection',
+      label: 'Iniciando preparación',
+      percentage: 0,
+    });
+    try {
+      const result = await TenantPreparationService.prepareForField(tenant, {
+        onProgress: setPreparationProgress,
+      });
+      setLastPreparedAt(result.preparedAt);
+    } catch (error: any) {
+      setPreparationProgress({
+        stage: 'error',
+        label: 'Preparación incompleta',
+        detail: error?.message || 'No se pudo preparar el tenant para campo.',
+      });
+      Alert.alert('Preparación incompleta', error?.message || 'No se pudo preparar el tenant para campo.');
+    } finally {
+      setPreparing(null);
+    }
+  }, [preparationProgress]);
+
+  const handleSelectTenant = async (tenant: Tenant) => {
+    if (tenant.tenantId === activeTenantId || activating !== null || preparing !== null) return;
+
+    if (isOffline) {
+      showAlert({
+        variant: 'warning',
+        title: 'Sin conexión',
+        message: 'Necesitas conexión a internet para activar un tenant.',
+      });
+      return;
+    }
+
+    setActivating(tenant.tenantId);
+    try {
+      const result = await activateTenant(tenant.tenantId);
+      if (result?.token) {
+        await StorageService.clearMapDataCaches();
+        await TenantPreparationService.saveActiveTenant(tenant);
+        setActiveTenantId(tenant.tenantId);
+        const preparationMeta = await TenantPreparationService.getPreparationMeta(tenant.tenantId);
+        setLastPreparedAt(preparationMeta?.preparedAt ?? null);
+        setPreparationProgress(null);
+        navigation.navigate('Inicio');
+      } else {
+        showAlert({
+          variant: 'error',
+          title: 'Error',
+          message: 'No se pudo activar el tenant. Verifica tus permisos.',
+        });
+      }
+    } catch (error: any) {
+      Alert.alert('Error', error?.message || 'Ocurrió un error al activar el tenant.');
+    } finally {
+      setActivating(null);
+    }
+  };
+
+  const activeTenant = useMemo(
+    () => tenants.find((t) => t.tenantId === activeTenantId),
+    [tenants, activeTenantId]
+  );
+  
+  const mustSetupTenant = requiredTenantSetup && !activeTenantId;
+
+  const renderTenantItem = ({ item }: { item: Tenant }) => {
+    const isActive = item.tenantId === activeTenantId;
+    const isActivatingThis = activating === item.tenantId;
+    const isBlocked = (activating !== null || preparing !== null) && !isActivatingThis;
+
+    return (
+      <TouchableOpacity
+        style={[
+          styles.tenantItem, 
+          isActive && styles.tenantItemActive, 
+          isBlocked && styles.tenantItemBlocked
+        ]}
+        onPress={() => handleSelectTenant(item)}
+        activeOpacity={0.7}
+        disabled={isBlocked || isOffline || isPublicMode}
+      >
+        <View style={styles.tenantIcon}>
+          <MaterialIcons
+            name="location-city"
+            size={22}
+            color={isActive ? colors.primary.green : colors.text.secondary}
+          />
+        </View>
+        <View style={styles.tenantInfo}>
+          <Text style={[styles.tenantName, isActive && styles.tenantNameActive]}>
+            {item.tenantName}
+          </Text>
+          {item.cantonName ? (
+            <Text style={styles.tenantSubtitle}>{item.cantonName}</Text>
+          ) : null}
+          {item.isPrimary && !isPublicMode ? (
+            <View style={styles.primaryBadge}>
+              <Text style={styles.primaryBadgeText}>Principal</Text>
+            </View>
+          ) : null}
+        </View>
+        <View style={styles.tenantRight}>
+          {isActivatingThis ? (
+            <ActivityIndicator size="small" color={colors.primary.green} />
+          ) : isActive ? (
+            <MaterialIcons name="check-circle" size={22} color={colors.primary.green} />
+          ) : !isPublicMode ? (
+            <MaterialIcons name="radio-button-unchecked" size={22} color={colors.text.secondary} />
+          ) : null}
+        </View>
+      </TouchableOpacity>
+    );
+  };
+
+  return (
+    <View style={[styles.container, { paddingTop: insets.top }]}>
+      <HeaderBar
+        title="Configuración"
+        icon="settings"
+        onMenu={() => onToggleDrawer?.()}
+        onBack={() => {
+          if (mustSetupTenant) {
+            showAlert({
+              variant: 'warning',
+              title: 'Tenant requerido',
+              message: 'Debes activar un tenant para continuar.',
+            });
+            return;
+          }
+          navigation.goBack();
+        }}
+      />
+
+      <ScrollView
+        style={styles.scrollView}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+      >
+        {mustSetupTenant && (
+          <View style={styles.tenantRequiredCard}>
+            <MaterialIcons name="warning-amber" size={18} color={colors.status.warning} />
+            <Text style={styles.tenantRequiredText}>
+              Debes activar un tenant antes de usar la app en modo operativo.
+            </Text>
+          </View>
+        )}
+
+        <View style={styles.activeTenantCard}>
+          <MaterialIcons name="domain" size={20} color={colors.primary.green} />
+          <View style={styles.activeTenantInfo}>
+            <Text style={styles.activeTenantLabel}>{isPublicMode ? 'Sesión de Pruebas' : 'Tenant activo'}</Text>
+            <Text style={styles.activeTenantName}>
+              {activeTenant ? activeTenant.tenantName : 'Sin tenant seleccionado'}
+            </Text>
+          </View>
+          {isOffline && (
+            <View style={styles.offlineBadge}>
+              <MaterialIcons name="cloud-off" size={14} color={colors.status.warning} />
+              <Text style={styles.offlineBadgeText}>Offline</Text>
+            </View>
+          )}
+        </View>
+
+        {!isPublicMode && (
+          <View style={styles.prepareSection}>
+            <TouchableOpacity
+              style={[
+                styles.prepareButton,
+                (isOffline || !activeTenant || preparing !== null) && styles.prepareButtonDisabled,
+              ]}
+              onPress={() => activeTenant && prepareTenantOffline(activeTenant)}
+              disabled={isOffline || !activeTenant || preparing !== null}
+              activeOpacity={0.8}
+            >
+              {preparing !== null ? (
+                <ActivityIndicator size="small" color={colors.primary.dark} />
+              ) : (
+                <MaterialIcons name="download-for-offline" size={18} color={colors.primary.dark} />
+              )}
+              <Text style={styles.prepareButtonText}>
+                {preparing !== null ? 'Preparando tenant...' : 'Preparar tenant para campo'}
+              </Text>
+            </TouchableOpacity>
+
+            <Text style={styles.prepareMetaText}>
+              {lastPreparedAt
+                ? `Última preparación: ${new Date(lastPreparedAt).toLocaleString()}`
+                : 'Aún no has preparado este tenant para modo campo.'}
+            </Text>
+            <TenantPreparationProgressView progress={preparationProgress} />
+          </View>
+        )}
+
+        {isPublicMode ? (
+          <View style={styles.section}>
+            <View style={styles.testModeLockBanner}>
+              <MaterialIcons name="lock" size={16} color="#FF8C00" />
+              <Text style={styles.testModeLockText}>
+                En modo pruebas el tenant está bloqueado. Solo puedes usar el tenant de pruebas activo.
+              </Text>
+            </View>
+            {tenants.length > 0 && (
+              <View style={[styles.tenantItem, styles.tenantItemActive, { opacity: 1 }]}>
+                <View style={styles.tenantIcon}>
+                  <MaterialIcons name="science" size={22} color={colors.primary.green} />
+                </View>
+                <View style={styles.tenantInfo}>
+                  <Text style={[styles.tenantName, styles.tenantNameActive]}>
+                    {tenants[0].tenantName}
+                  </Text>
+                  {tenants[0].cantonName ? (
+                    <Text style={styles.tenantSubtitle}>{tenants[0].cantonName}</Text>
+                  ) : null}
+                  <View style={styles.primaryBadge}>
+                    <Text style={styles.primaryBadgeText}>Tenant de pruebas</Text>
+                  </View>
+                </View>
+                <View style={styles.tenantRight}>
+                  <MaterialIcons name="check-circle" size={22} color={colors.primary.green} />
+                </View>
+              </View>
+            )}
+          </View>
+        ) : (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>
+              {isOffline ? 'Tenants locales (solo lectura)' : 'Tus tenants disponibles'}
+            </Text>
+
+            {loading ? (
+              <View style={styles.loadingContainer}>
+                <ActivityIndicator size="large" color={colors.primary.green} />
+              </View>
+            ) : tenants.length === 0 ? (
+              <View style={styles.emptyContainer}>
+                <MaterialIcons name="info-outline" size={40} color={colors.text.secondary} />
+                <Text style={styles.emptyText}>
+                  {isOffline
+                    ? 'No hay tenants disponibles sin conexión.'
+                    : 'No tienes tenants asignados. Contacta al administrador.'}
+                </Text>
+              </View>
+            ) : (
+              <FlatList
+                data={tenants}
+                keyExtractor={(item) => String(item.tenantId)}
+                renderItem={renderTenantItem}
+                scrollEnabled={false}
+                ItemSeparatorComponent={() => <View style={styles.separator} />}
+              />
+            )}
+          </View>
+        )}
+
+        {!isPublicMode && isOffline && !loading && tenants.length > 0 && (
+          <Text style={styles.offlineNote}>
+            Modo offline: tenant en solo lectura. Conéctate para cambiar y preparar tenant.
+          </Text>
+        )}
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: colors.background.primary,
+  },
+  scrollView: {
+    flex: 1,
+  },
+  scrollContent: {
+    paddingBottom: 32,
+  },
+  tenantRequiredCard: {
+    marginHorizontal: spacing.lg,
+    marginTop: spacing.lg,
+    marginBottom: spacing.base,
+    backgroundColor: `${colors.status.warning}1F`,
+    borderRadius: borderRadius.base,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderWidth: 1,
+    borderColor: `${colors.status.warning}55`,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  tenantRequiredText: {
+    flex: 1,
+    color: colors.status.warning,
+    fontSize: typography.fontSize.sm,
+    fontWeight: typography.fontWeight.medium,
+  },
+  activeTenantCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.background.card,
+    marginHorizontal: spacing.lg,
+    marginTop: spacing.lg,
+    marginBottom: spacing.base,
+    padding: spacing.lg,
+    borderRadius: borderRadius.lg,
+    borderWidth: 1,
+    borderColor: `${colors.primary.green}33`,
+    ...shadows.md,
+  },
+  activeTenantInfo: {
+    flex: 1,
+    marginLeft: spacing.md,
+  },
+  activeTenantLabel: {
+    fontSize: typography.fontSize.xs,
+    color: colors.text.secondary,
+    textTransform: 'uppercase',
+    letterSpacing: 0.8,
+  },
+  activeTenantName: {
+    fontSize: typography.fontSize.lg,
+    fontWeight: typography.fontWeight.semibold,
+    color: colors.text.primary,
+    marginTop: 2,
+  },
+  offlineBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: `${colors.status.warning}22`,
+    paddingHorizontal: spacing.base,
+    paddingVertical: spacing.xs,
+    borderRadius: borderRadius.sm,
+    gap: 4,
+  },
+  offlineBadgeText: {
+    fontSize: typography.fontSize.xs,
+    color: colors.status.warning,
+    fontWeight: typography.fontWeight.medium,
+  },
+  prepareSection: {
+    marginHorizontal: spacing.lg,
+    marginBottom: spacing.base,
+  },
+  prepareButton: {
+    backgroundColor: colors.primary.green,
+    borderRadius: borderRadius.base,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.lg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    ...shadows.sm,
+  },
+  prepareButtonDisabled: {
+    opacity: 0.55,
+  },
+  prepareButtonText: {
+    color: colors.primary.dark,
+    fontSize: typography.fontSize.sm,
+    fontWeight: typography.fontWeight.semibold,
+  },
+  prepareMetaText: {
+    marginTop: spacing.xs,
+    color: colors.text.secondary,
+    fontSize: typography.fontSize.xs,
+  },
+  section: {
+    marginHorizontal: spacing.lg,
+    marginTop: spacing.base,
+    backgroundColor: colors.background.card,
+    borderRadius: borderRadius.lg,
+    padding: spacing.lg,
+    ...shadows.sm,
+  },
+  sectionTitle: {
+    fontSize: typography.fontSize.sm,
+    fontWeight: typography.fontWeight.semibold,
+    color: colors.text.secondary,
+    textTransform: 'uppercase',
+    letterSpacing: 0.8,
+    marginBottom: spacing.md,
+  },
+  tenantItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: spacing.md,
+    borderRadius: borderRadius.base,
+    paddingHorizontal: spacing.base,
+  },
+  tenantItemActive: {
+    backgroundColor: `${colors.primary.green}18`,
+  },
+  tenantItemBlocked: {
+    opacity: 0.4,
+  },
+  tenantIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: borderRadius.sm,
+    backgroundColor: colors.background.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: spacing.md,
+  },
+  tenantInfo: {
+    flex: 1,
+  },
+  tenantName: {
+    fontSize: typography.fontSize.base,
+    fontWeight: typography.fontWeight.medium,
+    color: colors.text.primary,
+  },
+  tenantNameActive: {
+    color: colors.primary.green,
+    fontWeight: typography.fontWeight.semibold,
+  },
+  tenantSubtitle: {
+    fontSize: typography.fontSize.sm,
+    color: colors.text.secondary,
+    marginTop: 2,
+  },
+  primaryBadge: {
+    alignSelf: 'flex-start',
+    backgroundColor: `${colors.status.info}33`,
+    paddingHorizontal: spacing.base,
+    paddingVertical: 2,
+    borderRadius: borderRadius.sm,
+    marginTop: spacing.xs,
+  },
+  primaryBadgeText: {
+    fontSize: typography.fontSize.xs,
+    color: colors.status.info,
+    fontWeight: typography.fontWeight.medium,
+  },
+  tenantRight: {
+    marginLeft: spacing.md,
+  },
+  separator: {
+    height: 1,
+    backgroundColor: colors.background.primary,
+    marginVertical: spacing.xs,
+  },
+  loadingContainer: {
+    paddingVertical: spacing['2xl'],
+    alignItems: 'center',
+  },
+  emptyContainer: {
+    paddingVertical: spacing['2xl'],
+    alignItems: 'center',
+    gap: spacing.base,
+  },
+  emptyText: {
+    textAlign: 'center',
+    color: colors.text.secondary,
+    fontSize: typography.fontSize.sm,
+    lineHeight: 20,
+    maxWidth: 280,
+  },
+  offlineNote: {
+    marginHorizontal: spacing.lg,
+    marginTop: spacing.lg,
+    color: colors.status.warning,
+    fontSize: typography.fontSize.sm,
+    textAlign: 'center',
+  },
+  testModeLockBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFF3E0',
+    borderRadius: borderRadius.base,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    marginBottom: spacing.md,
+    gap: spacing.sm,
+    borderWidth: 1,
+    borderColor: '#FFB74D55',
+  },
+  testModeLockText: {
+    flex: 1,
+    fontSize: typography.fontSize.sm,
+    color: '#E65100',
+    lineHeight: 18,
+  },
+});

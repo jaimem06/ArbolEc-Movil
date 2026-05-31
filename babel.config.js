@@ -7,7 +7,7 @@ module.exports = function (api) {
         moduleName: '@env',
         path: '.env',
         safe: false,
-        allowUndefined: false
+        allowUndefined: true
       }],
       ['module-resolver', {
         root: ['./src'],
@@ -17,9 +17,16 @@ module.exports = function (api) {
           '@navigation': './src/navigation',
           '@store': './src/store',
           '@styles': './src/styles',
-          '@utils': './src/utils'
+          '@utils': './src/utils',
+          '@assets': './src/assets',
+          '@config': './src/config',
+          '@db': './src/db',
+          '@sync': './src/sync',
+          '@services': './src/services'
         }
-      }]
+      }],
+      ['inline-import', { extensions: ['.sql'] }],
+      'react-native-reanimated/plugin'
     ]
   };
 };

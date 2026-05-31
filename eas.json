@@ -6,13 +6,38 @@
   "build": {
     "development": {
       "developmentClient": true,
-      "distribution": "internal"
+      "distribution": "internal",
+      "channel": "development",
+      "env": {
+        "BASE_URL": "http://192.168.0.1:3000/app2",
+        "BASE_URL_WEB": "http://192.168.0.1:3000"
+      }
     },
     "preview": {
-      "distribution": "internal"
+      "distribution": "internal",
+      "channel": "preview",
+      "env": {
+        "BASE_URL": "https://arbolec.unl.edu.ec/app2",
+        "BASE_URL_WEB": "https://arbolec.unl.edu.ec",
+        "INITIAL_LNG": "-79.19965025504222",
+        "INITIAL_LAT": "-3.9937270031046435",
+        "DATABASE_URL": "./src/db/arbolec.db",
+        "DATABASE_NAME": "arbolec.db",
+        "QR_URL_PREFIXES": "tree,loja,cuenca"
+      }
     },
     "production": {
-      "autoIncrement": true
+      "autoIncrement": true,
+      "channel": "production",
+      "env": {
+        "BASE_URL": "https://arbolec.unl.edu.ec/app2",
+        "BASE_URL_WEB": "https://arbolec.unl.edu.ec",
+        "INITIAL_LNG": "-79.19965025504222",
+        "INITIAL_LAT": "-3.9937270031046435",
+        "DATABASE_URL": "./src/db/arbolec.db",
+        "DATABASE_NAME": "arbolec.db",
+        "QR_URL_PREFIXES": "tree,loja,cuenca"
+      }
     }
   },
   "submit": {

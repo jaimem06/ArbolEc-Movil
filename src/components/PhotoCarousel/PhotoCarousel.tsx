@@ -1,0 +1,258 @@
+import React, { useState } from 'react';
+import {
+  View,
+  Image,
+  Text,
+  TouchableOpacity,
+  Modal,
+  StyleSheet,
+  Dimensions,
+  StatusBar,
+  Platform,
+  FlatList,
+  ScrollView,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { MaterialIcons } from '@expo/vector-icons';
+import { colors, spacing, borderRadius } from '@styles/theme';
+
+interface PhotoCarouselProps {
+  uris: string[];
+  /** Height of the inline photo preview. Default: 200 */
+  previewHeight?: number;
+}
+
+const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get('window');
+
+const PhotoCarousel = React.memo(({ uris, previewHeight = 200 }: PhotoCarouselProps) => {
+  const [index, setIndex] = useState(0);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [containerWidth, setContainerWidth] = useState(SCREEN_W);
+  const insets = useSafeAreaInsets();
+
+  if (!uris.length) return null;
+
+  const total = uris.length;
+  const currentUri = uris[index];
+
+  const prev = React.useCallback(() => setIndex((i) => (i - 1 + total) % total), [total]);
+  const next = React.useCallback(() => setIndex((i) => (i + 1) % total), [total]);
+
+  const handleScroll = React.useCallback((e: any) => {
+    if (containerWidth > 0) {
+      const newIndex = Math.round(e.nativeEvent.contentOffset.x / containerWidth);
+      if (newIndex !== index && newIndex >= 0 && newIndex < total) {
+        setIndex(newIndex);
+      }
+    }
+  }, [containerWidth, index, total]);
+
+  const renderItem = React.useCallback(({ item }: { item: string }) => {
+    const ImageComponent = (
+      <Image
+        source={{ uri: item }}
+        style={[styles.preview, { width: containerWidth, height: previewHeight }]}
+        resizeMode="cover"
+      />
+    );
+
+    return (
+      <View style={{ width: containerWidth, height: previewHeight }}>
+        <TouchableOpacity activeOpacity={0.9} onPress={() => setFullscreen(true)}>
+          {ImageComponent}
+        </TouchableOpacity>
+      </View>
+    );
+  }, [containerWidth, previewHeight]);
+
+  return (
+    <>
+      <View 
+        style={styles.container} 
+        onLayout={(e) => setContainerWidth(e.nativeEvent.layout.width)}
+      >
+        <FlatList
+          data={uris}
+          keyExtractor={(uri, i) => `${uri}-${i}`}
+          horizontal
+          pagingEnabled
+          showsHorizontalScrollIndicator={false}
+          onMomentumScrollEnd={handleScroll}
+          renderItem={renderItem}
+        />
+
+        {/* Pagination Dots */}
+        {total > 1 && (
+          <View style={styles.paginationContainer} pointerEvents="none">
+            {uris.map((_, i) => (
+              <View key={i} style={[styles.dot, i === index && styles.dotActive]} />
+            ))}
+          </View>
+        )}
+
+        {/* Minimalist Expand Hint */}
+        <View style={styles.expandHintContainer} pointerEvents="none">
+          <View style={styles.expandTextBadge}>
+            <Text style={styles.expandText}>Toca para ver completa</Text>
+          </View>
+        </View>
+      </View>
+
+      {/* Fullscreen modal */}
+      <Modal
+        visible={fullscreen}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setFullscreen(false)}
+      >
+        <View style={styles.overlay}>
+          {/* Close button */}
+          <View style={[styles.headerModal, { top: Math.max(insets.top, 16) }]}>
+            <TouchableOpacity
+              style={styles.closeBtn}
+              onPress={() => setFullscreen(false)}
+              activeOpacity={0.8}
+            >
+              <MaterialIcons name="close" size={26} color="#fff" />
+            </TouchableOpacity>
+          </View>
+
+          {/* Full image with basic zoom support (iOS native, Android basic) */}
+          <ScrollView
+            maximumZoomScale={4}
+            minimumZoomScale={1}
+            centerContent
+            showsHorizontalScrollIndicator={false}
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.scrollContent}
+          >
+            <Image
+              source={{ uri: currentUri }}
+              style={styles.fullImage}
+              resizeMode="contain"
+            />
+          </ScrollView>
+
+          {/* Navigation inside modal */}
+          {total > 1 && (
+            <>
+              <TouchableOpacity style={[styles.modalNav, styles.modalNavLeft]} onPress={prev} activeOpacity={0.7}>
+                <MaterialIcons name="chevron-left" size={36} color="#fff" />
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.modalNav, styles.modalNavRight]} onPress={next} activeOpacity={0.7}>
+                <MaterialIcons name="chevron-right" size={36} color="#fff" />
+              </TouchableOpacity>
+            </>
+          )}
+
+          {/* Counter inside modal */}
+          {total > 1 && (
+            <Text style={[styles.modalCounter, { bottom: Math.max(insets.bottom, 16) + spacing.md }]}>
+              {index + 1} / {total}
+            </Text>
+          )}
+        </View>
+      </Modal>
+    </>
+  );
+});
+
+export default PhotoCarousel;
+
+const styles = StyleSheet.create({
+  container: {
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: colors.background.input,
+  },
+  preview: {
+    backgroundColor: colors.background.input,
+  },
+  expandHintContainer: {
+    position: 'absolute',
+    bottom: spacing.sm,
+    left: spacing.sm,
+  },
+  expandTextBadge: {
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    borderRadius: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+  },
+  expandText: {
+    color: '#fff',
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+  },
+  paginationContainer: {
+    position: 'absolute',
+    top: spacing.sm,
+    width: '100%',
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  dot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: 'rgba(255,255,255,0.4)',
+  },
+  dotActive: {
+    backgroundColor: '#fff',
+    width: 16,
+  },
+  // Fullscreen modal
+  overlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.92)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  headerModal: {
+    position: 'absolute',
+    right: spacing.md,
+    zIndex: 10,
+  },
+  closeBtn: {
+    backgroundColor: 'rgba(255,255,255,0.15)',
+    borderRadius: 20,
+    padding: 6,
+  },
+  scrollContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  fullImage: {
+    width: SCREEN_W,
+    height: SCREEN_H * 0.8,
+  },
+  modalNav: {
+    position: 'absolute',
+    top: '50%',
+    marginTop: -24,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    borderRadius: 24,
+    padding: spacing.xs,
+  },
+  modalNavLeft: {
+    left: spacing.md,
+  },
+  modalNavRight: {
+    right: spacing.md,
+  },
+  modalCounter: {
+    position: 'absolute',
+    bottom: spacing.xl,
+    color: '#fff',
+    fontSize: 15,
+    fontWeight: '700',
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+    borderRadius: borderRadius.sm,
+  },
+});

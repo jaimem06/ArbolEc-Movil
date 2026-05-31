@@ -1,22 +1,26 @@
 import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
-import { View, Text, InteractionManager } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import NetInfo from '@react-native-community/netinfo';
-import MapboxGL from '@rnmapbox/maps';
+import { View, Text } from 'react-native';
+import Mapbox from '@rnmapbox/maps';
 import { fetchTrees, fetchTreeDetailById } from '@utils/mapService';
 import TreeDetailBottomSheet from '@components/TreeDetailBottomSheet/TreeDetailBottomSheet';
 import type { FeatureCollection, Point } from 'geojson';
-import { MAPBOX_TOKEN, INITIAL_LNG, INITIAL_LAT } from '@env';
 import { colors } from '@styles/theme';
 import Loader from '@components/Loader/Loader';
 import type { TreeDetailData } from '@components/TreeDetailBottomSheet/TreeDetailBottomSheet';
-import { MapComponentStyles as styles  } from './MapComponentStyles';
+import {
+  getCurrentTenantMapConfig,
+  getDefaultTenantMapConfig,
+  syncTenantBoundaryFromApi,
+  TENANT_BOUNDARY_LAYER_STYLES,
+} from '@utils/tenantMapConfig';
+import { MapComponentStyles as styles } from './MapComponentStyles';
 
-MapboxGL.setAccessToken(MAPBOX_TOKEN);
-const INITIAL_COORDINATE: [number, number] = [
-  Number(INITIAL_LNG),
-  Number(INITIAL_LAT)
-];
+const TREE_MODEL = require('../../assets/models/tree.glb');
+
+type LightingPreset = 'day' | 'night' | 'dawn' | 'dusk';
+
+const DEFAULT_TENANT_MAP_CONFIG = getDefaultTenantMapConfig();
+const INITIAL_COORDINATE: [number, number] = DEFAULT_TENANT_MAP_CONFIG.center;
 
 type TreeLocation = {
   id: string;
@@ -24,168 +28,423 @@ type TreeLocation = {
   treeVerified: boolean;
   lat: number;
   lng: number;
+  isNewRegistration?: boolean;
+  isLocalDraft?: boolean;
+};
+
+type CameraState = {
+  center: [number, number];
+  zoom: number;
+  pitch: number;
+  bearing: number;
 };
 
 interface MapComponentProps {
   mapStyle?: string;
+  lightingPreset?: LightingPreset;
   initialCenter?: [number, number];
   initialZoom?: number;
+  initialBearing?: number;
+  initialPitch?: number;
+  boundaryGeoJson?: Record<string, any> | null;
   onTreePress?: (treeId: string) => void;
   onTreeCountChange?: (count: number) => void;
+  onCameraIdle?: (state: CameraState) => void;
   userLocation?: [number, number] | null;
   containerStyle?: any;
   showTreeDetails?: boolean;
-  loadTrees?: boolean; // + Nueva prop para controlar si cargar árboles
+  loadTrees?: boolean;
+  data?: TreeLocation[];
+  flyToLocation?: boolean;
+  animationMode?: 'flyTo' | 'easeTo' | 'moveTo' | 'none';
+  loadingEnabled?: boolean;
+  scrollEnabled?: boolean;
+  zoomEnabled?: boolean;
+  pitchEnabled?: boolean;
+  rotateEnabled?: boolean;
+  minZoomLevel?: number;
+  maxZoomLevel?: number;
 }
 
+// ---- estilos memoizados para layers (evita objetos nuevos cada render)
+const useTreePointStyle = () =>
+  useMemo(
+    () => ({
+      circleColor: [
+        'case',
+        ['==', ['get', 'isNewRegistration'], true],
+        colors.status.warning,
+        ['==', ['get', 'isLocalDraft'], true],
+        colors.pointsMap.localDraft,
+        ['==', ['get', 'treeVerified'], true],
+        colors.pointsMap.verified,
+        colors.pointsMap.unverified,
+      ] as any,
+      circleRadius: [
+        'case',
+        ['==', ['get', 'isNewRegistration'], true],
+        6,
+        ['==', ['get', 'isLocalDraft'], true],
+        5,
+        4,
+      ] as any,
+      circleStrokeWidth: [
+        'case',
+        ['==', ['get', 'isNewRegistration'], true],
+        2,
+        ['==', ['get', 'isLocalDraft'], true],
+        1.5,
+        0.8,
+      ] as any,
+      circleStrokeColor: [
+        'case',
+        ['==', ['get', 'isNewRegistration'], true],
+        colors.primary.dark,
+        ['==', ['get', 'isLocalDraft'], true],
+        colors.primary.dark,
+        colors.pointsMap.circleStroke,
+      ] as any,
+    }),
+    []
+  );
+
+const useUserLocationStyle = () =>
+  useMemo(
+    () => ({
+      circleColor: colors.accent.blue,
+      circleRadius: 8,
+      circleStrokeWidth: 3,
+      circleStrokeColor: colors.primary.white,
+    }),
+    []
+  );
+
 export default function MapComponent({
-  mapStyle = MapboxGL.StyleURL.Satellite,
+  mapStyle = Mapbox.StyleURL.Satellite,
+  lightingPreset = 'day',
   initialCenter,
-  initialZoom = 13,
+  initialZoom = 12,
+  initialBearing,
+  initialPitch,
+  boundaryGeoJson,
   onTreePress,
   onTreeCountChange,
+  onCameraIdle,
   userLocation,
   containerStyle,
   showTreeDetails = true,
-  loadTrees = true, // + Por defecto carga árboles
+  loadTrees = true,
+  flyToLocation = false,
+  animationMode = 'flyTo',
+  data,
+  loadingEnabled = true,
+  scrollEnabled = true,
+  zoomEnabled = true,
+  pitchEnabled,
+  rotateEnabled = true,
+  minZoomLevel,
+  maxZoomLevel,
 }: MapComponentProps) {
   const [trees, setTrees] = useState<TreeLocation[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [selectedTreeId, setSelectedTreeId] = useState<string | null>(null);
   const [treeDetail, setTreeDetail] = useState<TreeDetailData | null>(null);
   const [detailVisible, setDetailVisible] = useState(false);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [isMapReady, setIsMapReady] = useState(false);
   const [layoutReady, setLayoutReady] = useState(false);
-  const cameraRef = useRef<MapboxGL.Camera>(null);
-  const mapReadyOnceRef = useRef(false);
+  const [tenantCenter, setTenantCenter] = useState<[number, number]>(INITIAL_COORDINATE);
+  const hasBoundaryProp = boundaryGeoJson !== undefined;
+  const [tenantBoundaryGeoJson, setTenantBoundaryGeoJson] = useState<any>(
+    hasBoundaryProp ? boundaryGeoJson : null
+  );
+  type BoundaryLoadState = 'loading' | 'ready' | 'empty';
+  const [boundaryLoadState, setBoundaryLoadState] = useState<BoundaryLoadState>(
+    hasBoundaryProp ? (boundaryGeoJson ? 'ready' : 'empty') : 'loading'
+  );
 
-  // Validar coordenadas de árboles
-  const validateTrees = (data: any[]): TreeLocation[] => {
+  const cameraRef = useRef<Mapbox.Camera>(null);
+  const mapReadyOnceRef = useRef(false);
+  const initialCenterSetRef = useRef(false);
+  const onTreeCountChangeRef = useRef(onTreeCountChange);
+
+  useEffect(() => {
+    onTreeCountChangeRef.current = onTreeCountChange;
+  }, [onTreeCountChange]);
+
+  // Animar la cámara cuando initialCenter cambia, pero solo después del primer render
+  useEffect(() => {
+    if (!initialCenter) return;
+    if (!initialCenterSetRef.current) {
+      initialCenterSetRef.current = true;
+      return;
+    }
+    if (isMapReady && cameraRef.current) {
+      cameraRef.current.setCamera({
+        centerCoordinate: initialCenter,
+        zoomLevel: initialZoom,
+        animationMode: 'moveTo',
+        animationDuration: 0,
+      });
+    }
+  }, [initialCenter, isMapReady, animationMode, initialZoom]);
+
+  // ---- Validación de datos
+  const validateTrees = useCallback((rawData: any[]): TreeLocation[] => {
     const valid: TreeLocation[] = [];
-    data.forEach(t => {
+    rawData.forEach((t) => {
       const lat = Number(t.lat);
       const lng = Number(t.lng);
-      if (isFinite(lat) && isFinite(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
-        valid.push({ id: String(t.id), code: t.code ?? '', treeVerified: !!t.treeVerified, lat, lng });
+      if (
+        isFinite(lat) &&
+        isFinite(lng) &&
+        lat >= -90 &&
+        lat <= 90 &&
+        lng >= -180 &&
+        lng <= 180
+      ) {
+        valid.push({
+          id: String(t.id),
+          code: t.code ?? '',
+          treeVerified: !!t.treeVerified,
+          lat,
+          lng,
+          isNewRegistration: !!t.isNewRegistration,
+          isLocalDraft: !!t.isLocalDraft,
+        });
       }
     });
     return valid;
-  };
+  }, []);
 
-  const handleTreePress = useCallback(async (e: any) => {
-    const feature = e.features && e.features[0];
-    if (feature?.properties?.id) {
-      const treeId = feature.properties.id;
-      
-      // Callback personalizado si se proporciona (PRIORIDAD)
-      if (onTreePress) {
-        onTreePress(treeId);
-        return;
-      }
+  // ---- Press sobre árbol
+  const handleTreePress = useCallback(
+    async (e: any) => {
+      const feature = e.features && e.features[0];
+      if (feature?.properties?.id) {
+        const treeId = feature.properties.id;
 
-      // Comportamiento por defecto: mostrar detalles solo si showTreeDetails es true
-      if (showTreeDetails) {
-        try {
-          setSelectedTreeId(treeId);
-          setLoadingDetail(true);
-          setDetailVisible(true);
-          const detail = await fetchTreeDetailById(treeId);
-          setTreeDetail(detail);
-        } catch (err) {
-          console.error('Error al cargar detalles del árbol:', err);
-        } finally {
-          setLoadingDetail(false);
+        if (onTreePress) {
+          onTreePress(treeId);
+          return;
+        }
+
+        if (showTreeDetails) {
+          try {
+            setLoadingDetail(true);
+            setDetailVisible(true);
+            const detail = await fetchTreeDetailById(treeId);
+            setTreeDetail(detail);
+          } catch (err) {
+            console.error('Error al cargar detalles del árbol:', err);
+          } finally {
+            setLoadingDetail(false);
+          }
         }
       }
-    }
-  }, [onTreePress, showTreeDetails]);
+    },
+    [onTreePress, showTreeDetails]
+  );
 
-  // Cargar árboles solo si loadTrees es true
   useEffect(() => {
     if (!loadTrees) {
       setLoading(false);
       return;
     }
 
-    NetInfo.fetch().then(state => {
-      if (state.isConnected) {
-        fetchTrees()
-          .then(async data => {
-            const validTrees = validateTrees(data);
-            if (validTrees.length === 0) {
-              setError('No se encontraron árboles con coordenadas válidas');
-            } else {
-              setTrees(validTrees);
-              onTreeCountChange?.(validTrees.length); // + Reportar cantidad
-              await AsyncStorage.setItem('DatosArbolesMap', JSON.stringify(validTrees));
-            }
-          })
-          .catch(err => {
-            setError(err.message || 'Error desconocido al obtener árboles');
-          })
-          .finally(() => setLoading(false));
-      } else {
-        loadLocalTrees();
-      }
-    }).catch(() => {
-      loadLocalTrees();
-    });
-  }, [onTreeCountChange, loadTrees]); // + Agregar loadTrees a dependencias
-
-  const loadLocalTrees = async () => {
-    try {
-      const localData = await AsyncStorage.getItem('DatosArbolesMap');
-      if (localData) {
-        const parsed = JSON.parse(localData);
-        const validTrees = validateTrees(parsed);
-        setTrees(validTrees);
-        onTreeCountChange?.(validTrees.length); // + Reportar cantidad
-      } else {
-        setError('No hay datos locales disponibles');
-      }
-    } catch (err) {
-      setError('Error al cargar datos locales.');
-    } finally {
+    if (data) {
+      const validTrees = validateTrees(data);
+      setTrees(validTrees);
+      onTreeCountChangeRef.current?.(validTrees.length);
       setLoading(false);
+      return;
     }
-  };
 
-  // GeoJSON para árboles - solo si loadTrees es true
-  const shapeSourceData: FeatureCollection<Point, any> = useMemo(() => ({
-    type: 'FeatureCollection',
-    features: loadTrees ? trees.map(tree => ({
-      type: 'Feature',
-      properties: {
-        id: tree.id,
-        code: tree.code,
-        treeVerified: tree.treeVerified,
-      },
-      geometry: {
-        type: 'Point',
-        coordinates: [tree.lng, tree.lat],
-      },
-    })) : [],
-  }), [trees, loadTrees]);
+    const loadData = async () => {
+      try {
+        setLoading(current => (trees.length === 0 ? true : current));
+        const fetchedTrees = await fetchTrees();
+        const validTrees = validateTrees(fetchedTrees);
 
-  // Centrar mapa en coordenadas iniciales
+        setTrees(validTrees);
+        onTreeCountChangeRef.current?.(validTrees.length);
+        setError(null);
+      } catch (err: any) {
+        console.error('Error en carga de árboles:', err);
+        setError(err.message || 'Error desconocido');
+      } finally {
+        setLoading(false);
+      }
+    };
+    loadData();
+  }, [loadTrees, data]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
-    if (!isMapReady || !initialCenter || !cameraRef.current) return;
+    if (hasBoundaryProp) return;
 
-    requestAnimationFrame(() => {
-      cameraRef.current?.setCamera({
-        centerCoordinate: initialCenter,
-        zoomLevel: 16,
-        animationMode: 'flyTo',
-        animationDuration: 2000,
-      });
+    let mounted = true;
+    setBoundaryLoadState('loading');
+
+    (async () => {
+      const config = await getCurrentTenantMapConfig();
+      if (!mounted) return;
+
+      setTenantCenter(config.center);
+
+      if (config.boundaryGeoJson) {
+        setTenantBoundaryGeoJson(config.boundaryGeoJson);
+        setBoundaryLoadState('ready');
+        return;
+      }
+
+      if (config.tenantId) {
+        const apiBoundary = await syncTenantBoundaryFromApi(config.tenantId);
+        if (!mounted) return;
+        if (apiBoundary) {
+          setTenantBoundaryGeoJson(apiBoundary);
+          setBoundaryLoadState('ready');
+        } else {
+          setBoundaryLoadState('empty');
+        }
+      } else {
+        setBoundaryLoadState('empty');
+      }
+    })().catch(() => {
+      if (mounted) setBoundaryLoadState('empty');
     });
-  }, [initialCenter, isMapReady]);
+
+    return () => {
+      mounted = false;
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (hasBoundaryProp) {
+      setTenantBoundaryGeoJson(boundaryGeoJson);
+      setBoundaryLoadState(boundaryGeoJson ? 'ready' : 'empty');
+    }
+  }, [boundaryGeoJson]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---- GeoJSON memoizado
+  const shapeSourceData: FeatureCollection<Point, any> = useMemo(
+    () => ({
+      type: 'FeatureCollection',
+      features: loadTrees
+        ? trees.map((tree) => ({
+          type: 'Feature',
+          properties: {
+            id: tree.id,
+            code: tree.code,
+            treeVerified: tree.treeVerified,
+            isNewRegistration: !!tree.isNewRegistration,
+            isLocalDraft: !!tree.isLocalDraft,
+          },
+          geometry: {
+            type: 'Point',
+            coordinates: [tree.lng, tree.lat],
+          },
+        }))
+        : [],
+    }),
+    [trees, loadTrees]
+  );
+
+  const userLocationFeature = useMemo(
+    () =>
+      userLocation
+        ? {
+          type: 'Feature' as const,
+          properties: {},
+          geometry: {
+            type: 'Point' as const,
+            coordinates: userLocation,
+          },
+        }
+        : null,
+    [userLocation]
+  );
+  const treePointStyle = useTreePointStyle();
+  const userPointStyle = useUserLocationStyle();
+
+  const is3DStyle = useMemo(() => {
+    if (!mapStyle) return false;
+    return (
+      mapStyle === 'mapbox://styles/j4ime06/cmhyammdp00gi01schuoo5t3f' ||
+      mapStyle.includes('mapbox://styles/j4ime06/')
+    );
+  }, [mapStyle]);
+
+  const isSatelliteStyle = useMemo(() => {
+    if (!mapStyle) return false;
+    return (
+      mapStyle === Mapbox.StyleURL.Satellite ||
+      mapStyle.toLowerCase().includes('satellite')
+    );
+  }, [mapStyle]);
+
+  const tenantBoundaryLineStyle = useMemo(
+    () => ({
+      ...TENANT_BOUNDARY_LAYER_STYLES.line,
+      lineColor: isSatelliteStyle ? '#FFD60A' : TENANT_BOUNDARY_LAYER_STYLES.line.lineColor,
+    }),
+    [isSatelliteStyle]
+  );
+
+  useEffect(() => {
+    if (flyToLocation && userLocation && isMapReady && cameraRef.current) {
+      cameraRef.current.setCamera({
+        centerCoordinate: userLocation,
+        zoomLevel: 18,
+        pitch: is3DStyle ? 60 : 0,
+        animationDuration: 1000,
+      });
+    }
+  }, [userLocation, flyToLocation, isMapReady, is3DStyle]);
+
+  const handleMapIdle = useCallback(async (event?: any) => {
+    const zoom = event?.properties?.zoom;
+    if (
+      cameraRef.current &&
+      typeof zoom === 'number' &&
+      typeof minZoomLevel === 'number' &&
+      zoom < minZoomLevel
+    ) {
+      cameraRef.current.setCamera({
+        zoomLevel: minZoomLevel,
+        animationDuration: 0,
+      });
+      return;
+    }
+    if (
+      cameraRef.current &&
+      typeof zoom === 'number' &&
+      typeof maxZoomLevel === 'number' &&
+      zoom > maxZoomLevel
+    ) {
+      cameraRef.current.setCamera({
+        zoomLevel: maxZoomLevel,
+        animationDuration: 0,
+      });
+    }
+
+    setIsMapReady(true);
+
+    if (onCameraIdle && event?.properties) {
+      const { center, heading, pitch } = event.properties;
+      if (Array.isArray(center) && typeof zoom === 'number') {
+        onCameraIdle({
+          center: [center[0], center[1]],
+          zoom,
+          pitch: pitch ?? 0,
+          bearing: heading ?? 0,
+        });
+      }
+    }
+  }, [maxZoomLevel, minZoomLevel, onCameraIdle]);
 
   return (
-    <View style={[styles.container, containerStyle]}>
-      {(error || loading) && (
+    <View style={[styles.container, containerStyle]} onLayout={() => setLayoutReady(true)}>
+      {loadingEnabled && (error || (loading && trees.length === 0)) && (
         <View
           style={error ? styles.errorContainer : styles.loaderOverlay}
           pointerEvents="none"
@@ -204,100 +463,137 @@ export default function MapComponent({
       <View
         style={styles.mapContainer}
         collapsable={false}
-        onLayout={(e) => {
-          const { width, height } = e.nativeEvent.layout;
-          if (width > 0 && height > 0 && !layoutReady) {
-            setLayoutReady(true);
-          }
-        }}
       >
+        {loadingEnabled && boundaryLoadState === 'loading' && (
+          <View style={styles.chipOverlay} pointerEvents="none">
+            <Text style={styles.chipText}>Cargando límite…</Text>
+          </View>
+        )}
+
+        {loadingEnabled && loadTrees && loading && trees.length === 0 && (
+          <View style={styles.chipOverlay} pointerEvents="none">
+            <Text style={styles.chipText}>Cargando árboles…</Text>
+          </View>
+        )}
+
         {layoutReady && (
-          <MapboxGL.MapView
+          <Mapbox.MapView
             style={styles.map}
             styleURL={mapStyle}
+            scrollEnabled={scrollEnabled}
+            zoomEnabled={zoomEnabled}
+            rotateEnabled={rotateEnabled}
+            pitchEnabled={pitchEnabled ?? is3DStyle}
             logoEnabled={false}
             attributionEnabled={false}
-            onWillStartRenderingMap={() => {
-              mapReadyOnceRef.current = false;
-              setIsMapReady(false);
-            }}
-            onDidFinishLoadingMap={() => {
-              InteractionManager.runAfterInteractions(() => {
-                requestAnimationFrame(() => {
-                  if (!mapReadyOnceRef.current) {
-                    mapReadyOnceRef.current = true;
-                    setIsMapReady(true);
-                  }
-                });
-              });
+            onMapIdle={handleMapIdle}
+            onDidFinishRenderingMapFully={() => {
+              if (!mapReadyOnceRef.current) {
+                setIsMapReady(true);
+                mapReadyOnceRef.current = true;
+              }
             }}
           >
-            {isMapReady && (
-              <>
-                <MapboxGL.Camera
-                  ref={cameraRef}
-                  zoomLevel={initialZoom}
-                  centerCoordinate={initialCenter || INITIAL_COORDINATE}
-                  animationMode="flyTo"
-                />
-
-                {/* Solo mostrar árboles si loadTrees es true */}
-                {loadTrees && (
-                  <MapboxGL.ShapeSource
-                    id="trees"
-                    shape={shapeSourceData}
-                    onPress={handleTreePress}
-                  >
-                    <MapboxGL.CircleLayer
-                      id="treePoints"
-                      style={{
-                        circleColor: ["case",
-                          ["==", ["get", "treeVerified"], true],
-                          colors.pointsMap.verified,
-                          colors.pointsMap.unverified
-                        ],
-                        circleRadius: 4,
-                        circleStrokeWidth: 0.8,
-                        circleStrokeColor: colors.pointsMap.circleStroke,
-                      }}
-                    />
-                  </MapboxGL.ShapeSource>
-                )}
-
-                {userLocation && (
-                  <MapboxGL.ShapeSource
-                    id="userLocation"
-                    shape={{
-                      type: 'Feature',
-                      properties: {},
-                      geometry: {
-                        type: 'Point',
-                        coordinates: userLocation,
-                      },
-                    }}
-                  >
-                    <MapboxGL.CircleLayer
-                      id="userLocationPoint"
-                      style={{
-                        circleColor: '#007AFF',
-                        circleRadius: 8,
-                        circleStrokeWidth: 3,
-                        circleStrokeColor: '#FFFFFF',
-                      }}
-                    />
-                  </MapboxGL.ShapeSource>
-                )}
-              </>
+            {is3DStyle && (
+              <Mapbox.StyleImport
+                id="basemap"
+                existing
+                config={{
+                  lightPreset: lightingPreset,
+                  showPointOfInterestLabels: true as any,
+                }}
+              />
             )}
-          </MapboxGL.MapView>
+
+            <Mapbox.Camera
+              ref={cameraRef}
+              zoomLevel={is3DStyle && animationMode !== 'none' ? 16 : initialZoom}
+              centerCoordinate={initialCenter || tenantCenter || INITIAL_COORDINATE}
+              pitch={is3DStyle ? (initialPitch ?? 60) : 0}
+              heading={initialBearing ?? 0}
+              animationMode={animationMode === 'none' ? 'moveTo' : animationMode}
+              animationDuration={animationMode === 'none' ? 0 : 2000}
+            />
+
+            {tenantBoundaryGeoJson && (
+              <Mapbox.ShapeSource
+                id="tenant-boundary"
+                shape={tenantBoundaryGeoJson as any}
+              >
+                <Mapbox.FillLayer
+                  id="tenantBoundaryFill"
+                  style={TENANT_BOUNDARY_LAYER_STYLES.fill}
+                />
+                <Mapbox.LineLayer
+                  id="tenantBoundaryLine"
+                  style={tenantBoundaryLineStyle}
+                />
+                <Mapbox.SymbolLayer
+                  id="tenantBoundaryLabels"
+                  style={TENANT_BOUNDARY_LAYER_STYLES.label}
+                />
+              </Mapbox.ShapeSource>
+            )}
+
+            {loadTrees && is3DStyle && (
+              <Mapbox.ShapeSource
+                id="trees-3d"
+                key="trees-3d"
+                shape={shapeSourceData}
+                onPress={handleTreePress}
+              >
+                <Mapbox.ModelLayer
+                  id="treeModels"
+                  style={{
+                    modelId: 'tree',
+                    modelScale: [1.5, 1.5, 1.5],
+                    modelTranslation: [0, 0, 0],
+                    modelRotation: [0, 0, 0],
+                    modelOpacity: 1,
+                  }}
+                />
+              </Mapbox.ShapeSource>
+            )}
+
+            {loadTrees && (
+              <Mapbox.ShapeSource
+                id="trees-2d"
+                key="trees-2d"
+                shape={shapeSourceData}
+                onPress={handleTreePress}
+              >
+                <Mapbox.CircleLayer
+                  id="treePoints"
+                  key="treePoints"
+                  style={treePointStyle}
+                />
+              </Mapbox.ShapeSource>
+            )}
+
+            {userLocationFeature && (
+              <Mapbox.ShapeSource
+                id="userLocation"
+                key="userLocation"
+                shape={userLocationFeature}
+              >
+                <Mapbox.CircleLayer
+                  id="userLocationPoint"
+                  key="userLocationPoint"
+                  style={userPointStyle}
+                />
+              </Mapbox.ShapeSource>
+            )}
+          </Mapbox.MapView>
         )}
       </View>
 
-      {/* Solo mostrar TreeDetailBottomSheet si showTreeDetails es true Y no hay onTreePress personalizado */}
       {showTreeDetails && !onTreePress && (
         <TreeDetailBottomSheet
           visible={detailVisible}
-          onClose={() => { setDetailVisible(false); setTreeDetail(null); }}
+          onClose={() => {
+            setDetailVisible(false);
+            setTreeDetail(null);
+          }}
           data={treeDetail}
           loadingDetail={loadingDetail}
         />
@@ -306,5 +602,4 @@ export default function MapComponent({
   );
 }
 
-export { TreeLocation };
-export type { MapComponentProps };
+export type { MapComponentProps, TreeLocation, CameraState };

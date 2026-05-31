@@ -1,8 +1,9 @@
 import { useCallback } from 'react';
+import type { Dispatch, SetStateAction } from 'react';
 
-export function useNestedSetter<T>(setForm: React.Dispatch<React.SetStateAction<T>>) {
+export function useNestedSetter<T>(setForm: Dispatch<SetStateAction<T>>) {
   const setField = useCallback((field: string, value: any) => {
-    setForm(prev => {
+    setForm((prev: T) => {
       if (!field.includes('.')) {
         const newForm = { ...(prev as any), [field]: value };
         

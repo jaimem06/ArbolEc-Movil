@@ -80,3 +80,13 @@ yarn-error.*
 *.tsbuildinfo
 
 # @end expo-cli
+.claude/settings.local.json
+
+# android
+/android
+
+# iOS
+/ios
+
+# Metadata for security scanning tools
+bom.json

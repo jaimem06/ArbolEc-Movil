@@ -1,11 +1,10 @@
 import React, { useEffect, useRef } from 'react';
-import { View, Animated, Easing } from 'react-native';
-import { colors } from '@styles/theme';
+import { View, Animated, Easing, useWindowDimensions } from 'react-native';
 import { styles, COLORS } from './LoaderStyles';
 
 // --- Componente Dot (Punto individual animado) ---
 // Este componente representa un único punto que se anima.
-const Dot = ({ delay }) => {
+const Dot = ({ delay, dotSize, dotGap }) => {
   const scaleAnim = useRef(new Animated.Value(0)).current; // Valor inicial de la escala es 0
 
   useEffect(() => {
@@ -45,19 +44,36 @@ const Dot = ({ delay }) => {
     outputRange: [0.5, 1.2], // Escala desde el 50% al 120%
   });
 
-  return <Animated.View style={[styles.dot, { transform: [{ scale }] }]} />;
+  return (
+    <Animated.View
+      style={[
+        styles.dot,
+        {
+          width: dotSize,
+          height: dotSize,
+          borderRadius: dotSize / 2,
+          marginHorizontal: dotGap,
+          backgroundColor: COLORS.green,
+          transform: [{ scale }],
+        },
+      ]}
+    />
+  );
 };
 
-
-// --- Componente Loader principal ---
-// Este componente renderiza el contenedor y los tres puntos animados.
 const Loader = () => {
+  const { width, height } = useWindowDimensions();
+  const shortSide = Math.min(width, height);
+
+  const dotSize = Math.max(30, Math.min(72, Math.round(shortSide * 0.095)));
+  const dotGap = Math.max(10, Math.min(22, Math.round(dotSize * 0.3)));
+
   return (
     <View style={styles.container}>
       <View style={styles.loaderContainer}>
-        <Dot delay={0} />
-        <Dot delay={200} />
-        <Dot delay={400} />
+        <Dot delay={0} dotSize={dotSize} dotGap={dotGap} />
+        <Dot delay={200} dotSize={dotSize} dotGap={dotGap} />
+        <Dot delay={400} dotSize={dotSize} dotGap={dotGap} />
       </View>
     </View>
   );

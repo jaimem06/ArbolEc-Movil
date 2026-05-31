@@ -26,12 +26,12 @@ const DRAG_HANDLE_HEIGHT = scale(40);
 const CLOSE_THRESHOLD = scale(120);
 const VELOCITY_THRESHOLD = 0.8;
 
-const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({
+const TreeDetailBottomSheet = React.memo(({
   visible,
   onClose,
   data,
   loadingDetail
-}) => {
+}: TreeDetailProps) => {
   const { height: screenHeight } = Dimensions.get('window');
   const translateY = useRef(new Animated.Value(0)).current;
   const opacity = useRef(new Animated.Value(0)).current;
@@ -84,19 +84,27 @@ const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({
 
   const panResponder = useRef(
     PanResponder.create({
-      onStartShouldSetPanResponder: (evt) => evt.nativeEvent.locationY <= DRAG_HANDLE_HEIGHT && isScrollAtTop,
+      onStartShouldSetPanResponder: (evt, gestureState) =>
+        evt.nativeEvent.locationY <= DRAG_HANDLE_HEIGHT &&
+        isScrollAtTop &&
+        gestureState.numberActiveTouches === 1,
       onMoveShouldSetPanResponder: (evt, gestureState) =>
         evt.nativeEvent.locationY <= DRAG_HANDLE_HEIGHT &&
         isScrollAtTop &&
+        gestureState.numberActiveTouches === 1 &&
         gestureState.dy > 10 &&
         Math.abs(gestureState.dy) > Math.abs(gestureState.dx),
       onPanResponderMove: (_, gestureState) => {
+        if (gestureState.numberActiveTouches !== 1) return;
+
         if (gestureState.dy > 0 && isScrollAtTop) {
           translateY.setValue(gestureState.dy);
           opacity.setValue(1 - Math.min(gestureState.dy / screenHeight, 0.4));
         }
       },
       onPanResponderRelease: (_, gestureState) => {
+        if (gestureState.numberActiveTouches > 1) return;
+
         if (gestureState.dy > CLOSE_THRESHOLD || gestureState.vy > VELOCITY_THRESHOLD) {
           closeModal();
         } else {
@@ -122,6 +130,10 @@ const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({
   // Responsive sizes
   const getIconSize = () => scale(38);
   const getSecondaryIconSize = () => scale(22);
+  const getSuperscriptSize = () => {
+    const { width } = Dimensions.get('window');
+    return width >= 768 ? scale(8) : scale(10);
+  };
 
   if (!visible) return null;
 
@@ -292,9 +304,21 @@ const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({
                             color="white"
                           />
                           <Text style={styles.healthTagText}>Enfermedad</Text>
-                          <Text style={styles.healthTagSuperscript}>
-                            {data.properties.health.disease}
-                          </Text>
+                          <View style={[
+                            styles.healthTagBadge,
+                            { 
+                              width: scale(14), 
+                              height: scale(14),
+                              borderRadius: scale(7)
+                            }
+                          ]}>
+                            <Text style={[
+                              styles.healthTagSuperscript,
+                              { fontSize: getSuperscriptSize() }
+                            ]}>
+                              {data.properties.health.disease}
+                            </Text>
+                          </View>
                         </View>
                       )}
                       {data.properties.health?.pest > 0 && (
@@ -305,9 +329,21 @@ const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({
                             color="white"
                           />
                           <Text style={styles.healthTagText}>Plaga</Text>
-                          <Text style={styles.healthTagSuperscript}>
-                            {data.properties.health.pest}
-                          </Text>
+                          <View style={[
+                            styles.healthTagBadge,
+                            { 
+                              width: scale(14), 
+                              height: scale(14),
+                              borderRadius: scale(7)
+                            }
+                          ]}>
+                            <Text style={[
+                              styles.healthTagSuperscript,
+                              { fontSize: getSuperscriptSize() }
+                            ]}>
+                              {data.properties.health.pest}
+                            </Text>
+                          </View>
                         </View>
                       )}
                       {data.properties.health?.physicalProblem > 0 && (
@@ -318,9 +354,21 @@ const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({
                             color="white"
                           />
                           <Text style={styles.healthTagText}>Problema Físico</Text>
-                          <Text style={styles.healthTagSuperscript}>
-                            {data.properties.health.physicalProblem}
-                          </Text>
+                          <View style={[
+                            styles.healthTagBadge,
+                            { 
+                              width: scale(14), 
+                              height: scale(14),
+                              borderRadius: scale(7)
+                            }
+                          ]}>
+                            <Text style={[
+                              styles.healthTagSuperscript,
+                              { fontSize: getSuperscriptSize() }
+                            ]}>
+                              {data.properties.health.physicalProblem}
+                            </Text>
+                          </View>
                         </View>
                       )}
                       {data.properties.health?.risks && data.properties.health.risks !== '' && (
@@ -372,7 +420,8 @@ const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({
                   color={colors.status.error}
                 />
                 <Text style={styles.errorText}>
-                  No hay información disponible
+                  No hay información disponible.
+                  Verifique su conexión o intente nuevamente más tarde.
                 </Text>
               </View>
             )}
@@ -380,7 +429,7 @@ const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({
         </Animated.View>
       </Animated.View>
     </Modal>
-  );
-};
+    );
+    });
 
 export default TreeDetailBottomSheet;

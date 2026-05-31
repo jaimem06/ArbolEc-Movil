@@ -1,127 +1,40 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as Crypto from 'expo-crypto';
 
-const STORAGE_KEYS = {
-  AUTH_TOKEN: '@auth_token',
-  REFRESH_TOKEN: '@refresh_token',
-  USER_DATA: '@user_data',
-} as const;
+const TOKEN_KEY = 'user_session_data';
 
-class SecureStorage {
-  private static async encryptData(data: string): Promise<string> {
+const SecureStorage = {
+  getToken: async (): Promise<string | null> => {
     try {
-      // En producción, usar una clave más segura derivada del dispositivo
-      const hash = await Crypto.digestStringAsync(
-        Crypto.CryptoDigestAlgorithm.SHA256,
-        data + 'secure_salt_key'
-      );
-      return hash;
+      return await AsyncStorage.getItem(TOKEN_KEY);
     } catch (error) {
-      console.error('Error encrypting data:', error);
-      return data; // Fallback sin encriptación
-    }
-  }
-
-  static async setToken(token: string): Promise<boolean> {
-    try {
-      if (!token || typeof token !== 'string') {
-        throw new Error('Invalid token provided');
-      }
-      
-      await AsyncStorage.setItem(STORAGE_KEYS.AUTH_TOKEN, token);
-      return true;
-    } catch (error) {
-      console.error('Error storing token:', error);
-      return false;
-    }
-  }
-
-  static async getToken(): Promise<string | null> {
-    try {
-      const token = await AsyncStorage.getItem(STORAGE_KEYS.AUTH_TOKEN);
-      return token;
-    } catch (error) {
-      console.error('Error retrieving token:', error);
+      console.error('Error getting token:', error);
       return null;
     }
-  }
+  },
 
-  static async setRefreshToken(refreshToken: string): Promise<boolean> {
+  /**
+   * Store the authentication token
+   */
+  setToken: async (token: string): Promise<void> => {
     try {
-      if (!refreshToken || typeof refreshToken !== 'string') {
-        throw new Error('Invalid refresh token provided');
-      }
-      
-      await AsyncStorage.setItem(STORAGE_KEYS.REFRESH_TOKEN, refreshToken);
-      return true;
+      await AsyncStorage.setItem(TOKEN_KEY, token);
     } catch (error) {
-      console.error('Error storing refresh token:', error);
-      return false;
+      console.error('Error saving token:', error);
+      throw error;
     }
-  }
+  },
 
-  static async getRefreshToken(): Promise<string | null> {
+  /**
+   * Remove the stored token
+   */
+  removeToken: async (): Promise<void> => {
     try {
-      const refreshToken = await AsyncStorage.getItem(STORAGE_KEYS.REFRESH_TOKEN);
-      return refreshToken;
+      await AsyncStorage.removeItem(TOKEN_KEY);
     } catch (error) {
-      console.error('Error retrieving refresh token:', error);
-      return null;
+      console.error('Error removing token:', error);
+      throw error;
     }
-  }
-
-  static async setUserData(userData: object): Promise<boolean> {
-    try {
-      if (!userData || typeof userData !== 'object') {
-        throw new Error('Invalid user data provided');
-      }
-      
-      const serializedData = JSON.stringify(userData);
-      await AsyncStorage.setItem(STORAGE_KEYS.USER_DATA, serializedData);
-      return true;
-    } catch (error) {
-      console.error('Error storing user data:', error);
-      return false;
-    }
-  }
-
-  static async getUserData(): Promise<object | null> {
-    try {
-      const userData = await AsyncStorage.getItem(STORAGE_KEYS.USER_DATA);
-      return userData ? JSON.parse(userData) : null;
-    } catch (error) {
-      console.error('Error retrieving user data:', error);
-      return null;
-    }
-  }
-
-  static async clearAuthData(): Promise<boolean> {
-    try {
-      await AsyncStorage.multiRemove([
-        STORAGE_KEYS.AUTH_TOKEN,
-        STORAGE_KEYS.REFRESH_TOKEN,
-        STORAGE_KEYS.USER_DATA,
-      ]);
-      return true;
-    } catch (error) {
-      console.error('Error clearing auth data:', error);
-      return false;
-    }
-  }
-
-  static async isTokenValid(): Promise<boolean> {
-    try {
-      const token = await this.getToken();
-      if (!token) return false;
-      
-      // Aquí puedes agregar validación adicional del token
-      // como verificar expiración, formato, etc.
-      return token.length > 0;
-    } catch (error) {
-      console.error('Error validating token:', error);
-      return false;
-    }
-  }
-}
+  },
+};
 
 export default SecureStorage;

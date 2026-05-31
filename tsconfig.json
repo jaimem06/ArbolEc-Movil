@@ -1,6 +1,7 @@
 {
   "compilerOptions": {
     "strict": true,
+    "ignoreDeprecations": "6.0",
     "baseUrl": "src",
     "paths": {
       "@components/*": [
@@ -23,6 +24,21 @@
       ],
       "@assets/*": [
         "./assets/*"
+      ],
+      "@config/*": [
+        "config/*"
+      ],
+      "@db/*": [
+        "db/*"
+      ],
+      "@sync/*": [
+        "sync/*"
+      ],
+      "@services/*": [
+        "services/*"
+      ],
+      "@services": [
+        "services"
       ]
     },
     "types": [

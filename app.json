@@ -2,43 +2,70 @@
   "expo": {
     "owner": "j41m3-06",
     "version": "1.0.0",
+    "name": "Árbol Ec",
     "orientation": "default",
     "icon": "./assets/logo-arbol-ec.png",
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "y",
+      "bundleIdentifier": "ec.arbolec.app",
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "UIBackgroundModes": ["fetch"],
+        "NSCameraUsageDescription": "Esta aplicación utiliza la cámara para escanear códigos QR de los árboles y facilitar su identificación."
       }
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./assets/adaptive-icon.png",
+        "foregroundImage": "./assets/logo-arbol-ec.png",
         "backgroundColor": "#ffffff"
       },
       "edgeToEdgeEnabled": true,
-      "package": "com.j41m306.app"
+      "package": "ec.arbolec.app"
     },
     "web": {
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
       [
-        "@rnmapbox/maps",
+        "expo-build-properties",
         {
-          "RNMapboxMapsImpl": "mapbox",
-          "RNMapboxMapsDownloadToken": "sk.eyJ1IjoiajRpbWUwNiIsImEiOiJjbWJscjh1c3MwaHU4MmpxOWY4ZGFlOW1wIn0.-BMv9M8pQESjf-Ji2rLNLQ"
+          "android": {
+            "usesCleartextTraffic": true
+          }
         }
       ],
-      "expo-font"
+      [
+        "@rnmapbox/maps",
+        {
+          "RNMapboxMapsVersion": "11.16.2"
+        }
+      ],
+      "expo-font",
+      "expo-sqlite",
+      "expo-asset",
+      "expo-task-manager",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/logo-arbol-ec.png",
+          "color": "#2E7D32",
+          "defaultChannel": "catalog-updates"
+        }
+      ]
     ],
     "extra": {
       "eas": {
         "projectId": "2cc3b0d1-58ee-4fd5-bf91-06e24b82b35d"
       }
     },
-    "slug": "app"
+    "slug": "app",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/2cc3b0d1-58ee-4fd5-bf91-06e24b82b35d"
+    }
   }
 }

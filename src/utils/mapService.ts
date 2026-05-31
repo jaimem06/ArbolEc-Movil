@@ -1,19 +1,88 @@
-import { BASE_URL } from '@env';
+import { API_CONFIG } from '../config/apiConfig';
+import { getDb } from '../modules/database/config';
+import { tb_arbol, tb_especie, tb_sitio, tb_sitio_seccion, tb_sitio_tenant, tb_caracteristica, tb_inconveniente, tb_tipo_categoria, tb_familia, tb_pseudonimo } from '../db/schema';
+import { tb_arbol_local, tb_caracteristica_local, tb_sitio_local, tb_inconveniente_local } from '../db/schema/local_drafts';
+import { eq, and, inArray, sql } from 'drizzle-orm';
+import NetInfo from '@react-native-community/netinfo';
+import { StorageService } from './storage';
+import { SyncCoordinator, SyncCoordinatorProgress } from '@sync/SyncCoordinator';
+import { PublicTreeLocationService } from '@modules/map/data/publicTreeLocationService';
+import { TenantTreeDashboardService } from '@modules/map/data/tenantTreeDashboardService';
+import { LocalVersionStore } from '@sync/LocalVersionStore';
+
+export interface DashboardFilters {
+  countryId?: number | null;
+  cantonSlug?: string | null;
+  tenantSlug?: string | null;
+  tenantId?: number | null;
+}
+
+const hasOwn = (obj: object, key: string): boolean =>
+  Object.prototype.hasOwnProperty.call(obj, key);
+
+const resolveTenantIdForCache = async (filters?: DashboardFilters): Promise<number | null> => {
+  if (filters && hasOwn(filters, 'tenantId')) {
+    const explicitTenantId = Number(filters.tenantId);
+    return Number.isFinite(explicitTenantId) && explicitTenantId > 0 ? explicitTenantId : null;
+  }
+
+  const selectedTenant = await StorageService.getSelectedTenant();
+  if (selectedTenant?.tenantId) return selectedTenant.tenantId;
+  return StorageService.getSelectedTenantId();
+};
+
+const resolvePublicLocationParams = async (filters?: DashboardFilters) => {
+  const [selectedTenant, selection] = await Promise.all([
+    StorageService.getSelectedTenant(),
+    StorageService.getInicioTenantSelection(),
+  ]);
+
+  return {
+    tenantSlug: filters?.tenantSlug ?? selectedTenant?.tenantSlug ?? selection.tenantSlug,
+    cantonSlug: filters?.cantonSlug ?? selection.cantonSlug,
+  };
+};
 
 // Interface para la ubicación de un árbol
-type TreeLocation = {
+export type TreeLocation = {
   id: string;
   code: string;
   treeVerified: boolean;
   lat: number;
   lng: number;
+  isNewRegistration?: boolean;
+  isLocalDraft?: boolean;
 };
+
+// Interface para la metadata del dashboard
+export interface DashboardMeta {
+  generatedAt: string;
+  totalTrees: number;
+  totalSpecies: number;
+  aliveTrees: number;
+  deadTrees: number;
+  verifiedTrees: number;
+  unverifiedTrees: number;
+  totalBiomass: string;
+  averageBiomass: string;
+  treesWithBiomass: number;
+  speciesCounts: Record<string, number>;
+}
+
+export interface DashboardData {
+  locations: TreeLocation[];
+  meta: DashboardMeta | null;
+}
+
+interface DashboardFetchOptions {
+  forceRefresh?: boolean;
+}
 
 // Interface para la respuesta del backend
 interface RawTreeDetailResponse {
   properties: {
-    id: string;
-    code: string;
+    id: string | null;
+    code: string | null;
     recorded: string;
     specie: {
       id: number;
@@ -25,9 +94,9 @@ interface RawTreeDetailResponse {
       pseudonym: Array<{
         id: number;
         name: string;
-      }>;
-      classifier: string;
-    };
+      }> | null;
+      classifier: string | null;
+    } | null;
     site: {
       id: number;
       name: string;
@@ -35,7 +104,7 @@ interface RawTreeDetailResponse {
       siteAcronym: string;
       section: string;
       parish: any;
-    };
+    } | null;
     dateLog: string;
     treeVerified: "Y" | "N";
     alive: boolean;
@@ -51,7 +120,7 @@ interface RawTreeDetailResponse {
         tipo_dato: string;
         u_medida: string;
       };
-    }>;
+    }> | null;
     inconveniences: Array<{
       id: number;
       name: string; // "Presencia de enfermedades", "Presencia de plagas", "Problemas físicos", "Riesgos potenciales"
@@ -62,8 +131,8 @@ interface RawTreeDetailResponse {
         value: string | null;
       };
       dateLog: string;
-    }>;
-  };
+    }> | null;
+  } | null;
 }
 
 // Interfaz para el detalle del árbol, adaptada para el componente TreeDetailBottomSheet
@@ -92,32 +161,541 @@ interface TransformedTreeDetail {
   };
 }
 
+const META_IDS = {
+  DAP: 5,
+  HT: 6,
+};
+
+const TENANT_PRELOAD_SYNC_RESOURCES = [
+  'families',
+  'species',
+  'pseudonyms',
+  'sites',
+  'categories',
+  'category_types',
+  'trees',
+];
+
+const LOCATION_META_IDS = [2, 3];
+const DASHBOARD_CACHE_TTL_MS = 5 * 60 * 1000;
+
+const dashboardCache = new Map<string, {
+  data?: DashboardData;
+  promise?: Promise<DashboardData>;
+  updatedAt: number;
+}>();
+
+const getDashboardCacheKey = (tenantId: number | null): string =>
+  tenantId ? `tenant:${tenantId}` : 'all';
+
+const getTenantTreeVersionKey = (tenantId: number): string =>
+  `trees:tenant:${tenantId}`;
+
+export const isTenantDashboardLocalReady = async (tenantId: number): Promise<boolean> => {
+  const [preparationMeta, treeVersion] = await Promise.all([
+    StorageService.getTenantPreparationMeta(tenantId),
+    LocalVersionStore.get(getTenantTreeVersionKey(tenantId)),
+  ]);
+
+  return Boolean(preparationMeta && treeVersion);
+};
+
+export const invalidateDashboardCache = (tenantId?: number | null): void => {
+  if (tenantId === undefined) {
+    dashboardCache.clear();
+    return;
+  }
+  dashboardCache.delete(getDashboardCacheKey(tenantId));
+};
+
+export const getCachedDashboardData = (tenantId: number | null): DashboardData | null => {
+  const cached = dashboardCache.get(getDashboardCacheKey(tenantId));
+  if (!cached?.data || Date.now() - cached.updatedAt >= DASHBOARD_CACHE_TTL_MS) {
+    return null;
+  }
+  return cached.data;
+};
+
+interface LocalTreeRow {
+  id_a: string;
+  codigo: string | null;
+  arbolVerificado: boolean | number | null;
+  vivo: boolean | number | null;
+  biomasaCalculada: number | null;
+  biomasaValida: boolean | number | null;
+  speciesName: string | null;
+  lng: number | null;
+  lat: number | null;
+}
+
+const isEnabledBool = (value: unknown): boolean => value === true || value === 1;
+
+const buildTreeWhereClause = (tenantId: number | null) => {
+  const activeFilter = and(
+    eq(tb_arbol.habilitado, true),
+    sql`${tb_arbol.deleted_at} IS NULL`,
+  );
+
+  return tenantId
+    ? and(activeFilter, eq(tb_arbol.tenantId, tenantId))
+    : activeFilter;
+};
+
+const isValidCoordinate = (lat: unknown, lng: unknown): lat is number => {
+  const parsedLat = Number(lat);
+  const parsedLng = Number(lng);
+  return (
+    Number.isFinite(parsedLat) &&
+    Number.isFinite(parsedLng) &&
+    parsedLat >= -90 &&
+    parsedLat <= 90 &&
+    parsedLng >= -180 &&
+    parsedLng <= 180
+  );
+};
+
+const fetchLocalTreeRows = async (tenantId: number | null): Promise<LocalTreeRow[]> => {
+  const rows = await getDb()
+    .select({
+      id_a: tb_arbol.id_a,
+      codigo: tb_arbol.codigo,
+      arbolVerificado: tb_arbol.arbolVerificado,
+      vivo: tb_arbol.vivo,
+      biomasaCalculada: tb_arbol.biomasaCalculada,
+      biomasaValida: tb_arbol.biomasaValida,
+      speciesName: tb_especie.nombre_cientifico,
+      lng: sql<number | null>`MAX(CASE WHEN ${tb_caracteristica.idMetaCaracteristica} = 2 THEN CAST(${tb_caracteristica.valor} AS REAL) ELSE NULL END)`,
+      lat: sql<number | null>`MAX(CASE WHEN ${tb_caracteristica.idMetaCaracteristica} = 3 THEN CAST(${tb_caracteristica.valor} AS REAL) ELSE NULL END)`,
+    })
+    .from(tb_arbol)
+    .leftJoin(
+      tb_caracteristica,
+      and(
+        eq(tb_arbol.id_a, tb_caracteristica.idArbol),
+        inArray(tb_caracteristica.idMetaCaracteristica, LOCATION_META_IDS),
+        eq(tb_caracteristica.habilitado, true)
+      )
+    )
+    .leftJoin(tb_especie, eq(tb_arbol.idEspecie, tb_especie.id_e))
+    .where(buildTreeWhereClause(tenantId))
+    .groupBy(
+      tb_arbol.id_a,
+      tb_arbol.codigo,
+      tb_arbol.arbolVerificado,
+      tb_arbol.vivo,
+      tb_arbol.biomasaCalculada,
+      tb_arbol.biomasaValida,
+      tb_especie.nombre_cientifico,
+    );
+
+  return rows;
+};
+
+const countLocalActiveTrees = async (tenantId: number | null): Promise<number> => {
+  const rows = await getDb()
+    .select({ total: sql<number>`COUNT(*)` })
+    .from(tb_arbol)
+    .where(buildTreeWhereClause(tenantId));
+
+  return Number(rows[0]?.total ?? 0);
+};
+
+const mapRowsToLocations = (rows: LocalTreeRow[]): TreeLocation[] =>
+  rows
+    .filter(row => row.lat != null && row.lng != null && isValidCoordinate(row.lat, row.lng))
+    .map(row => ({
+      id: row.id_a,
+      code: row.codigo || '',
+      treeVerified: isEnabledBool(row.arbolVerificado),
+      lat: Number(row.lat),
+      lng: Number(row.lng),
+    }));
+
+const buildDashboardMeta = (rows: LocalTreeRow[]): DashboardMeta => {
+  const validRows = rows.filter(row => row.lat != null && row.lng != null && isValidCoordinate(row.lat, row.lng));
+  const speciesCounts = validRows.reduce<Record<string, number>>((acc, row) => {
+    const key = row.speciesName || 'Sin especie';
+    acc[key] = (acc[key] || 0) + 1;
+    return acc;
+  }, {});
+  const aliveTrees = validRows.filter(row => isEnabledBool(row.vivo)).length;
+  const verifiedTrees = validRows.filter(row => isEnabledBool(row.arbolVerificado)).length;
+  const treesWithBiomass = validRows.filter(row => isEnabledBool(row.biomasaValida) && Number(row.biomasaCalculada) > 0);
+  const totalBiomass = treesWithBiomass.reduce((sum, row) => sum + Number(row.biomasaCalculada || 0), 0);
+
+  return {
+    generatedAt: new Date().toISOString(),
+    totalTrees: validRows.length,
+    totalSpecies: Object.keys(speciesCounts).length,
+    aliveTrees,
+    deadTrees: validRows.length - aliveTrees,
+    verifiedTrees,
+    unverifiedTrees: validRows.length - verifiedTrees,
+    totalBiomass: totalBiomass.toFixed(2),
+    averageBiomass: treesWithBiomass.length > 0
+      ? (totalBiomass / treesWithBiomass.length).toFixed(2)
+      : '0.00',
+    treesWithBiomass: treesWithBiomass.length,
+    speciesCounts,
+  };
+};
+
 /**
  * Obtiene todas las ubicaciones de árboles.
- * Devuelve un arreglo de TreeLocation.
+ * Usa SQLite como fuente offline-first. El sync mantiene esta tabla actualizada.
  */
-export async function fetchTrees(): Promise<TreeLocation[]> {
-  const response = await fetch(`${BASE_URL}/feature/locations`);
+export async function fetchTrees(filters?: DashboardFilters): Promise<TreeLocation[]> {
+  const dashboardData = await fetchDashboardData(filters);
+  return dashboardData.locations;
+}
 
-  if (!response.ok) {
-    throw new Error(`Error al obtener ubicaciones: ${response.statusText}`);
+/**
+ * Obtiene datos completos para el Dashboard (Home).
+ * Incluye Meta + Locations.
+ */
+export async function fetchDashboardData(
+  filters?: DashboardFilters,
+  options: DashboardFetchOptions = {}
+): Promise<DashboardData> {
+  const [tenantId, publicMode] = await Promise.all([
+    resolveTenantIdForCache(filters),
+    StorageService.getPublicMode(),
+  ]);
+
+  if (tenantId !== null) {
+    const canUseLocalData = await isTenantDashboardLocalReady(tenantId);
+    if (canUseLocalData) {
+      return getDashboardDataForTenant(tenantId, options);
+    }
+    if (!publicMode) {
+      return getOnlineDashboardDataForTenant(tenantId, options);
+    }
   }
 
-  const data = (await response.json()) as { locations: Array<any> };
-  const mappedData = data.locations.map(feature => {
+  const publicParams = await resolvePublicLocationParams(filters);
+  return PublicTreeLocationService.fetchDashboardData(publicParams, options);
+}
 
-    const mapped = {
-      id: feature.properties.id,
-      code: feature.properties.code,
-      treeVerified: feature.properties.treeVerified === 'Y',
-      lat: feature.geometry.coordinates[1],
-      lng: feature.geometry.coordinates[0],
-    };
+const getOnlineDashboardDataForTenant = async (
+  tenantId: number,
+  options: DashboardFetchOptions = {},
+): Promise<DashboardData> => {
+  const cacheKey = getDashboardCacheKey(tenantId);
+  const cached = dashboardCache.get(cacheKey);
+  const now = Date.now();
 
-    return mapped;
+  if (!options.forceRefresh && cached?.data && now - cached.updatedAt < DASHBOARD_CACHE_TTL_MS) {
+    return cached.data;
+  }
+
+  if (!options.forceRefresh && cached?.promise) {
+    return cached.promise;
+  }
+
+  const promise = (async () => {
+    const data = await TenantTreeDashboardService.fetchDashboardData(options);
+    dashboardCache.set(cacheKey, { data, updatedAt: Date.now() });
+    return data;
+  })();
+
+  dashboardCache.set(cacheKey, {
+    data: cached?.data,
+    promise,
+    updatedAt: cached?.updatedAt ?? now,
   });
 
-  return mappedData;
+  try {
+    return await promise;
+  } catch (error) {
+    dashboardCache.delete(cacheKey);
+    throw error;
+  }
+};
+
+const getDashboardDataForTenant = async (
+  tenantId: number | null,
+  options: DashboardFetchOptions = {}
+): Promise<DashboardData> => {
+  const cacheKey = getDashboardCacheKey(tenantId);
+  const cached = dashboardCache.get(cacheKey);
+  const now = Date.now();
+
+  if (!options.forceRefresh && cached?.data && now - cached.updatedAt < DASHBOARD_CACHE_TTL_MS) {
+    return cached.data;
+  }
+
+  if (!options.forceRefresh && cached?.promise) {
+    return cached.promise;
+  }
+
+  const promise = (async () => {
+    const rows = await fetchLocalTreeRows(tenantId);
+    const data = {
+      locations: mapRowsToLocations(rows),
+      meta: buildDashboardMeta(rows),
+    };
+    dashboardCache.set(cacheKey, { data, updatedAt: Date.now() });
+    return data;
+  })();
+
+  dashboardCache.set(cacheKey, {
+    data: cached?.data,
+    promise,
+    updatedAt: cached?.updatedAt ?? now,
+  });
+
+  try {
+    return await promise;
+  } catch (error) {
+    dashboardCache.delete(cacheKey);
+    throw error;
+  }
+};
+
+/**
+ * Obtiene ubicaciones de árboles desde la base de datos local.
+ */
+export async function fetchLocalTreeLocations(tenantId: number | null): Promise<TreeLocation[]> {
+  try {
+    const dashboardData = await getDashboardDataForTenant(tenantId);
+    return dashboardData.locations;
+  } catch (error) {
+    console.error('Error fetching local tree locations:', error);
+    return [];
+  }
+}
+
+interface TenantLocationsPreloadOptions {
+  onSyncProgress?: (progress: SyncCoordinatorProgress) => void;
+  failOnSyncError?: boolean;
+}
+
+export async function preloadTenantLocationsForOffline(
+  tenantId: number,
+  options: TenantLocationsPreloadOptions = {},
+): Promise<number> {
+  const results = await SyncCoordinator.sync(TENANT_PRELOAD_SYNC_RESOURCES, {
+    onProgress: options.onSyncProgress,
+    throwOnUnavailable: options.failOnSyncError,
+  });
+  const failedResult = results.find(result => result.error);
+  if (failedResult && options.failOnSyncError) {
+    throw new Error(`No se pudo sincronizar ${failedResult.resource}: ${failedResult.error}`);
+  }
+
+  invalidateDashboardCache(tenantId);
+  const treeVersion = await LocalVersionStore.get(getTenantTreeVersionKey(tenantId));
+  if (!treeVersion) {
+    throw new Error('No se pudo confirmar la versión local de árboles para este tenant.');
+  }
+
+  const activeTreeCount = await countLocalActiveTrees(tenantId);
+  const dashboardData = await getDashboardDataForTenant(tenantId, { forceRefresh: true });
+  const mappableTreeCount = dashboardData.locations.length;
+
+  if (activeTreeCount >= 20 && mappableTreeCount < activeTreeCount * 0.5) {
+    throw new Error(
+      `La sincronización de árboles quedó incompleta: solo ${mappableTreeCount} de ${activeTreeCount} árboles tienen coordenadas válidas para el mapa offline.`
+    );
+  }
+
+  return mappableTreeCount;
+}
+
+/**
+ * Obtiene el detalle de un árbol desde la base de datos local.
+ */
+export async function fetchLocalTreeDetailById(id: string): Promise<TransformedTreeDetail | null> {
+  try {
+    const treeResult = await getDb()
+      .select({
+        id: tb_arbol.id_a,
+        code: tb_arbol.codigo,
+        specieName: tb_especie.nombre_cientifico,
+        familyName: tb_familia.nombre,
+        siteName: tb_sitio.nombre,
+        siteSection: tb_sitio_seccion.nombre,
+        commonName: tb_pseudonimo.nombre_comun,
+      })
+      .from(tb_arbol)
+      .leftJoin(tb_especie, eq(tb_arbol.idEspecie, tb_especie.id_e))
+      .leftJoin(tb_familia, eq(tb_especie.idFamilia, tb_familia.id_f))
+      .leftJoin(tb_sitio_seccion, eq(tb_arbol.idSitioSeccion, tb_sitio_seccion.id_ss))
+      .leftJoin(tb_sitio_tenant, eq(tb_sitio_seccion.idSitioTenant, tb_sitio_tenant.id_st))
+      .leftJoin(tb_sitio, eq(tb_sitio_tenant.idSitio, tb_sitio.id_s))
+      .leftJoin(tb_pseudonimo, eq(tb_especie.id_e, tb_pseudonimo.idEspecie))
+      .where(eq(tb_arbol.id_a, id));
+
+    if (!treeResult || treeResult.length === 0) return null;
+
+    const tree = treeResult[0];
+
+    // Fetch characteristics
+    const characteristics = await getDb()
+      .select()
+      .from(tb_caracteristica)
+      .where(and(
+        eq(tb_caracteristica.idArbol, id),
+        eq(tb_caracteristica.habilitado, true)
+      ));
+
+    const getCharValue = (metaId: number) => {
+      const char = characteristics.find(c => c.idMetaCaracteristica === metaId);
+      return char ? char.valor : null;
+    };
+
+    const dap = getCharValue(META_IDS.DAP);
+    const ht = getCharValue(META_IDS.HT);
+
+    // Fetch inconveniences
+    const inconveniences = await getDb()
+      .select({
+        name: tb_tipo_categoria.descripcion
+      })
+      .from(tb_inconveniente)
+      .innerJoin(tb_tipo_categoria, eq(tb_inconveniente.idTipoCategoria, tb_tipo_categoria.id_ctgT))
+      .where(and(
+        eq(tb_inconveniente.idArbol, id),
+        eq(tb_inconveniente.habilitado, true)
+      ));
+
+    const diseaseCount = inconveniences.filter(i => i.name === 'Presencia de enfermedades').length;
+    const pestCount = inconveniences.filter(i => i.name === 'Presencia de plagas').length;
+    const physicalProblemCount = inconveniences.filter(i => i.name === 'Problemas físicos').length;
+    const hasRisks = inconveniences.some(i => i.name === 'Riesgos potenciales');
+
+    return {
+      properties: {
+        id: tree.id,
+        code: tree.code || '',
+        specie: {
+          commonName: tree.commonName || 'N/A',
+          scientificName: tree.specieName || '',
+          family: tree.familyName || 'N/A',
+        },
+        site: {
+          name: tree.siteName || 'N/A',
+          section: tree.siteSection || 'N/A',
+        },
+        diameter: dap ? `${dap} cm` : 'Sin estimar',
+        totalHeight: ht ? `${ht} m` : 'Sin estimar',
+        carbonStored: 'Sin estimar',
+        health: {
+          disease: diseaseCount,
+          pest: pestCount,
+          physicalProblem: physicalProblemCount,
+          risks: hasRisks ? 'B' : '',
+        },
+      },
+    };
+  } catch (error) {
+    console.error('Error fetching local tree detail:', error);
+    return null;
+  }
+}
+
+async function fetchLocalDraftDetailById(localId: string): Promise<TransformedTreeDetail | null> {
+  try {
+    const rows = await getDb()
+      .select({
+        id_a: tb_arbol_local.id_a,
+        codigo: tb_arbol_local.codigo,
+        nombre_comun: tb_arbol_local.nombre_comun,
+        especie_nombre: tb_arbol_local.especie_nombre,
+        familia_nombre: tb_arbol_local.familia_nombre,
+        specieName: tb_especie.nombre_cientifico,
+        familyName: tb_familia.nombre,
+        siteName: tb_sitio_local.nombre,
+        siteSection: tb_sitio_local.seccion,
+      })
+      .from(tb_arbol_local)
+      .leftJoin(tb_especie, eq(tb_arbol_local.idEspecie, tb_especie.id_e))
+      .leftJoin(tb_familia, eq(tb_especie.idFamilia, tb_familia.id_f))
+      .leftJoin(tb_sitio_local, eq(tb_arbol_local.idSitio, tb_sitio_local.id_s))
+      .where(eq(tb_arbol_local.id_a, localId));
+
+    if (!rows || rows.length === 0) return null;
+    const tree = rows[0];
+
+    const charRows = await getDb()
+      .select({ contenido: tb_caracteristica_local.contenido })
+      .from(tb_caracteristica_local)
+      .where(and(
+        eq(tb_caracteristica_local.idArbol, localId),
+        eq(tb_caracteristica_local.habilitado, true)
+      ));
+
+    let dap: string | null = null;
+    let ht: string | null = null;
+    if (charRows.length > 0) {
+      try {
+        const features = JSON.parse(charRows[0].contenido) as Record<string, unknown>;
+        dap = typeof features.dap === 'string' && features.dap.trim() ? features.dap : null;
+        ht = typeof features.ht === 'string' && features.ht.trim() ? features.ht : null;
+      } catch {
+        // JSON local malformado: se conserva el resto del detalle.
+      }
+    }
+
+    const inconvRows = await getDb()
+      .select({ contenido: tb_inconveniente_local.contenido })
+      .from(tb_inconveniente_local)
+      .where(and(
+        eq(tb_inconveniente_local.idArbol, localId),
+        eq(tb_inconveniente_local.habilitado, true)
+      ));
+
+    let diseaseCount = 0;
+    let pestCount = 0;
+    let physicalProblemCount = 0;
+    let hasRisks = false;
+    if (inconvRows.length > 0) {
+      try {
+        const health = JSON.parse(inconvRows[0].contenido) as Record<string, unknown>;
+        diseaseCount = health.enfermedades ? 1 : 0;
+        pestCount = health.plagas ? 1 : 0;
+        physicalProblemCount = health.problemasFisicos ? 1 : 0;
+        hasRisks = Boolean(
+          health.rsgoCaida ||
+          health.rsgoAfeccionConstr ||
+          health.rsgoInterfCirculacion ||
+          health.rsgoRedesElectricas ||
+          health.rsgoInfraestructura ||
+          health.riesgoOtros
+        );
+      } catch {
+        // JSON local malformado: se conserva el resto del detalle.
+      }
+    }
+
+    return {
+      properties: {
+        id: `local:${tree.id_a}`,
+        code: tree.codigo || '',
+        specie: {
+          commonName: tree.nombre_comun || 'N/A',
+          scientificName: tree.specieName || tree.especie_nombre || '',
+          family: tree.familyName || tree.familia_nombre || 'N/A',
+        },
+        site: {
+          name: tree.siteName || 'N/A',
+          section: tree.siteSection || 'N/A',
+        },
+        diameter: dap ? `${dap} cm` : 'Sin estimar',
+        totalHeight: ht ? `${ht} m` : 'Sin estimar',
+        carbonStored: 'Sin estimar',
+        health: {
+          disease: diseaseCount,
+          pest: pestCount,
+          physicalProblem: physicalProblemCount,
+          risks: hasRisks ? 'B' : '',
+        },
+      },
+    };
+  } catch (error) {
+    console.error('Error fetching local draft detail:', error);
+    return null;
+  }
 }
 
 /**
@@ -125,56 +703,191 @@ export async function fetchTrees(): Promise<TreeLocation[]> {
  * Devuelve un objeto con la respuesta transformada o null si falla.
  */
 export async function fetchTreeDetailById(id: string): Promise<TransformedTreeDetail | null> {
-  try {
-    const response = await fetch(`${BASE_URL}/feature/${id}`);
-    if (!response.ok) {
-      throw new Error(`Error al obtener detalle del árbol: ${response.statusText}`);
+  const [netState, publicMode] = await Promise.all([
+    NetInfo.fetch(),
+    StorageService.getPublicMode(),
+  ]);
+
+  if (netState.isConnected) {
+    try {
+      const response = await fetch(API_CONFIG.TREE.FEATURE_GET(id));
+      if (response.ok) {
+        const rawData: RawTreeDetailResponse = await response.json();
+        const properties = rawData.properties;
+
+        if (!properties?.code) {
+          throw new Error('tree_not_found_on_server');
+        }
+
+        const attributes = properties.attributes ?? [];
+        const inconveniences = properties.inconveniences ?? [];
+        const pseudonyms = properties.specie?.pseudonym ?? [];
+
+        // Extraer Diámetro y Altura total de 'attributes'
+        const diameterAttr = attributes.find(attr => attr.metaFeature.key === 'dap');
+        const totalHeightAttr = attributes.find(attr => attr.metaFeature.key === 'ht');
+
+        // Contar ocurrencias para salud
+        const diseaseCount = inconveniences.filter(inc => inc.name === 'Presencia de enfermedades').length;
+        const pestCount = inconveniences.filter(inc => inc.name === 'Presencia de plagas').length;
+        const physicalProblemCount = inconveniences.filter(inc => inc.name === 'Problemas físicos').length;
+
+        const hasRisks = inconveniences.some(inc => inc.name === 'Riesgos potenciales');
+        const risksValue = hasRisks ? 'B' : '';
+
+        return {
+          properties: {
+            id: properties.id || id,
+            code: properties.code,
+            specie: {
+              commonName: pseudonyms.length > 0 ? pseudonyms[0].name : 'N/A',
+              scientificName: `${properties.specie?.name || ''} ${properties.specie?.classifier || ''}`.trim(),
+              family: properties.specie?.family?.name || 'N/A',
+            },
+            site: {
+              name: properties.site?.name || 'N/A',
+              section: properties.site?.section || 'N/A',
+            },
+            diameter: diameterAttr ? `${diameterAttr.value} ${diameterAttr.metaFeature.u_medida}` : 'Sin estimar',
+            totalHeight: totalHeightAttr ? `${totalHeightAttr.value} ${totalHeightAttr.metaFeature.u_medida}` : 'Sin estimar',
+            carbonStored: 'Sin estimar',
+            health: {
+              disease: diseaseCount,
+              pest: pestCount,
+              physicalProblem: physicalProblemCount,
+              risks: risksValue,
+            },
+          },
+        };
+      }
+    } catch (error) {
+      console.warn('No se pudo obtener detalle desde API:', error);
     }
-    const rawData: RawTreeDetailResponse = await response.json();
+  }
 
-    const properties = rawData.properties;
+  if (publicMode) return null;
 
-    // Extraer Diámetro y Altura total de 'attributes'
-    const diameterAttr = properties.attributes.find(attr => attr.metaFeature.key === 'dap');
-    const totalHeightAttr = properties.attributes.find(attr => attr.metaFeature.key === 'ht');
+  return await fetchLocalTreeDetailById(id);
+}
 
-    // Contar ocurrencias para salud
-    const diseaseCount = properties.inconveniences.filter(inc => inc.name === 'Presencia de enfermedades').length;
-    const pestCount = properties.inconveniences.filter(inc => inc.name === 'Presencia de plagas').length;
-    const physicalProblemCount = properties.inconveniences.filter(inc => inc.name === 'Problemas físicos').length;
-    
-    // Determinar 'Riesgos'. Si hay al menos un riesgo potencial, se mostrará 'B'.
-    const hasRisks = properties.inconveniences.some(inc => inc.name === 'Riesgos potenciales');
-    const risksValue = hasRisks ? 'B' : ''; // Asumiendo 'B' si hay riesgos, vacío si no.
+export interface LocalDraftStats {
+  totalTrees: number;
+  aliveTrees: number;
+  deadTrees: number;
+  verifiedTrees: number;
+  unverifiedTrees: number;
+  speciesCounts: Record<string, number>;
+}
 
-    const transformedData: TransformedTreeDetail = {
-      properties: {
-        id: properties.id,
-        code: properties.code,
-        specie: {
-          commonName: properties.specie.pseudonym.length > 0 ? properties.specie.pseudonym[0].name : 'N/A',
-          scientificName: `${properties.specie.name} ${properties.specie.classifier || ''}`.trim(),
-          family: properties.specie.family?.name || 'N/A',
-        },
-        site: {
-          name: properties.site?.name || 'N/A',
-          section: properties.site?.section || 'N/A',
-        },
-        diameter: diameterAttr ? `${diameterAttr.value} ${diameterAttr.metaFeature.u_medida}` : 'Sin estimar',
-        totalHeight: totalHeightAttr ? `${totalHeightAttr.value} ${totalHeightAttr.metaFeature.u_medida}` : 'Sin estimar',
-        carbonStored: 'Sin estimar',
-        health: {
-          disease: diseaseCount,
-          pest: pestCount,
-          physicalProblem: physicalProblemCount,
-          risks: risksValue,
-        },
-      },
+const emptyLocalDraftStats = (): LocalDraftStats => ({
+  totalTrees: 0,
+  aliveTrees: 0,
+  deadTrees: 0,
+  verifiedTrees: 0,
+  unverifiedTrees: 0,
+  speciesCounts: {},
+});
+
+/**
+ * Computa estadísticas de árboles en tb_arbol_local para augmentar el dashboard.
+ * Incluye todos los árboles habilitados (sincronizados o no) para el tenant.
+ */
+export async function fetchLocalDraftStats(tenantId: number | null): Promise<LocalDraftStats> {
+  if (!tenantId) return emptyLocalDraftStats();
+  try {
+    const rows = await getDb()
+      .select({
+        vivo: tb_arbol_local.vivo,
+        arbolVerificado: tb_arbol_local.arbolVerificado,
+        especie_nombre: tb_arbol_local.especie_nombre,
+        speciesName: tb_especie.nombre_cientifico,
+      })
+      .from(tb_arbol_local)
+      .leftJoin(tb_especie, eq(tb_arbol_local.idEspecie, tb_especie.id_e))
+      .where(
+        and(
+          eq(tb_arbol_local.tenantId, tenantId),
+          eq(tb_arbol_local.habilitado, true),
+        )
+      );
+
+    const speciesCounts = rows.reduce<Record<string, number>>((acc, row) => {
+      const key = row.speciesName || row.especie_nombre || 'Sin especie';
+      acc[key] = (acc[key] || 0) + 1;
+      return acc;
+    }, {});
+    const aliveTrees = rows.filter(r => isEnabledBool(r.vivo)).length;
+    const verifiedTrees = rows.filter(r => isEnabledBool(r.arbolVerificado)).length;
+
+    return {
+      totalTrees: rows.length,
+      aliveTrees,
+      deadTrees: rows.length - aliveTrees,
+      verifiedTrees,
+      unverifiedTrees: rows.length - verifiedTrees,
+      speciesCounts,
     };
+  } catch {
+    return emptyLocalDraftStats();
+  }
+}
 
-    return transformedData;
-  } catch (error) {
-    console.error('Error en fetchTreeDetailById:', error);
-    return null;
+/**
+ * Obtiene ubicaciones de árboles registrados localmente (no sincronizados) para mostrar en el mapa.
+ * Lee desde tb_arbol_local + tb_caracteristica_local (JSON con lat/lng).
+ */
+export async function fetchLocalDraftLocations(tenantId: number | null): Promise<TreeLocation[]> {
+  if (!tenantId) return [];
+
+  try {
+    const todayKey = new Date().toLocaleDateString('en-CA');
+
+    const rows = await getDb()
+      .select({
+        id_a: tb_arbol_local.id_a,
+        codigo: tb_arbol_local.codigo,
+        arbolVerificado: tb_arbol_local.arbolVerificado,
+        fechaRegistro: tb_arbol_local.fechaRegistro,
+        featuresJson: tb_caracteristica_local.contenido,
+      })
+      .from(tb_arbol_local)
+      .leftJoin(
+        tb_caracteristica_local,
+        eq(tb_arbol_local.id_a, tb_caracteristica_local.idArbol)
+      )
+      .where(
+        and(
+          eq(tb_arbol_local.tenantId, tenantId),
+          eq(tb_arbol_local.habilitado, true),
+        )
+      );
+
+    return rows.reduce<TreeLocation[]>((acc, row) => {
+      try {
+        const features = row.featuresJson
+          ? (JSON.parse(row.featuresJson) as { lat?: string; lng?: string })
+          : null;
+        const lat = Number(features?.lat);
+        const lng = Number(features?.lng);
+        if (!isValidCoordinate(lat, lng)) return acc;
+
+        acc.push({
+          id: `local:${row.id_a}`,
+          code: row.codigo || '',
+          treeVerified: isEnabledBool(row.arbolVerificado),
+          lat,
+          lng,
+          isLocalDraft: true,
+          isNewRegistration: row.fechaRegistro
+            ? String(row.fechaRegistro).slice(0, 10) === todayKey
+            : true,
+        });
+      } catch {
+        // fila con JSON malformado, se ignora
+      }
+      return acc;
+    }, []);
+  } catch {
+    return [];
   }
 }

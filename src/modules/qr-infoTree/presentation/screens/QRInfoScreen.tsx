@@ -1,14 +1,24 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, Dimensions, SafeAreaView, Alert } from 'react-native';
+import { 
+  View, 
+  Text, 
+  TouchableOpacity, 
+  ScrollView, 
+  Dimensions, 
+  Modal, 
+  TextInput,
+  KeyboardAvoidingView,
+  Platform
+} from 'react-native';
 import { NavigationProp, useNavigation } from '@react-navigation/native';
 import { useRoute, RouteProp } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { qrInfoScreenStyles as styles } from '../styles/QRInfoScreenStyles';
 import { colors } from '@styles/theme';
-import { MaterialIcons } from '@expo/vector-icons';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { scale } from '@styles/utils';
-import { RootStackParamList } from '@navigation/AppNavigator'; 
+import { RootStackParamList } from '@navigation/AppNavigator';
+import { SuccessAlert } from '@components/Alerts'; 
 
 export interface TreeDetailData {
   properties: {
@@ -39,6 +49,8 @@ type QRInfoRouteParams = {
   treeData: TreeDetailData;
 };
 
+const ISSUE_TYPES = ['Enfermedad', 'Plaga', 'Daño Físico', 'Riesgo', 'Otro'];
+
 const QRInfoScreen: React.FC = () => {
   const route = useRoute<RouteProp<{ QRInfo: QRInfoRouteParams }, 'QRInfo'>>();
   const navigation = useNavigation<NavigationProp<RootStackParamList>>();
@@ -47,6 +59,15 @@ const QRInfoScreen: React.FC = () => {
   const { treeData } = route.params;
 
   const isTablet = screenData.width >= 768;
+  
+  // Estados para el Modal de Reporte
+  const [reportModalVisible, setReportModalVisible] = useState(false);
+  const [reportSuccessAlert, setReportSuccessAlert] = useState(false);
+  
+  // Estados del formulario
+  const [selectedIssue, setSelectedIssue] = useState('');
+  const [contactInfo, setContactInfo] = useState('');
+  const [description, setDescription] = useState('');
 
   useEffect(() => {
     const onChange = (result: { window: any }) => {
@@ -61,7 +82,7 @@ const QRInfoScreen: React.FC = () => {
     if (!treeData?.properties.health) return 'Excelente';
     
     const { disease, pest, physicalProblem } = treeData.properties.health;
-    const totalIssues = disease + pest + physicalProblem;
+    const totalIssues = (disease || 0) + (pest || 0) + (physicalProblem || 0);
     
     if (totalIssues === 0) return 'Excelente';
     if (totalIssues <= 2) return 'Bueno';
@@ -80,39 +101,14 @@ const QRInfoScreen: React.FC = () => {
     }
   };
 
-  const handleReportProblem = () => {
-    Alert.alert(
-      'Reportar Problema',
-      `¿Deseas reportar un problema con el árbol ${treeData.properties.code}?`,
-      [
-        {
-          text: 'Cancelar',
-          style: 'cancel',
-        },
-        {
-          text: 'Reportar',
-          style: 'destructive',
-          onPress: () => {
-            Alert.alert('Reporte Enviado', 'Tu reporte ha sido enviado exitosamente.');
-          },
-        },
-      ],
-      { cancelable: true }
-    );
-  };
-
-  const handleViewMore = () => {
-    Alert.alert(
-      'Ver más información',
-      'Aquí se mostraría información adicional del árbol.',
-      [
-        {
-          text: 'Cerrar',
-          style: 'cancel',
-        },
-      ],
-      { cancelable: true }
-    );
+  const handleSubmitReport = () => {
+    // Aquí se conectaría con el backend en el futuro
+    setReportModalVisible(false);
+    setReportSuccessAlert(true);
+    // Limpiar formulario
+    setSelectedIssue('');
+    setContactInfo('');
+    setDescription('');
   };
 
   const handleGoToLocation = () => {
@@ -127,7 +123,6 @@ const QRInfoScreen: React.FC = () => {
         params: { centerLat: lat, centerLng: lng },
       });
     } else {
-      // Fallback: pasa el id para centrar en el mapa al cargar
       navigation.navigate('MainTabs', {
         screen: 'Map',
         params: { targetId: treeData.properties.id },
@@ -137,7 +132,7 @@ const QRInfoScreen: React.FC = () => {
 
   return (
     <View style={styles.container}>
-      {/* Header con safe area */}
+      {/* Header Bar */}
       <View style={[
         styles.headerBar,
         { 
@@ -151,11 +146,11 @@ const QRInfoScreen: React.FC = () => {
           activeOpacity={0.7}
         >
           <View style={styles.backButtonContainer}>
-            <MaterialIcons name="arrow-back" size={scale(24)} color={colors.primary.green} />
+            <MaterialIcons name="arrow-back" size={scale(20)} color="#1E293B" />
           </View>
         </TouchableOpacity>
         <Text style={[styles.headerTitle, isTablet && styles.headerTitleTablet]}>
-          Información del Árbol
+          Detalles del Árbol
         </Text>
       </View>
 
@@ -164,188 +159,227 @@ const QRInfoScreen: React.FC = () => {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
       >
-        {/* Header principal */}
+        {/* Hero Header Symmetrical */}
         <View style={styles.heroHeader}>
-          <View style={styles.titleRow}>
-            <View style={styles.treeIconContainer}>
-              <MaterialCommunityIcons 
-                name="tree" 
-                size={isTablet ? scale(32) : scale(26)} 
-                color={colors.primary.green} 
-              />
-            </View>
-            <View style={styles.titleContent}>
-              <Text style={[
-                styles.commonName,
-                isTablet && styles.commonNameTablet
-              ]}>
-                {treeData.properties.specie?.commonName || 'Especie no identificada'}
-              </Text>
-              <Text style={[
-                styles.scientificName,
-                isTablet && styles.scientificNameTablet
-              ]}>
-                {treeData.properties.specie?.scientificName || 'N/A'}
-              </Text>
-            </View>
+          <View style={styles.treeIconContainer}>
+            <MaterialCommunityIcons 
+              name="tree" 
+              size={scale(40)} 
+              color={colors.primary.green} 
+            />
           </View>
           
-          {/* Estado de salud y código */}
+          <Text style={[styles.commonName, isTablet && styles.commonNameTablet]}>
+            {treeData.properties.specie?.commonName || 'Especie no identificada'}
+          </Text>
+          <Text style={[styles.scientificName, isTablet && styles.scientificNameTablet]}>
+            {treeData.properties.specie?.scientificName || 'N/A'}
+          </Text>
+          
           <View style={styles.statusRow}>
-            <View style={[
-              styles.healthStatusBadge,
-              { backgroundColor: getHealthColor() }
-            ]}>
-              <MaterialIcons name="health-and-safety" size={scale(16)} color="white" />
+            <View style={[styles.healthStatusBadge, { backgroundColor: getHealthColor() }]}>
+              <MaterialIcons name="health-and-safety" size={scale(14)} color="white" />
               <Text style={styles.healthStatusText}>{getHealthStatus()}</Text>
             </View>
             
             <View style={styles.codeTag}>
               <MaterialIcons name="qr-code" size={scale(14)} color={colors.primary.green} />
-              <Text style={styles.codeTagText}>
-                {treeData.properties.code || 'Sin código'}
-              </Text>
+              <Text style={styles.codeTagText}>{treeData.properties.code || 'Sin código'}</Text>
             </View>
           </View>
         </View>
 
-        {/* Estadísticas principales */}
+        {/* Stats Row Compact */}
         <View style={styles.statsContainer}>
-          <View style={[styles.statCard, isTablet && styles.statCardTablet]}>
-            <MaterialIcons name="straighten" size={scale(24)} color={colors.primary.green} />
+          <View style={styles.statCard}>
             <Text style={styles.statLabel}>Diámetro</Text>
-            <Text style={[styles.statValue, isTablet && styles.statValueTablet]}>
-              {treeData.properties.diameter || 'N/A'}
-            </Text>
+            <Text style={styles.statValue}>{treeData.properties.diameter || 'N/A'}</Text>
           </View>
           
-          <View style={[styles.statCard, isTablet && styles.statCardTablet]}>
-            <MaterialIcons name="height" size={scale(24)} color={colors.primary.green} />
+          <View style={styles.statCard}>
             <Text style={styles.statLabel}>Altura</Text>
-            <Text style={[styles.statValue, isTablet && styles.statValueTablet]}>
-              {treeData.properties.totalHeight || 'N/A'}
-            </Text>
+            <Text style={styles.statValue}>{treeData.properties.totalHeight || 'N/A'}</Text>
           </View>
           
-          <View style={[styles.statCard, isTablet && styles.statCardTablet]}>
-            <MaterialCommunityIcons name="molecule-co2" size={scale(24)} color={colors.primary.green} />
+          <View style={styles.statCard}>
             <Text style={styles.statLabel}>Carbono</Text>
-            <Text style={[styles.statValue, isTablet && styles.statValueTablet]}>
-              {treeData.properties.carbonStored || 'N/A'}
-            </Text>
+            <Text style={styles.statValue}>{treeData.properties.carbonStored || 'N/A'}</Text>
           </View>
         </View>
 
-        {/* Información adicional */}
+        {/* Info Section - Modern Dividers */}
         <View style={styles.infoSection}>
-          <Text style={[styles.sectionTitle, isTablet && styles.sectionTitleTablet]}>
-            Información General
-          </Text>
+          <Text style={styles.sectionTitle}>Detalles Taxonómicos</Text>
           
           <View style={styles.infoItem}>
-            <MaterialIcons name="forest" size={scale(18)} color={colors.primary.green} />
-            <Text style={styles.infoLabel}>Familia:</Text>
+            <View style={styles.infoLabelContainer}>
+              <MaterialIcons name="category" size={scale(18)} color="#64748B" />
+              <Text style={styles.infoLabel}>Familia</Text>
+            </View>
             <Text style={styles.infoValue}>{treeData.properties.specie?.family || 'N/A'}</Text>
           </View>
           
           <View style={styles.infoItem}>
-            <MaterialIcons name="location-on" size={scale(18)} color={colors.primary.green} />
-            <Text style={styles.infoLabel}>Sitio:</Text>
+            <View style={styles.infoLabelContainer}>
+              <MaterialIcons name="place" size={scale(18)} color="#64748B" />
+              <Text style={styles.infoLabel}>Ubicación</Text>
+            </View>
             <Text style={styles.infoValue}>{treeData.properties.site?.name || 'N/A'}</Text>
           </View>
           
           <View style={styles.infoItem}>
-            <MaterialIcons name="map" size={scale(18)} color={colors.primary.green} />
-            <Text style={styles.infoLabel}>Sección:</Text>
+            <View style={styles.infoLabelContainer}>
+              <MaterialIcons name="layers" size={scale(18)} color="#64748B" />
+              <Text style={styles.infoLabel}>Sección</Text>
+            </View>
             <Text style={styles.infoValue}>{treeData.properties.site?.section || 'N/A'}</Text>
           </View>
         </View>
 
-        {/* Problemas de salud */}
+        {/* Health Tags - Modern List */}
         {(treeData.properties.health?.disease > 0 || 
           treeData.properties.health?.pest > 0 || 
-          treeData.properties.health?.physicalProblem > 0 || 
-          treeData.properties.health?.risks) && (
+          treeData.properties.health?.physicalProblem > 0) && (
           <View style={styles.healthSection}>
-            <Text style={[styles.sectionTitle, isTablet && styles.sectionTitleTablet]}>
-              Estado de Salud
-            </Text>
-            
+            <Text style={styles.sectionTitle}>Alertas de Salud</Text>
             <View style={styles.healthTags}>
               {treeData.properties.health?.disease > 0 && (
                 <View style={styles.healthTag}>
-                  <MaterialIcons name="coronavirus" size={scale(16)} color="white" />
-                  <Text style={styles.healthTagText}>Enfermedad</Text>
-                  <Text style={styles.healthTagSuperscript}>
-                    {treeData.properties.health.disease}
-                  </Text>
+                  <MaterialIcons name="error-outline" size={scale(20)} color="#991B1B" />
+                  <Text style={styles.healthTagText}>Enfermedad detectada ({treeData.properties.health.disease})</Text>
                 </View>
               )}
-              
               {treeData.properties.health?.pest > 0 && (
-                <View style={[styles.healthTag, { backgroundColor: colors.status.warning }]}>
-                  <MaterialCommunityIcons name="bacteria" size={scale(16)} color="white" />
-                  <Text style={styles.healthTagText}>Plaga</Text>
-                  <Text style={styles.healthTagSuperscript}>
-                    {treeData.properties.health.pest}
-                  </Text>
+                <View style={[styles.healthTag, { backgroundColor: '#FFFBEB', borderColor: '#FEF3C7' }]}>
+                  <MaterialIcons name="bug-report" size={scale(20)} color="#92400E" />
+                  <Text style={[styles.healthTagText, { color: '#92400E' }]}>Plaga identificada ({treeData.properties.health.pest})</Text>
                 </View>
               )}
-              
               {treeData.properties.health?.physicalProblem > 0 && (
                 <View style={styles.healthTag}>
-                  <MaterialIcons name="warning" size={scale(16)} color="white" />
-                  <Text style={styles.healthTagText}>Problema Físico</Text>
-                  <Text style={styles.healthTagSuperscript}>
-                    {treeData.properties.health.physicalProblem}
-                  </Text>
-                </View>
-              )}
-              
-              {treeData.properties.health?.risks && treeData.properties.health.risks !== '' && (
-                <View style={styles.healthTagWarning}>
-                  <MaterialIcons name="priority-high" size={scale(16)} color="white" />
-                  <Text style={styles.healthTagText}>
-                    Riesgos: {treeData.properties.health.risks}
-                  </Text>
+                  <MaterialIcons name="warning-amber" size={scale(20)} color="#991B1B" />
+                  <Text style={styles.healthTagText}>Daño físico visible ({treeData.properties.health.physicalProblem})</Text>
                 </View>
               )}
             </View>
           </View>
         )}
 
-        {/* Footer */}
-        <View style={styles.footer}>
-          <View style={styles.buttonRow}>
-            <TouchableOpacity 
-              style={styles.viewMoreButton}
-              onPress={handleViewMore}
-              activeOpacity={0.8}
-            >
-              <MaterialIcons name="visibility" size={scale(16)} color={colors.text.white} />
-              <Text style={styles.viewMoreButtonText}>Ver más</Text>
-            </TouchableOpacity>
-            
-            <TouchableOpacity 
-              style={styles.reportButton}
-              onPress={handleReportProblem}
-              activeOpacity={0.8}
-            >
-              <MaterialIcons name="report" size={scale(16)} color={colors.text.white} />
-              <Text style={styles.reportButtonText}>Reportar</Text>
-            </TouchableOpacity>
 
-            <TouchableOpacity
-              style={styles.reportButton} // reutiliza el estilo existente
-              onPress={handleGoToLocation}
-              activeOpacity={0.8}
-            >
-              <MaterialIcons name="location-searching" size={scale(16)} color={colors.text.white} />
-              <Text style={styles.reportButtonText}>Ir a ubicación</Text>
-            </TouchableOpacity>
-          </View>
+        {/* Footer Actions */}
+        <View style={styles.footer}>
+          <TouchableOpacity 
+            style={styles.mainButton}
+            onPress={() => setReportModalVisible(true)}
+            activeOpacity={0.8}
+          >
+            <MaterialIcons name="report-problem" size={scale(20)} color="#FFFFFF" />
+            <Text style={styles.mainButtonText}>Reportar Incidencia</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.secondaryButton}
+            onPress={handleGoToLocation}
+            activeOpacity={0.8}
+          >
+            <MaterialIcons name="location-searching" size={scale(20)} color="#475569" />
+            <Text style={styles.secondaryButtonText}>Ver en el Mapa</Text>
+          </TouchableOpacity>
         </View>
       </ScrollView>
+
+      {/* Modern Report Modal Form */}
+      <Modal
+        visible={reportModalVisible}
+        animationType="slide"
+        transparent={true}
+        onRequestClose={() => setReportModalVisible(false)}
+      >
+        <KeyboardAvoidingView 
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalOverlay}
+        >
+          <View style={styles.modalContainer}>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <View style={styles.modalHeader}>
+                <MaterialIcons name="campaign" size={scale(40)} color={colors.primary.green} />
+                <Text style={styles.modalTitle}>Reportar Incidencia</Text>
+              </View>
+
+              <View style={styles.formGroup}>
+                <Text style={styles.formLabel}>Tipo de Problema</Text>
+                <View style={styles.pillContainer}>
+                  {ISSUE_TYPES.map((type) => (
+                    <TouchableOpacity
+                      key={type}
+                      style={[styles.pill, selectedIssue === type && styles.pillActive]}
+                      onPress={() => setSelectedIssue(type)}
+                    >
+                      <Text style={[styles.pillText, selectedIssue === type && styles.pillTextActive]}>
+                        {type}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+
+              <View style={styles.formGroup}>
+                <Text style={styles.formLabel}>Tu Nombre / Contacto (Opcional)</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Ej. Juan Pérez o juan@correo.com"
+                  placeholderTextColor={colors.text.tertiary}
+                  value={contactInfo}
+                  onChangeText={setContactInfo}
+                />
+              </View>
+
+              <View style={styles.formGroup}>
+                <Text style={styles.formLabel}>Descripción del Problema</Text>
+                <TextInput
+                  style={[styles.input, styles.textArea]}
+                  placeholder="Describe lo que observas en el árbol..."
+                  placeholderTextColor={colors.text.tertiary}
+                  multiline
+                  numberOfLines={4}
+                  value={description}
+                  onChangeText={setDescription}
+                />
+              </View>
+
+              <View style={styles.formGroup}>
+                <Text style={styles.formLabel}>Evidencia Fotográfica</Text>
+                <TouchableOpacity style={styles.photoPlaceholder} activeOpacity={0.7}>
+                  <MaterialIcons name="add-a-photo" size={scale(32)} color={colors.primary.green} />
+                  <Text style={styles.photoPlaceholderText}>Adjuntar Foto</Text>
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.modalFooter}>
+                <TouchableOpacity 
+                  style={[styles.modalButton, styles.modalButtonCancel]} 
+                  onPress={() => setReportModalVisible(false)}
+                >
+                  <Text style={styles.modalButtonText}>Cancelar</Text>
+                </TouchableOpacity>
+                <TouchableOpacity 
+                  style={[styles.modalButton, styles.modalButtonSubmit]} 
+                  onPress={handleSubmitReport}
+                >
+                  <Text style={[styles.modalButtonText, styles.modalButtonTextSubmit]}>Enviar</Text>
+                </TouchableOpacity>
+              </View>
+            </ScrollView>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      <SuccessAlert
+        visible={reportSuccessAlert}
+        title="Reporte Enviado"
+        message="Gracias por tu colaboración. Tu reporte ha sido registrado exitosamente."
+        onClose={() => setReportSuccessAlert(false)}
+      />
     </View>
   );
 };

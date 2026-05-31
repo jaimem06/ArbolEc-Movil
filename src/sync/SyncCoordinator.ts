@@ -1,0 +1,202 @@
+import { LocalVersionStore, VersionMap } from './LocalVersionStore'
+import { SyncEventBus } from './SyncEventBus'
+import {
+  fetchSyncManifest,
+  SyncableRepository,
+  SyncRepositoryProgress,
+  SyncResult,
+} from './SyncableRepository'
+import { SpeciesRepository } from './repositories/SpeciesRepository'
+import { FamilyRepository } from './repositories/FamilyRepository'
+import { PseudonymRepository } from './repositories/PseudonymRepository'
+import { SiteRepository } from './repositories/SiteRepository'
+import { CategoryRepository } from './repositories/CategoryRepository'
+import { CategoryTypeRepository } from './repositories/CategoryTypeRepository'
+import { TenantTreeRepository } from './repositories/TenantTreeRepository'
+import NetInfo from '@react-native-community/netinfo'
+
+const repositories = [
+  new FamilyRepository(),
+  new SpeciesRepository(),
+  new PseudonymRepository(),
+  new SiteRepository(),
+  new CategoryRepository(),
+  new CategoryTypeRepository(),
+  new TenantTreeRepository(),
+]
+
+interface SyncTarget {
+  repo: SyncableRepository<any, any>
+  versionKey: string
+  remote: VersionMap[string]
+  local: VersionMap[string] | null
+}
+
+export type SyncCoordinatorProgressPhase =
+  | 'offline'
+  | 'manifest'
+  | 'manifest-error'
+  | 'planning'
+  | 'skipped'
+  | 'resource-start'
+  | 'resource-progress'
+  | 'resource-complete'
+  | 'resource-error'
+  | 'complete'
+
+export interface SyncCoordinatorProgress {
+  phase: SyncCoordinatorProgressPhase
+  resource?: string
+  repositoryPhase?: SyncRepositoryProgress['phase']
+  index?: number
+  total?: number
+  count?: number
+  totalCount?: number
+  ms?: number
+  error?: string
+}
+
+interface SyncCoordinatorOptions {
+  onProgress?: (progress: SyncCoordinatorProgress) => void
+  throwOnUnavailable?: boolean
+}
+
+/**
+ * Punto de entrada único para el sistema de sync de catálogos.
+ *
+ * Uso desde la UI:
+ *   await SyncCoordinator.sync()
+ *
+ * Emite eventos en SyncEventBus para que la UI pueda mostrar progreso.
+ */
+export const SyncCoordinator = {
+  async sync(scope?: string[], options: SyncCoordinatorOptions = {}): Promise<SyncResult[]> {
+    const netState = await NetInfo.fetch()
+    const hasInternet = Boolean(netState.isConnected) && netState.isInternetReachable !== false
+    if (!hasInternet) {
+      options.onProgress?.({ phase: 'offline' })
+      if (options.throwOnUnavailable) {
+        throw new Error('No hay conexión para sincronizar datos offline.')
+      }
+      return []
+    }
+
+    const manifestStartedAt = Date.now()
+    options.onProgress?.({ phase: 'manifest' })
+    const manifest = await fetchSyncManifest()
+    if (!manifest) {
+      options.onProgress?.({ phase: 'manifest-error' })
+      if (options.throwOnUnavailable) {
+        throw new Error('No se pudo consultar el manifest de sincronización.')
+      }
+      return []
+    }
+    options.onProgress?.({ phase: 'planning', ms: Date.now() - manifestStartedAt })
+
+    const localVersions = await LocalVersionStore.getAll()
+
+    const targets: SyncTarget[] = []
+    for (const repo of repositories) {
+      if (scope && !scope.includes(repo.resourceName)) continue
+      const remote = manifest.resources[repo.resourceName]
+      if (!remote) continue
+      const versionKey = await repo.getVersionKey()
+      const local = localVersions[versionKey] ?? null
+      if (!local || local.version !== remote.version) {
+        targets.push({ repo, versionKey, remote, local })
+      }
+    }
+
+    if (targets.length === 0) {
+      options.onProgress?.({ phase: 'skipped', total: 0 })
+      return []
+    }
+
+    SyncEventBus.emit('sync:start', { total: targets.length })
+
+    const syncedVersionKeys: string[] = []
+    const syncedResources: string[] = []
+    const syncResults: SyncResult[] = []
+
+    for (let i = 0; i < targets.length; i += 1) {
+      const target = targets[i]
+      const index = i + 1
+      const resourceStartedAt = Date.now()
+      const progressBase = {
+        resource: target.repo.resourceName,
+        index,
+        total: targets.length,
+      }
+
+      try {
+        options.onProgress?.({ phase: 'resource-start', ...progressBase })
+        SyncEventBus.emit('sync:progress', {
+          resource: target.repo.resourceName,
+          done: i,
+          total: targets.length,
+        })
+
+        const result = await target.repo.sync(target.remote, target.local, {
+          expectedCount: target.remote.count,
+          onProgress: progress => {
+            options.onProgress?.({
+              phase: 'resource-progress',
+              ...progressBase,
+              repositoryPhase: progress.phase,
+              count: progress.count,
+              totalCount: progress.totalCount,
+              ms: progress.ms,
+              error: progress.error,
+            })
+          },
+        })
+        syncResults.push(result)
+        if (!result.error && !result.skipped) {
+          syncedVersionKeys.push(target.versionKey)
+          syncedResources.push(result.resource)
+        }
+        options.onProgress?.({
+          phase: result.error ? 'resource-error' : 'resource-complete',
+          ...progressBase,
+          count: result.synced,
+          ms: Date.now() - resourceStartedAt,
+          error: result.error,
+        })
+        SyncEventBus.emit('sync:progress', {
+          resource: target.repo.resourceName,
+          done: index,
+          total: targets.length,
+        })
+      } catch (err: any) {
+        syncResults.push({
+          resource: target.repo.resourceName,
+          synced: 0,
+          skipped: false,
+          error: err?.message ?? 'Unknown error',
+        })
+        options.onProgress?.({
+          phase: 'resource-error',
+          ...progressBase,
+          ms: Date.now() - resourceStartedAt,
+          error: err?.message ?? 'Unknown error',
+        })
+      }
+    }
+
+    if (syncedVersionKeys.length > 0) {
+      const updatedVersions: VersionMap = { ...localVersions }
+      for (const versionKey of syncedVersionKeys) {
+        const target = targets.find(item => item.versionKey === versionKey)
+        if (target) {
+          updatedVersions[versionKey] = target.remote
+        }
+      }
+      await LocalVersionStore.setAll(updatedVersions)
+    }
+
+    SyncEventBus.emit('sync:complete', { synced: syncedResources })
+    options.onProgress?.({ phase: 'complete', total: targets.length })
+
+    return syncResults
+  },
+}

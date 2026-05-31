@@ -1,0 +1,378 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { View, Text } from 'react-native';
+import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
+import Svg, { Circle, G } from 'react-native-svg';
+import Animated, {
+  useSharedValue,
+  withTiming,
+  withDelay,
+  Easing,
+  FadeInRight,
+  ZoomIn,
+  useDerivedValue,
+  useAnimatedProps,
+  interpolate,
+  runOnJS,
+} from 'react-native-reanimated';
+import { colors } from '@styles/theme';
+import styles from './StatsDonutSectionStyles';
+
+interface StatsData {
+  verifiedTrees: number;
+  unverifiedTrees: number;
+  aliveTrees: number;
+  deadTrees: number;
+  totalTrees: number;
+  totalSpecies: number;
+}
+
+interface GenericSegment {
+  label: string;
+  value: number;
+  color: string;
+}
+
+interface StatsDonutSectionProps {
+  data?: StatsData | null;
+  genericData?: GenericSegment[];
+  isTablet: boolean;
+  title?: string;
+  icon?: string;
+  iconType?: 'material' | 'community';
+  layout?: 'row' | 'column';
+  centerLabel?: string;
+  showTotalBadge?: boolean;
+  cols?: number;
+}
+
+const RADIUS = 75;
+const STROKE_WIDTH = 12;
+const OUTER_STROKE_WIDTH = 20;
+
+// Animated SVG Circle
+const AnimatedCircle = Animated.createAnimatedComponent(Circle);
+
+const AnimatedCounter: React.FC<{ value: number; style: any; suffix?: string }> = ({ value, style, suffix = '' }) => {
+  const animatedValue = useSharedValue(0);
+  const [displayValue, setDisplayValue] = useState(`0${suffix}`);
+
+  useEffect(() => {
+    animatedValue.value = withTiming(value, { duration: 1000, easing: Easing.out(Easing.exp) });
+  }, [value]);
+
+  useDerivedValue(() => {
+    const val = Math.round(animatedValue.value);
+    runOnJS(setDisplayValue)(`${val}${suffix}`);
+  });
+
+  return <Text style={style}>{displayValue}</Text>;
+};
+
+interface DonutSegmentProps {
+  radius: number;
+  strokeWidth: number;
+  color: string;
+  startAngle: number;
+  angle: number;
+  delay: number;
+  center: number;
+}
+
+const DonutSegment = React.memo(({
+  radius,
+  strokeWidth,
+  color,
+  startAngle,
+  angle,
+  delay,
+  center,
+}: DonutSegmentProps) => {
+  const progress = useSharedValue(0);
+  const circumference = 2 * Math.PI * radius;
+
+  // Calculate gap in pixels based on circumference
+  const gapArcLength = 14; // Increased gap for visibility
+  const segmentLength = (angle / 360) * circumference;
+  const dataLength = Math.max(0, segmentLength - gapArcLength);
+
+  useEffect(() => {
+    progress.value = withDelay(
+      delay,
+      withTiming(1, { duration: 1000, easing: Easing.out(Easing.cubic) })
+    );
+  }, [delay]);
+
+  const animatedProps = useAnimatedProps(() => {
+    const strokeDashoffset = interpolate(
+      progress.value,
+      [0, 1],
+      [circumference, circumference - dataLength]
+    );
+    return {
+      strokeDashoffset,
+    };
+  });
+
+  // Calculate rotation to start at the correct angle
+  // SVG Circle starts at 3 o'clock (0 degrees). We usually want 12 o'clock (-90 degrees).
+  // startAngle is accumulating, so we rotate by startAngle - 90.
+  const rotation = startAngle - 90;
+
+  return (
+    <AnimatedCircle
+      cx={center}
+      cy={center}
+      r={radius}
+      stroke={color}
+      strokeWidth={strokeWidth}
+      fill="transparent"
+      strokeDasharray={[circumference, circumference]}
+      animatedProps={animatedProps}
+      strokeLinecap="round"
+      rotation={rotation}
+      origin={`${center}, ${center}`}
+    />
+  );
+});
+
+const DonutChart = React.memo(({ segments, calculationTotal, displayTotal, radius, strokeWidth, outerStrokeWidth, centerLabel, isTablet }: {
+  segments: GenericSegment[];
+  calculationTotal: number; // Total used for calculating segment angles (sum of segments)
+  displayTotal: number;   // Total to display in the center
+  radius: number;
+  strokeWidth: number;
+  outerStrokeWidth: number;
+  centerLabel?: string;
+  isTablet: boolean;
+}) => {
+  const size = radius * 2 + outerStrokeWidth;
+  const center = size / 2;
+
+  // Calculate angles
+  let currentAngle = 0;
+  const segmentsWithAngles = segments.map((seg) => {
+    const percentage = calculationTotal > 0 ? seg.value / calculationTotal : 0;
+    const angle = percentage * 360;
+    const start = currentAngle;
+    currentAngle += angle;
+    return { ...seg, angle, startAngle: start };
+  });
+
+  return (
+    <View style={{ width: size, height: size, justifyContent: 'center', alignItems: 'center' }}>
+      <Svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+        {/* Background Circle */}
+        <Circle
+          cx={center}
+          cy={center}
+          r={radius}
+          stroke="rgba(255, 255, 255, 0.1)"
+          strokeWidth={outerStrokeWidth}
+          fill="transparent"
+        />
+
+        {/* Segments */}
+        {segmentsWithAngles.map((seg, index) => (
+          <DonutSegment
+            key={index}
+            radius={radius}
+            center={center}
+            strokeWidth={strokeWidth}
+            color={seg.color}
+            startAngle={seg.startAngle}
+            angle={seg.angle}
+            delay={index * 200} // Staggered animation
+          />
+        ))}
+      </Svg>
+
+      {/* Center Text Overlay */}
+      <View style={{ position: 'absolute', justifyContent: 'center', alignItems: 'center' }}>
+        <AnimatedCounter
+          value={displayTotal}
+          style={{
+            fontSize: isTablet ? 30 : 20,
+            fontWeight: 'bold',
+            color: colors.text.white,
+            fontFamily: 'Roboto-Bold' // Ensure font logic handles this or falls back
+          }}
+        />
+        <Text style={{
+          fontSize: isTablet ? 16 : 12,
+          color: colors.text.secondary,
+          marginTop: 2,
+        }}>
+          {centerLabel}
+        </Text>
+      </View>
+    </View>
+  );
+});
+
+const StatsDonutSection = React.memo(({
+  data,
+  genericData,
+  isTablet,
+  title = 'Estadísticas:',
+  icon,
+  iconType = 'material',
+  layout = 'row',
+  centerLabel = 'Árboles',
+  showTotalBadge = true,
+  cols = 1
+}: StatsDonutSectionProps) => {
+  const chartData = useMemo(() => {
+    if (genericData) {
+      const pieTotal = genericData.reduce((sum, seg) => sum + seg.value, 0);
+      return {
+        segments: genericData,
+        pieTotal,
+        displayTotal: pieTotal, // For generic data, display total is sum of segments
+        totalTrees: pieTotal,   // Legacy prop for badge
+        totalSpecies: 0,
+        isGeneric: true
+      };
+    }
+
+    if (!data) return null;
+
+    const segments = [
+      { label: 'Verificados', value: data.verifiedTrees || 0, color: colors.pointsMap.verified },
+      { label: 'Sin Verificar', value: data.unverifiedTrees || 0, color: colors.pointsMap.unverified },
+      { label: 'Vivos', value: data.aliveTrees || 0, color: colors.status.success },
+      { label: 'Muertos', value: data.deadTrees || 0, color: colors.status.error },
+    ];
+
+    // For the chart, we use the sum of all segments so they fill 100% of the circle
+    const pieTotal = segments.reduce((sum, seg) => sum + seg.value, 0);
+
+    return {
+      segments,
+      pieTotal, // Sum of segments (e.g., 12002 if verified+unverified and alive+dead are both totals)
+      displayTotal: data.totalTrees || 0, // Actual total to display in the center (e.g., 6001)
+      totalTrees: data.totalTrees || 0,
+      totalSpecies: data.totalSpecies || 0,
+      isGeneric: false
+    };
+  }, [data, genericData]);
+
+  if (!chartData) return null;
+
+  const chartRadius = isTablet ? RADIUS * 1.3 : RADIUS;
+  const isColumn = layout === 'column';
+
+  return (
+    <View style={styles.container}>
+      <Animated.View style={[styles.chartCard, isTablet && styles.chartCardTablet]}>
+
+        <View style={styles.headerRow}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            {icon && iconType === 'community' ? (
+              <MaterialCommunityIcons name={icon as any} size={isTablet ? 22 : 18} color="#fff" />
+            ) : icon ? (
+              <MaterialIcons name={icon as any} size={isTablet ? 22 : 18} color="#fff" />
+            ) : null}
+            <Text style={[styles.chartTitle, isTablet && styles.chartTitleTablet]}>
+              {title}
+            </Text>
+          </View>
+          {showTotalBadge && (
+            <View style={styles.totalBadge}>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <Text style={styles.totalBadgeText}>Total: </Text>
+                <AnimatedCounter
+                  value={chartData.totalTrees}
+                  style={styles.totalBadgeText}
+                />
+              </View>
+            </View>
+          )}
+        </View>
+
+        <View style={isColumn ? styles.contentCol : styles.contentRow}>
+          <Animated.View
+            entering={ZoomIn.duration(800).easing(Easing.out(Easing.back(1.5)))}
+            style={styles.chartWrapper}
+          >
+            <DonutChart
+              segments={chartData.segments}
+              calculationTotal={chartData.pieTotal}
+              displayTotal={chartData.displayTotal}
+              radius={chartRadius}
+              strokeWidth={isTablet ? STROKE_WIDTH * 1.1 : STROKE_WIDTH}
+              outerStrokeWidth={isTablet ? OUTER_STROKE_WIDTH * 1.1 : OUTER_STROKE_WIDTH}
+              centerLabel={centerLabel}
+              isTablet={isTablet}
+            />
+          </Animated.View>
+
+          <Animated.View
+            entering={FadeInRight.delay(300).duration(800).springify()}
+            style={isColumn ? styles.legendContainerCol : styles.legendContainer}
+          >
+            {!chartData.isGeneric && (
+              <>
+                <View style={styles.summaryStats}>
+                  <View style={[styles.summaryItem, { flexDirection: 'row', alignItems: 'baseline', gap: 6 }]}>
+                    <AnimatedCounter
+                      value={chartData.totalSpecies}
+                      style={[styles.summaryValue, isTablet && styles.summaryValueTablet]}
+                    />
+                    <Text style={[styles.summaryLabel, isTablet && styles.summaryLabelTablet, { marginBottom: 0 }]}>
+                      Especies
+                    </Text>
+                  </View>
+                </View>
+                <View style={styles.separator} />
+              </>
+            )}
+
+            <View style={cols > 1 ? styles.segmentsListGrid : styles.segmentsList}>
+              {chartData.segments.map((item, index) => {
+                const percentage = chartData.pieTotal > 0
+                  ? (item.value / chartData.pieTotal) * 100
+                  : 0;
+
+                return (
+                  <View key={index} style={cols > 1 ? styles.segmentItemGrid : styles.segmentItem}>
+                    <View style={styles.segmentLeft}>
+                      <View style={[
+                        chartData.isGeneric ? styles.segmentDotLarge : styles.segmentDot,
+                        { backgroundColor: item.color }
+                      ]} />
+                      <Text style={[
+                        styles.segmentLabel,
+                        chartData.isGeneric && styles.segmentLabelLarge,
+                        isTablet && (chartData.isGeneric ? styles.segmentLabelLargeTablet : styles.segmentLabelTablet)
+                      ]} numberOfLines={1}>
+                        {item.label}
+                      </Text>
+                    </View>
+
+                    <View style={styles.segmentRight}>
+                      <View style={{ width: 35, alignItems: 'flex-end' }}>
+                        <AnimatedCounter
+                          value={item.value}
+                          style={[styles.segmentValue, isTablet && styles.segmentValueTablet]}
+                        />
+                      </View>
+                      <View style={{ width: 32, alignItems: 'flex-end' }}>
+                        <AnimatedCounter
+                          value={percentage}
+                          suffix="%"
+                          style={[styles.segmentPercent, isTablet && styles.segmentPercentTablet]}
+                        />
+                      </View>
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          </Animated.View>
+        </View>
+      </Animated.View>
+    </View>
+    );
+    });
+
+    export default StatsDonutSection;

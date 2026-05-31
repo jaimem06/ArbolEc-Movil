@@ -7,7 +7,7 @@ interface QuantityTreeProps {
   count: number;
 }
 
-const QuantityTree: React.FC<QuantityTreeProps> = ({ count }) => {
+const QuantityTree = React.memo(({ count }: QuantityTreeProps) => {
   return (
     <View style={styles.container}>
       <View style={styles.content}>
@@ -23,6 +23,6 @@ const QuantityTree: React.FC<QuantityTreeProps> = ({ count }) => {
       </View>
     </View>
   );
-};
+});
 
 export default QuantityTree;

@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity } from 'react-native';
+import { View, Text, TouchableOpacity } from 'react-native';
+import { BottomSheetTextInput } from '@gorhom/bottom-sheet';
 import { globalTextStyles, spacing, colors, borderRadius, shadows } from '@styles/theme';
-import { MaterialIcons } from '@expo/vector-icons';
+import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
 
 interface AddNewItemModalProps {
   fieldName: string;
@@ -11,6 +12,7 @@ interface AddNewItemModalProps {
 
 export default function AddNewItemModal({ fieldName, onAdd, onCancel }: AddNewItemModalProps) {
   const [newItemValue, setNewItemValue] = useState('');
+  const { isTablet } = useScreenDimensions();
 
   const handleAdd = () => {
     if (!newItemValue.trim()) return;
@@ -23,70 +25,85 @@ export default function AddNewItemModal({ fieldName, onAdd, onCancel }: AddNewIt
         style={{
           flexDirection: 'row',
           alignItems: 'center',
-          backgroundColor: colors.background.input,
-          borderRadius: borderRadius.base,
-          paddingHorizontal: spacing.sm,
-          marginBottom: spacing.md,
-          ...shadows.sm,
+          backgroundColor: '#F3F4F6',
+          borderRadius: borderRadius.md,
+          paddingHorizontal: spacing.md,
+          marginBottom: spacing.lg,
+          borderWidth: 1,
+          borderColor: '#E5E7EB',
         }}
       >
-        <TextInput
-          placeholder={`Escribir nuevo ${fieldName}...`}
+        <BottomSheetTextInput
+          placeholder={`Escribir ${fieldName}...`}
           placeholderTextColor={colors.text.medium}
           value={newItemValue}
           onChangeText={setNewItemValue}
           style={{
             flex: 1,
-            paddingVertical: spacing.sm,
-            ...globalTextStyles.bodyMedium,
+            paddingVertical: isTablet ? spacing.md : spacing.md,
+            fontSize: isTablet ? 18 : 16,
             color: colors.text.dark,
+            fontWeight: '500',
           }}
           autoFocus
         />
       </View>
-      
-      <View style={{ 
-        flexDirection: 'row', 
-        justifyContent: 'space-between', 
-        marginHorizontal: -spacing.xs 
+
+      <View style={{
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        marginHorizontal: spacing.xs,
+        gap: spacing.md,
+        paddingBottom: spacing.lg,
       }}>
+        {/* Botón Cancelar */}
         <TouchableOpacity
           onPress={onCancel}
           style={{
             flex: 1,
-            marginHorizontal: spacing.xs,
-            paddingVertical: spacing.sm,
+            paddingVertical: isTablet ? spacing.md : 12,
             paddingHorizontal: spacing.md,
-            backgroundColor: colors.background.primary,
-            borderRadius: borderRadius.base,
+            backgroundColor: '#FEE2E2',
+            borderRadius: borderRadius.md,
             alignItems: 'center',
+            borderColor: '#FCA5A5',
+            borderWidth: 1,
           }}
+          activeOpacity={0.7}
         >
-          <Text style={[globalTextStyles.bodyMedium, { color: colors.primary.green }]}>
-            Cancelar
+          <Text style={{
+            fontSize: isTablet ? 18 : 14,
+            fontWeight: '700',
+            color: '#DC2626',
+          }}>
+            CANCELAR
           </Text>
         </TouchableOpacity>
-        
+
+        {/* Botón Agregar */}
         <TouchableOpacity
           onPress={handleAdd}
           disabled={!newItemValue.trim()}
           style={{
             flex: 1,
-            marginHorizontal: spacing.xs,
-            paddingVertical: spacing.sm,
+            paddingVertical: isTablet ? spacing.md : 12,
             paddingHorizontal: spacing.md,
-            backgroundColor: newItemValue.trim() ? colors.primary.light : colors.background.primary,
-            borderRadius: borderRadius.base,
+            backgroundColor: newItemValue.trim() ? colors.primary.dark : '#F3F4F6',
+            borderRadius: borderRadius.md,
             alignItems: 'center',
+            opacity: newItemValue.trim() ? 1 : 0.6,
+            ...shadows.sm,
           }}
+          activeOpacity={0.7}
         >
-          <Text 
-            style={[
-              globalTextStyles.bodyMedium, 
-              { color: newItemValue.trim() ? colors.primary.light : colors.primary.green }
-            ]}
+          <Text
+            style={{
+              fontSize: isTablet ? 18 : 14,
+              fontWeight: '800',
+              color: newItemValue.trim() ? colors.primary.green : colors.text.medium,
+            }}
           >
-            Agregar
+            AGREGAR
           </Text>
         </TouchableOpacity>
       </View>

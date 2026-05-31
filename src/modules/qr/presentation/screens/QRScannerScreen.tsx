@@ -1,19 +1,24 @@
-import React, { useEffect, useRef } from 'react';
-import { View, Text, Button, Image, Animated, Easing, Alert, Dimensions } from 'react-native';
-import { CameraView, useCameraPermissions } from 'expo-camera';
+import React, { useEffect, useRef, useState } from 'react';
+import { View, Text, TouchableOpacity, Image, Animated, Easing, Dimensions, Linking } from 'react-native';
+import { CameraView, useCameraPermissions, Camera } from 'expo-camera';
 import { useNavigation, useIsFocused } from '@react-navigation/native';
+import { MaterialIcons } from '@expo/vector-icons';
+import { colors } from '@styles/theme';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '@navigation/AppNavigator';
 import { styles } from '@modules/qr/styles/QRScannerStyles';
 import { processQRCode } from '@modules/qr/data/qrService';
 import { fetchTreeDetailById } from '@utils/mapService';
 import { scale } from '@styles/utils';
+import { ErrorAlert } from '@components/Alerts';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
+type ErrorType = 'detail' | 'notFound' | 'process' | null;
 
 export default function QRScannerScreen() {
   const [permission, requestPermission] = useCameraPermissions();
-  const [scanned, setScanned] = React.useState(false);
+  const [scanned, setScanned] = useState(false);
+  const [errorType, setErrorType] = useState<ErrorType>(null);
   const navigation = useNavigation<NavigationProp>();
   const isFocused = useIsFocused();
 
@@ -31,65 +36,69 @@ export default function QRScannerScreen() {
   const marginTop = isTablet ? scale(70) : scale(0);
 
   useEffect(() => {
-    if (isFocused) {
-      setScanned(false);
-      animationRef.current = Animated.loop(
-        Animated.sequence([
-          Animated.timing(scanAnimation, {
-            toValue: 1,
-            duration: 2500,
-            easing: Easing.inOut(Easing.ease),
-            useNativeDriver: true,
-          }),
-          Animated.timing(scanAnimation, {
-            toValue: 0,
-            duration: 2500,
-            easing: Easing.inOut(Easing.ease),
-            useNativeDriver: true,
-          }),
-        ])
-      );
-      animationRef.current.start();
-    } else {
-      if (animationRef.current) {
-        animationRef.current.stop();
-      }
+    if (!isFocused) {
+      animationRef.current?.stop();
+      return;
     }
-    return () => {
-      if (animationRef.current) {
-        animationRef.current.stop();
-      }
-    };
+
+    setScanned(false);
+    animationRef.current = Animated.loop(
+      Animated.sequence([
+        Animated.timing(scanAnimation, {
+          toValue: 1,
+          duration: 2500,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+        Animated.timing(scanAnimation, {
+          toValue: 0,
+          duration: 2500,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+      ])
+    );
+    animationRef.current.start();
+
+    return () => animationRef.current?.stop();
   }, [isFocused, scanAnimation]);
 
-  useEffect(() => {
-    requestPermission();
-  }, []);
+  const handleRequestPermission = async () => {
+    const { granted, canAskAgain } = await Camera.requestCameraPermissionsAsync();
+    
+    if (!granted && !canAskAgain) {
+      // Si el usuario denegó permanentemente, abrir configuración
+      Linking.openSettings();
+    }
+  };
 
   const handleBarCode = async ({ data }: { data: string }) => {
     if (scanned) return;
     setScanned(true);
-    
+
     try {
       // Procesar el código QR y buscar datos del árbol
       const treeData = await processQRCode(data);
-      
-      if (treeData && treeData.id) {
-        // Obtener información detallada del árbol
+
+      if (treeData?.id) {
         const detailedTreeInfo = await fetchTreeDetailById(treeData.id);
-        
+
         if (detailedTreeInfo) {
-          // Navegar a la pantalla de información del árbol
           navigation.navigate('QRInfo', { treeData: detailedTreeInfo });
         } else {
-          Alert.alert('Error', 'No se pudo obtener la información detallada del árbol');
+          setErrorType('detail');
         }
       } else {
-        Alert.alert('Árbol no encontrado', 'Este código QR no corresponde a ningún árbol en los datos locales');
+        setErrorType('notFound');
       }
     } catch (error) {
-      Alert.alert('Error', 'Error al procesar el código QR');
+      setErrorType('process');
     }
+  };
+
+  const handleCloseError = () => {
+    setErrorType(null);
+    setScanned(false);
   };
 
   const scanLineTranslateY = scanAnimation.interpolate({
@@ -98,14 +107,36 @@ export default function QRScannerScreen() {
   });
 
   if (!permission) {
-    return <View style={styles.container}><Text style={styles.message}>Solicitando permiso de cámara...</Text></View>;
+    return (
+      <View style={styles.container}>
+        <View style={styles.permissionContainer}>
+          <Text style={styles.message}>Solicitando permiso de cámara...</Text>
+        </View>
+      </View>
+    );
   }
 
   if (!permission.granted) {
     return (
       <View style={styles.permissionContainer}>
-        <Text style={styles.message}>Necesitamos acceso a la cámara para escanear códigos QR</Text>
-        <Button onPress={requestPermission} title="Otorgar permiso" />
+        <View style={styles.permissionContent}>
+          <View style={styles.iconContainer}>
+            <MaterialIcons name="camera-alt" size={scale(60)} color={colors.primary.green} />
+          </View>
+          <Text style={styles.permissionTitle}>Acceso a la Cámara</Text>
+          <Text style={styles.permissionDescription}>
+            Para poder identificar los árboles mediante códigos QR, necesitamos que nos otorgues permiso para utilizar la cámara de tu dispositivo.
+          </Text>
+          <TouchableOpacity 
+            style={styles.permissionButton} 
+            onPress={handleRequestPermission}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.permissionButtonText}>
+              {!permission.canAskAgain ? 'Ir a Configuración' : 'Otorgar Permiso'}
+            </Text>
+          </TouchableOpacity>
+        </View>
       </View>
     );
   }
@@ -132,24 +163,35 @@ export default function QRScannerScreen() {
           <Animated.View style={[styles.scanLine, { transform: [{ translateY: scanLineTranslateY }] }]} />
         </View>
         <View style={[styles.instructionsContainer, { marginTop: instructionsMarginTop }]}>
-          <Text
-            style={[
-              styles.suggestion,
-              { fontSize: suggestionFontSize }
-            ]}
-          >
+          <Text style={[styles.suggestion, { fontSize: suggestionFontSize }]}>
             Coloca el QR dentro del recuadro
           </Text>
-          <Text
-            style={[
-              styles.suggestionSmall,
-              { fontSize: suggestionSmallFontSize, marginTop}
-            ]}
-          >
+          <Text style={[styles.suggestionSmall, { fontSize: suggestionSmallFontSize, marginTop }]}>
             El escaneo es automático
           </Text>
         </View>
       </View>
+
+      <ErrorAlert
+        visible={errorType === 'detail'}
+        title="Error"
+        message="No se pudo obtener la información detallada del árbol"
+        onClose={handleCloseError}
+      />
+
+      <ErrorAlert
+        visible={errorType === 'notFound'}
+        title="Árbol no encontrado"
+        message="Este código QR no corresponde a ningún árbol en los datos locales"
+        onClose={handleCloseError}
+      />
+
+      <ErrorAlert
+        visible={errorType === 'process'}
+        title="Error"
+        message="Error al procesar el código QR"
+        onClose={handleCloseError}
+      />
     </View>
   );
 }
