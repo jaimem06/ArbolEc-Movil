@@ -45,6 +45,7 @@
       "expo-sqlite",
       "expo-asset",
       "expo-task-manager",
+      "./plugins/withFixFoojay.js",
       [
         "expo-notifications",
         {
