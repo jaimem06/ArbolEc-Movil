@@ -6,7 +6,6 @@
     "orientation": "default",
     "icon": "./assets/logo-arbol-ec.png",
     "userInterfaceStyle": "light",
-    "newArchEnabled": true,
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "ec.arbolec.app",
@@ -21,7 +20,6 @@
         "foregroundImage": "./assets/logo-arbol-ec.png",
         "backgroundColor": "#ffffff"
       },
-      "edgeToEdgeEnabled": true,
       "package": "ec.arbolec.app"
     },
     "web": {
