@@ -21,7 +21,7 @@ import {
 import { updateTree } from '../../TreeList/data/TreeApiService';
 import { getLocalZoneTypes, getLocalSiteTypes } from './localSelectService';
 import { desc, eq, sql, lt, and, ne, or, isNull, isNotNull } from 'drizzle-orm';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import { StorageService } from '@utils/storage';
 import { generatePlusCodeFromStrings } from '@utils/plusCode';
 import { resolveLocalTreeCode, SUFFIX_ORDER, type ResolvedTreeCode } from '@utils/treeCodeResolver';

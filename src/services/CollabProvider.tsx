@@ -4,7 +4,7 @@ import CollabManager, { CollabMessage } from '../modules/collab/CollabManager';
 import { useCollabStore } from '../store/slices/collabSlice';
 import { RegisterTreeForm } from '../modules/drawer/presentation/screens/RegisterTree/types';
 import { showAlert } from '@components/Alerts';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 
 const defaultForm: RegisterTreeForm = {
   familia: '', especie: '', nombreComun: '', sitio: '',
