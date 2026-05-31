@@ -38,7 +38,7 @@ export default function FooterActions({
   return (
     <View style={{
       width: '100%',
-      backgroundColor: colors.primary.white, // Solid for better outdoor visibility
+      backgroundColor: colors.primary.dark, // Solid for better outdoor visibility
       paddingHorizontal: spacing.md,
       paddingTop: spacing.md,
       paddingBottom: Math.max(spacing.lg, insets.bottom),
@@ -64,14 +64,14 @@ export default function FooterActions({
             {
               flex: step > 0 ? 0 : 1,
               minWidth: step > 0 ? 100 : undefined,
-              backgroundColor: colors.background.primary,
+              backgroundColor: colors.primary.light,
               opacity: disabled ? 0.6 : 1,
             },
             buttonStyleOverride
           ]}
         >
           <Text style={[globalComponentStyles.primaryButtonText, { fontSize: buttonTextSize }]}>
-            {step > 0 ? 'Guardar' : 'Guardar borrador'}
+            {step > 0 ? 'Guardar' : 'Guardar Borrador'}
           </Text>
         </TouchableOpacity>
 
@@ -81,11 +81,11 @@ export default function FooterActions({
             disabled={disabled}
             style={[
               globalComponentStyles.primaryButton,
-              { flex: 1, minWidth: 100, opacity: disabled ? 0.6 : 1 },
+              { flex: 1, minWidth: 100, backgroundColor: colors.primary.green, opacity: disabled ? 0.6 : 1 },
               buttonStyleOverride
             ]}
           >
-            <Text style={[globalComponentStyles.primaryButtonText, { fontSize: buttonTextSize }]}>
+            <Text style={[globalComponentStyles.primaryButtonText, { color: colors.primary.dark, fontSize: buttonTextSize }]}>
               Anterior
             </Text>
           </TouchableOpacity>
