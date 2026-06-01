@@ -50,7 +50,9 @@ function withDrawer(ScreenComponent: React.ComponentType<any>) {
 
 export default function DrawerNavigator() {
   return (
-    <Stack.Navigator screenOptions={{ headerShown: false }}>
+    <Stack.Navigator 
+      screenOptions={{ headerShown: false }}
+    >
       <Stack.Screen name="Inicio" component={withDrawer(InicioScreen)} />
       <Stack.Screen name="MyRecords" component={withDrawer(MyRecordsScreen)} />
       <Stack.Screen name="RegisterTree" component={withDrawer(RegisterTreeScreen)} />

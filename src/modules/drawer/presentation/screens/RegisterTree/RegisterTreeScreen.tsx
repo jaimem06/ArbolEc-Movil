@@ -1,12 +1,12 @@
 import React, { useMemo, useState, useEffect, useCallback, useRef } from 'react';
-import { View, Text, TouchableOpacity, ImageBackground, useWindowDimensions, Modal, ScrollView, InteractionManager } from 'react-native';
+import { View, Text, TouchableOpacity, ImageBackground, useWindowDimensions, Modal, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { CollabProvider, useCollabForm } from '../../../../../services/CollabProvider';
 import CollabSessionModal from './components/CollabSessionModal';
 import FloatingObservationButton from './components/FloatingObservationButton';
 import { useCollabStore } from '../../../../../store/slices/collabSlice';
 import { useSelector } from '@legendapp/state/react';
-import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
+// import removed
 import { SuccessAlert, ErrorAlert, WarningAlert, ConfirmationAlert, showAlert } from '@components/Alerts';
 import { useFocusEffect } from '@react-navigation/native';
 import NetInfo from '@react-native-community/netinfo';
@@ -671,15 +671,15 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
       setF('lng', String(center[0]).substring(0, 24));
       setSelectedLocation(center);
     }
-    InteractionManager.runAfterInteractions(() => {
+    setTimeout(() => {
       setMapVisible(false);
-    });
+    }, 0);
   };
 
   const handleCloseMapModal = useCallback(() => {
-    InteractionManager.runAfterInteractions(() => {
+    setTimeout(() => {
       setMapVisible(false);
-    });
+    }, 0);
   }, []);
 
   useEffect(() => {
@@ -1003,19 +1003,16 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
         onStepPress={handleStepPress}
       />
 
-      <KeyboardAwareScrollView
-        ref={scrollRef}
-        style={{
-          flex: 1,
-          width: '100%',
-          maxWidth: isTablet ? '90%' : 800,
-          alignSelf: 'center',
-          marginTop: isTablet ? spacing.lg : 0,
-        }}
-        contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingVertical: spacing.lg, paddingBottom: spacing.lg }}
-        keyboardShouldPersistTaps="handled"
-        bottomOffset={40}
+      <KeyboardAvoidingView
+        style={{ flex: 1, width: '100%', maxWidth: isTablet ? '90%' : 800, alignSelf: 'center', marginTop: isTablet ? spacing.lg : 0 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
+        <ScrollView
+          ref={scrollRef}
+          style={{ flex: 1 }}
+          contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingVertical: spacing.lg, paddingBottom: spacing.lg + 40 }}
+          keyboardShouldPersistTaps="handled"
+        >
         {step === 0 && (
           <StepLocation
             form={form}
@@ -1060,7 +1057,8 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
         {step === 5 && (
           <StepReview form={form} />
         )}
-      </KeyboardAwareScrollView>
+        </ScrollView>
+      </KeyboardAvoidingView>
 
       {/* Footer con acciones */}
       <FooterActions

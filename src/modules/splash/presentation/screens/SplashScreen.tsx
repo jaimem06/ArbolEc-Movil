@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ImageBackground, StyleSheet, ActivityIndicator, View, Text } from 'react-native';
+import { StyleSheet, ActivityIndicator, View, Text, Image } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '@navigation/AppNavigator';
@@ -112,12 +112,17 @@ export default function SplashScreen() {
   }, [navigation]);
 
   return (
-    <ImageBackground source={backgroundImage} style={styles.container} resizeMode="cover">
+    <View style={styles.container}>
+      <Image
+        source={backgroundImage}
+        style={[StyleSheet.absoluteFill, { width: '100%', height: '100%' }]}
+        resizeMode="cover"
+      />
       <View style={styles.bottomContainer}>
         <ActivityIndicator size="large" color={colors.primary.dark} />
         <Text style={styles.statusText}>{statusText}</Text>
       </View>
-    </ImageBackground>
+    </View>
   );
 }
 

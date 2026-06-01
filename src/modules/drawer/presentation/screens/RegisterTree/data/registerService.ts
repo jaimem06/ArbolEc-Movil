@@ -562,13 +562,19 @@ export const registerTreePhotos = async (
     });
   }
   const savedPhotosCount = Array.isArray(payload?.photos) ? payload.photos.length : 0;
-  if (savedPhotosCount !== photosToUpload.length) {
+  
+  // Si el servidor indica explícitamente que se guardaron, confiamos en eso.
+  // Algunos backends pueden no retornar el arreglo 'photos' en la respuesta.
+  const isSuccessfullySaved = payload?.saved === true || savedPhotosCount === photosToUpload.length;
+
+  if (!isSuccessfullySaved) {
     const pendingStart = Math.min(Math.max(savedPhotosCount, 0), photosToUpload.length);
     throw new PendingPhotoUploadError({
       treeId,
       expectedPhotoCount: photosToUpload.length,
       confirmedPhotoCount: savedPhotosCount,
       pendingPhotoUris: photosToUpload.slice(pendingStart),
+      message: payload?.message || 'El servidor no confirmó el guardado de todas las imágenes.',
     });
   }
 
@@ -866,6 +872,10 @@ export const submitFullRegistration = async (
       completeResponse.tree,
       freshCode.googleCode,  // codigoTemporal = googleCode base (sin sufijo)
     );
+    if (completeResponse.action !== 'created' && completeResponse.action !== 'success') {
+      throw new Error(`El servidor rechazó el registro del árbol: ${completeResponse.action || 'Desconocido'}`);
+    }
+
     // Los campos de código en el root de la respuesta son autoritativos — el backend los confirma.
     // Siempre sobrescribir lo que parseRegisterCompleteTree extrajo del tree sub-objeto,
     // porque el tree puede estar stale (árbol previo) o no tener googleCode en instancias viejas.

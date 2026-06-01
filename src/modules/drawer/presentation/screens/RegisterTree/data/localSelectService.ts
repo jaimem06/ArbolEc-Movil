@@ -204,8 +204,10 @@ export const getLocalZoneTypes = async (): Promise<{ id: number; nombre: string 
   try {
     const rows = await getDb().select().from(tb_tipo_zona).where(eq(tb_tipo_zona.habilitado, true));
     return rows.map(r => ({ id: r.id_tz, nombre: r.nombre }));
-  } catch (e) {
-    console.error('Error fetching local zone types:', e);
+  } catch (e: any) {
+    if (!String(e).includes('java.lang.NullPointerException')) {
+      console.error('Error fetching local zone types:', e);
+    }
     return [];
   }
 };
@@ -214,8 +216,10 @@ export const getLocalSiteTypes = async (): Promise<{ id: number; nombre: string 
   try {
     const rows = await getDb().select().from(tb_tipo_sitio).where(eq(tb_tipo_sitio.habilitado, true));
     return rows.map(r => ({ id: r.id_ts, nombre: r.nombre }));
-  } catch (e) {
-    console.error('Error fetching local site types:', e);
+  } catch (e: any) {
+    if (!String(e).includes('java.lang.NullPointerException')) {
+      console.error('Error fetching local site types:', e);
+    }
     return [];
   }
 };

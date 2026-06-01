@@ -12,6 +12,10 @@ import {
   ScrollView,
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  StyleSheet
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import PhotoCarousel from '@components/PhotoCarousel/PhotoCarousel'
@@ -35,7 +39,6 @@ import {
   tabBarStyles,
   dateFilterStyles,
 } from './MyRecordsScreen.styles'
-import BottomSheet, { BottomSheetScrollView, BottomSheetBackdrop } from '@gorhom/bottom-sheet'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -1833,22 +1836,15 @@ function PhotoManagerModal({ item, onClose, onSaved, onError }: PhotoManagerModa
   const [isSaving, setIsSaving] = useState(false)
   const isSynced = item.syncStatus === 'synced'
 
-  const bottomSheetRef = useRef<BottomSheet>(null)
+  const isVisible = true;
 
   const handleSheetClose = useCallback(() => {
     onClose()
   }, [onClose])
 
-  const renderBackdrop = useCallback(
-    (props: any) => (
-      <BottomSheetBackdrop {...props} disappearsOnIndex={-1} appearsOnIndex={0} pressBehavior="close" opacity={0} />
-    ),
-    []
-  )
-
   const pickFromGallery = async () => {
     const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      mediaTypes: ['images'],
       allowsMultipleSelection: true,
       quality: 0.85,
     })
@@ -1895,17 +1891,21 @@ function PhotoManagerModal({ item, onClose, onSaved, onError }: PhotoManagerModa
   }
 
   return (
-    <BottomSheet
-      ref={bottomSheetRef}
-      index={0}
-      enableDynamicSizing={true}
-      enablePanDownToClose={true}
-      onClose={handleSheetClose}
-      backdropComponent={renderBackdrop}
-      backgroundStyle={{ backgroundColor: '#fff', borderRadius: 20 }}
-      handleIndicatorStyle={{ width: 40, height: 4, backgroundColor: '#E5E7EB', alignSelf: 'center', marginVertical: 8 }}
-      keyboardBehavior="interactive"
-      keyboardBlurBehavior="restore">
+    <Modal
+      visible={isVisible}
+      transparent
+      animationType="slide"
+      onRequestClose={handleSheetClose}
+    >
+      <KeyboardAvoidingView 
+        style={{ flex: 1 }} 
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={handleSheetClose} />
+          
+          <View style={{ backgroundColor: '#fff', borderTopLeftRadius: 20, borderTopRightRadius: 20, height: '80%', paddingBottom: spacing.lg }}>
+            <View style={{ width: 40, height: 4, backgroundColor: '#E5E7EB', alignSelf: 'center', marginVertical: 8, borderRadius: 2 }} />
       {/* Header */}
       <View
         style={{
@@ -1932,7 +1932,7 @@ function PhotoManagerModal({ item, onClose, onSaved, onError }: PhotoManagerModa
           Gestionar Fotos
         </Text>
         <TouchableOpacity
-          onPress={() => bottomSheetRef.current?.close()}
+          onPress={handleSheetClose}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
           <MaterialIcons
             name="close"
@@ -1942,7 +1942,7 @@ function PhotoManagerModal({ item, onClose, onSaved, onError }: PhotoManagerModa
         </TouchableOpacity>
       </View>
 
-      <BottomSheetScrollView contentContainerStyle={{ padding: spacing.md }}>
+      <ScrollView contentContainerStyle={{ padding: spacing.md }}>
             {isSynced && (
               <View
                 style={{
@@ -2111,7 +2111,10 @@ function PhotoManagerModal({ item, onClose, onSaved, onError }: PhotoManagerModa
                 </Text>
               )}
             </TouchableOpacity>
-          </BottomSheetScrollView>
-    </BottomSheet>
+          </ScrollView>
+          </View>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
   )
 }

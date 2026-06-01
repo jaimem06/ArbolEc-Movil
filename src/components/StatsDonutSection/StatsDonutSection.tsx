@@ -1,19 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { View, Text } from 'react-native';
+import { View, Text, Animated as RNAnimated, Easing as RNEasing } from 'react-native';
 import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
 import Svg, { Circle, G } from 'react-native-svg';
-import Animated, {
-  useSharedValue,
-  withTiming,
-  withDelay,
-  Easing,
-  FadeInRight,
-  ZoomIn,
-  useDerivedValue,
-  useAnimatedProps,
-  interpolate,
-  runOnJS,
-} from 'react-native-reanimated';
+
 import { colors } from '@styles/theme';
 import styles from './StatsDonutSectionStyles';
 
@@ -50,20 +39,35 @@ const STROKE_WIDTH = 12;
 const OUTER_STROKE_WIDTH = 20;
 
 // Animated SVG Circle
-const AnimatedCircle = Animated.createAnimatedComponent(Circle);
+const RNAnimatedCircle = RNAnimated.createAnimatedComponent(Circle);
 
 const AnimatedCounter: React.FC<{ value: number; style: any; suffix?: string }> = ({ value, style, suffix = '' }) => {
-  const animatedValue = useSharedValue(0);
   const [displayValue, setDisplayValue] = useState(`0${suffix}`);
 
   useEffect(() => {
-    animatedValue.value = withTiming(value, { duration: 1000, easing: Easing.out(Easing.exp) });
-  }, [value]);
+    let startTimestamp: number | null = null;
+    const duration = 1000;
+    const endValue = value;
+    let animationFrameId: number;
 
-  useDerivedValue(() => {
-    const val = Math.round(animatedValue.value);
-    runOnJS(setDisplayValue)(`${val}${suffix}`);
-  });
+    const step = (timestamp: number) => {
+      if (!startTimestamp) startTimestamp = timestamp;
+      const progress = Math.min((timestamp - startTimestamp) / duration, 1);
+      
+      const easeProgress = 1 - Math.pow(1 - progress, 3);
+      const currentVal = Math.round(easeProgress * endValue);
+      
+      setDisplayValue(`${currentVal}${suffix}`);
+      
+      if (progress < 1) {
+        animationFrameId = requestAnimationFrame(step);
+      }
+    };
+    
+    animationFrameId = requestAnimationFrame(step);
+    
+    return () => cancelAnimationFrame(animationFrameId);
+  }, [value, suffix]);
 
   return <Text style={style}>{displayValue}</Text>;
 };
@@ -87,47 +91,41 @@ const DonutSegment = React.memo(({
   delay,
   center,
 }: DonutSegmentProps) => {
-  const progress = useSharedValue(0);
+  const progress = React.useRef(new RNAnimated.Value(0)).current;
   const circumference = 2 * Math.PI * radius;
 
   // Calculate gap in pixels based on circumference
-  const gapArcLength = 14; // Increased gap for visibility
+  const gapArcLength = 14; 
   const segmentLength = (angle / 360) * circumference;
   const dataLength = Math.max(0, segmentLength - gapArcLength);
 
   useEffect(() => {
-    progress.value = withDelay(
-      delay,
-      withTiming(1, { duration: 1000, easing: Easing.out(Easing.cubic) })
-    );
+    RNAnimated.timing(progress, {
+      toValue: 1,
+      duration: 1000,
+      delay: delay,
+      easing: RNEasing.out(RNEasing.cubic),
+      useNativeDriver: false,
+    }).start();
   }, [delay]);
 
-  const animatedProps = useAnimatedProps(() => {
-    const strokeDashoffset = interpolate(
-      progress.value,
-      [0, 1],
-      [circumference, circumference - dataLength]
-    );
-    return {
-      strokeDashoffset,
-    };
+  const strokeDashoffset = progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [circumference, circumference - dataLength]
   });
 
-  // Calculate rotation to start at the correct angle
-  // SVG Circle starts at 3 o'clock (0 degrees). We usually want 12 o'clock (-90 degrees).
-  // startAngle is accumulating, so we rotate by startAngle - 90.
   const rotation = startAngle - 90;
 
   return (
-    <AnimatedCircle
+    <RNAnimatedCircle
       cx={center}
       cy={center}
       r={radius}
       stroke={color}
       strokeWidth={strokeWidth}
       fill="transparent"
-      strokeDasharray={[circumference, circumference]}
-      animatedProps={animatedProps}
+      strokeDasharray={`${circumference}, ${circumference}`}
+      strokeDashoffset={strokeDashoffset}
       strokeLinecap="round"
       rotation={rotation}
       origin={`${center}, ${center}`}
@@ -263,7 +261,7 @@ const StatsDonutSection = React.memo(({
 
   return (
     <View style={styles.container}>
-      <Animated.View style={[styles.chartCard, isTablet && styles.chartCardTablet]}>
+      <RNAnimated.View style={[styles.chartCard, isTablet && styles.chartCardTablet]}>
 
         <View style={styles.headerRow}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -290,8 +288,7 @@ const StatsDonutSection = React.memo(({
         </View>
 
         <View style={isColumn ? styles.contentCol : styles.contentRow}>
-          <Animated.View
-            entering={ZoomIn.duration(800).easing(Easing.out(Easing.back(1.5)))}
+          <RNAnimated.View
             style={styles.chartWrapper}
           >
             <DonutChart
@@ -304,10 +301,9 @@ const StatsDonutSection = React.memo(({
               centerLabel={centerLabel}
               isTablet={isTablet}
             />
-          </Animated.View>
+          </RNAnimated.View>
 
-          <Animated.View
-            entering={FadeInRight.delay(300).duration(800).springify()}
+          <RNAnimated.View
             style={isColumn ? styles.legendContainerCol : styles.legendContainer}
           >
             {!chartData.isGeneric && (
@@ -368,9 +364,9 @@ const StatsDonutSection = React.memo(({
                 );
               })}
             </View>
-          </Animated.View>
+          </RNAnimated.View>
         </View>
-      </Animated.View>
+      </RNAnimated.View>
     </View>
     );
     });

@@ -1,13 +1,6 @@
-import React, { useState, useCallback, useEffect } from 'react';
-import { View, TextInput, TouchableOpacity, StyleSheet, LayoutChangeEvent, Keyboard } from 'react-native';
+import React, { useState, useCallback, useEffect, useRef, useMemo } from 'react';
+import { View, TextInput, TouchableOpacity, StyleSheet, LayoutChangeEvent, Keyboard, Animated, PanResponder, Text } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, {
-  useSharedValue,
-  useAnimatedStyle,
-  withSpring,
-  runOnJS,
-} from 'react-native-reanimated';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors, spacing, borderRadius, globalTextStyles, typography } from '@styles/theme';
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
@@ -27,8 +20,6 @@ const THUMB_HIT_SLOP = 12;
 const DEAD_ZONE = 6;
 const TEXT_PADDING = 14;
 
-const springConfig = { damping: 30, stiffness: 300, mass: 0.5 };
-
 const SliderInput = React.memo(({
   value,
   onChange,
@@ -41,29 +32,26 @@ const SliderInput = React.memo(({
   const [isEditing, setIsEditing] = useState(false);
   const { isTablet } = useScreenDimensions();
 
-  // Local state para respuesta visual inmediata del texto durante el arrastre
   const [localValue, setLocalValue] = useState(value);
   const [trackWidthState, setTrackWidthState] = useState(0);
+  const isDragging = useRef(false);
 
   const sliderHeight = isTablet ? 46 : TRACK_HEIGHT;
   const thumbSize = sliderHeight;
   const textPadding = isTablet ? 18 : TEXT_PADDING;
   const thumbHitSlop = isTablet ? 16 : THUMB_HIT_SLOP;
 
-  // Reanimated Shared Values para movimiento a 60FPS en la GPU
-  const trackWidth = useSharedValue(0);
-  const position = useSharedValue(0);
-  const isDragging = useSharedValue(false);
-  const startPosition = useSharedValue(0);
+  const position = useRef(new Animated.Value(0)).current;
+  const textRef = useRef<TextInput>(null);
+  const scaleAnim = useRef(new Animated.Value(1)).current;
+  const shadowAnim = useRef(new Animated.Value(0)).current;
 
-  // Sincronizar valor externo al estado local cuando NO estamos arrastrando
   useEffect(() => {
-    if (!isDragging.value) {
+    if (!isDragging.current) {
       setLocalValue(value);
     }
   }, [value]);
 
-  // Manejo de teclado
   useEffect(() => {
     if (!isEditing) return;
     const keyboardHideSubscription = Keyboard.addListener('keyboardDidHide', () => {
@@ -72,7 +60,6 @@ const SliderInput = React.memo(({
     return () => keyboardHideSubscription.remove();
   }, [isEditing]);
 
-  // --- Lógica de Conversión Matemática ---
   const parseNumericValue = useCallback((rawValue: string) => {
     const normalized = rawValue.replace(',', '.');
     const parsed = parseFloat(normalized);
@@ -97,15 +84,13 @@ const SliderInput = React.memo(({
     return parseFloat(clamped.toFixed(decimals));
   }, [min, max, step, thumbSize]);
 
-  // Sincronizar posición del pulgar cuando cambia el valor externo
   useEffect(() => {
-    if (trackWidthState <= 0 || isDragging.value) return;
+    if (trackWidthState <= 0 || isDragging.current) return;
     const numericValue = parseNumericValue(value);
     const targetPos = valueToPos(numericValue, trackWidthState);
-    position.value = targetPos; // Snap directo sin lag
+    position.setValue(targetPos);
   }, [value, trackWidthState, parseNumericValue, valueToPos]);
 
-  // --- Callbacks para el hilo de JS ---
   const updateLocalUI = useCallback((newPos: number) => {
     const newVal = posToValue(newPos, trackWidthState);
     setLocalValue(String(newVal));
@@ -115,71 +100,76 @@ const SliderInput = React.memo(({
     const finalVal = posToValue(newPos, trackWidthState);
     const strVal = String(finalVal);
     setLocalValue(strVal);
-    
-    // NOTIFICACIÓN PESADA: Solo aquí actualizamos el formulario global de registro
     onChange(strVal);
     Haptics.selectionAsync();
-    
-    // Ajuste final al punto exacto (Snap)
-    position.value = valueToPos(finalVal, trackWidthState);
+    Animated.spring(position, {
+      toValue: valueToPos(finalVal, trackWidthState),
+      useNativeDriver: false,
+      friction: 8,
+      tension: 40
+    }).start();
   }, [posToValue, trackWidthState, onChange, valueToPos]);
 
   const handleLayout = useCallback((e: LayoutChangeEvent) => {
     const w = e.nativeEvent.layout.width;
     setTrackWidthState(w);
-    trackWidth.value = w;
   }, []);
 
-  // --- Gesto de Arrastre ---
-  const panGesture = Gesture.Pan()
-    .maxPointers(1)
-    .activeOffsetX([-DEAD_ZONE, DEAD_ZONE])
-    .failOffsetY([-10, 10])
-    .onStart(() => {
-      'worklet';
-      isDragging.value = true;
-      startPosition.value = position.value;
-      runOnJS(Haptics.selectionAsync)();
-    })
-    .onUpdate((e) => {
-      'worklet';
-      const effectiveW = Math.max(0, trackWidth.value - thumbSize);
-      const newPos = Math.max(0, Math.min(effectiveW, startPosition.value + e.translationX * sensitivity));
-      position.value = newPos;
-      
-      // Actualizamos el texto local de forma asíncrona pero rápida
-      runOnJS(updateLocalUI)(newPos);
-    })
-    .onEnd(() => {
-      'worklet';
-      isDragging.value = false;
-      runOnJS(finalizeDrag)(position.value);
-    });
+  const trackWidthRef = useRef(0);
+  useEffect(() => {
+    trackWidthRef.current = trackWidthState;
+  }, [trackWidthState]);
 
-  // --- Estilos Animados ---
-  const thumbStyle = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: position.value },
-      { scale: withSpring(isDragging.value ? 1.15 : 1, springConfig) },
-    ],
-    shadowOpacity: withSpring(isDragging.value ? 0.3 : 0, springConfig),
-  }));
-
-  const fillStyle = useAnimatedStyle(() => ({
-    width: position.value + thumbSize,
-  }));
-
-  const textStyle = useAnimatedStyle(() => {
-    const effectiveW = Math.max(0, trackWidth.value - thumbSize);
-    const mid = effectiveW / 6;
-    const thumbOnRight = position.value > mid;
-    return {
-      left: thumbOnRight ? textPadding : position.value + thumbSize + textPadding,
-      right: thumbOnRight ? effectiveW - position.value + textPadding : textPadding,
-      textAlign: thumbOnRight ? 'left' : 'right',
-      color: thumbOnRight ? colors.primary.medium : colors.primary.green,
-    } as any;
-  });
+  const panResponder = useMemo(() =>
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderGrant: () => {
+        isDragging.current = true;
+        position.setOffset((position as any)._value);
+        position.setValue(0);
+        Haptics.selectionAsync();
+        Animated.parallel([
+          Animated.spring(scaleAnim, { toValue: 1.15, useNativeDriver: false }),
+          Animated.spring(shadowAnim, { toValue: 0.3, useNativeDriver: false })
+        ]).start();
+      },
+      onPanResponderMove: (e, gestureState) => {
+        const currentWidth = trackWidthRef.current;
+        const effectiveW = Math.max(0, currentWidth - thumbSize);
+        let newPos = (position as any)._offset + gestureState.dx * sensitivity;
+        newPos = Math.max(0, Math.min(effectiveW, newPos));
+        position.setValue(newPos - (position as any)._offset);
+        
+        const newVal = posToValue(newPos, currentWidth);
+        if (textRef.current) {
+          textRef.current.setNativeProps({ text: String(newVal) });
+        }
+      },
+      onPanResponderRelease: () => {
+        isDragging.current = false;
+        position.flattenOffset();
+        Animated.parallel([
+          Animated.spring(scaleAnim, { toValue: 1, useNativeDriver: false }),
+          Animated.spring(shadowAnim, { toValue: 0, useNativeDriver: false })
+        ]).start();
+        
+        const currentWidth = trackWidthRef.current;
+        const finalVal = posToValue((position as any)._value, currentWidth);
+        const strVal = String(finalVal);
+        setLocalValue(strVal);
+        onChange(strVal);
+        Haptics.selectionAsync();
+        Animated.spring(position, {
+          toValue: valueToPos(finalVal, currentWidth),
+          useNativeDriver: false,
+          friction: 8,
+          tension: 40
+        }).start();
+      }
+    }),
+    [thumbSize, sensitivity, posToValue, onChange, valueToPos]
+  );
 
   return (
     <View style={styles.wrapper}>
@@ -198,32 +188,27 @@ const SliderInput = React.memo(({
         />
       ) : (
         <View style={styles.sliderContainer} onLayout={handleLayout}>
-          {/* Barra de Fondo */}
           <View style={[styles.track, { height: sliderHeight, borderRadius: sliderHeight / 2 }]} />
           
-          {/* Barra de Progreso (Llenado) */}
-          <Animated.View style={[styles.trackFill, fillStyle, { height: sliderHeight, borderRadius: sliderHeight / 2 }]} />
+          <Animated.View style={[styles.trackFill, { height: sliderHeight, borderRadius: sliderHeight / 2, width: Animated.add(position, thumbSize) as any }]} />
           
-          {/* Texto del Valor */}
-          <Animated.Text
-            style={[styles.valueText, isTablet && styles.valueTextTablet, textStyle]}
-            numberOfLines={1}
+          <TextInput
+            ref={textRef}
+            style={[styles.valueText, isTablet && styles.valueTextTablet, { right: textPadding, color: colors.primary.green, padding: 0, margin: 0, borderTopWidth: 0, borderBottomWidth: 0 }]}
             pointerEvents="none"
-          >
-            {localValue || String(min)}
-          </Animated.Text>
+            editable={false}
+            defaultValue={localValue || String(min)}
+          />
 
-          {/* El Pulgar (Thumb) con el Gesto */}
-          <GestureDetector gesture={panGesture}>
-            <Animated.View
-              style={[
-                styles.thumb,
-                { width: thumbSize, height: thumbSize, borderRadius: thumbSize / 2 },
-                thumbStyle,
-              ]}
-              hitSlop={{ top: thumbHitSlop, bottom: thumbHitSlop, left: thumbHitSlop, right: thumbHitSlop }}
-            />
-          </GestureDetector>
+          <Animated.View
+            {...panResponder.panHandlers}
+            style={[
+              styles.thumb,
+              { width: thumbSize, height: thumbSize, borderRadius: thumbSize / 2 },
+              { transform: [{ translateX: position }, { scale: scaleAnim }], shadowOpacity: shadowAnim as any },
+            ]}
+            hitSlop={{ top: thumbHitSlop, bottom: thumbHitSlop, left: thumbHitSlop, right: thumbHitSlop }}
+          />
         </View>
       )}
 

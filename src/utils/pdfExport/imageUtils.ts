@@ -2,7 +2,7 @@
  * Utilidades para manejo de imágenes en exportación PDF
  * Convierte URIs de imágenes locales a Base64 para uso en HTML
  */
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import { Asset } from 'expo-asset';
 
 /**

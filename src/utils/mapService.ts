@@ -715,7 +715,7 @@ export async function fetchTreeDetailById(id: string): Promise<TransformedTreeDe
         const rawData: RawTreeDetailResponse = await response.json();
         const properties = rawData.properties;
 
-        if (!properties?.code) {
+        if (!properties?.id && !properties?.code) {
           throw new Error('tree_not_found_on_server');
         }
 
@@ -738,7 +738,7 @@ export async function fetchTreeDetailById(id: string): Promise<TransformedTreeDe
         return {
           properties: {
             id: properties.id || id,
-            code: properties.code,
+            code: properties.code || properties.id || id,
             specie: {
               commonName: pseudonyms.length > 0 ? pseudonyms[0].name : 'N/A',
               scientificName: `${properties.specie?.name || ''} ${properties.specie?.classifier || ''}`.trim(),

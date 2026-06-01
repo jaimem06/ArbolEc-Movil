@@ -20,7 +20,7 @@ import {
   type PublicTenantOption,
 } from '@modules/map/data/publicMapSelectorService';
 import { PublicBoundaryService } from '@modules/map/data/publicBoundaryService';
-import { useFocusEffect, useRoute, RouteProp } from '@react-navigation/native';
+import { useFocusEffect, useRoute, RouteProp, useIsFocused } from '@react-navigation/native';
 import { MainTabParamList } from '@navigation/AppNavigator';
 import { useMapStore } from '@store/index';
 import { StorageService } from '@utils/storage';
@@ -84,6 +84,7 @@ export default function MapScreen() {
   const [publicMapZoom, setPublicMapZoom] = useState(DEFAULT_PUBLIC_ZOOM);
   const [publicBoundaryGeoJson, setPublicBoundaryGeoJson] = useState<Record<string, any> | null>(null);
   const route = useRoute<RouteProp<MainTabParamList, 'Map'>>();
+  const isFocused = useIsFocused();
   const preferredMapStyleRef = useRef<any>(OFFLINE_MAP_CONFIG.STYLE_URL);
   const preForcedMapStyleRef = useRef<any>(OFFLINE_MAP_CONFIG.STYLE_URL);
   const currentMapStyleRef = useRef<any>(OFFLINE_MAP_CONFIG.STYLE_URL);
@@ -505,31 +506,32 @@ export default function MapScreen() {
         />
       )}
 
-      <MapComponent
-        mapStyle={mapStyle}
-        lightingPreset={lightingPreset}
-        initialCenter={initialCenter}
-        initialZoom={initialZoom}
-        initialBearing={isPublicMapMode ? 0 : inventoryCameraState?.bearing}
-        initialPitch={isPublicMapMode ? 0 : inventoryCameraState?.pitch}
-        boundaryGeoJson={
-          isPublicMapMode
-            ? publicBoundaryGeoJson
-            : tenantMapConfig.boundaryGeoJson ?? undefined
-        }
-        userLocation={userLocation}
-        flyToLocation={flyToUser}
-        onCameraIdle={isPublicMapMode ? undefined : setInventoryCameraState}
-        onTreePress={handleTreePress}
-        onTreeCountChange={handleTreeCountChange}
-        showTreeDetails={false}
-        loadTrees={mapModeResolved}
-        data={isPublicMapMode ? publicLocations : undefined}
-        animationMode={isPublicMapMode ? 'none' : undefined}
-        loadingEnabled={false}
-        containerStyle={styles.mapContainer}
-
-      />
+      {isFocused && (
+        <MapComponent
+          mapStyle={mapStyle}
+          lightingPreset={lightingPreset}
+          initialCenter={initialCenter}
+          initialZoom={initialZoom}
+          initialBearing={isPublicMapMode ? 0 : inventoryCameraState?.bearing}
+          initialPitch={isPublicMapMode ? 0 : inventoryCameraState?.pitch}
+          boundaryGeoJson={
+            isPublicMapMode
+              ? publicBoundaryGeoJson
+              : tenantMapConfig.boundaryGeoJson ?? undefined
+          }
+          userLocation={userLocation}
+          flyToLocation={flyToUser}
+          onCameraIdle={isPublicMapMode ? undefined : setInventoryCameraState}
+          onTreePress={handleTreePress}
+          onTreeCountChange={handleTreeCountChange}
+          showTreeDetails={false}
+          loadTrees={mapModeResolved}
+          data={isPublicMapMode ? publicLocations : undefined}
+          animationMode={isPublicMapMode ? 'none' : undefined}
+          loadingEnabled={false}
+          containerStyle={styles.mapContainer}
+        />
+      )}
 
       <TreeDetailBottomSheet
         visible={detailVisible}

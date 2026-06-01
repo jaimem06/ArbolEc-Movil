@@ -11,7 +11,7 @@ import {
 import { useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import NetInfo from '@react-native-community/netinfo'
-import Animated, { useSharedValue, useAnimatedStyle, withTiming, withRepeat } from 'react-native-reanimated'
+import { StyleSheet } from 'react-native'
 import { RootStackParamList } from '@navigation/AppNavigator'
 import { LoginScreenStyles as styles } from '@modules/auth/presentation/styles/LoginScreenStyles'
 import { MaterialIcons } from '@expo/vector-icons'
@@ -51,49 +51,7 @@ export default function LoginScreen() {
   const [rememberMe, setRememberMe] = useState(false)
   const [isOnline, setIsOnline] = useState(false)
 
-  // Animaciones de fondo
-  const anim1 = useSharedValue(0)
-  const anim2 = useSharedValue(0)
-  const anim3 = useSharedValue(0)
 
-  useEffect(() => {
-    anim1.value = withRepeat(withTiming(1, { duration: 15000 }), -1, true)
-    anim2.value = withRepeat(withTiming(1, { duration: 18000 }), -1, true)
-    anim3.value = withRepeat(withTiming(1, { duration: 12000 }), -1, true)
-  }, [])
-
-  const styleAnim1 = useAnimatedStyle(() => {
-    return {
-      transform: [
-        { translateX: anim1.value * 50 - 25 },
-        { translateY: anim1.value * 60 - 30 },
-        { scale: 1 + anim1.value * 0.2 },
-      ],
-      opacity: 0.3 + anim1.value * 0.2,
-    }
-  })
-
-  const styleAnim2 = useAnimatedStyle(() => {
-    return {
-      transform: [
-        { translateX: -(anim2.value * 60) + 30 },
-        { translateY: anim2.value * 40 - 20 },
-        { scale: 1 + anim2.value * 0.3 },
-      ],
-      opacity: 0.2 + anim2.value * 0.2,
-    }
-  })
-
-  const styleAnim3 = useAnimatedStyle(() => {
-    return {
-      transform: [
-        { translateX: anim3.value * 40 - 20 },
-        { translateY: -(anim3.value * 50) + 25 },
-        { scale: 1 + anim3.value * 0.1 },
-      ],
-      opacity: 0.25 + anim3.value * 0.15,
-    }
-  })
 
   useEffect(() => {
     const unsubscribe = NetInfo.addEventListener(state => {
@@ -215,10 +173,15 @@ export default function LoginScreen() {
   }
 
   return (
-    <ImageBackground source={fondoLogin} style={styles.background} resizeMode="cover">
-      <Animated.View style={[styles.animatedCircle, styles.circle1, styleAnim1]} />
-      <Animated.View style={[styles.animatedCircle, styles.circle2, styleAnim2]} />
-      <Animated.View style={[styles.animatedCircle, styles.circle3, styleAnim3]} />
+    <View style={styles.background}>
+      <Image 
+        source={fondoLogin} 
+        style={[StyleSheet.absoluteFill, { width: '100%', height: '100%' }]} 
+        resizeMode="cover" 
+      />
+      <View style={[styles.animatedCircle, styles.circle1]} />
+      <View style={[styles.animatedCircle, styles.circle2]} />
+      <View style={[styles.animatedCircle, styles.circle3]} />
       <View style={styles.overlay}>
         <View style={styles.container}>
         <View style={styles.logoWrapper}>
@@ -341,26 +304,32 @@ export default function LoginScreen() {
       </View>
       </View>
 
-      <TestModeModal
-        visible={testModeModalVisible}
-        onClose={() => setTestModeModalVisible(false)}
-      />
+      {testModeModalVisible && (
+        <TestModeModal
+          visible={true}
+          onClose={() => setTestModeModalVisible(false)}
+        />
+      )}
 
-      <SuccessAlert
-        visible={successAlert.visible}
-        title="Bienvenido"
-        message={successAlert.message}
-        onClose={handleSuccessAlertClose}
-        buttonText="Continuar"
-      />
+      {successAlert.visible && (
+        <SuccessAlert
+          visible={true}
+          title="Bienvenido"
+          message={successAlert.message}
+          onClose={handleSuccessAlertClose}
+          buttonText="Continuar"
+        />
+      )}
 
-      <ErrorAlert
-        visible={errorAlert.visible}
-        title="Error"
-        message={errorAlert.message}
-        onClose={handleErrorAlertClose}
-        buttonText="Entendido"
-      />
-    </ImageBackground>
+      {errorAlert.visible && (
+        <ErrorAlert
+          visible={true}
+          title="Error"
+          message={errorAlert.message}
+          onClose={handleErrorAlertClose}
+          buttonText="Entendido"
+        />
+      )}
+    </View>
   )
 }

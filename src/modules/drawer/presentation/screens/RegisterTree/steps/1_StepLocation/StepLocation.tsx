@@ -1,5 +1,5 @@
 import React, { useMemo, useEffect, useState, useRef, useCallback } from 'react'
-import { View, Text, TouchableOpacity, StyleSheet, LayoutChangeEvent, InteractionManager, ActivityIndicator } from 'react-native'
+import { View, Text, TouchableOpacity, StyleSheet, LayoutChangeEvent, ActivityIndicator } from 'react-native'
 import { useFocusEffect } from '@react-navigation/native'
 import { useMapStore } from '@store/index'
 import { MaterialIcons } from '@expo/vector-icons'
@@ -171,9 +171,9 @@ export default function StepLocation({
   }
 
   const openMapModal = () => {
-    InteractionManager.runAfterInteractions(() => {
+    setTimeout(() => {
       if (isMountedRef.current) setMapVisible(true)
-    })
+    }, 0)
   }
 
   return (

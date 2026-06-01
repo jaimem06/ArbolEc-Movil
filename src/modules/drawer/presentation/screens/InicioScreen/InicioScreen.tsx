@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -7,6 +7,7 @@ import {
   RefreshControl,
   ImageBackground,
   Modal,
+  Animated as RNAnimated,
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors, globalComponentStyles } from '@styles/theme';
@@ -40,12 +41,7 @@ import Mapbox from '@rnmapbox/maps';
 import { createStyles, lightStyles } from './InicioScreen.styles';
 import { useMapStore, CameraState } from '@store/index';
 import StatsDonutSection from '@components/StatsDonutSection';
-import Animated, {
-  useAnimatedStyle,
-  useDerivedValue,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
+// Removed react-native-reanimated
 
 
 
@@ -68,30 +64,29 @@ function AccordionItem({
   style,
   duration = 500,
 }: any) {
-  const height = useSharedValue(0);
+  const [contentHeight, setContentHeight] = useState(0);
+  const animatedHeight = useRef(new RNAnimated.Value(0)).current;
 
-  const derivedHeight = useDerivedValue(() =>
-    withTiming(height.value * Number(isExpanded.value), {
+  useEffect(() => {
+    RNAnimated.timing(animatedHeight, {
+      toValue: isExpanded ? contentHeight : 0,
       duration,
-    })
-  );
-  const bodyStyle = useAnimatedStyle(() => ({
-    height: derivedHeight.value,
-    overflow: 'hidden',
-  }));
+      useNativeDriver: false,
+    }).start();
+  }, [isExpanded, contentHeight, duration]);
 
   return (
-    <Animated.View
+    <RNAnimated.View
       key={`accordionItem_${viewKey}`}
-      style={[bodyStyle, style]}>
+      style={[{ height: animatedHeight, overflow: 'hidden' }, style]}>
       <View
         onLayout={(e) => {
-          height.value = e.nativeEvent.layout.height;
+          setContentHeight(e.nativeEvent.layout.height);
         }}
         style={{ width: '100%', position: 'absolute' }}>
         {children}
       </View>
-    </Animated.View>
+    </RNAnimated.View>
   );
 }
 
@@ -121,7 +116,7 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
 
 
 
-  const isMapOpen = useSharedValue(false);
+  const [isMapOpen, setIsMapOpen] = useState(false);
   const styles = useMemo(() => createStyles(isTablet), [isTablet]);
 
   const loadData = useCallback(async (showLoader: boolean = true, forceRefresh: boolean = false) => {
@@ -249,7 +244,7 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
   };
 
   const toggleMap = () => {
-    isMapOpen.value = !isMapOpen.value;
+    setIsMapOpen(prev => !prev);
   };
 
   const hasStats = Boolean(

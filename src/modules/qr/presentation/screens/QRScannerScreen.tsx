@@ -48,13 +48,13 @@ export default function QRScannerScreen() {
           toValue: 1,
           duration: 2500,
           easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
+          useNativeDriver: false,
         }),
         Animated.timing(scanAnimation, {
           toValue: 0,
           duration: 2500,
           easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
+          useNativeDriver: false,
         }),
       ])
     );

@@ -1,16 +1,6 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { View, TouchableOpacity, StyleSheet, TextInput, Text, Platform, Pressable, Keyboard, Dimensions } from 'react-native';
+import React, { useState, useEffect, useRef } from 'react';
+import { View, TouchableOpacity, StyleSheet, TextInput, Text, Platform, Pressable, Keyboard, Dimensions, Animated, PanResponder } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
-import Animated, {
-  useSharedValue,
-  useAnimatedStyle,
-  withSpring,
-  withTiming,
-  runOnJS,
-  interpolate,
-  Extrapolation,
-} from 'react-native-reanimated';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { colors, spacing, borderRadius, globalTextStyles, shadows, typography } from '@styles/theme';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
@@ -21,10 +11,8 @@ interface Props {
 }
 
 const BUBBLE_SIZE = 52;
-const SPRING_CONFIG = { damping: 20, stiffness: 150, mass: 0.8 };
 const { height: SCREEN_HEIGHT, width: SCREEN_WIDTH } = Dimensions.get('window');
 
-// Función auxiliar para cerrar el teclado de forma segura desde worklets
 const handleDismissKeyboard = () => {
   Keyboard.dismiss();
 };
@@ -34,81 +22,93 @@ export default function FloatingObservationButton({ value, onChange }: Props) {
   const insets = useSafeAreaInsets();
   const { isTablet } = useScreenDimensions();
 
-  // Shared values for the floating bubble
-  const bubbleX = useSharedValue(SCREEN_WIDTH - BUBBLE_SIZE - spacing.md);
-  const bubbleY = useSharedValue(SCREEN_HEIGHT - BUBBLE_SIZE - insets.bottom - 120);
-  const startBubbleX = useSharedValue(0);
-  const startBubbleY = useSharedValue(0);
-
-  // Shared values for the bottom sheet
-  const sheetTranslateY = useSharedValue(SCREEN_HEIGHT);
-  const startSheetY = useSharedValue(0);
-  const keyboardHeight = useSharedValue(0);
+  const bubblePosition = useRef(new Animated.ValueXY({
+    x: SCREEN_WIDTH - BUBBLE_SIZE - spacing.md,
+    y: SCREEN_HEIGHT - BUBBLE_SIZE - insets.bottom - 120
+  })).current;
+  
+  const sheetTranslateY = useRef(new Animated.Value(SCREEN_HEIGHT)).current;
+  const keyboardHeight = useRef(new Animated.Value(0)).current;
 
   const FOOTER_APPROX_HEIGHT = (isTablet ? 65 : 60) + Math.max(24, insets.bottom);
   const SHEET_MAX_HEIGHT = isTablet ? 700 : SCREEN_HEIGHT * 0.75;
 
-  // --- BUBBLE GESTURE ---
   const TOP_LIMIT = insets.top + spacing.md;
   const BOTTOM_LIMIT = SCREEN_HEIGHT - BUBBLE_SIZE - FOOTER_APPROX_HEIGHT - 20;
   const LEFT_LIMIT = spacing.md;
   const RIGHT_LIMIT = SCREEN_WIDTH - BUBBLE_SIZE - spacing.md;
 
-  const bubblePanGesture = Gesture.Pan()
-    .onStart(() => {
-      'worklet';
-      startBubbleX.value = bubbleX.value;
-      startBubbleY.value = bubbleY.value;
+  const bubblePanResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (_, gestureState) => {
+        // Only claim the gesture if the user moves a bit, allowing taps to pass through
+        return Math.abs(gestureState.dx) > 5 || Math.abs(gestureState.dy) > 5;
+      },
+      onPanResponderGrant: () => {
+        bubblePosition.setOffset({
+          x: (bubblePosition.x as any)._value,
+          y: (bubblePosition.y as any)._value
+        });
+        bubblePosition.setValue({ x: 0, y: 0 });
+      },
+      onPanResponderMove: Animated.event(
+        [null, { dx: bubblePosition.x, dy: bubblePosition.y }],
+        { useNativeDriver: false }
+      ),
+      onPanResponderRelease: (e, gestureState) => {
+        bubblePosition.flattenOffset();
+        const currentX = (bubblePosition.x as any)._value;
+        const currentY = (bubblePosition.y as any)._value;
+        const finalY = Math.max(TOP_LIMIT, Math.min(BOTTOM_LIMIT, currentY));
+        const isLeft = currentX < SCREEN_WIDTH / 2 - BUBBLE_SIZE / 2;
+        Animated.spring(bubblePosition, {
+          toValue: { x: isLeft ? LEFT_LIMIT : RIGHT_LIMIT, y: finalY },
+          useNativeDriver: false,
+          friction: 6,
+          tension: 40
+        }).start();
+      }
     })
-    .onUpdate((e) => {
-      'worklet';
-      bubbleX.value = Math.max(0, Math.min(SCREEN_WIDTH - BUBBLE_SIZE, startBubbleX.value + e.translationX));
-      bubbleY.value = Math.max(TOP_LIMIT, Math.min(BOTTOM_LIMIT, startBubbleY.value + e.translationY));
-    })
-    .onEnd(() => {
-      'worklet';
-      const isLeft = bubbleX.value < SCREEN_WIDTH / 2 - BUBBLE_SIZE / 2;
-      bubbleX.value = withSpring(isLeft ? LEFT_LIMIT : RIGHT_LIMIT, SPRING_CONFIG);
-    });
+  ).current;
 
-  const bubbleAnimatedStyle = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: bubbleX.value },
-      { translateY: bubbleY.value },
-    ],
-    opacity: withTiming(isRendered ? 0 : 1),
-    pointerEvents: isRendered ? 'none' : 'auto',
-  }));
-
-  // --- SHEET SYNC ---
   const toggleSheet = (open: boolean) => {
     if (open) {
       setIsRendered(true);
-      sheetTranslateY.value = withSpring(0, SPRING_CONFIG);
+      Animated.spring(sheetTranslateY, {
+        toValue: 0,
+        useNativeDriver: false,
+        friction: 8,
+        tension: 40
+      }).start();
     } else {
       handleDismissKeyboard();
-      sheetTranslateY.value = withSpring(SCREEN_HEIGHT, { ...SPRING_CONFIG, overshootClamping: true }, (finished) => {
-        if (finished) {
-          runOnJS(setIsRendered)(false);
-        }
-      });
+      Animated.spring(sheetTranslateY, {
+        toValue: SCREEN_HEIGHT,
+        useNativeDriver: false,
+        friction: 8,
+        tension: 40
+      }).start(() => setIsRendered(false));
     }
   };
 
-  // Keyboard management
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
     const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
 
     const showSub = Keyboard.addListener(showEvent, (e) => {
-      keyboardHeight.value = withTiming(e.endCoordinates.height, { 
-        duration: Platform.OS === 'ios' ? e.duration : 250 
-      });
+      Animated.timing(keyboardHeight, {
+        toValue: e.endCoordinates.height,
+        duration: Platform.OS === 'ios' ? e.duration : 250,
+        useNativeDriver: false,
+      }).start();
     });
     const hideSub = Keyboard.addListener(hideEvent, (e) => {
-      keyboardHeight.value = withTiming(0, { 
-        duration: Platform.OS === 'ios' ? e.duration : 250 
-      });
+      Animated.timing(keyboardHeight, {
+        toValue: 0,
+        duration: Platform.OS === 'ios' ? e.duration : 250,
+        useNativeDriver: false,
+      }).start();
     });
 
     return () => {
@@ -117,91 +117,89 @@ export default function FloatingObservationButton({ value, onChange }: Props) {
     };
   }, [keyboardHeight]);
 
-  const sheetPanGesture = Gesture.Pan()
-    .onStart(() => {
-      'worklet';
-      startSheetY.value = sheetTranslateY.value;
-      runOnJS(handleDismissKeyboard)();
-    })
-    .onUpdate((e) => {
-      'worklet';
-      const newTranslateY = startSheetY.value + e.translationY;
-      sheetTranslateY.value = Math.max(newTranslateY, -50);
-    })
-    .onEnd((e) => {
-      'worklet';
-      if (e.velocityY > 500 || sheetTranslateY.value > SHEET_MAX_HEIGHT / 3) {
-        runOnJS(toggleSheet)(false);
-      } else {
-        sheetTranslateY.value = withSpring(0, SPRING_CONFIG);
+  const sheetPanResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (_, gestureState) => Math.abs(gestureState.dy) > 5,
+      onPanResponderGrant: () => {
+        handleDismissKeyboard();
+        sheetTranslateY.setOffset((sheetTranslateY as any)._value);
+        sheetTranslateY.setValue(0);
+      },
+      onPanResponderMove: (e, gestureState) => {
+        if (gestureState.dy > 0) {
+          sheetTranslateY.setValue(gestureState.dy);
+        }
+      },
+      onPanResponderRelease: (e, gestureState) => {
+        sheetTranslateY.flattenOffset();
+        if (gestureState.vy > 1 || gestureState.dy > SHEET_MAX_HEIGHT / 3) {
+          toggleSheet(false);
+        } else {
+          Animated.spring(sheetTranslateY, {
+            toValue: 0,
+            useNativeDriver: false,
+            friction: 8,
+            tension: 40
+          }).start();
+        }
       }
-    });
-
-  const sheetAnimatedStyle = useAnimatedStyle(() => {
-    const keyboardPadding = Math.max(0, keyboardHeight.value);
-    return {
-      transform: [{ translateY: sheetTranslateY.value }],
-      paddingBottom: Math.max(keyboardPadding, insets.bottom + spacing.xl),
-    };
-  });
-
-  const backdropAnimatedStyle = useAnimatedStyle(() => {
-    const opacity = interpolate(
-      sheetTranslateY.value,
-      [0, SHEET_MAX_HEIGHT],
-      [1, 0],
-      Extrapolation.CLAMP
-    );
-    return {
-      opacity,
-      pointerEvents: isRendered ? 'auto' : 'none',
-      display: isRendered || opacity > 0 ? 'flex' : 'none',
-    };
-  });
+    })
+  ).current;
 
   return (
     <>
-      <GestureDetector gesture={bubblePanGesture}>
-        <Animated.View style={[styles.bubbleContainer, bubbleAnimatedStyle]}>
-          <TouchableOpacity
-            style={styles.bubbleButton}
-            activeOpacity={0.8}
-            onPress={() => toggleSheet(true)}
-          >
-            <View style={styles.innerCircle}>
-                <MaterialIcons name="rate-review" size={26} color={colors.primary.white} />
-            </View>
-            {value.trim().length > 0 && <View style={styles.badge} />}
-          </TouchableOpacity>
-        </Animated.View>
-      </GestureDetector>
-
-      <Animated.View style={[styles.backdrop, backdropAnimatedStyle]}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={() => toggleSheet(false)} />
+      <Animated.View 
+        {...bubblePanResponder.panHandlers}
+        style={[styles.bubbleContainer, { 
+          transform: bubblePosition.getTranslateTransform(),
+          opacity: isRendered ? 0 : 1,
+          display: isRendered ? 'none' : 'flex'
+        }]}>
+        <TouchableOpacity
+          style={styles.bubbleButton}
+          activeOpacity={0.8}
+          onPress={() => toggleSheet(true)}
+        >
+          <View style={styles.innerCircle}>
+              <MaterialIcons name="rate-review" size={26} color={colors.primary.white} />
+          </View>
+          {value.trim().length > 0 && <View style={styles.badge} />}
+        </TouchableOpacity>
       </Animated.View>
+
+      {isRendered && (
+        <Animated.View style={[styles.backdrop, {
+          opacity: sheetTranslateY.interpolate({
+            inputRange: [0, SHEET_MAX_HEIGHT],
+            outputRange: [1, 0],
+            extrapolate: 'clamp'
+          })
+        }]}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => toggleSheet(false)} />
+        </Animated.View>
+      )}
 
       <Animated.View 
         style={[
           styles.sheetContainer, 
           { maxHeight: SHEET_MAX_HEIGHT, bottom: 0 },
-          sheetAnimatedStyle
+          { transform: [{ translateY: sheetTranslateY }], paddingBottom: Animated.add(keyboardHeight, Math.max(20, insets.bottom + spacing.xl)) as any }
         ]}
         pointerEvents={isRendered ? 'auto' : 'none'}
       >
-        <GestureDetector gesture={sheetPanGesture}>
-          <View style={styles.sheetHeaderWrapper}>
-            <View style={styles.dragHandle} />
-            <View style={styles.modalHeader}>
-              <View style={styles.headerTitleRow}>
-                <MaterialIcons name="rate-review" size={24} color={colors.primary.dark} />
-                <Text style={styles.modalTitle}>Observaciones</Text>
-              </View>
-              <TouchableOpacity onPress={() => toggleSheet(false)} style={styles.closeButton}>
-                <MaterialIcons name="close" size={24} color={colors.text.secondary} />
-              </TouchableOpacity>
+        <View {...sheetPanResponder.panHandlers} style={styles.sheetHeaderWrapper}>
+          <View style={styles.dragHandle} />
+          <View style={styles.modalHeader}>
+            <View style={styles.headerTitleRow}>
+              <MaterialIcons name="rate-review" size={24} color={colors.primary.dark} />
+              <Text style={styles.modalTitle}>Observaciones</Text>
             </View>
+            <TouchableOpacity onPress={() => toggleSheet(false)} style={styles.closeButton}>
+              <MaterialIcons name="close" size={24} color={colors.text.secondary} />
+            </TouchableOpacity>
           </View>
-        </GestureDetector>
+        </View>
 
         <View style={styles.contentWrapper}>
           <View style={styles.inputContainer}>
@@ -355,4 +353,3 @@ const styles = StyleSheet.create({
     fontFamily: typography.fontFamily.primary,
   },
 });
-

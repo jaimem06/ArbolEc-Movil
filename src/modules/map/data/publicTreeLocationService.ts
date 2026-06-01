@@ -1,5 +1,5 @@
 import NetInfo from '@react-native-community/netinfo';
-import { InteractionManager } from 'react-native';
+
 import { and, eq } from 'drizzle-orm';
 
 import { API_CONFIG } from '@config/apiConfig';
@@ -199,13 +199,11 @@ const scheduleCachePersist = (
   locations: TreeLocation[],
   tenantSlug?: string | null,
 ): void => {
-  InteractionManager.runAfterInteractions(() => {
-    setTimeout(() => {
-      void persistCacheInBackground(scope, locations, tenantSlug).catch((error) => {
-        console.warn('[PublicTreeLocationService] No se pudo guardar cache público:', error);
-      });
-    }, 500);
-  });
+  setTimeout(() => {
+    void persistCacheInBackground(scope, locations, tenantSlug).catch((error) => {
+      console.warn('[PublicTreeLocationService] No se pudo guardar cache público:', error);
+    });
+  }, 0);
 };
 
 export const PublicTreeLocationService = {

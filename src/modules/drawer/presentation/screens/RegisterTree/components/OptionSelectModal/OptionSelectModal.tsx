@@ -1,17 +1,10 @@
 import React, { useMemo, useState, memo, useCallback, useEffect, useRef } from 'react';
-import { Keyboard, TouchableOpacity, View, Text, StyleSheet, Dimensions, ActivityIndicator } from 'react-native';
+import { Keyboard, TouchableOpacity, View, Text, StyleSheet, Dimensions, ActivityIndicator, Modal, KeyboardAvoidingView, Platform, Pressable, ScrollView, FlatList, TextInput } from 'react-native';
 import { globalTextStyles, colors } from '@styles/theme';
 import { PickerState } from '../../types';
 import { useNestedSetter } from '../../useNestedSetter';
 import { MaterialIcons } from '@expo/vector-icons';
 import AddNewItemModal from '../AddNewItemModal';
-import BottomSheet, { 
-  BottomSheetFlatList, 
-  BottomSheetBackdrop, 
-  BottomSheetTextInput, 
-  BottomSheetView,
-  BottomSheetScrollView 
-} from '@gorhom/bottom-sheet';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StorageService } from '@utils/storage';
 import {
@@ -72,7 +65,6 @@ export default function OptionSelectModal({
 }) {
   const insets = useSafeAreaInsets();
   const setField = useNestedSetter(setForm);
-  const bottomSheetRef = useRef<BottomSheet>(null);
 
   const [query, setQuery] = useState('');
   const [showAddNew, setShowAddNew] = useState(false);
@@ -90,13 +82,11 @@ export default function OptionSelectModal({
   useEffect(() => {
     if (picker.open) {
       Keyboard.dismiss();
-      bottomSheetRef.current?.expand();
       if (picker.multiSelect) {
         const val = getFieldValue(picker.field);
         setSelectedItems(val && typeof val === 'string' ? val.split(', ').filter(Boolean) : []);
       }
     } else {
-      bottomSheetRef.current?.close();
       setQuery('');
       setShowAddNew(false);
       setCustomInputBaseOption(null);
@@ -209,10 +199,6 @@ export default function OptionSelectModal({
     }
   };
 
-  const renderBackdrop = useCallback((props: any) => (
-    <BottomSheetBackdrop {...props} disappearsOnIndex={-1} appearsOnIndex={0} pressBehavior="close" opacity={0.5} />
-  ), []);
-
   const renderHeader = () => (
     <View style={styles.headerContainer}>
       <View style={styles.modalHeader}>
@@ -228,7 +214,7 @@ export default function OptionSelectModal({
       {!showAddNew && (
         <View style={styles.searchContainer}>
           <MaterialIcons name="search" size={20} color={colors.text.medium} style={{ marginRight: 8 }} />
-          <BottomSheetTextInput
+          <TextInput
             placeholder="Buscar..."
             placeholderTextColor={colors.text.medium}
             value={query}
@@ -246,21 +232,23 @@ export default function OptionSelectModal({
   );
 
   return (
-    <BottomSheet
-      ref={bottomSheetRef}
-      index={-1}
-      enableDynamicSizing={true}
-      maxDynamicContentSize={SCREEN_HEIGHT * 0.8}
-      enablePanDownToClose={true}
-      onClose={handleClose}
-      backdropComponent={renderBackdrop}
-      backgroundStyle={styles.sheetBackground}
-      handleIndicatorStyle={styles.dragHandle}
-      keyboardBehavior="interactive"
-      keyboardBlurBehavior="restore"
+    <Modal
+      visible={picker.open}
+      transparent
+      animationType="slide"
+      onRequestClose={handleClose}
     >
+      <KeyboardAvoidingView 
+        style={{ flex: 1 }} 
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={handleClose} />
+          
+          <View style={[styles.sheetBackground, { height: picker.multiSelect || showAddNew ? '80%' : '50%' }]}>
+            <View style={styles.dragHandle} />
       {showAddNew ? (
-        <BottomSheetView style={{ padding: 16 }}>
+        <View style={{ padding: 16 }}>
           {renderHeader()}
           {isCreating ? (
             <View style={styles.loadingContainer}>
@@ -278,19 +266,19 @@ export default function OptionSelectModal({
               }} 
             />
           )}
-        </BottomSheetView>
+        </View>
       ) : picker.multiSelect ? (
-        <BottomSheetScrollView 
+        <ScrollView 
           contentContainerStyle={[styles.contentWrapper, { paddingBottom: insets.bottom + 40 }]}
           keyboardShouldPersistTaps="handled"
           stickyHeaderIndices={[0]}
         >
           {renderHeader()}
           {combinedOptions.length === 0 ? (
-            <BottomSheetView style={styles.emptyContainer}>
+            <View style={styles.emptyContainer}>
               <MaterialIcons name="search-off" size={48} color={colors.text.tertiary} />
               <Text style={styles.emptyText}>No hay opciones disponibles</Text>
-            </BottomSheetView>
+            </View>
           ) : (
             <View style={styles.selectedItemsContainer}>
               {combinedOptions.map((option, index) => (
@@ -303,9 +291,9 @@ export default function OptionSelectModal({
               ))}
             </View>
           )}
-        </BottomSheetScrollView>
+        </ScrollView>
       ) : (
-        <BottomSheetFlatList
+        <FlatList
           data={filteredOptions}
           keyExtractor={(item, i) => `${item.value}-${i}`}
           ListHeaderComponent={renderHeader}
@@ -323,7 +311,10 @@ export default function OptionSelectModal({
           keyboardShouldPersistTaps="handled"
         />
       )}
-    </BottomSheet>
+          </View>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
   );
 }
 

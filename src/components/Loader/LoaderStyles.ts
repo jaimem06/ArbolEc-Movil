@@ -1,6 +1,5 @@
 import { StyleSheet } from 'react-native';
 import { colors } from '@styles/theme';
-import { green } from 'react-native-reanimated/lib/typescript/Colors';
 
 export const COLORS = {
   green: colors.primary.green,

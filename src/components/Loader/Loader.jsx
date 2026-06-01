@@ -18,14 +18,14 @@ const Dot = ({ delay, dotSize, dotGap }) => {
           toValue: 1,
           duration: 400,
           easing: Easing.out(Easing.ease),
-          useNativeDriver: true,
+          useNativeDriver: false,
         }),
         // Anima la escala de vuelta a 0
         Animated.timing(scaleAnim, {
           toValue: 0,
           duration: 400,
           easing: Easing.in(Easing.ease),
-          useNativeDriver: true,
+          useNativeDriver: false,
         }),
         // Agrega un pequeño retraso para que la animación completa dure 1200ms
         Animated.delay(400)

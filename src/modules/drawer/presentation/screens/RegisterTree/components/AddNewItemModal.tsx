@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity } from 'react-native';
-import { BottomSheetTextInput } from '@gorhom/bottom-sheet';
+import { View, Text, TouchableOpacity, TextInput } from 'react-native';
 import { globalTextStyles, spacing, colors, borderRadius, shadows } from '@styles/theme';
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
 
@@ -33,7 +32,7 @@ export default function AddNewItemModal({ fieldName, onAdd, onCancel }: AddNewIt
           borderColor: '#E5E7EB',
         }}
       >
-        <BottomSheetTextInput
+        <TextInput
           placeholder={`Escribir ${fieldName}...`}
           placeholderTextColor={colors.text.medium}
           value={newItemValue}

@@ -11,7 +11,9 @@
       "bundleIdentifier": "ec.arbolec.app",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
-        "UIBackgroundModes": ["fetch"],
+        "UIBackgroundModes": [
+          "fetch"
+        ],
         "NSCameraUsageDescription": "Esta aplicación utiliza la cámara para escanear códigos QR de los árboles y facilitar su identificación."
       }
     },
@@ -53,7 +55,8 @@
           "color": "#2E7D32",
           "defaultChannel": "catalog-updates"
         }
-      ]
+      ],
+      "expo-background-task"
     ],
     "extra": {
       "eas": {
