@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { View, Text, Image, TouchableOpacity, ScrollView, LayoutChangeEvent } from 'react-native';
+import React, { useEffect, useState, useMemo } from 'react';
+import { View, Text, Image, TouchableOpacity, ScrollView, LayoutChangeEvent, TextInput, Keyboard, Modal } from 'react-native';
 import SectionCard from '../components/SectionCard';
 import { Row, Col, Label, Input, Select } from '../components/FormPrimitives';
 import { useStep1Selects } from '../hooks/useStep1Selects';
@@ -8,9 +8,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { StorageService } from '@utils/storage';
 import { isAdmin, canCreateTaxonomy } from '@modules/auth/data/authService';
 import { RegisterTreeForm } from '../types';
-
-// ... imports
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
+import AddNewItemModal from '../components/AddNewItemModal';
 
 export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPickImage, onDeletePhoto, useOnlineCatalogs = false, onFieldLayout }: any) {
   const {
@@ -23,11 +22,22 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
   const [isUserAdmin, setIsUserAdmin] = useState(false);
   const [canUserCreateTaxonomy, setCanUserCreateTaxonomy] = useState(false);
 
+  const [nombreComunQuery, setNombreComunQuery] = useState('');
+  const [isAddingCommonName, setIsAddingCommonName] = useState(false);
+
+  const displayedCommonNames = useMemo(() => {
+    if (!nombreComunQuery.trim()) {
+      if (!form.especie && !form.familia) return [];
+      return commonNameOptions.slice(0, 10);
+    }
+    const lowerQ = nombreComunQuery.toLowerCase();
+    return allCommonNameOptions.filter((o: any) => o.label.toLowerCase().includes(lowerQ)).slice(0, 10);
+  }, [nombreComunQuery, commonNameOptions, allCommonNameOptions, form.especie, form.familia]);
+
   const handleFieldLayout = (fieldKey: string) => (event: LayoutChangeEvent) => {
     onFieldLayout?.(fieldKey, event.nativeEvent.layout.y);
   };
 
-  // Verificar roles del usuario al montar el componente
   useEffect(() => {
     const checkUserRoles = async () => {
       try {
@@ -46,7 +56,6 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
     checkUserRoles();
   }, []);
 
-  // Cargar datos del usuario al montar el componente
   useEffect(() => {
     const loadUserData = async () => {
       try {
@@ -61,9 +70,8 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
     };
 
     loadUserData();
-  }, []); // Solo ejecutar al montar el componente
+  }, []);
 
-  // Lookup inverso: cuando se selecciona una especie, auto-seleccionar la familia
   useEffect(() => {
     if (form.especieId && !form.familiaId) {
       const family = lookupFamilyBySpecie(form.especieId);
@@ -74,15 +82,13 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
     }
   }, [form.especieId]);
 
-  // Lookup inverso: cuando se selecciona un nombre común, auto-seleccionar especie y familia
   useEffect(() => {
-    if (form.nombreComunId && !form.especieId) {
+    if (form.nombreComunId) {
       const specie = lookupSpecieByCommonName(form.nombreComunId);
-      if (specie) {
+      if (specie && specie.id !== form.especieId) {
         setF('especie', specie.scientificName);
         setF('especieId', specie.id);
 
-        // También auto-seleccionar la familia
         const family = lookupFamilyBySpecie(specie.id);
         if (family) {
           setF('familia', family.name);
@@ -90,9 +96,8 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
         }
       }
     }
-  }, [form.nombreComunId]);
+  }, [form.nombreComunId, form.especieId]);
 
-  // Auto-selección: si solo hay una especie para la familia seleccionada, seleccionarla automáticamente
   useEffect(() => {
     if (form.familiaId && !form.especieId && specieOptions.length === 1) {
       const singleSpecie = specieOptions[0];
@@ -101,7 +106,6 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
     }
   }, [form.familiaId, specieOptions]);
 
-  // Auto-selección: si solo hay un nombre común para la especie seleccionada, seleccionarlo automáticamente
   useEffect(() => {
     if (form.especieId && !form.nombreComunId && commonNameOptions.length === 1) {
       const singleCommonName = commonNameOptions[0];
@@ -109,9 +113,6 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
       setF('nombreComunId', singleCommonName.value);
     }
   }, [form.especieId, commonNameOptions]);
-
-  // Auto-selección inversa: si solo hay una familia para la especie (ya está cubierto por lookupFamilyBySpecie)
-  // Auto-selección inversa: si solo hay una especie para un nombre común (ya está cubierto por lookupSpecieByCommonName)
 
   const renderPhotoSection = () => (
     <SectionCard title="Fotografías del Árbol" icon="photo-camera" subtitle={`${(form.photoUris || []).length} foto(s) agregada(s)`}>
@@ -173,7 +174,7 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
             globalTextStyles.bodySmall,
             {
               color: colors.primary.green,
-              marginTop: isTablet ? 2 : spacing.xs, // Reduce gap on tablet
+              marginTop: isTablet ? 2 : spacing.xs,
               fontSize: 11,
               fontWeight: '600'
             }
@@ -235,29 +236,7 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
     <View style={{ flex: 1, gap: spacing.lg }}>
       {renderPhotoSection()}
       <SectionCard title="Información General" icon="nature" subtitle="Datos de identificación del árbol">
-        {/* Familia y Especie - Already in Row, keep it */}
         <Row>
-          <Col onLayout={handleFieldLayout('familia')}>
-            <Label text="Familia" required={true} />
-            <Select
-              value={form.familia}
-              placeholder="Seleccionar familia"
-              onPress={() => setPicker({
-                open: true,
-                field: 'familia',
-                options: canUserCreateTaxonomy
-                  ? [...familyOptions, { label: '+ Agregar nueva familia', value: '__ADD_NEW__' }]
-                  : familyOptions,
-                relatedFields: ['especie', 'nombreComun'],
-                isAdminField: isUserAdmin,
-                allowAddNew: canUserCreateTaxonomy,
-                allOptions: canUserCreateTaxonomy
-                  ? [...familyOptions, { label: '+ Agregar nueva familia', value: '__ADD_NEW__' }]
-                  : familyOptions,
-              })}
-              section="step-2"
-            />
-          </Col>
           <Col onLayout={handleFieldLayout('especie')}>
             <Label text="Especie" required={true} />
             <Select
@@ -267,48 +246,144 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
                 open: true,
                 field: 'especie',
                 options: (form.familiaId || form.familia)
-                  ? (canUserCreateTaxonomy
-                    ? [...specieOptions, { label: '+ Agregar nueva especie', value: '__ADD_NEW__' }]
-                    : specieOptions)
-                  : allSpecieOptions,
-                allOptions: canUserCreateTaxonomy
-                  ? [...allSpecieOptions, { label: '+ Agregar nueva especie', value: '__ADD_NEW__' }]
-                  : allSpecieOptions,
+                  ? [...specieOptions, { label: '+ Agregar nueva especie', value: '__ADD_NEW__' }]
+                  : [...allSpecieOptions, { label: '+ Agregar nueva especie', value: '__ADD_NEW__' }],
+                allOptions: [...allSpecieOptions, { label: '+ Agregar nueva especie', value: '__ADD_NEW__' }],
                 relatedFields: (form.familiaId || form.familia) ? ['nombreComun'] : [],
                 isAdminField: isUserAdmin,
-                allowAddNew: canUserCreateTaxonomy,
+                allowAddNew: true,
                 parentId: form.familiaId,
+              })}
+              section="step-2"
+            />
+          </Col>
+          <Col onLayout={handleFieldLayout('familia')}>
+            <Label text="Familia" required={true} />
+            <Select
+              value={form.familia}
+              placeholder="Seleccionar familia"
+              onPress={() => setPicker({
+                open: true,
+                field: 'familia',
+                options: [...familyOptions, { label: '+ Agregar nueva familia', value: '__ADD_NEW__' }],
+                relatedFields: ['especie', 'nombreComun'],
+                isAdminField: isUserAdmin,
+                allowAddNew: true,
+                allOptions: [...familyOptions, { label: '+ Agregar nueva familia', value: '__ADD_NEW__' }],
               })}
               section="step-2"
             />
           </Col>
         </Row>
 
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12, gap: 12 }}>
+          <View style={{ alignSelf: 'flex-start', marginTop: 4 }}>
+            <Label text="Nombre común" required={true} />
+            <Modal visible={isAddingCommonName} transparent animationType="fade" onRequestClose={() => setIsAddingCommonName(false)}>
+              <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', padding: 20 }}>
+                <View style={{ backgroundColor: colors.background.dark, borderRadius: 16, padding: 20, borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' }}>
+                  <Text style={{ color: colors.primary.green, fontSize: 18, fontWeight: 'bold', marginBottom: 16 }}>Agregar nombre común</Text>
+                  <AddNewItemModal 
+                    fieldName="nuevo nombre común"
+                    onAdd={(val: any) => {
+                      setF('nombreComun', val);
+                      setF('nombreComunId', undefined);
+                      setNombreComunQuery('');
+                      setIsAddingCommonName(false);
+                    }}
+                    onCancel={() => setIsAddingCommonName(false)}
+                  />
+                </View>
+              </View>
+            </Modal>
+          </View>
+          <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.05)', borderRadius: 8, borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)', paddingHorizontal: 8, height: 36 }}>
+            <Ionicons name="search" size={16} color={colors.text.medium} style={{ marginRight: 6 }} />
+            <TextInput
+              value={nombreComunQuery}
+              onChangeText={setNombreComunQuery}
+              placeholder="Buscar o agregar..."
+              placeholderTextColor={colors.text.medium}
+              style={{ flex: 1, color: colors.primary.white, fontSize: 13, paddingVertical: 0 }}
+            />
+            {nombreComunQuery.length > 0 && (
+              <TouchableOpacity onPress={() => setNombreComunQuery('')} style={{ padding: 4 }}>
+                <Ionicons name="close-circle" size={16} color={colors.text.tertiary} />
+              </TouchableOpacity>
+            )}
+          </View>
+        </View>
 
-        {/* Nombre común */}
-        <Label text="Nombre común" required={true} />
-        <Select
-          value={form.nombreComun}
-          placeholder="Seleccionar nombre común"
-          onPress={() => setPicker({
-            open: true,
-            field: 'nombreComun',
-            options: (form.especieId || form.especie)
-              ? (isUserAdmin
-                ? [...commonNameOptions, { label: '+ Agregar nuevo nombre común', value: '__ADD_NEW__' }]
-                : commonNameOptions)
-              : allCommonNameOptions,
-            allOptions: isUserAdmin
-              ? [...allCommonNameOptions, { label: '+ Agregar nuevo nombre común', value: '__ADD_NEW__' }]
-              : allCommonNameOptions,
-            relatedFields: (form.especieId || form.especie) ? [] : [],
-            isAdminField: isUserAdmin,
-            parentId: form.especieId,
-          })}
-          section="step-2"
-        />
+        {(displayedCommonNames.length > 0 || form.nombreComun || nombreComunQuery.trim().length > 0) && (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 16, alignItems: 'center' }}>
+            {form.nombreComun && !displayedCommonNames.some((o: any) => o.label === form.nombreComun) && (
+              <View style={{ paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6, backgroundColor: 'rgba(160, 230, 126, 0.1)' }}>
+                <Text style={{ color: colors.primary.green, fontSize: 12, fontWeight: '600' }}>{form.nombreComun}</Text>
+              </View>
+            )}
 
-        {/* Colector - Full width always since Comment removed */}
+            {displayedCommonNames.map((item: any) => {
+              const isSelected = form.nombreComunId === item.value || form.nombreComun === item.label;
+              const isSelectable = nombreComunQuery.trim().length > 0 && !isSelected;
+              
+              const content = (
+                <Text style={{ color: isSelected ? colors.primary.green : colors.text.secondary, fontSize: 12, fontWeight: isSelected ? '600' : '400' }}>
+                  {item.label}
+                </Text>
+              );
+              
+              if (isSelectable) {
+                return (
+                  <TouchableOpacity
+                    key={item.value}
+                    onPress={() => {
+                      setF('nombreComunId', item.value);
+                      setF('nombreComun', item.label);
+                      setNombreComunQuery('');
+                      Keyboard.dismiss();
+                    }}
+                    activeOpacity={0.7}
+                    style={{
+                      paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8,
+                      backgroundColor: 'rgba(255,255,255,0.05)',
+                      borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)'
+                    }}
+                  >
+                    {content}
+                  </TouchableOpacity>
+                );
+              }
+
+              return (
+                <View 
+                  key={item.value} 
+                  style={{
+                    paddingHorizontal: isSelected ? 8 : 0, paddingVertical: 2, borderRadius: 6,
+                    backgroundColor: isSelected ? 'rgba(160, 230, 126, 0.1)' : 'transparent'
+                  }}
+                >
+                  {content}
+                </View>
+              );
+            })}
+        
+          <TouchableOpacity 
+            onPress={() => setIsAddingCommonName(true)}
+            disabled={(!form.especie && !form.familia) || (!!form.nombreComun && !form.nombreComunId)}
+            style={{
+              paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8,
+              backgroundColor: 'transparent',
+              borderWidth: 1, borderColor: 'rgba(160, 230, 126, 0.4)', borderStyle: 'dashed',
+              flexDirection: 'row', alignItems: 'center', gap: 4,
+              opacity: ((!form.especie && !form.familia) || (!!form.nombreComun && !form.nombreComunId)) ? 0.3 : 1
+            }}
+          >
+            <Ionicons name="add" size={14} color={colors.primary.green} />
+            <Text style={{ color: colors.primary.green, fontSize: 12, fontWeight: '600' }}>Agregar</Text>
+          </TouchableOpacity>
+          </View>
+        )}
+
         <Label text="Nombre del colector" required={true} />
         <Input
           value={form.colector}

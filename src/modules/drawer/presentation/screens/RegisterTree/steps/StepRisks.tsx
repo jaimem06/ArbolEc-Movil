@@ -35,19 +35,19 @@ const RISK_FIELDS = [
     formField: 'circulacion',
     catalogKey: 'rsgoInterfCirculacion',
     displayName: 'Interferencia en Circulación',
-    fallbackDescription: 'Interferencia circulación',
+    fallbackDescription: 'Interferencia en Circulación',
   },
   {
     formField: 'redesAereas',
     catalogKey: 'rsgoRedesElectricas',
     displayName: 'Interferencia en Redes Aéreas',
-    fallbackDescription: 'Interferencia redes aéreas',
+    fallbackDescription: 'Interferencia en redes aéreas',
   },
   {
     formField: 'caida',
     catalogKey: 'rsgoCaida',
     displayName: 'Riesgo de Caída',
-    fallbackDescription: 'Caída',
+    fallbackDescription: 'Riesgo de caída',
   },
 ] as const;
 
@@ -255,7 +255,7 @@ export default function StepRisks({ form, setF, setPicker, setForm, useOnlineCat
       {/* Evaluación de Riesgos */}
       <SectionCard title="Evaluación de Riesgos" icon="assessment" subtitle="Nivel de riesgo y prioridad de atención">
         <View onLayout={handleFieldLayout('nivelRiesgoGeneral')}>
-          <Label text="Nivel de Riesgos" required={true} />
+          <Label text="Nivel de riesgo" required={true} />
           <TrafficLightSelector
             value={form.nivelRiesgoGeneral || ''}
             onChange={val => setF('nivelRiesgoGeneral', val)}

@@ -72,8 +72,10 @@ export const styles = StyleSheet.create({
     borderRadius: borderRadius.md,
     backgroundColor: 'rgba(160, 230, 126, 0.12)',
     paddingVertical: spacing.md,
+    paddingHorizontal: spacing.md,
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
+    width: '100%',
   },
   temporaryCodeLabelRow: {
     flexDirection: 'row' as const,

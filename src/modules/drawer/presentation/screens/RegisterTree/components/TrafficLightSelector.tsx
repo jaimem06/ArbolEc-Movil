@@ -66,8 +66,6 @@ export default function TrafficLightSelector({
         paddingHorizontal: useMultiRow ? 0 : 2,
         paddingVertical: 2,
         overflow: 'visible',
-        borderWidth: 1,
-        borderColor: 'rgba(0,0,0,0.14)',
         opacity: isLocked ? 0.6 : 1,
         backgroundColor: isLocked ? 'rgba(0,0,0,0.05)' : 'transparent',
       }}
@@ -100,18 +98,35 @@ export default function TrafficLightSelector({
               alignItems: 'center',
               justifyContent: 'center',
               backgroundColor: effectiveBackgroundColor,
-              borderLeftWidth: useMultiRow ? 0 : dividerLeftWidth,
-              borderLeftColor: dividerLeftColor,
+              
+              // New border logic applied to children
+              borderTopWidth: 1,
+              borderBottomWidth: 1,
+              borderTopColor: isSelected ? colors.primary.white : 'rgba(0,0,0,0.14)',
+              borderBottomColor: isSelected ? colors.primary.white : 'rgba(0,0,0,0.14)',
+              
+              borderLeftWidth: isFirst ? 1 : (isSelected ? 2 : 1),
+              borderLeftColor: isSelected ? colors.primary.white : (isFirst ? 'rgba(0,0,0,0.14)' : 'rgba(0,0,0,0.18)'),
+              
+              borderRightWidth: isLast ? 1 : (isSelected ? 2 : 0),
+              borderRightColor: isSelected ? colors.primary.white : (isLast ? 'rgba(0,0,0,0.14)' : 'transparent'),
+
               borderTopLeftRadius: isFirst ? 13 : 0,
               borderBottomLeftRadius: isFirst ? 13 : 0,
               borderTopRightRadius: isLast ? 13 : 0,
               borderBottomRightRadius: isLast ? 13 : 0,
               transform: [{ scale: shouldScale ? 1.08 : 1 }],
               zIndex: isSelected ? 2 : 1,
-              borderWidth: useMultiRow ? 1 : (isSelected ? 2 : 0),
-              borderColor: useMultiRow
-                ? 'rgba(0,0,0,0.12)'
-                : (isSelected ? colors.primary.white : 'transparent'),
+              
+              // Specific overrides
+              ...(useMultiRow ? {
+                borderWidth: 1,
+                borderColor: 'rgba(0,0,0,0.12)',
+              } : {}),
+              ...(isSelected && !useMultiRow ? {
+                borderWidth: 2,
+                borderColor: colors.primary.white,
+              } : {}),
             }}
           >
             <Text

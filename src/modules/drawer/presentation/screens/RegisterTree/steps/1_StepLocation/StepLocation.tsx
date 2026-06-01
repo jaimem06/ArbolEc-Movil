@@ -325,8 +325,14 @@ export default function StepLocation({
               ) : null}
             </View>
             <Text
-              style={[styles.temporaryCodeValue, isTablet && styles.temporaryCodeValueTablet]}
+              style={[
+                styles.temporaryCodeValue, 
+                isTablet && styles.temporaryCodeValueTablet,
+                !form.codigoFinal && { fontSize: 16, letterSpacing: 0, color: 'rgba(255,255,255,0.6)', fontWeight: '500' }
+              ]}
               numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.5}
             >
               {form.codigoFinal || 'Se generará al elegir ubicación'}
             </Text>
