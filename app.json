@@ -38,7 +38,7 @@
       [
         "@rnmapbox/maps",
         {
-          "RNMapboxMapsVersion": "11.16.2"
+          "RNMapboxMapsVersion": "11.20.1"
         }
       ],
       "expo-font",
