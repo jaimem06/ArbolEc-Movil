@@ -9,7 +9,7 @@ El sistema emplea una arquitectura **Master-Worker** (Maestro-Colaborador) centr
 - **Transporte de Red**: Sockets TCP nativos mediante `react-native-tcp-socket` para comunicación bidireccional, persistente y de baja latencia.
 - **Descubrimiento y Conexión**: Códigos QR generados dinámicamente con la IP y el puerto del servidor local del Maestro.
 - **Gestión de Estado Global**: `Zustand` (`collabSlice.ts`) para el control de la red, lista de pares, roles de sesión, y registro de observaciones (CRDT).
-- **Gestión de Formularios**: `Legend-State` (`CollabProvider.tsx`) para un manejo atómico y reactivo del estado del formulario, permitiendo actualizaciones de alto rendimiento en campos individuales sin renderizar toda la pantalla.
+- **Gestión de Formularios**: `Legend-State` (`CollabProvider.tsx`) para un manejo atómico y reactivo del estado del formulario, permitiendo actualizaciones de alto rendimiento en campos individuales sin renderizar toda la pantalla. Soporta **Smart Partial Merge** para campos anidados (ej. `fitosanitario.copa`) mediante notación por puntos, evitando pérdida de datos.
 - **Tolerancia a Fallos y Auto-Reasignación**: Sistema de detección de caídas mediante monitoreo de sockets y eventos `PEER_DISCONNECTED`.
 
 ## 2. Sistema de Roles Especializados
@@ -28,6 +28,10 @@ En la pantalla de asignación, el Maestro selecciona qué rol primario (base) de
   1. Si falta **Dasométrico**, sus pantallas pasan a **Georreferencial**.
   2. Si falta **Fitosanitario**, sus pantallas pasan a **Dasométrico** (si no existe, a Georreferencial).
   3. Si falta **Georreferencial**, sus pantallas pasan a **Dasométrico** (si no existe, a Fitosanitario).
+
+### Validación Dinámica de Permisos en Red
+Anteriormente la red bloqueaba los datos basándose rígidamente en el título principal del usuario. Ahora el motor de red (`CollabProvider.tsx`) escanea dinámicamente los **candados de pantalla (roleLocks)** que el usuario posee en tiempo real. Si un usuario `Dasométrico` heredó las pantallas 4 y 5 (`Fitosanitario`), el motor en el emisor le concederá autorización instantánea para enviar el árbol de propiedades completo de `Fitosanitario`, y el motor en los receptores reconocerá su autoridad temporal para escribir dichos campos en sus bases de datos locales.
+
 - **Manejo de Desconexiones (Caídas)**: Si un integrante pierde la conexión, el gestor de sockets (`CollabManager.ts`) emite `PEER_DISCONNECTED`. El `CollabProvider` del Maestro intercepta la señal, elimina al usuario caído de la lista de pares y re-ejecuta el algoritmo de auto-asignación al vuelo. Las tarjetas bloqueadas se re-asignan automáticamente a los sobrevivientes y se lanza una notificación de alerta. Todo ocurre en tiempo real y sin romper la recolección de datos.
 
 ## 3. Feedback Visual y Bloqueo a Nivel de Tarjeta (SectionCard)
@@ -42,7 +46,7 @@ Para evitar una interfaz fragmentada, el bloqueo y la señalización visual se g
 
 ## 4. Protocolo de Mensajería (TCP / JSON)
 
-Los datos se transmiten serializados en JSON con un delimitador personalizado `###EOM###` (End Of Message) para evitar la fragmentación de paquetes TCP grandes.
+Los datos se transmiten serializados en JSON con un delimitador personalizado `###EOM###` (End Of Message) para evitar la fragmentación de paquetes TCP grandes. El motor de red es capaz de construir estructuras anidadas completas (ej. convertir `{'fitosanitario.copa': 'Irregular'}` a un objeto JSON profundo `{ fitosanitario: { copa: 'Irregular' } }`) justo antes de su serialización, lo que garantiza que los campos anidados sobrevivan el transporte a través del Socket TCP.
 
 | Tipo | Dirección | Propósito |
 | :--- | :--- | :--- |

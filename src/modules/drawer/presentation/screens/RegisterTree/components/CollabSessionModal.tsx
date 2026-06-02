@@ -178,7 +178,7 @@ const CollabSessionModal: React.FC<CollabSessionModalProps> = ({ visible, onClos
     showAlert({ title: 'Éxito', message: 'Roles y pantallas asignadas correctamente', variant: 'success' });
   };
 
-  const allMembersList = [{ id: 'master', name: 'Tú (Master)' }, ...peers.map(p => ({ id: p.id, name: p.name }))];
+  const allMembersList = [{ id: 'master', name: 'Tú (Líder)' }, ...peers.map(p => ({ id: p.id, name: p.name }))];
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
@@ -204,10 +204,10 @@ const CollabSessionModal: React.FC<CollabSessionModalProps> = ({ visible, onClos
           <ScrollView contentContainerStyle={styles.content}>
             {networkRole === 'none' && !isScanning && (
               <View style={styles.selectionGrid}>
-                <Text style={styles.introText}>Configura tu equipo para el inventario colaborativo P2P.</Text>
+                <Text style={styles.introText}>Crea un grupo o únete a uno para trabajar en equipo sin internet.</Text>
                 
-                <TouchableOpacity style={styles.card} onPress={startMaster} disabled={isConnecting}>
-                  <View style={[styles.iconCircle, { backgroundColor: 'rgba(160, 230, 126, 0.1)' }]}>
+                <TouchableOpacity style={[styles.card, { borderLeftWidth: 4, borderLeftColor: colors.primary.green }]} onPress={startMaster} disabled={isConnecting}>
+                  <View style={styles.iconCircle}>
                     {isConnecting ? (
                         <ActivityIndicator color={colors.primary.green} />
                     ) : (
@@ -215,21 +215,21 @@ const CollabSessionModal: React.FC<CollabSessionModalProps> = ({ visible, onClos
                     )}
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.cardTitle}>Crear Sesión (Master)</Text>
-                    <Text style={styles.cardDesc}>Tú centralizas los datos y asignas los roles al equipo.</Text>
+                    <Text style={styles.cardTitle}>Crear Grupo (Líder)</Text>
+                    <Text style={styles.cardDesc}>Dirige el equipo, asigna las tareas y guarda el inventario final.</Text>
                   </View>
-                  <MaterialIcons name="chevron-right" size={20} color="rgba(255,255,255,0.3)" />
+                  <MaterialIcons name="chevron-right" size={24} color={colors.text.secondary} />
                 </TouchableOpacity>
 
-                <TouchableOpacity style={styles.card} onPress={startWorker}>
-                  <View style={[styles.iconCircle, { backgroundColor: 'rgba(33, 150, 243, 0.1)' }]}>
-                    <MaterialIcons name="qr-code-scanner" size={32} color="#2196F3" />
+                <TouchableOpacity style={[styles.card, { borderLeftWidth: 4, borderLeftColor: colors.accent.blue }]} onPress={startWorker}>
+                  <View style={styles.iconCircle}>
+                    <MaterialIcons name="qr-code-scanner" size={32} color={colors.accent.blue} />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.cardTitle}>Unirse a Sesión (Worker)</Text>
-                    <Text style={styles.cardDesc}>Escanea el código QR del Master para tomar un rol.</Text>
+                    <Text style={styles.cardTitle}>Unirse al Grupo (Colaborador)</Text>
+                    <Text style={styles.cardDesc}>Escanea el código del Líder para empezar a recolectar datos.</Text>
                   </View>
-                  <MaterialIcons name="chevron-right" size={20} color="rgba(255,255,255,0.3)" />
+                  <MaterialIcons name="chevron-right" size={24} color={colors.text.secondary} />
                 </TouchableOpacity>
 
                 <View style={styles.helpInfo}>
@@ -243,7 +243,7 @@ const CollabSessionModal: React.FC<CollabSessionModalProps> = ({ visible, onClos
                 <View style={styles.scannerWrapper}>
                     <View style={styles.scannerHeader}>
                         <MaterialIcons name="qr-code-scanner" size={32} color={colors.primary.green} />
-                        <Text style={styles.subtitle}>Escaneando Master...</Text>
+                        <Text style={styles.subtitle}>Buscando al Líder...</Text>
                     </View>
                     <View style={styles.cameraContainer}>
                         <CameraView
@@ -295,7 +295,7 @@ const CollabSessionModal: React.FC<CollabSessionModalProps> = ({ visible, onClos
                         <View style={styles.rolesAssignedContainer}>
                             <View style={styles.assignedRoleRow}>
                                 <MaterialIcons name="stars" size={20} color={colors.primary.green} />
-                                <Text style={styles.assignedRoleUser}>{myName} (Master)</Text>
+                                <Text style={styles.assignedRoleUser}>{myName} (Líder)</Text>
                                 <View style={styles.roleBadgeAssigned}>
                                     <Text style={styles.roleBadgeAssignedText}>{roleDisplayName(specializedRole)}</Text>
                                 </View>
@@ -341,14 +341,14 @@ const CollabSessionModal: React.FC<CollabSessionModalProps> = ({ visible, onClos
 
                     {peers.length === 0 && !rolesAssigned && (
                         <View style={styles.emptyTeam}>
-                            <Text style={styles.emptyTeamText}>Esperando a que se unan los workers...</Text>
+                            <Text style={styles.emptyTeamText}>Esperando a que se unan los colaboradores...</Text>
                         </View>
                     )}
                 </View>
 
                 <TouchableOpacity style={styles.stopButton} onPress={stop}>
-                  <MaterialIcons name="exit-to-app" size={20} color={colors.status.error} />
-                  <Text style={styles.stopButtonText}>Cerrar Sesión Master</Text>
+                  <MaterialIcons name="exit-to-app" size={20} color={colors.text.white} />
+                  <Text style={styles.stopButtonText}>Finalizar Grupo</Text>
                 </TouchableOpacity>
               </View>
             )}
@@ -370,32 +370,32 @@ const CollabSessionModal: React.FC<CollabSessionModalProps> = ({ visible, onClos
 
                     {rolesAssigned ? (
                         <View style={styles.workerRoleCard}>
-                            <Text style={styles.workerRoleTitle}>Tu Rol Asignado:</Text>
+                            <Text style={styles.workerRoleTitle}>Tu Tarea Asignada:</Text>
                             <View style={styles.workerRoleBadge}>
-                                <MaterialIcons name="assignment-ind" size={24} color={colors.primary.dark} />
+                                <MaterialIcons name="assignment-ind" size={24} color={colors.primary.green} />
                                 <Text style={styles.workerRoleName}>{roleDisplayName(specializedRole)}</Text>
                             </View>
-                            <Text style={styles.infoDesc}>
-                                El Master te ha asignado este rol. Las pantallas correspondientes a tu rol están desbloqueadas para ti.
+                            <Text style={styles.workerRoleDesc}>
+                                El Líder del grupo te ha asignado esta tarea. Las secciones correspondientes están listas para ti.
                             </Text>
                         </View>
                     ) : (
                         <View style={styles.infoCard}>
                             <View style={styles.infoIconBox}>
-                                <MaterialIcons name="hourglass-empty" size={20} color={colors.primary.green} />
+                                <MaterialIcons name="hourglass-empty" size={24} color={colors.primary.green} />
                             </View>
                             <View style={{ flex: 1 }}>
                                 <Text style={styles.infoTitle}>Esperando Asignación</Text>
                                 <Text style={styles.infoDesc}>
-                                    El Master está configurando los roles del equipo. Pronto tendrás pantallas asignadas.
+                                    El Líder está organizando el equipo. Pronto tendrás pantallas asignadas.
                                 </Text>
                             </View>
                         </View>
                     )}
 
                     <TouchableOpacity style={styles.stopButton} onPress={stop}>
-                        <MaterialIcons name="logout" size={20} color={colors.status.error} />
-                        <Text style={styles.stopButtonText}>Abandonar Equipo</Text>
+                        <MaterialIcons name="logout" size={20} color={colors.text.white} />
+                        <Text style={styles.stopButtonText}>Abandonar Grupo</Text>
                     </TouchableOpacity>
                 </View>
             )}
@@ -409,85 +409,86 @@ const CollabSessionModal: React.FC<CollabSessionModalProps> = ({ visible, onClos
 export default CollabSessionModal;
 
 const styles = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.8)', justifyContent: 'center', padding: spacing.md },
-  container: { backgroundColor: '#15212b', borderRadius: borderRadius.xl, overflow: 'hidden', maxHeight: '90%', ...shadows.lg, borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
+  overlay: { flex: 1, backgroundColor: '#060B10', justifyContent: 'center', padding: spacing.md },
+  container: { backgroundColor: colors.background.dark, borderRadius: borderRadius.xl, overflow: 'hidden', maxHeight: '90%', elevation: 10 },
   
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: spacing.lg, backgroundColor: 'rgba(255,255,255,0.03)', borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.05)' },
-  headerConnected: { borderBottomColor: colors.primary.green + '40' },
+  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: spacing.lg, backgroundColor: colors.primary.dark },
+  headerConnected: { },
   headerTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   title: { fontSize: 18, color: '#fff', fontWeight: '800', letterSpacing: 0.5 },
   onlineStatus: { fontSize: 10, color: colors.primary.green, fontWeight: 'bold', letterSpacing: 1 },
   
-  content: { padding: spacing.lg },
-  introText: { color: colors.text.secondary, marginBottom: spacing.xl, textAlign: 'center', fontSize: 14, lineHeight: 20 },
+  content: { padding: spacing.lg, backgroundColor: colors.background.dark },
+  introText: { color: colors.text.secondary, marginBottom: spacing.xl, textAlign: 'center', fontSize: 15, lineHeight: 22 },
   selectionGrid: { gap: spacing.md },
   
-  card: { flexDirection: 'row', backgroundColor: 'rgba(255,255,255,0.04)', padding: spacing.lg, borderRadius: borderRadius.lg, alignItems: 'center', gap: 15, borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' },
-  iconCircle: { width: 56, height: 56, borderRadius: 28, justifyContent: 'center', alignItems: 'center' },
-  cardTitle: { color: '#fff', fontWeight: 'bold', fontSize: 16 },
-  cardDesc: { color: colors.text.secondary, fontSize: 12, marginTop: 4, lineHeight: 16 },
+  card: { flexDirection: 'row', backgroundColor: colors.primary.dark, padding: spacing.lg, borderRadius: borderRadius.lg, alignItems: 'center', gap: 15 },
+  iconCircle: { width: 56, height: 56, borderRadius: 28, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.background.dark },
+  cardTitle: { color: colors.text.white, fontWeight: 'bold', fontSize: 16 },
+  cardDesc: { color: colors.text.secondary, fontSize: 13, marginTop: 4, lineHeight: 18 },
   
-  helpInfo: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: spacing.xl, paddingHorizontal: spacing.md, opacity: 0.6 },
-  helpText: { color: colors.text.secondary, fontSize: 11, flex: 1 },
+  helpInfo: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: spacing.xl, paddingHorizontal: spacing.md },
+  helpText: { color: colors.text.secondary, fontSize: 13, flex: 1 },
 
   scannerWrapper: { alignItems: 'center', gap: spacing.xl },
   scannerHeader: { alignItems: 'center', gap: 8 },
   subtitle: { color: '#fff', fontSize: 18, fontWeight: 'bold' },
-  cameraContainer: { width: '100%', aspectRatio: 1, borderRadius: borderRadius.xl, overflow: 'hidden', borderWidth: 2, borderColor: colors.primary.green },
+  cameraContainer: { width: '100%', aspectRatio: 1, borderRadius: borderRadius.xl, overflow: 'hidden', backgroundColor: colors.primary.dark },
   camera: { flex: 1 },
-  scanOverlay: { ...StyleSheet.absoluteFill, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.2)' },
-  scanBox: { width: '70%', height: '70%', borderWidth: 2, borderColor: '#fff', borderRadius: borderRadius.lg, borderStyle: 'dashed' },
-  cancelBtn: { padding: spacing.lg },
-  cancelBtnText: { color: colors.text.secondary, fontWeight: 'bold', textDecorationLine: 'underline' },
+  scanOverlay: { ...StyleSheet.absoluteFillObject, justifyContent: 'center', alignItems: 'center' },
+  scanBox: { width: '70%', height: '70%', borderWidth: 2, borderColor: colors.primary.green, borderRadius: borderRadius.lg },
+  cancelBtn: { padding: spacing.lg, backgroundColor: colors.primary.dark, borderRadius: borderRadius.md, width: '100%', alignItems: 'center' },
+  cancelBtnText: { color: colors.text.white, fontWeight: 'bold', fontSize: 15 },
 
   center: { alignItems: 'center', width: '100%' },
-  qrWrapper: { alignItems: 'center', width: '100%', padding: spacing.lg, backgroundColor: 'rgba(255,255,255,0.03)', borderRadius: borderRadius.lg, borderWidth: 1, borderColor: 'rgba(255,255,255,0.05)' },
-  qrHint: { color: colors.text.secondary, marginBottom: spacing.sm, fontSize: 13, fontWeight: '500' },
-  qrContainer: { padding: spacing.sm, backgroundColor: '#fff', borderRadius: borderRadius.lg },
+  qrWrapper: { alignItems: 'center', width: '100%', padding: spacing.xl, backgroundColor: colors.primary.dark, borderRadius: borderRadius.xl },
+  qrHint: { color: colors.text.white, marginBottom: spacing.md, fontSize: 15, fontWeight: '600' },
+  qrContainer: { padding: spacing.md, backgroundColor: '#fff', borderRadius: borderRadius.md },
   
   teamSection: { width: '100%', marginTop: spacing.xl },
   sectionHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing.md },
-  listTitle: { color: '#fff', fontSize: 16, fontWeight: '800' },
-  countBadge: { backgroundColor: 'rgba(255,255,255,0.1)', paddingHorizontal: 8, paddingVertical: 2, borderRadius: borderRadius.sm },
-  countText: { color: '#fff', fontSize: 12, fontWeight: 'bold' },
-  assignBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.primary.green, paddingHorizontal: 14, paddingVertical: 8, borderRadius: borderRadius.full, ...shadows.sm },
-  assignBtnText: { color: colors.primary.dark, fontSize: 13, fontWeight: '900' },
+  listTitle: { color: '#fff', fontSize: 17, fontWeight: '800' },
+  countBadge: { backgroundColor: colors.primary.medium, paddingHorizontal: 10, paddingVertical: 4, borderRadius: borderRadius.sm },
+  countText: { color: '#fff', fontSize: 13, fontWeight: 'bold' },
+  assignBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.primary.green, paddingHorizontal: 16, paddingVertical: 10, borderRadius: borderRadius.full },
+  assignBtnText: { color: colors.primary.dark, fontSize: 14, fontWeight: '900' },
 
   roleAssignGrid: { gap: spacing.sm },
-  roleAssignCard: { backgroundColor: 'rgba(255,255,255,0.03)', borderRadius: borderRadius.md, padding: spacing.sm, borderWidth: 1, borderColor: 'rgba(255,255,255,0.05)' },
-  roleAssignHeader: { marginBottom: spacing.xs },
-  roleAssignTitle: { color: colors.primary.green, fontSize: 13, fontWeight: 'bold' },
-  memberSelectChip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: borderRadius.full, backgroundColor: 'rgba(255,255,255,0.1)', borderWidth: 1, borderColor: 'transparent' },
-  memberSelectChipActive: { backgroundColor: 'rgba(160, 230, 126, 0.2)', borderColor: colors.primary.green },
-  memberSelectText: { color: '#fff', fontSize: 12 },
-  memberSelectTextActive: { color: colors.primary.green, fontWeight: 'bold' },
+  roleAssignCard: { backgroundColor: colors.primary.dark, borderRadius: borderRadius.md, padding: spacing.md },
+  roleAssignHeader: { marginBottom: spacing.sm },
+  roleAssignTitle: { color: colors.primary.green, fontSize: 14, fontWeight: 'bold' },
+  memberSelectChip: { paddingHorizontal: 16, paddingVertical: 10, borderRadius: borderRadius.full, backgroundColor: colors.background.dark },
+  memberSelectChipActive: { backgroundColor: colors.primary.green },
+  memberSelectText: { color: colors.text.secondary, fontSize: 14, fontWeight: 'bold' },
+  memberSelectTextActive: { color: colors.primary.dark, fontWeight: 'bold' },
 
-  rolesAssignedContainer: { gap: spacing.sm, backgroundColor: 'rgba(255,255,255,0.02)', padding: spacing.md, borderRadius: borderRadius.lg, borderWidth: 1, borderColor: 'rgba(255,255,255,0.05)' },
-  assignedRoleRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  assignedRoleUser: { color: colors.primary.green, fontSize: 14, fontWeight: 'bold', flex: 1 },
-  assignedRoleUserWorker: { color: '#fff', fontSize: 14, fontWeight: '500', flex: 1 },
-  roleBadgeAssigned: { backgroundColor: 'rgba(160, 230, 126, 0.15)', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 4 },
-  roleBadgeAssignedText: { color: colors.primary.green, fontSize: 11, fontWeight: 'bold' },
+  rolesAssignedContainer: { gap: spacing.md, backgroundColor: colors.primary.dark, padding: spacing.md, borderRadius: borderRadius.xl },
+  assignedRoleRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  assignedRoleUser: { color: colors.primary.green, fontSize: 16, fontWeight: 'bold', flex: 1 },
+  assignedRoleUserWorker: { color: '#fff', fontSize: 16, fontWeight: '600', flex: 1 },
+  roleBadgeAssigned: { backgroundColor: colors.background.dark, paddingHorizontal: 12, paddingVertical: 6, borderRadius: borderRadius.sm },
+  roleBadgeAssignedText: { color: colors.primary.green, fontSize: 13, fontWeight: 'bold' },
 
-  emptyTeam: { padding: spacing.xl, alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.02)', borderRadius: borderRadius.lg, borderStyle: 'dashed', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
-  emptyTeamText: { color: colors.text.secondary, fontSize: 13, fontStyle: 'italic' },
+  emptyTeam: { padding: spacing.xl, alignItems: 'center', backgroundColor: colors.primary.dark, borderRadius: borderRadius.lg },
+  emptyTeamText: { color: colors.text.secondary, fontSize: 15 },
 
   statusWrapper: { alignItems: 'center', marginVertical: spacing.xl },
-  statusPulse: { width: 100, height: 100, borderRadius: 50, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.05)', borderWidth: 2 },
-  pulseSuccess: { borderColor: colors.primary.green, backgroundColor: 'rgba(160, 230, 126, 0.1)' },
-  pulseError: { borderColor: colors.status.error, backgroundColor: 'rgba(244, 67, 54, 0.1)' },
+  statusPulse: { width: 100, height: 100, borderRadius: 50, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.primary.dark },
+  pulseSuccess: { backgroundColor: colors.primary.dark },
+  pulseError: { backgroundColor: colors.primary.dark },
   statusText: { fontSize: 18, fontWeight: '900', marginTop: spacing.lg, letterSpacing: 0.5 },
 
-  infoCard: { flexDirection: 'row', gap: 15, backgroundColor: 'rgba(255,255,255,0.03)', padding: spacing.lg, borderRadius: borderRadius.xl, width: '100%', borderWidth: 1, borderColor: 'rgba(255,255,255,0.05)' },
-  infoIconBox: { width: 40, height: 40, borderRadius: 12, backgroundColor: 'rgba(160, 230, 126, 0.1)', justifyContent: 'center', alignItems: 'center' },
-  infoTitle: { color: '#fff', fontWeight: 'bold', fontSize: 15, marginBottom: 4 },
-  infoDesc: { color: colors.text.secondary, fontSize: 13, lineHeight: 18 },
+  infoCard: { flexDirection: 'row', gap: 15, backgroundColor: colors.primary.dark, padding: spacing.lg, borderRadius: borderRadius.xl, width: '100%', alignItems: 'center' },
+  infoIconBox: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.background.dark, justifyContent: 'center', alignItems: 'center' },
+  infoTitle: { color: '#fff', fontWeight: 'bold', fontSize: 16, marginBottom: 4 },
+  infoDesc: { color: colors.text.secondary, fontSize: 14, lineHeight: 20 },
 
-  workerRoleCard: { backgroundColor: 'rgba(160, 230, 126, 0.05)', padding: spacing.lg, borderRadius: borderRadius.xl, width: '100%', borderWidth: 1, borderColor: colors.primary.green, alignItems: 'center' },
-  workerRoleTitle: { color: colors.text.secondary, fontSize: 13, marginBottom: spacing.sm },
-  workerRoleBadge: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.primary.green, paddingHorizontal: 16, paddingVertical: 8, borderRadius: borderRadius.full, marginBottom: spacing.md },
-  workerRoleName: { color: colors.primary.dark, fontWeight: 'bold', fontSize: 16 },
+  workerRoleCard: { backgroundColor: colors.primary.dark, padding: spacing.xl, borderRadius: borderRadius.xl, width: '100%', alignItems: 'center' },
+  workerRoleTitle: { color: colors.text.white, fontSize: 15, marginBottom: spacing.md, fontWeight: 'bold' },
+  workerRoleBadge: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.background.dark, paddingHorizontal: 24, paddingVertical: 14, borderRadius: borderRadius.full, marginBottom: spacing.md },
+  workerRoleName: { color: colors.primary.green, fontWeight: '900', fontSize: 18 },
+  workerRoleDesc: { color: colors.text.secondary, fontSize: 14, textAlign: 'center', lineHeight: 22 },
 
-  stopButton: { flexDirection: 'row', gap: 10, marginTop: spacing['2xl'], padding: spacing.md, backgroundColor: 'rgba(244, 67, 54, 0.05)', borderRadius: borderRadius.lg, width: '100%', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(244, 67, 54, 0.2)' },
-  stopButtonText: { color: colors.status.error, fontWeight: 'bold', textTransform: 'uppercase', letterSpacing: 1, fontSize: 13 }
+  stopButton: { flexDirection: 'row', gap: 10, marginTop: spacing['2xl'], padding: spacing.lg, backgroundColor: colors.status.error, borderRadius: borderRadius.lg, width: '100%', alignItems: 'center', justifyContent: 'center' },
+  stopButtonText: { color: '#fff', fontWeight: 'bold', textTransform: 'uppercase', letterSpacing: 1, fontSize: 15 }
 });

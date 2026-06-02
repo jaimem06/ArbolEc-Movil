@@ -158,9 +158,9 @@ const fetchLocalTreeData = async (
     // --- 2. Query para Árboles Locales / Borradores (tb_arbol_local) ---
     const localConditions = [eq(tb_arbol_local.habilitado, true)];
     if (filters?.codigo) localConditions.push(like(tb_arbol_local.codigo, `%${filters.codigo}%`));
-    if (filters?.especie) localConditions.push(or(like(tb_especie.nombre_cientifico, `%${filters.especie}%`), like(tb_arbol_local.especie_nombre, `%${filters.especie}%`)));
+    if (filters?.especie) localConditions.push(or(like(tb_especie.nombre_cientifico, `%${filters.especie}%`), like(tb_arbol_local.especie_nombre, `%${filters.especie}%`))!);
     if (filters?.sitio) localConditions.push(like(tb_sitio_local.nombre, `%${filters.sitio}%`));
-    if (filters?.familia) localConditions.push(or(like(tb_familia.nombre, `%${filters.familia}%`), like(tb_arbol_local.familia_nombre, `%${filters.familia}%`)));
+    if (filters?.familia) localConditions.push(or(like(tb_familia.nombre, `%${filters.familia}%`), like(tb_arbol_local.familia_nombre, `%${filters.familia}%`))!);
     if (filters?.madurez) localConditions.push(like(tb_caracteristica_local.contenido, `%${filters.madurez}%`));
     if (filters?.riesgo) localConditions.push(like(tb_inconveniente_local.contenido, `%${filters.riesgo}%`));
 
@@ -251,6 +251,8 @@ const fetchLocalTreeData = async (
 
       return {
         ...tree,
+        specieName: tree.specieName || '',
+        familyName: tree.familyName || '',
         pseudonym: tree.specieName,
         dap: dapVal, ht: htVal, hc: hcVal, copaNS: nsVal, copaEW: ewVal,
         madurez: madurezVal,

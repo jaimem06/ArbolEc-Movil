@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet, Platform } from 'react-native';
 import { spacing, globalTextStyles, colors, shadows, borderRadius } from '@styles/theme';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
@@ -13,9 +13,10 @@ interface SectionCardProps {
   right?: React.ReactNode;
   icon?: keyof typeof MaterialIcons.glyphMap;
   section?: string;
+  zIndex?: number;
 }
 
-const SectionCard = React.memo(({ title, subtitle, children, right, icon, section }: SectionCardProps) => {
+const SectionCard = React.memo(({ title, subtitle, children, right, icon, section, zIndex = 1 }: SectionCardProps) => {
   const { isTablet } = useScreenDimensions();
   const { roleLocks, specializedRole, networkRole } = useCollabStore();
 
@@ -26,74 +27,87 @@ const SectionCard = React.memo(({ title, subtitle, children, right, icon, sectio
   const lockOwner = lockData ? `${lockData.lockedBy} (${roleDisplayName(lockData.role)})` : null;
 
   return (
-    <View style={[
-      styles.cardContainer,
-      isLocked && { borderColor: colors.status.error, borderWidth: 2 },
-      isMySection && { borderColor: '#00E676', borderWidth: 2 } // Bright contrasting green
-    ]}>
-      <View style={[styles.glassBackground, (isLocked || isMySection) && { opacity: 0.95 }]} />
-
-      {/* Minimalist Collab Banner */}
-      {isCollab && lockData && (
-        <View style={{ 
-          backgroundColor: isLocked ? colors.status.error : '#00E676', 
-          paddingVertical: 4, 
-          paddingHorizontal: 12, 
-          flexDirection: 'row', 
-          justifyContent: 'center',
-          alignItems: 'center'
-        }}>
-           <MaterialIcons name={isLocked ? "lock" : "edit"} size={12} color={isLocked ? "#fff" : colors.primary.dark} style={{ marginRight: 6 }} />
-           <Text style={{ fontSize: 11, color: isLocked ? '#fff' : colors.primary.dark, fontWeight: 'bold' }}>
-             {isLocked ? `Asignado a: ${lockOwner}` : `Tu sección - ${roleDisplayName(lockData.role)}`}
-           </Text>
-        </View>
-      )}
-
-      {/* Green Header Section */}
+    <View style={[styles.outerWrapper, { zIndex }]}>
       <View style={[
-        styles.headerContainer, 
-        isTablet && { paddingVertical: spacing.xs }, 
-        isLocked && { backgroundColor: 'rgba(255, 255, 255, 0.1)', borderTopLeftRadius: 0, borderTopRightRadius: 0 }
+        styles.cardContainerInner,
+        isLocked && { borderColor: colors.status.error, borderWidth: 2 },
+        isMySection && { borderColor: '#00E676', borderWidth: 2 }
       ]}>
-        <View style={styles.headerContent}>
-          {icon && (
-            <View style={[styles.iconContainer, isTablet && { width: 50, height: 50 }]}>
-              <MaterialIcons name={icon} size={isTablet ? 30 : 22} color={isLocked ? colors.text.medium : colors.primary.dark} />
-            </View>
-          )}
-          <View style={styles.headerTextContainer}>
-            <Text style={[
-              globalTextStyles.heading3, 
-              styles.headerTitle, 
-              isTablet && { fontSize: 22 },
-              isLocked && { color: colors.text.medium }
-            ]}>
-                {title}
-            </Text>
-            {subtitle && (
+        <View style={styles.glassBackground} />
+
+        {/* Minimalist Collab Banner */}
+        {isCollab && lockData && (
+          <View style={{ 
+            backgroundColor: isLocked ? colors.status.error : '#00E676', 
+            paddingVertical: 6, 
+            paddingHorizontal: 12, 
+            flexDirection: 'row', 
+            justifyContent: 'center',
+            alignItems: 'center',
+            zIndex: 10
+          }}>
+             <MaterialIcons name={isLocked ? "lock" : "edit"} size={14} color={isLocked ? "#fff" : colors.primary.dark} style={{ marginRight: 6 }} />
+             <Text style={{ fontSize: 12, color: isLocked ? '#fff' : colors.primary.dark, fontWeight: 'bold' }}>
+               {isLocked ? `Asignado a: ${lockOwner}` : `Tu sección - ${roleDisplayName(lockData.role)}`}
+             </Text>
+          </View>
+        )}
+
+        {/* Green Header Section */}
+        <View style={[
+          styles.headerContainer, 
+          isTablet && { paddingVertical: spacing.xs },
+          (!isCollab || !lockData) && { borderTopLeftRadius: borderRadius.lg, borderTopRightRadius: borderRadius.lg }
+        ]}>
+          <View style={styles.headerContent}>
+            {icon && (
+              <View style={[styles.iconContainer, isTablet && { width: 50, height: 50 }]}>
+                <MaterialIcons name={icon} size={isTablet ? 30 : 22} color={isLocked ? colors.text.medium : (isMySection ? '#00E676' : colors.primary.dark)} />
+              </View>
+            )}
+            <View style={styles.headerTextContainer}>
               <Text style={[
-                globalTextStyles.bodySmall,
-                styles.headerSubtitle,
-                isTablet && { fontSize: 20 },
+                globalTextStyles.heading3, 
+                styles.headerTitle, 
+                isTablet && { fontSize: 22 },
                 isLocked && { color: colors.text.medium }
               ]}>
-                {subtitle}
+                  {title}
               </Text>
-            )}
+              {subtitle && (
+                <Text style={[
+                  globalTextStyles.bodySmall,
+                  styles.headerSubtitle,
+                  isTablet && { fontSize: 20 },
+                  isLocked && { color: colors.text.medium }
+                ]}>
+                  {subtitle}
+                </Text>
+              )}
+            </View>
           </View>
+          {right && <View style={styles.headerRight}>{right}</View>}
         </View>
-        {right && <View style={styles.headerRight}>{right}</View>}
-      </View>
 
-      {/* Content Section */}
-      <View style={[styles.content, isLocked && { opacity: 0.5 }]} pointerEvents={isLocked ? 'none' : 'auto'}>
-        {React.Children.map(children, child => {
-          if (React.isValidElement(child) && (child.type as any) !== React.Fragment) {
-            return React.cloneElement(child as React.ReactElement<any>, { section });
-          }
-          return child;
-        })}
+        {/* Content Section */}
+        <View style={[styles.content, isLocked && { opacity: 0.5 }]} pointerEvents={isLocked ? 'none' : 'auto'}>
+          {React.Children.map(children, child => {
+            if (React.isValidElement(child) && (child.type as any) !== React.Fragment) {
+              return React.cloneElement(child as React.ReactElement<any>, { section });
+            }
+            return child;
+          })}
+        </View>
+
+        {/* Secure Lock Overlay to intercept ALL touches if pointerEvents fails on absolute children */}
+        {isLocked && (
+          <View 
+            style={[StyleSheet.absoluteFill, { zIndex: 9999, elevation: 9999, backgroundColor: 'transparent' }]} 
+            pointerEvents="auto"
+            onStartShouldSetResponder={() => true}
+            onMoveShouldSetResponder={() => true}
+          />
+        )}
       </View>
     </View>
   );
@@ -102,36 +116,38 @@ const SectionCard = React.memo(({ title, subtitle, children, right, icon, sectio
 export default SectionCard;
 
 const styles = StyleSheet.create({
-  cardContainer: {
+  outerWrapper: {
+    marginVertical: spacing.sm,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: Platform.OS === 'ios' ? 0.2 : 0.5, // Reduced opacity
+    shadowRadius: 6,
+    elevation: 3, // Reduced elevation to prevent shadow overlap bugs
+  },
+  cardContainerInner: {
     borderRadius: borderRadius.lg,
     overflow: 'hidden',
     position: 'relative',
-    marginVertical: spacing.sm,
     borderWidth: 1.5,
-    borderColor: 'rgba(160, 230, 126, 0.4)',
-    shadowColor: colors.primary.dark,
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.15,
-    shadowRadius: 10,
-    elevation: 6,
+    borderColor: 'transparent',
+    backgroundColor: colors.primary.dark, // Ensure background is solid inside
   },
   glassBackground: {
-    ...StyleSheet.absoluteFill,
+    ...StyleSheet.absoluteFillObject,
     backgroundColor: colors.primary.dark,
-    opacity: 1, // Solid background for maximum daylight contrast
+    opacity: 1, 
   },
   headerContainer: {
     backgroundColor: colors.primary.green,
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
-    borderTopLeftRadius: borderRadius.lg,
-    borderTopRightRadius: borderRadius.lg,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     position: 'relative',
     zIndex: 2,
-    ...shadows.sm,
+    borderTopLeftRadius: 0,
+    borderTopRightRadius: 0,
   },
   headerContent: {
     flexDirection: 'row',
@@ -152,12 +168,12 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     color: colors.primary.dark,
-    fontWeight: '700',
+    fontWeight: '800',
     fontSize: 16,
   },
   headerSubtitle: {
     color: colors.primary.dark,
-    opacity: 0.75,
+    opacity: 0.85,
     fontSize: 12,
   },
   headerRight: {

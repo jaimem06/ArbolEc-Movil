@@ -3,7 +3,7 @@ import { useObservable } from '@legendapp/state/react';
 import CollabManager, { CollabMessage } from '../modules/collab/CollabManager';
 import { useCollabStore } from '../store/slices/collabSlice';
 import { RegisterTreeForm } from '../modules/drawer/presentation/screens/RegisterTree/types';
-import { ROLE_FIELDS } from '../modules/collab/collabConstants';
+import { ROLE_FIELDS, ROLE_STEP_MAP, SpecializedRole } from '../modules/collab/collabConstants';
 import { autoAssignMissingRoles } from '../modules/collab/collabUtils';
 import { showAlert } from '@components/Alerts';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -211,22 +211,64 @@ export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
             const currentLocalObj = form$.peek();
             const incomingRemoteObj = msg.data;
-            const allowedFields = ROLE_FIELDS[msg.senderSpecializedRole] || [];
+            const senderRole = msg.senderSpecializedRole;
+            
+            // Resolve all logical roles the sender holds based on their locked steps
+            const senderSteps = Object.keys(stateRef.current.roleLocks)
+                .filter(key => stateRef.current.roleLocks[key].role === senderRole)
+                .map(key => parseInt(key.replace('step-', ''), 10));
+
+            const logicalRoles = new Set<SpecializedRole>();
+            Object.entries(ROLE_STEP_MAP).forEach(([r, steps]) => {
+                if (steps.some(s => senderSteps.includes(s))) {
+                    logicalRoles.add(r as SpecializedRole);
+                }
+            });
+
+            const allowedFieldsSet = new Set<string>();
+            logicalRoles.forEach(r => {
+                if (ROLE_FIELDS[r]) {
+                    ROLE_FIELDS[r].forEach(f => allowedFieldsSet.add(f));
+                }
+            });
+            if (allowedFieldsSet.size === 0 && ROLE_FIELDS[senderRole]) {
+                ROLE_FIELDS[senderRole].forEach(f => allowedFieldsSet.add(f));
+            }
+            
+            const allowedFields = Array.from(allowedFieldsSet);
             
             isUpdatingFromNetwork.current = true;
             
             // --- SMART PARTIAL MERGE ---
-            allowedFields.forEach(field => {
-                if (incomingRemoteObj[field] !== undefined) {
-                    const k = field as keyof RegisterTreeForm;
-                    const remoteVal = incomingRemoteObj[k];
-                    const localVal = currentLocalObj[k];
+            allowedFields.forEach(fieldPath => {
+                const keys = fieldPath.split('.');
+                let remoteVal: any = incomingRemoteObj;
+                let localVal: any = currentLocalObj;
+                let targetLocalObservable: any = form$;
 
+                for (let i = 0; i < keys.length; i++) {
+                    if (remoteVal === undefined || remoteVal === null) {
+                        remoteVal = undefined;
+                        break;
+                    }
+                    remoteVal = remoteVal[keys[i]];
+                    localVal = localVal ? localVal[keys[i]] : undefined;
+                    if (i < keys.length - 1) {
+                        if (!targetLocalObservable[keys[i]]) {
+                            targetLocalObservable[keys[i]].set({});
+                        }
+                        targetLocalObservable = targetLocalObservable[keys[i]];
+                    }
+                }
+
+                if (remoteVal !== undefined) {
                     if (JSON.stringify(localVal) !== JSON.stringify(remoteVal)) {
+                        console.log(`[Collab] Syncing field [${fieldPath}] from ${msg.senderSpecializedRole}:`, localVal, '->', remoteVal);
+                        const lastKey = keys[keys.length - 1];
                         if (typeof remoteVal === 'object' && remoteVal !== null && !Array.isArray(remoteVal)) {
-                            (form$[k] as any).assign(remoteVal);
+                            targetLocalObservable[lastKey].assign(remoteVal);
                         } else {
-                            form$[k].set(remoteVal);
+                            targetLocalObservable[lastKey].set(remoteVal);
                         }
                     }
                 }
@@ -236,6 +278,7 @@ export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             break;
 
           case 'FINISH_SESSION':
+            console.log('[Collab] Session finished by Master');
             showAlert({ 
                 title: 'Sesión Finalizada', 
                 message: 'El Master ha cerrado la sesión colaborativa.',
@@ -245,7 +288,10 @@ export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             break;
         }
       },
-      (connected) => setConnected(connected)
+      (connected) => {
+          console.log('[Collab] Connection status changed:', connected);
+          setConnected(connected);
+      }
     );
   }, [setConnected, applyRoleLocks, setPeers, mergeObservations, resetSession]);
 
@@ -254,13 +300,55 @@ export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (networkRole === 'none' || isUpdatingFromNetwork.current || !stateRef.current.specializedRole) return;
 
         const myRole = stateRef.current.specializedRole;
-        const allowedFields = ROLE_FIELDS[myRole];
-        if (!allowedFields) return;
+        
+        // Resolve all logical roles I hold based on my locked steps
+        const mySteps = Object.keys(stateRef.current.roleLocks)
+            .filter(key => stateRef.current.roleLocks[key].role === myRole)
+            .map(key => parseInt(key.replace('step-', ''), 10));
 
-        const dataToSend: Partial<RegisterTreeForm> = {};
-        allowedFields.forEach(field => {
-          // @ts-ignore
-          dataToSend[field as keyof RegisterTreeForm] = value[field as keyof RegisterTreeForm];
+        const logicalRoles = new Set<SpecializedRole>();
+        Object.entries(ROLE_STEP_MAP).forEach(([r, steps]) => {
+            if (steps.some(s => mySteps.includes(s))) {
+                logicalRoles.add(r as SpecializedRole);
+            }
+        });
+
+        const allowedFieldsSet = new Set<string>();
+        logicalRoles.forEach(r => {
+            if (ROLE_FIELDS[r]) {
+                ROLE_FIELDS[r].forEach(f => allowedFieldsSet.add(f));
+            }
+        });
+        if (allowedFieldsSet.size === 0 && ROLE_FIELDS[myRole]) {
+            ROLE_FIELDS[myRole].forEach(f => allowedFieldsSet.add(f));
+        }
+
+        const allowedFields = Array.from(allowedFieldsSet);
+        if (allowedFields.length === 0) return;
+
+        const dataToSend: any = {};
+        allowedFields.forEach(fieldPath => {
+            const keys = fieldPath.split('.');
+            let srcVal = value as any;
+            let targetObj = dataToSend;
+
+            for (let i = 0; i < keys.length; i++) {
+                if (srcVal === undefined || srcVal === null) {
+                    srcVal = undefined;
+                    break;
+                }
+                srcVal = srcVal[keys[i]];
+            }
+
+            if (srcVal !== undefined) {
+                for (let i = 0; i < keys.length - 1; i++) {
+                    if (!targetObj[keys[i]]) {
+                        targetObj[keys[i]] = {};
+                    }
+                    targetObj = targetObj[keys[i]];
+                }
+                targetObj[keys[keys.length - 1]] = srcVal;
+            }
         });
 
         // --- OUTGOING PHOTO HANDLING ---

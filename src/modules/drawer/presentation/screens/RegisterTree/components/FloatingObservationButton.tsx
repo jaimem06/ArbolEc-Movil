@@ -226,11 +226,11 @@ export default function FloatingObservationButton(props: Props) {
           <View style={styles.dragHandle} />
           <View style={styles.modalHeader}>
             <View style={styles.headerTitleRow}>
-              <MaterialIcons name="forum" size={24} color={colors.primary.dark} />
+              <MaterialIcons name="forum" size={24} color={colors.primary.green} />
               <Text style={styles.modalTitle}>Bitácora de Observaciones</Text>
             </View>
             <TouchableOpacity onPress={() => toggleSheet(false)} style={styles.closeButton}>
-              <MaterialIcons name="close" size={24} color={colors.text.secondary} />
+              <MaterialIcons name="close" size={24} color="#fff" />
             </TouchableOpacity>
           </View>
         </View>
@@ -244,7 +244,7 @@ export default function FloatingObservationButton(props: Props) {
           >
             {observations.length === 0 ? (
                 <View style={styles.emptyObs}>
-                    <MaterialIcons name="speaker-notes-off" size={48} color="rgba(0,0,0,0.1)" />
+                    <MaterialIcons name="speaker-notes-off" size={48} color="rgba(255,255,255,0.1)" />
                     <Text style={styles.emptyObsText}>No hay observaciones registradas. Añade una para empezar.</Text>
                 </View>
             ) : (
@@ -280,7 +280,7 @@ export default function FloatingObservationButton(props: Props) {
                 onPress={submitObservation}
                 disabled={!newText.trim()}
             >
-                <MaterialIcons name="send" size={20} color={colors.primary.white} />
+                <MaterialIcons name="send" size={20} color={newText.trim() ? colors.primary.dark : "rgba(255,255,255,0.3)"} />
             </TouchableOpacity>
           </View>
         </View>
@@ -300,7 +300,7 @@ const styles = StyleSheet.create({
     width: BUBBLE_SIZE,
     height: BUBBLE_SIZE,
     borderRadius: BUBBLE_SIZE / 2,
-    backgroundColor: colors.primary.white,
+    backgroundColor: colors.background.dark,
     justifyContent: 'center',
     alignItems: 'center',
     ...shadows.lg,
@@ -315,19 +315,17 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     backgroundColor: colors.primary.dark,
-    borderWidth: 2,
-    borderColor: colors.primary.green,
   },
   badge: {
     position: 'absolute',
     top: -4,
     right: -4,
-    minWidth: 20,
-    height: 20,
-    borderRadius: 10,
+    minWidth: 22,
+    height: 22,
+    borderRadius: 11,
     backgroundColor: colors.status.error,
     borderWidth: 2,
-    borderColor: colors.primary.white,
+    borderColor: colors.background.dark,
     zIndex: 10,
     justifyContent: 'center',
     alignItems: 'center',
@@ -335,7 +333,7 @@ const styles = StyleSheet.create({
   },
   badgeText: {
     color: '#fff',
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: 'bold',
   },
   backdrop: {
@@ -344,7 +342,7 @@ const styles = StyleSheet.create({
     bottom: -SCREEN_HEIGHT,
     left: -SCREEN_WIDTH,
     right: -SCREEN_WIDTH,
-    backgroundColor: 'rgba(21, 33, 43, 0.6)',
+    backgroundColor: 'rgba(0, 0, 0, 0.7)',
     zIndex: 990,
   },
   sheetContainer: {
@@ -352,7 +350,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     width: '100%',
-    backgroundColor: colors.primary.white,
+    backgroundColor: colors.primary.dark,
     borderTopLeftRadius: borderRadius['2xl'],
     borderTopRightRadius: borderRadius['2xl'],
     borderBottomLeftRadius: 0,
@@ -362,19 +360,21 @@ const styles = StyleSheet.create({
     elevation: 20,
     display: 'flex',
     flexDirection: 'column',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.05)',
   },
   sheetHeaderWrapper: {
-    paddingTop: spacing.sm,
+    paddingTop: spacing.md,
     paddingBottom: spacing.sm,
-    paddingHorizontal: spacing.lg,
-    backgroundColor: colors.primary.white,
+    paddingHorizontal: spacing.xl,
+    backgroundColor: colors.primary.dark,
     borderTopLeftRadius: borderRadius['2xl'],
     borderTopRightRadius: borderRadius['2xl'],
   },
   dragHandle: {
-    width: 40,
-    height: 5,
-    backgroundColor: '#D1D5DB',
+    width: 48,
+    height: 6,
+    backgroundColor: 'rgba(255,255,255,0.2)',
     borderRadius: 3,
     alignSelf: 'center',
     marginBottom: spacing.md,
@@ -393,27 +393,27 @@ const styles = StyleSheet.create({
   },
   modalTitle: {
     ...globalTextStyles.heading3,
-    color: colors.primary.dark,
+    color: '#fff',
     fontSize: 18,
     fontWeight: '800',
   },
   closeButton: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: '#F3F4F6',
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255,255,255,0.1)',
     justifyContent: 'center',
     alignItems: 'center',
   },
   contentWrapper: {
     flex: 1,
-    paddingHorizontal: spacing.md,
+    paddingHorizontal: spacing.lg,
     display: 'flex',
     flexDirection: 'column',
   },
   obsList: {
     flex: 1,
-    marginBottom: spacing.sm,
+    marginBottom: spacing.md,
   },
   obsListContent: {
     paddingVertical: spacing.sm,
@@ -425,81 +425,82 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   emptyObsText: {
-    color: colors.text.tertiary,
+    color: colors.text.secondary,
     textAlign: 'center',
-    fontSize: 14,
+    fontSize: 15,
     paddingHorizontal: spacing.xl,
   },
   obsItem: {
-    backgroundColor: '#F8FAFC',
+    backgroundColor: colors.background.dark,
     padding: spacing.md,
     borderRadius: borderRadius.lg,
-    marginBottom: spacing.sm,
+    marginBottom: spacing.md,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: 'rgba(255,255,255,0.08)',
   },
   obsHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: spacing.xs,
-    gap: spacing.xs,
+    marginBottom: spacing.sm,
+    gap: spacing.sm,
   },
   obsAuthor: {
     fontWeight: 'bold',
-    color: colors.primary.dark,
-    fontSize: 13,
+    color: colors.primary.green,
+    fontSize: 14,
   },
   obsRoleBadge: {
-    backgroundColor: 'rgba(160, 230, 126, 0.2)',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
+    backgroundColor: 'rgba(160, 230, 126, 0.15)',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
   },
   obsRoleText: {
     color: colors.primary.green,
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: 'bold',
   },
   obsTime: {
-    color: colors.text.tertiary,
-    fontSize: 11,
+    color: colors.text.secondary,
+    fontSize: 12,
     marginLeft: 'auto',
   },
   obsText: {
-    color: colors.text.primary,
-    fontSize: 14,
-    lineHeight: 20,
+    color: '#fff',
+    fontSize: 15,
+    lineHeight: 22,
   },
   inputArea: {
     flexDirection: 'row',
     alignItems: 'flex-end',
-    backgroundColor: '#F5F7F8',
-    borderRadius: borderRadius.lg,
+    backgroundColor: colors.background.dark,
+    borderRadius: borderRadius.xl,
     padding: spacing.xs,
     borderWidth: 1,
-    borderColor: '#E1E8ED',
+    borderColor: 'rgba(255,255,255,0.1)',
     gap: spacing.xs,
+    marginBottom: spacing.xs,
   },
   input: {
     flex: 1,
-    color: colors.text.dark,
-    minHeight: 40,
+    color: '#fff',
+    minHeight: 48,
     maxHeight: 120,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
     fontSize: 15,
   },
   sendButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: colors.primary.green,
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 4,
-    marginRight: 4,
+    marginBottom: 2,
+    marginRight: 2,
   },
   sendButtonDisabled: {
-    backgroundColor: '#D1D5DB',
+    backgroundColor: 'rgba(255,255,255,0.1)',
   },
 });

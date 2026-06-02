@@ -139,7 +139,13 @@ class CollabManager {
               });
             });
 
-            socket.on('error', (err) => {
+            socket.on('error', (err: any) => {
+                const errStr = String(err?.message || err || '').toLowerCase();
+                if (errStr.includes('broken pipe') || errStr.includes('epipe') || errStr.includes('econnreset') || errStr.includes('connection reset')) {
+                    // Suppress harmless log for broken pipe during large photo uploads
+                    this.cleanupClient(clientId);
+                    return;
+                }
                 console.error(`[Collab] Socket error for ${clientId}:`, err);
                 this.cleanupClient(clientId);
             });
@@ -232,6 +238,10 @@ class CollabManager {
       });
 
       this.client.on('error', (error: any) => {
+          const errStr = String(error?.message || error || '').toLowerCase();
+          if (errStr.includes('broken pipe') || errStr.includes('epipe') || errStr.includes('econnreset') || errStr.includes('connection reset')) {
+              return; // Suppress
+          }
           console.error('[Collab] Worker Socket error:', error);
       });
 
@@ -272,6 +282,9 @@ class CollabManager {
 
   // --- COMMON LOGIC ---
   private handleIncomingMessage(msg: CollabMessage, clientId?: string) {
+    if (msg.type !== 'HEARTBEAT') {
+        console.log(`[Collab] 📥 Received ${msg.type} from ${msg.senderSpecializedRole || clientId || 'Server'}`, msg.data ? `Keys: ${Object.keys(msg.data).join(', ')}` : '');
+    }
     if (clientId) {
         this.clientLastSeen.set(clientId, Date.now());
         // For JOIN/RECONNECT, inject clientId so the receiver knows the socket id
@@ -295,6 +308,9 @@ class CollabManager {
   }
 
   public sendMessage(msg: CollabMessage) {
+    if (msg.type !== 'HEARTBEAT') {
+        console.log(`[Collab] 📤 Sending ${msg.type} as ${this.role}`, msg.data ? `Keys: ${Object.keys(msg.data).join(', ')}` : '');
+    }
     const data = JSON.stringify(msg) + DELIMITER;
     if (this.role === 'worker' && this.client) {
       try {
@@ -308,6 +324,9 @@ class CollabManager {
   }
 
   private broadcast(msg: CollabMessage, excludeClientId?: string) {
+    if (msg.type !== 'HEARTBEAT') {
+        console.log(`[Collab] 📡 Broadcasting ${msg.type} to ${this.clients.size} clients (excluding ${excludeClientId || 'none'})`);
+    }
     const data = JSON.stringify(msg) + DELIMITER;
     this.clients.forEach((socket, id) => {
       if (id !== excludeClientId) {
