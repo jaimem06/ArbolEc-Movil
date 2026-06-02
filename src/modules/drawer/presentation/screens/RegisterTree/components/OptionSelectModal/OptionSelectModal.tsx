@@ -8,7 +8,7 @@ import AddNewItemModal from '../AddNewItemModal';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StorageService } from '@utils/storage';
 import {
-  insertLocalFamily, insertLocalSite,
+  insertLocalFamily, insertLocalSite, insertLocalSpecie, getLocalFamilies,
 } from '../../data/localSelectService';
 import { createSite } from '../../data/selectService';
 
@@ -205,18 +205,47 @@ export default function OptionSelectModal({
     } else {
       setIsCreating(true);
       try {
-        if (picker.field === 'sitio') {
-           const token = await StorageService.getToken();
-           const tenantId = await StorageService.getSelectedTenantId();
-           if (token) {
-             const res = await createSite(finalValue, 'GPS', 'S1', token, tenantId ?? undefined);
-             if (res.success) setField('sitioId', res.id);
-           }
-           insertLocalSite(finalValue).catch(() => {});
-        } else if (picker.field === 'familia') {
-           insertLocalFamily(finalValue).catch(() => {});
-        }
-        setField(picker.field, finalValue);
+          if (picker.field === 'sitio') {
+             const token = await StorageService.getToken();
+             const tenantId = await StorageService.getSelectedTenantId();
+             if (token) {
+               const res = await createSite(finalValue, 'GPS', 'S1', token, tenantId ?? undefined);
+               if (res.success) setField('sitioId', res.id);
+             }
+             insertLocalSite(finalValue).catch(() => {});
+          } else if (picker.field === 'familia') {
+             const estadoValidacion = picker.isAdminField ? 'verificado' : 'pendiente';
+             insertLocalFamily(finalValue, estadoValidacion).catch(() => {});
+             if (picker.relatedFields) {
+               picker.relatedFields.forEach((field: string) => {
+                 setField(field, '');
+                 if (field === 'especie') setField('especieId', undefined);
+                 if (field === 'nombreComun') setField('nombreComunId', undefined);
+               });
+             }
+          } else if (picker.field === 'especie') {
+             const estadoValidacion = picker.isAdminField ? 'verificado' : 'pendiente';
+             if (form?.familiaId) {
+               insertLocalSpecie(finalValue, form.familiaId, estadoValidacion).catch(() => {});
+             } else if (form?.familia) {
+               try {
+                 const families = await getLocalFamilies();
+                 const fam = families.find(f => f.name.trim().toLowerCase() === String(form.familia).trim().toLowerCase());
+                 if (fam) await insertLocalSpecie(finalValue, fam.id, estadoValidacion);
+               } catch (e) {
+                 console.warn(e);
+               }
+             }
+             if (picker.relatedFields) {
+               picker.relatedFields.forEach((field: string) => {
+                 setField(field, '');
+                 if (field === 'nombreComun') setField('nombreComunId', undefined);
+               });
+             }
+          }
+          setField(picker.field, finalValue);
+          if (picker.field === 'familia') setField('familiaId', undefined);
+          if (picker.field === 'especie') setField('especieId', undefined);
         handleClose();
       } finally {
         setIsCreating(false);

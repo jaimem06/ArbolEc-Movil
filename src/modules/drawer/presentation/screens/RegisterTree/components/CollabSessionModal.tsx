@@ -6,6 +6,8 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { colors, spacing, borderRadius, shadows } from '@styles/theme';
 import CollabManager from '@modules/collab/CollabManager';
 import { useCollabStore } from '../../../../../../store/slices/collabSlice';
+import { SpecializedRole, ROLE_DISPLAY_NAMES, ROLE_STEP_MAP } from '@modules/collab/collabConstants';
+import { roleDisplayName, autoAssignMissingRoles } from '@modules/collab/collabUtils';
 import { showAlert, showConfirm } from '@components/Alerts';
 import { getLocalIpAddress } from '@utils/networkService';
 
@@ -14,23 +16,27 @@ interface CollabSessionModalProps {
   onClose: () => void;
 }
 
-const SECTIONS = [
-    { id: 'step-1', name: 'Ubicación' },
-    { id: 'step-2', name: 'Identidad' },
-    { id: 'step-3', name: 'Mediciones' },
-    { id: 'step-4', name: 'Salud' },
-    { id: 'step-5', name: 'Riesgos' },
-];
-
 const CollabSessionModal: React.FC<CollabSessionModalProps> = ({ visible, onClose }) => {
-  const { clients, role, setRole, resetSession, isConnected, setMyName } = useCollabStore();
+  const { 
+    peers, networkRole, setNetworkRole, resetSession, isConnected, 
+    myName, setMyName, specializedRole, rolesAssigned, sessionActive,
+    setSessionActive, applyRoleLocks, setPeers
+  } = useCollabStore();
+  
   const [ip, setIp] = useState<string | null>(null);
   const [permission, requestPermission] = useCameraPermissions();
   const [isScanning, setIsScanning] = useState(false);
   const [isConnecting, setIsConnecting] = useState(false);
 
+  // Role assignment state for master
+  const [draftRoles, setDraftRoles] = useState<Record<NonNullable<SpecializedRole>, string | null>>({
+    georreferencial: null,
+    dasometrico: null,
+    fitosanitario: null,
+  });
+
   useEffect(() => {
-    if (role === 'master' && !ip) {
+    if (networkRole === 'master' && !ip) {
         const fetchIp = async () => {
             const address = await getLocalIpAddress();
             if (address) {
@@ -39,7 +45,24 @@ const CollabSessionModal: React.FC<CollabSessionModalProps> = ({ visible, onClos
         };
         fetchIp();
     }
-  }, [role, ip]);
+  }, [networkRole, ip]);
+
+  // Sync draft roles when peers change
+  useEffect(() => {
+    if (networkRole === 'master' && !rolesAssigned) {
+      const allMembers = [{ id: 'master', name: myName }, ...peers];
+      setDraftRoles(prev => {
+        const next = { ...prev };
+        Object.keys(next).forEach(k => {
+          const roleKey = k as NonNullable<SpecializedRole>;
+          if (next[roleKey] && !allMembers.find(m => m.id === next[roleKey])) {
+            next[roleKey] = null;
+          }
+        });
+        return next;
+      });
+    }
+  }, [peers, networkRole, rolesAssigned, myName]);
 
   const startMaster = async () => {
     setIsConnecting(true);
@@ -56,8 +79,10 @@ const CollabSessionModal: React.FC<CollabSessionModalProps> = ({ visible, onClos
     }
 
     setIp(address);
-    setRole('master');
-    setMyName('Master');
+    setNetworkRole('master');
+    setSessionActive(true);
+    // My name should already be set by CollabProvider fetching from StorageService
+    if (!myName) setMyName('Master');
     CollabManager.startMasterSession(address);
     showAlert({ title: 'Éxito', message: 'Sesión Master iniciada correctamente', variant: 'success' });
   };
@@ -76,8 +101,10 @@ const CollabSessionModal: React.FC<CollabSessionModalProps> = ({ visible, onClos
       const config = JSON.parse(data);
       if (config.ip && config.port) {
         setIsScanning(false);
-        setRole('worker');
-        CollabManager.joinSession(config.ip, config.port);
+        setNetworkRole('worker');
+        setSessionActive(true);
+        if (!myName) setMyName('Worker');
+        CollabManager.joinSession(config.ip, config.port, false, useCollabStore.getState().myName);
         showAlert({ title: 'Conexión', message: `Conectando a ${config.ip}...`, variant: 'success' });
       }
     } catch (e) {
@@ -95,25 +122,63 @@ const CollabSessionModal: React.FC<CollabSessionModalProps> = ({ visible, onClos
     });
 
     if (confirmed) {
+        if (networkRole === 'master') {
+            CollabManager.sendMessage({ type: 'FINISH_SESSION' });
+        }
         CollabManager.stopSession();
         resetSession();
     }
   };
 
-  const assignEquitably = () => {
-    if (clients.length === 0) return;
-    
-    const assignments: Record<string, string> = {};
-    const team = ['Master', ...clients];
-    
-    SECTIONS.forEach((section, index) => {
-        const workerIndex = index % team.length;
-        assignments[section.id] = team[workerIndex];
+  const assignRole = (roleKey: NonNullable<SpecializedRole>, memberId: string | null) => {
+    setDraftRoles(prev => {
+      const next = { ...prev };
+      // If someone else had this role, remove it
+      if (memberId) {
+        Object.keys(next).forEach(k => {
+          if (next[k as NonNullable<SpecializedRole>] === memberId) {
+            next[k as NonNullable<SpecializedRole>] = null;
+          }
+        });
+      }
+      next[roleKey] = memberId;
+      return next;
+    });
+  };
+
+  const confirmRoles = () => {
+    const allAssigned = Object.values(draftRoles).every(id => id !== null);
+    if (!allAssigned && peers.length > 0) {
+      // It's okay to not assign all if we don't have enough people
+    }
+
+    const masterBaseRole = Object.entries(draftRoles).find(([k, v]) => v === 'master')?.[0] as SpecializedRole || null;
+
+    const { roleLocks, updatedPeers, masterNewRole } = autoAssignMissingRoles(
+      peers,
+      'master',
+      myName,
+      masterBaseRole,
+      draftRoles
+    );
+
+    useCollabStore.getState().setSpecializedRole(masterNewRole);
+    setPeers(updatedPeers);
+    applyRoleLocks(roleLocks);
+
+    // Broadcast
+    CollabManager.sendMessage({
+      type: 'ROLE_ASSIGNMENT',
+      data: {
+        roleLocks,
+        peers: updatedPeers
+      }
     });
 
-    CollabManager.sendMessage({ type: 'ASSIGN_SECTIONS', data: assignments });
-    showAlert({ title: 'Éxito', message: 'Secciones distribuidas equitativamente', variant: 'success' });
+    showAlert({ title: 'Éxito', message: 'Roles y pantallas asignadas correctamente', variant: 'success' });
   };
+
+  const allMembersList = [{ id: 'master', name: 'Tú (Master)' }, ...peers.map(p => ({ id: p.id, name: p.name }))];
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
@@ -127,7 +192,7 @@ const CollabSessionModal: React.FC<CollabSessionModalProps> = ({ visible, onClos
                     color={isConnected ? colors.primary.green : "#fff"} 
                 />
                 <View>
-                    <Text style={styles.title}>Colaboración P2P</Text>
+                    <Text style={styles.title}>Inventario Colaborativo</Text>
                     {isConnected && <Text style={styles.onlineStatus}>EN LÍNEA</Text>}
                 </View>
             </View>
@@ -137,9 +202,9 @@ const CollabSessionModal: React.FC<CollabSessionModalProps> = ({ visible, onClos
           </View>
 
           <ScrollView contentContainerStyle={styles.content}>
-            {role === 'none' && !isScanning && (
+            {networkRole === 'none' && !isScanning && (
               <View style={styles.selectionGrid}>
-                <Text style={styles.introText}>Configura tu equipo para el inventario colaborativo.</Text>
+                <Text style={styles.introText}>Configura tu equipo para el inventario colaborativo P2P.</Text>
                 
                 <TouchableOpacity style={styles.card} onPress={startMaster} disabled={isConnecting}>
                   <View style={[styles.iconCircle, { backgroundColor: 'rgba(160, 230, 126, 0.1)' }]}>
@@ -151,7 +216,7 @@ const CollabSessionModal: React.FC<CollabSessionModalProps> = ({ visible, onClos
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.cardTitle}>Crear Sesión (Master)</Text>
-                    <Text style={styles.cardDesc}>Tú centralizas los datos. Los demás se conectan a ti.</Text>
+                    <Text style={styles.cardDesc}>Tú centralizas los datos y asignas los roles al equipo.</Text>
                   </View>
                   <MaterialIcons name="chevron-right" size={20} color="rgba(255,255,255,0.3)" />
                 </TouchableOpacity>
@@ -162,14 +227,14 @@ const CollabSessionModal: React.FC<CollabSessionModalProps> = ({ visible, onClos
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.cardTitle}>Unirse a Sesión (Worker)</Text>
-                    <Text style={styles.cardDesc}>Escanea el código QR del Master para colaborar.</Text>
+                    <Text style={styles.cardDesc}>Escanea el código QR del Master para tomar un rol.</Text>
                   </View>
                   <MaterialIcons name="chevron-right" size={20} color="rgba(255,255,255,0.3)" />
                 </TouchableOpacity>
 
                 <View style={styles.helpInfo}>
                     <MaterialIcons name="info-outline" size={16} color={colors.text.secondary} />
-                    <Text style={styles.helpText}>Asegúrate de que todos los dispositivos estén en la misma red WiFi o Hotspot.</Text>
+                    <Text style={styles.helpText}>Asegúrate de que todos estén en la misma red WiFi o Hotspot.</Text>
                 </View>
               </View>
             )}
@@ -195,20 +260,16 @@ const CollabSessionModal: React.FC<CollabSessionModalProps> = ({ visible, onClos
                 </View>
             )}
 
-            {role === 'master' && (
+            {networkRole === 'master' && (
               <View style={styles.center}>
-                {ip && (
+                {!rolesAssigned && ip && (
                   <View style={styles.qrWrapper}>
-                    <Text style={styles.qrHint}>Muestra este código a tu equipo:</Text>
+                    <Text style={styles.qrHint}>Muestra este código a tu equipo ({peers.length}/2):</Text>
                     <View style={styles.qrContainer}>
                         <QRCode 
                             value={JSON.stringify({ ip, port: CollabManager.getActivePort() })} 
-                            size={180} 
+                            size={140} 
                         />
-                    </View>
-                    <View style={styles.ipBadge}>
-                        <MaterialIcons name="lan" size={14} color={colors.primary.green} />
-                        <Text style={styles.ipText}>{ip}:{CollabManager.getActivePort()}</Text>
                     </View>
                   </View>
                 )}
@@ -216,42 +277,71 @@ const CollabSessionModal: React.FC<CollabSessionModalProps> = ({ visible, onClos
                 <View style={styles.teamSection}>
                     <View style={styles.sectionHeaderRow}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                            <Text style={styles.listTitle}>Equipo Conectado</Text>
+                            <Text style={styles.listTitle}>Equipo y Roles</Text>
                             <View style={styles.countBadge}>
-                                <Text style={styles.countText}>{clients.length + 1}</Text>
+                                <Text style={styles.countText}>{peers.length + 1}</Text>
                             </View>
                         </View>
-                        <TouchableOpacity style={styles.assignBtn} onPress={assignEquitably}>
-                            <MaterialIcons name="auto-fix-high" size={16} color={colors.primary.dark} />
-                            <Text style={styles.assignBtnText}>Auto-Repartir</Text>
-                        </TouchableOpacity>
+                        {!rolesAssigned && peers.length > 0 && (
+                            <TouchableOpacity style={styles.assignBtn} onPress={confirmRoles}>
+                                <MaterialIcons name="check-circle" size={16} color={colors.primary.dark} />
+                                <Text style={styles.assignBtnText}>Confirmar Roles</Text>
+                            </TouchableOpacity>
+                        )}
                     </View>
 
-                    <View style={styles.clientItemMaster}>
-                        <View style={styles.clientInfo}>
-                            <View style={styles.avatarMaster}>
-                                <MaterialIcons name="stars" size={20} color={colors.primary.dark} />
-                            </View>
-                            <Text style={styles.clientNameMaster}>Tú (Master)</Text>
-                        </View>
-                        <View style={styles.statusDotActive} />
-                    </View>
-
-                    {clients.map((c: string, i: number) => (
-                        <View key={i} style={styles.clientItem}>
-                            <View style={styles.clientInfo}>
-                                <View style={styles.avatar}>
-                                    <MaterialIcons name="person" size={20} color="#fff" />
+                    {rolesAssigned ? (
+                        // VISTA DE ROLES ASIGNADOS
+                        <View style={styles.rolesAssignedContainer}>
+                            <View style={styles.assignedRoleRow}>
+                                <MaterialIcons name="stars" size={20} color={colors.primary.green} />
+                                <Text style={styles.assignedRoleUser}>{myName} (Master)</Text>
+                                <View style={styles.roleBadgeAssigned}>
+                                    <Text style={styles.roleBadgeAssignedText}>{roleDisplayName(specializedRole)}</Text>
                                 </View>
-                                <Text style={styles.clientName}>{c}</Text>
                             </View>
-                            <View style={styles.statusDotActive} />
+                            {peers.map(p => (
+                                <View key={p.id} style={styles.assignedRoleRow}>
+                                    <MaterialIcons name="person" size={20} color="#fff" />
+                                    <Text style={styles.assignedRoleUserWorker}>{p.name}</Text>
+                                    <View style={styles.roleBadgeAssigned}>
+                                        <Text style={styles.roleBadgeAssignedText}>{roleDisplayName(p.specializedRole)}</Text>
+                                    </View>
+                                </View>
+                            ))}
                         </View>
-                    ))}
+                    ) : (
+                        // VISTA DE ASIGNACIÓN (DRAFT)
+                        <View style={styles.roleAssignGrid}>
+                            {(['georreferencial', 'dasometrico', 'fitosanitario'] as const).map(roleKey => (
+                                <View key={roleKey} style={styles.roleAssignCard}>
+                                    <View style={styles.roleAssignHeader}>
+                                        <Text style={styles.roleAssignTitle}>{ROLE_DISPLAY_NAMES[roleKey]}</Text>
+                                    </View>
+                                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: 8 }}>
+                                        {allMembersList.map(member => {
+                                            const isSelected = draftRoles[roleKey] === member.id;
+                                            return (
+                                                <TouchableOpacity 
+                                                    key={member.id} 
+                                                    style={[styles.memberSelectChip, isSelected && styles.memberSelectChipActive]}
+                                                    onPress={() => assignRole(roleKey, isSelected ? null : member.id)}
+                                                >
+                                                    <Text style={[styles.memberSelectText, isSelected && styles.memberSelectTextActive]}>
+                                                        {member.name}
+                                                    </Text>
+                                                </TouchableOpacity>
+                                            )
+                                        })}
+                                    </ScrollView>
+                                </View>
+                            ))}
+                        </View>
+                    )}
 
-                    {clients.length === 0 && (
+                    {peers.length === 0 && !rolesAssigned && (
                         <View style={styles.emptyTeam}>
-                            <Text style={styles.emptyTeamText}>Esperando a que los demás se unan...</Text>
+                            <Text style={styles.emptyTeamText}>Esperando a que se unan los workers...</Text>
                         </View>
                     )}
                 </View>
@@ -263,7 +353,7 @@ const CollabSessionModal: React.FC<CollabSessionModalProps> = ({ visible, onClos
               </View>
             )}
 
-            {role === 'worker' && (
+            {networkRole === 'worker' && (
                 <View style={styles.center}>
                     <View style={styles.statusWrapper}>
                         <View style={[styles.statusPulse, isConnected ? styles.pulseSuccess : styles.pulseError]}>
@@ -274,21 +364,34 @@ const CollabSessionModal: React.FC<CollabSessionModalProps> = ({ visible, onClos
                             />
                         </View>
                         <Text style={[styles.statusText, { color: isConnected ? colors.primary.green : colors.status.error }]}>
-                            {isConnected ? 'Sincronizado con Master' : 'Reconectando...'}
+                            {isConnected ? 'Sincronizado' : 'Reconectando...'}
                         </Text>
                     </View>
 
-                    <View style={styles.infoCard}>
-                        <View style={styles.infoIconBox}>
-                            <MaterialIcons name="lock" size={20} color={colors.primary.green} />
-                        </View>
-                        <View style={{ flex: 1 }}>
-                            <Text style={styles.infoTitle}>Edición Protegida</Text>
+                    {rolesAssigned ? (
+                        <View style={styles.workerRoleCard}>
+                            <Text style={styles.workerRoleTitle}>Tu Rol Asignado:</Text>
+                            <View style={styles.workerRoleBadge}>
+                                <MaterialIcons name="assignment-ind" size={24} color={colors.primary.dark} />
+                                <Text style={styles.workerRoleName}>{roleDisplayName(specializedRole)}</Text>
+                            </View>
                             <Text style={styles.infoDesc}>
-                                El Master te asignará secciones. Solo podrás editar lo que tengas asignado para evitar conflictos.
+                                El Master te ha asignado este rol. Las pantallas correspondientes a tu rol están desbloqueadas para ti.
                             </Text>
                         </View>
-                    </View>
+                    ) : (
+                        <View style={styles.infoCard}>
+                            <View style={styles.infoIconBox}>
+                                <MaterialIcons name="hourglass-empty" size={20} color={colors.primary.green} />
+                            </View>
+                            <View style={{ flex: 1 }}>
+                                <Text style={styles.infoTitle}>Esperando Asignación</Text>
+                                <Text style={styles.infoDesc}>
+                                    El Master está configurando los roles del equipo. Pronto tendrás pantallas asignadas.
+                                </Text>
+                            </View>
+                        </View>
+                    )}
 
                     <TouchableOpacity style={styles.stopButton} onPress={stop}>
                         <MaterialIcons name="logout" size={20} color={colors.status.error} />
@@ -338,28 +441,33 @@ const styles = StyleSheet.create({
   cancelBtnText: { color: colors.text.secondary, fontWeight: 'bold', textDecorationLine: 'underline' },
 
   center: { alignItems: 'center', width: '100%' },
-  qrWrapper: { alignItems: 'center', width: '100%', padding: spacing.xl, backgroundColor: 'rgba(255,255,255,0.03)', borderRadius: borderRadius.xl, borderWidth: 1, borderColor: 'rgba(255,255,255,0.05)' },
-  qrHint: { color: colors.text.secondary, marginBottom: spacing.lg, fontSize: 13, fontWeight: '500' },
-  qrContainer: { padding: spacing.lg, backgroundColor: '#fff', borderRadius: borderRadius.xl, ...shadows.md },
-  ipBadge: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(160, 230, 126, 0.1)', paddingHorizontal: 12, paddingVertical: 6, borderRadius: borderRadius.full, marginTop: spacing.lg },
-  ipText: { color: colors.primary.green, fontWeight: 'bold', fontSize: 13, letterSpacing: 0.5 },
-
-  teamSection: { width: '100%', marginTop: spacing['2xl'] },
-  sectionHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing.lg },
+  qrWrapper: { alignItems: 'center', width: '100%', padding: spacing.lg, backgroundColor: 'rgba(255,255,255,0.03)', borderRadius: borderRadius.lg, borderWidth: 1, borderColor: 'rgba(255,255,255,0.05)' },
+  qrHint: { color: colors.text.secondary, marginBottom: spacing.sm, fontSize: 13, fontWeight: '500' },
+  qrContainer: { padding: spacing.sm, backgroundColor: '#fff', borderRadius: borderRadius.lg },
+  
+  teamSection: { width: '100%', marginTop: spacing.xl },
+  sectionHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing.md },
   listTitle: { color: '#fff', fontSize: 16, fontWeight: '800' },
   countBadge: { backgroundColor: 'rgba(255,255,255,0.1)', paddingHorizontal: 8, paddingVertical: 2, borderRadius: borderRadius.sm },
   countText: { color: '#fff', fontSize: 12, fontWeight: 'bold' },
   assignBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.primary.green, paddingHorizontal: 14, paddingVertical: 8, borderRadius: borderRadius.full, ...shadows.sm },
   assignBtnText: { color: colors.primary.dark, fontSize: 13, fontWeight: '900' },
 
-  clientItem: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.05)' },
-  clientItemMaster: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 12, backgroundColor: 'rgba(160, 230, 126, 0.05)', borderRadius: borderRadius.lg, marginBottom: 4 },
-  clientInfo: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  avatar: { width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.1)', justifyContent: 'center', alignItems: 'center' },
-  avatarMaster: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.primary.green, justifyContent: 'center', alignItems: 'center' },
-  clientName: { color: '#fff', fontSize: 15, fontWeight: '500' },
-  clientNameMaster: { color: colors.primary.green, fontSize: 15, fontWeight: 'bold' },
-  statusDotActive: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.primary.green, ...shadows.sm },
+  roleAssignGrid: { gap: spacing.sm },
+  roleAssignCard: { backgroundColor: 'rgba(255,255,255,0.03)', borderRadius: borderRadius.md, padding: spacing.sm, borderWidth: 1, borderColor: 'rgba(255,255,255,0.05)' },
+  roleAssignHeader: { marginBottom: spacing.xs },
+  roleAssignTitle: { color: colors.primary.green, fontSize: 13, fontWeight: 'bold' },
+  memberSelectChip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: borderRadius.full, backgroundColor: 'rgba(255,255,255,0.1)', borderWidth: 1, borderColor: 'transparent' },
+  memberSelectChipActive: { backgroundColor: 'rgba(160, 230, 126, 0.2)', borderColor: colors.primary.green },
+  memberSelectText: { color: '#fff', fontSize: 12 },
+  memberSelectTextActive: { color: colors.primary.green, fontWeight: 'bold' },
+
+  rolesAssignedContainer: { gap: spacing.sm, backgroundColor: 'rgba(255,255,255,0.02)', padding: spacing.md, borderRadius: borderRadius.lg, borderWidth: 1, borderColor: 'rgba(255,255,255,0.05)' },
+  assignedRoleRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  assignedRoleUser: { color: colors.primary.green, fontSize: 14, fontWeight: 'bold', flex: 1 },
+  assignedRoleUserWorker: { color: '#fff', fontSize: 14, fontWeight: '500', flex: 1 },
+  roleBadgeAssigned: { backgroundColor: 'rgba(160, 230, 126, 0.15)', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 4 },
+  roleBadgeAssignedText: { color: colors.primary.green, fontSize: 11, fontWeight: 'bold' },
 
   emptyTeam: { padding: spacing.xl, alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.02)', borderRadius: borderRadius.lg, borderStyle: 'dashed', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
   emptyTeamText: { color: colors.text.secondary, fontSize: 13, fontStyle: 'italic' },
@@ -375,6 +483,11 @@ const styles = StyleSheet.create({
   infoTitle: { color: '#fff', fontWeight: 'bold', fontSize: 15, marginBottom: 4 },
   infoDesc: { color: colors.text.secondary, fontSize: 13, lineHeight: 18 },
 
-  stopButton: { flexDirection: 'row', gap: 10, marginTop: spacing['3xl'], padding: spacing.lg, backgroundColor: 'rgba(244, 67, 54, 0.05)', borderRadius: borderRadius.xl, width: '100%', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(244, 67, 54, 0.2)' },
+  workerRoleCard: { backgroundColor: 'rgba(160, 230, 126, 0.05)', padding: spacing.lg, borderRadius: borderRadius.xl, width: '100%', borderWidth: 1, borderColor: colors.primary.green, alignItems: 'center' },
+  workerRoleTitle: { color: colors.text.secondary, fontSize: 13, marginBottom: spacing.sm },
+  workerRoleBadge: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.primary.green, paddingHorizontal: 16, paddingVertical: 8, borderRadius: borderRadius.full, marginBottom: spacing.md },
+  workerRoleName: { color: colors.primary.dark, fontWeight: 'bold', fontSize: 16 },
+
+  stopButton: { flexDirection: 'row', gap: 10, marginTop: spacing['2xl'], padding: spacing.md, backgroundColor: 'rgba(244, 67, 54, 0.05)', borderRadius: borderRadius.lg, width: '100%', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(244, 67, 54, 0.2)' },
   stopButtonText: { color: colors.status.error, fontWeight: 'bold', textTransform: 'uppercase', letterSpacing: 1, fontSize: 13 }
 });

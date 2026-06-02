@@ -10,6 +10,7 @@ import { isAdmin, canCreateTaxonomy } from '@modules/auth/data/authService';
 import { RegisterTreeForm } from '../types';
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
 import AddNewItemModal from '../components/AddNewItemModal';
+import { getLocalSpecies, insertLocalCommonName } from '../data/localSelectService';
 
 export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPickImage, onDeletePhoto, useOnlineCatalogs = false, onFieldLayout }: any) {
   const {
@@ -107,7 +108,7 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
   }, [form.familiaId, specieOptions]);
 
   useEffect(() => {
-    if (form.especieId && !form.nombreComunId && commonNameOptions.length === 1) {
+    if (form.especieId && !form.nombreComunId && !form.nombreComun && commonNameOptions.length === 1) {
       const singleCommonName = commonNameOptions[0];
       setF('nombreComun', singleCommonName.label);
       setF('nombreComunId', singleCommonName.value);
@@ -115,7 +116,7 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
   }, [form.especieId, commonNameOptions]);
 
   const renderPhotoSection = () => (
-    <SectionCard title="Fotografías del Árbol" icon="photo-camera" subtitle={`${(form.photoUris || []).length} foto(s) agregada(s)`}>
+    <SectionCard section="step-1" title="Fotografías del Árbol" icon="photo-camera" subtitle={`${(form.photoUris || []).length} foto(s) agregada(s)`}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.md, alignItems: 'center', paddingVertical: spacing.xs }}>
         {(form.photoUris || []).map((uri: string, index: number) => (
           <View key={uri} style={{ position: 'relative' }}>
@@ -218,7 +219,7 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
   const renderLoadingOrError = (message: string, isError = false) => (
     <View style={{ flex: 1, gap: spacing.lg }}>
       {renderPhotoSection()}
-      <SectionCard title="Información General:">
+      <SectionCard section="step-1" title="Información General:">
         <Text style={[globalTextStyles.bodyMedium, isError && { color: 'red' }]}>{message}</Text>
       </SectionCard>
     </View>
@@ -235,7 +236,7 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
   return (
     <View style={{ flex: 1, gap: spacing.lg }}>
       {renderPhotoSection()}
-      <SectionCard title="Información General" icon="nature" subtitle="Datos de identificación del árbol">
+      <SectionCard section="step-1" title="Información General" icon="nature" subtitle="Datos de identificación del árbol">
         <Row>
           <Col onLayout={handleFieldLayout('especie')}>
             <Label text="Especie" required={true} />
@@ -254,7 +255,6 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
                 allowAddNew: true,
                 parentId: form.familiaId,
               })}
-              section="step-2"
             />
           </Col>
           <Col onLayout={handleFieldLayout('familia')}>
@@ -271,118 +271,148 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
                 allowAddNew: true,
                 allOptions: [...familyOptions, { label: '+ Agregar nueva familia', value: '__ADD_NEW__' }],
               })}
-              section="step-2"
             />
           </Col>
         </Row>
 
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12, gap: 12 }}>
-          <View style={{ alignSelf: 'flex-start', marginTop: 4 }}>
-            <Label text="Nombre común" required={true} />
-            <Modal visible={isAddingCommonName} transparent animationType="fade" onRequestClose={() => setIsAddingCommonName(false)}>
-              <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', padding: 20 }}>
-                <View style={{ backgroundColor: colors.background.dark, borderRadius: 16, padding: 20, borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' }}>
-                  <Text style={{ color: colors.primary.green, fontSize: 18, fontWeight: 'bold', marginBottom: 16 }}>Agregar nombre común</Text>
-                  <AddNewItemModal 
-                    fieldName="nuevo nombre común"
-                    onAdd={(val: any) => {
-                      setF('nombreComun', val);
-                      setF('nombreComunId', undefined);
-                      setNombreComunQuery('');
-                      setIsAddingCommonName(false);
-                    }}
-                    onCancel={() => setIsAddingCommonName(false)}
-                  />
-                </View>
-              </View>
-            </Modal>
-          </View>
-          <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.05)', borderRadius: 8, borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)', paddingHorizontal: 8, height: 36 }}>
-            <Ionicons name="search" size={16} color={colors.text.medium} style={{ marginRight: 6 }} />
+        {/* Sección Nombre Común Ultra-Minimalista */}
+        <View onLayout={handleFieldLayout('nombreComun')} style={{ 
+          backgroundColor: 'rgba(160, 230, 126, 0.08)', // Transparencia sutil
+          borderRadius: 12, 
+          paddingVertical: 10, 
+          paddingHorizontal: 12,
+          marginBottom: 12,
+          borderWidth: 1,
+          borderColor: 'rgba(160, 230, 126, 0.15)'
+        }}>
+          {/* Buscador Minimalista (Icono a la izquierda, sin texto extra) */}
+          <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: (displayedCommonNames.length > 0 || form.nombreComun || nombreComunQuery.trim().length > 0) ? 8 : 0 }}>
+            <Ionicons name="search" size={16} color={colors.primary.green} style={{ marginRight: 8 }} />
             <TextInput
+              placeholder="Nombre común *"
+              placeholderTextColor="rgba(160, 230, 126, 0.6)"
               value={nombreComunQuery}
               onChangeText={setNombreComunQuery}
-              placeholder="Buscar o agregar..."
-              placeholderTextColor={colors.text.medium}
-              style={{ flex: 1, color: colors.primary.white, fontSize: 13, paddingVertical: 0 }}
+              style={{ flex: 1, color: colors.primary.white, fontSize: 13, paddingVertical: 0, fontWeight: '500' }}
+              autoCapitalize="none"
             />
             {nombreComunQuery.length > 0 && (
-              <TouchableOpacity onPress={() => setNombreComunQuery('')} style={{ padding: 4 }}>
-                <Ionicons name="close-circle" size={16} color={colors.text.tertiary} />
+              <TouchableOpacity onPress={() => setNombreComunQuery('')} style={{ padding: 2 }}>
+                <Ionicons name="close-circle" size={16} color={colors.primary.green} />
               </TouchableOpacity>
             )}
           </View>
-        </View>
 
-        {(displayedCommonNames.length > 0 || form.nombreComun || nombreComunQuery.trim().length > 0) && (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 16, alignItems: 'center' }}>
-            {form.nombreComun && !displayedCommonNames.some((o: any) => o.label === form.nombreComun) && (
-              <View style={{ paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6, backgroundColor: 'rgba(160, 230, 126, 0.1)' }}>
-                <Text style={{ color: colors.primary.green, fontSize: 12, fontWeight: '600' }}>{form.nombreComun}</Text>
+          <Modal visible={isAddingCommonName} transparent animationType="fade" onRequestClose={() => setIsAddingCommonName(false)}>
+            <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', padding: 20 }}>
+              <View style={{ backgroundColor: colors.background.dark, borderRadius: 16, padding: 20, borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' }}>
+                <Text style={{ color: colors.primary.green, fontSize: 18, fontWeight: 'bold', marginBottom: 16 }}>Agregar nombre común</Text>
+                <AddNewItemModal 
+                  fieldName="nuevo nombre común"
+                  onAdd={async (val: any) => {
+                    setF('nombreComun', val);
+                    setF('nombreComunId', undefined);
+                    
+                    if (form?.especie) {
+                      try {
+                        const species = await getLocalSpecies();
+                        const sp = species.find(s => s.scientificName.trim().toLowerCase() === String(form.especie).trim().toLowerCase());
+                        if (sp) {
+                          const estadoValidacion = isUserAdmin ? 'verificado' : 'pendiente';
+                          await insertLocalCommonName(val, sp.id, estadoValidacion);
+                        }
+                      } catch (e) {
+                        console.warn('Error saving local common name', e);
+                      }
+                    }
+
+                    setNombreComunQuery('');
+                    setIsAddingCommonName(false);
+                  }}
+                  onCancel={() => setIsAddingCommonName(false)}
+                />
               </View>
-            )}
+            </View>
+          </Modal>
 
-            {displayedCommonNames.map((item: any) => {
-              const isSelected = form.nombreComunId === item.value || form.nombreComun === item.label;
-              const isSelectable = nombreComunQuery.trim().length > 0 && !isSelected;
+          {(displayedCommonNames.length > 0 || form.nombreComun || nombreComunQuery.trim().length > 0) && (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
               
-              const content = (
-                <Text style={{ color: isSelected ? colors.primary.green : colors.text.secondary, fontSize: 12, fontWeight: isSelected ? '600' : '400' }}>
-                  {item.label}
-                </Text>
-              );
-              
-              if (isSelectable) {
+              {/* Fallback read-only chip */}
+              {form.nombreComun && !displayedCommonNames.some((o: any) => o.label === form.nombreComun) && (
+                <View style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10, backgroundColor: 'rgba(160, 230, 126, 0.15)' }}>
+                  <Text style={{ color: colors.primary.green, fontSize: 12, fontWeight: '700' }}>{form.nombreComun}</Text>
+                </View>
+              )}
+
+              {displayedCommonNames.map((item: any) => {
+                const isSelected = form.nombreComunId === item.value || form.nombreComun === item.label;
+                const isSelectable = nombreComunQuery.trim().length > 0 && !isSelected;
+                
+                const content = (
+                  <Text style={{ 
+                    color: isSelected ? colors.primary.dark : colors.text.secondary, 
+                    fontSize: 12, 
+                    fontWeight: isSelected ? '700' : '500' 
+                  }}>
+                    {item.label}
+                  </Text>
+                );
+                
+                if (isSelectable) {
+                  return (
+                    <TouchableOpacity
+                      key={item.value}
+                      onPress={() => {
+                        setF('nombreComunId', item.value);
+                        setF('nombreComun', item.label);
+                        setNombreComunQuery('');
+                        Keyboard.dismiss();
+                      }}
+                      activeOpacity={0.7}
+                      style={{
+                        paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10,
+                        backgroundColor: 'rgba(255, 255, 255, 0.05)',
+                        borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.2)'
+                      }}
+                    >
+                      <Text style={{ color: colors.primary.green, fontSize: 12, fontWeight: '500' }}>{item.label}</Text>
+                    </TouchableOpacity>
+                  );
+                }
+
                 return (
-                  <TouchableOpacity
-                    key={item.value}
-                    onPress={() => {
-                      setF('nombreComunId', item.value);
-                      setF('nombreComun', item.label);
-                      setNombreComunQuery('');
-                      Keyboard.dismiss();
-                    }}
-                    activeOpacity={0.7}
+                  <View 
+                    key={item.value} 
                     style={{
-                      paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8,
-                      backgroundColor: 'rgba(255,255,255,0.05)',
-                      borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)'
+                      paddingHorizontal: isSelected ? 10 : 0, 
+                      paddingVertical: isSelected ? 4 : 2, 
+                      borderRadius: 10,
+                      backgroundColor: isSelected ? colors.primary.green : 'transparent'
                     }}
                   >
                     {content}
-                  </TouchableOpacity>
+                  </View>
                 );
-              }
-
-              return (
-                <View 
-                  key={item.value} 
-                  style={{
-                    paddingHorizontal: isSelected ? 8 : 0, paddingVertical: 2, borderRadius: 6,
-                    backgroundColor: isSelected ? 'rgba(160, 230, 126, 0.1)' : 'transparent'
-                  }}
-                >
-                  {content}
-                </View>
-              );
-            })}
-        
-          <TouchableOpacity 
-            onPress={() => setIsAddingCommonName(true)}
-            disabled={(!form.especie && !form.familia) || (!!form.nombreComun && !form.nombreComunId)}
-            style={{
-              paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8,
-              backgroundColor: 'transparent',
-              borderWidth: 1, borderColor: 'rgba(160, 230, 126, 0.4)', borderStyle: 'dashed',
-              flexDirection: 'row', alignItems: 'center', gap: 4,
-              opacity: ((!form.especie && !form.familia) || (!!form.nombreComun && !form.nombreComunId)) ? 0.3 : 1
-            }}
-          >
-            <Ionicons name="add" size={14} color={colors.primary.green} />
-            <Text style={{ color: colors.primary.green, fontSize: 12, fontWeight: '600' }}>Agregar</Text>
-          </TouchableOpacity>
-          </View>
-        )}
+              })}
+          
+              <TouchableOpacity 
+                onPress={() => setIsAddingCommonName(true)}
+                disabled={(!form.especie && !form.familia) || (!!form.nombreComun && !form.nombreComunId)}
+                style={{
+                  paddingHorizontal: 8, paddingVertical: 4, borderRadius: 10,
+                  backgroundColor: 'transparent',
+                  borderWidth: 1, borderColor: 'rgba(160, 230, 126, 0.4)', borderStyle: 'dashed',
+                  flexDirection: 'row', alignItems: 'center', gap: 4,
+                  opacity: ((!form.especie && !form.familia) || (!!form.nombreComun && !form.nombreComunId)) ? 0.3 : 0.8
+                }}
+              >
+                <Ionicons name="add" size={12} color={colors.primary.green} />
+                <Text style={{ color: colors.primary.green, fontSize: 12, fontWeight: '600' }}>Agregar</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+        </View>
 
         <Label text="Nombre del colector" required={true} />
         <Input
@@ -390,7 +420,6 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
           onChangeText={(t: string) => setF('colector', t)}
           placeholder="Quién registró"
           editable={true}
-          section="step-2"
         />
 
         {/* Estado de Registro - Solo visible para administradores */}
@@ -408,7 +437,6 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
                   { label: 'No verificado', value: 'No verificado' },
                 ],
               })}
-              section="step-2"
             />
           </>
         )}

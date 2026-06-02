@@ -1,14 +1,28 @@
 import TcpSocket from 'react-native-tcp-socket';
 import { Platform } from 'react-native';
+import { SpecializedRole } from './collabConstants';
 
 export type CollabRole = 'master' | 'worker' | 'none';
 
 export interface CollabMessage {
-  type: 'JOIN' | 'JOIN_ACK' | 'REQUEST_LOCK' | 'LOCK_GRANTED' | 'LOCK_RELEASED' | 'STATE_UPDATE' | 'FINISH_SESSION' | 'HEARTBEAT' | 'ASSIGN_SECTIONS';
-  section?: string;
-  data?: any;
-  senderName?: string;
+  type: 
+    | 'JOIN'              // W → M: request to join
+    | 'JOIN_ACK'          // M → W: confirmation with initial state
+    | 'ROLE_ASSIGNMENT'   // M → all: role assignment
+    | 'STATE_UPDATE'      // bidir: partial form update
+    | 'OBS_SYNC'          // bidir: sync observations
+    | 'HEARTBEAT'         // bidir: keep-alive
+    | 'FINISH_SESSION'    // M → all: end session
+    | 'PEER_LIST'         // M → all: updated peer list
+    | 'RECONNECT'         // W → M: reconnect with previous peerId
+    | 'PEER_DISCONNECTED';// local master UI event
+  
   senderId?: string;
+  senderName?: string;
+  senderSpecializedRole?: SpecializedRole;
+  data?: any;
+  version?: number;
+  timestamp?: number;
 }
 
 const DELIMITER = '###EOM###';
@@ -21,9 +35,18 @@ class CollabManager {
   private clients: Map<string, any> = new Map();
   private buffers: Map<string, string> = new Map(); // Per-socket buffer for server
   private clientBuffer: string = ''; // Buffer for worker
+  private clientLastSeen: Map<string, number> = new Map();
+  private clientToSenderId: Map<string, string> = new Map();
   private onMessageReceived: ((msg: CollabMessage) => void) | null = null;
   private onConnectionStatusChange: ((connected: boolean) => void) | null = null;
   private heartbeatInterval: any = null;
+
+  // Reconnect logic
+  private reconnectAttempts = 0;
+  private maxReconnectAttempts = 3;
+  private reconnectTimer: any = null;
+  private lastHost: string = '';
+  private lastPort: number = 0;
 
   private constructor() {}
 
@@ -44,7 +67,6 @@ class CollabManager {
 
   private activePort: number = 8888;
 
-  private clientLastSeen: Map<string, number> = new Map();
   private lastMasterSeen: number = 0;
 
   // --- HEARTBEAT LOGIC ---
@@ -54,21 +76,19 @@ class CollabManager {
         const now = Date.now();
         
         if (this.role === 'master') {
-            // Master envía latido y limpia desconectados
             this.sendMessage({ type: 'HEARTBEAT' });
             this.clients.forEach((_, id) => {
                 const lastSeen = this.clientLastSeen.get(id) || 0;
-                if (now - lastSeen > 25000) { // 25s sin noticias
+                if (now - lastSeen > 25000) {
                     console.log(`[Collab] Client timeout: ${id}`);
                     this.cleanupClient(id);
                 }
             });
         } else if (this.role === 'worker' && this.client) {
-            // Worker envía latido y verifica Master
             this.sendMessage({ type: 'HEARTBEAT' });
             if (now - this.lastMasterSeen > 25000) {
-                console.log('[Collab] Master timeout detected by Worker');
-                this.stopSession();
+                console.log('[Collab] Master timeout detected by Worker, attempting reconnect...');
+                this.scheduleReconnect();
             }
         }
     }, 10000); 
@@ -130,8 +150,8 @@ class CollabManager {
           });
 
           this.server.on('error', (err: any) => {
-            const errStr = err?.toString() || '';
-            if (errStr.includes('EADDRINUSE') && port < basePort + 3) {
+            const errStr = (err?.message || err?.toString() || '').toUpperCase();
+            if (errStr.includes('EADDRINUSE') && port < basePort + 5) {
                 console.log(`[Collab] Port ${port} busy, retrying on ${port + 1} in 500ms...`);
                 this.server = null;
                 setTimeout(() => tryListen(port + 1), 500);
@@ -165,20 +185,32 @@ class CollabManager {
   private cleanupClient(clientId: string) {
     this.clients.delete(clientId);
     this.buffers.delete(clientId);
+    const senderId = this.clientToSenderId.get(clientId);
+    if (senderId) {
+        this.onMessageReceived?.({ type: 'PEER_DISCONNECTED', senderId });
+        this.clientToSenderId.delete(clientId);
+    }
   }
 
   // --- WORKER LOGIC (Client) ---
-  public joinSession(host: string, port: number) {
-    this.stopSession();
+  public joinSession(host: string, port: number, isReconnect = false, senderName = 'Worker') {
+    if (!isReconnect) {
+        this.stopSession();
+        this.reconnectAttempts = 0;
+    }
+    
     this.role = 'worker';
+    this.lastHost = host;
+    this.lastPort = port;
     this.clientBuffer = '';
     
     try {
       this.client = TcpSocket.createConnection({ port, host }, () => {
         console.log('[Collab] Connected to Master');
         this.lastMasterSeen = Date.now();
+        this.reconnectAttempts = 0; // reset on success
         this.onConnectionStatusChange?.(true);
-        this.sendMessage({ type: 'JOIN', senderName: 'Worker Device' });
+        this.sendMessage({ type: isReconnect ? 'RECONNECT' : 'JOIN', senderName });
         this.startHeartbeat();
       });
 
@@ -205,25 +237,58 @@ class CollabManager {
 
       this.client.on('close', () => {
         console.log('[Collab] Connection to Master closed');
-        this.onConnectionStatusChange?.(false);
-        this.role = 'none';
-        this.clientBuffer = '';
+        this.client = null;
         this.stopHeartbeat();
+        this.scheduleReconnect();
       });
     } catch (err) {
       console.error('[Collab] Failed to join session:', err);
-      this.role = 'none';
+      this.scheduleReconnect();
     }
+  }
+
+  private scheduleReconnect() {
+    if (this.role !== 'worker') return;
+    
+    if (this.reconnectAttempts >= this.maxReconnectAttempts) {
+        console.log('[Collab] Max reconnect attempts reached. Giving up.');
+        this.onConnectionStatusChange?.(false);
+        this.role = 'none';
+        return;
+    }
+    
+    const delay = Math.min(1000 * Math.pow(2, this.reconnectAttempts), 8000);
+    this.reconnectAttempts++;
+    
+    console.log(`[Collab] Scheduling reconnect attempt ${this.reconnectAttempts} in ${delay}ms...`);
+    
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = setTimeout(() => {
+        if (this.role === 'worker') {
+            this.joinSession(this.lastHost, this.lastPort, true);
+        }
+    }, delay);
   }
 
   // --- COMMON LOGIC ---
   private handleIncomingMessage(msg: CollabMessage, clientId?: string) {
-    if (clientId) this.clientLastSeen.set(clientId, Date.now());
-    else this.lastMasterSeen = Date.now();
+    if (clientId) {
+        this.clientLastSeen.set(clientId, Date.now());
+        // For JOIN/RECONNECT, inject clientId so the receiver knows the socket id
+        if (msg.type === 'JOIN' || msg.type === 'RECONNECT') {
+            msg.senderId = clientId;
+        }
+        if (msg.senderId) {
+            this.clientToSenderId.set(clientId, msg.senderId);
+        }
+    }
+    else {
+        this.lastMasterSeen = Date.now();
+    }
 
     if (msg.type === 'HEARTBEAT') return;
 
-    if (this.role === 'master' && msg.type === 'STATE_UPDATE') {
+    if (this.role === 'master' && (msg.type === 'STATE_UPDATE' || msg.type === 'OBS_SYNC')) {
       this.broadcast(msg, clientId);
     }
     this.onMessageReceived?.(msg);
@@ -258,6 +323,10 @@ class CollabManager {
 
   public stopSession() {
     this.stopHeartbeat();
+    if (this.reconnectTimer) {
+        clearTimeout(this.reconnectTimer);
+        this.reconnectTimer = null;
+    }
     if (this.server) {
       try { 
         this.server.close(); 

@@ -4,6 +4,7 @@ import { spacing, globalTextStyles, colors, shadows, borderRadius } from '@style
 import { MaterialIcons } from '@expo/vector-icons';
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
 import { useCollabStore } from '@store/slices/collabSlice';
+import { roleDisplayName } from '@modules/collab/collabUtils';
 
 interface SectionCardProps {
   title: string;
@@ -16,36 +17,66 @@ interface SectionCardProps {
 
 const SectionCard = React.memo(({ title, subtitle, children, right, icon, section }: SectionCardProps) => {
   const { isTablet } = useScreenDimensions();
-  const { locks, myName, role } = useCollabStore();
+  const { roleLocks, specializedRole, networkRole } = useCollabStore();
 
-  // Bloqueado si:
-  // 1. Hay una sesión activa (role !== none)
-  // 2. Esta sección tiene un dueño (locks[section])
-  // 3. El dueño NO soy yo (locks[section] !== myName)
-  const isLocked = role !== 'none' && section && locks[section] && locks[section] !== '' && locks[section] !== myName;
-  const lockOwner = section ? locks[section] : null;
+  const isCollab = networkRole !== 'none';
+  const lockData = section ? roleLocks[section] : null;
+  const isLocked = isCollab && lockData && lockData.role !== specializedRole;
+  const isMySection = isCollab && lockData && lockData.role === specializedRole;
+  const lockOwner = lockData ? `${lockData.lockedBy} (${roleDisplayName(lockData.role)})` : null;
 
   return (
-    <View style={styles.cardContainer}>
-      <View style={styles.glassBackground} />
+    <View style={[
+      styles.cardContainer,
+      isLocked && { borderColor: colors.status.error, borderWidth: 2 },
+      isMySection && { borderColor: '#00E676', borderWidth: 2 } // Bright contrasting green
+    ]}>
+      <View style={[styles.glassBackground, (isLocked || isMySection) && { opacity: 0.95 }]} />
+
+      {/* Minimalist Collab Banner */}
+      {isCollab && lockData && (
+        <View style={{ 
+          backgroundColor: isLocked ? colors.status.error : '#00E676', 
+          paddingVertical: 4, 
+          paddingHorizontal: 12, 
+          flexDirection: 'row', 
+          justifyContent: 'center',
+          alignItems: 'center'
+        }}>
+           <MaterialIcons name={isLocked ? "lock" : "edit"} size={12} color={isLocked ? "#fff" : colors.primary.dark} style={{ marginRight: 6 }} />
+           <Text style={{ fontSize: 11, color: isLocked ? '#fff' : colors.primary.dark, fontWeight: 'bold' }}>
+             {isLocked ? `Asignado a: ${lockOwner}` : `Tu sección - ${roleDisplayName(lockData.role)}`}
+           </Text>
+        </View>
+      )}
 
       {/* Green Header Section */}
-      <View style={[styles.headerContainer, isTablet && { paddingVertical: spacing.xs }, isLocked && { backgroundColor: colors.primary.medium }]}>
+      <View style={[
+        styles.headerContainer, 
+        isTablet && { paddingVertical: spacing.xs }, 
+        isLocked && { backgroundColor: 'rgba(255, 255, 255, 0.1)', borderTopLeftRadius: 0, borderTopRightRadius: 0 }
+      ]}>
         <View style={styles.headerContent}>
-          {(icon || isLocked) && (
+          {icon && (
             <View style={[styles.iconContainer, isTablet && { width: 50, height: 50 }]}>
-              <MaterialIcons name={isLocked ? "lock" : icon} size={isTablet ? 30 : 22} color={isLocked ? colors.primary.green : colors.primary.dark} />
+              <MaterialIcons name={icon} size={isTablet ? 30 : 22} color={isLocked ? colors.text.medium : colors.primary.dark} />
             </View>
           )}
           <View style={styles.headerTextContainer}>
-            <Text style={[globalTextStyles.heading3, styles.headerTitle, isTablet && { fontSize: 22 }]}>
-                {title} {isLocked && <Text style={{ fontSize: 10, color: '#fff' }}>(Asignado a: {lockOwner})</Text>}
+            <Text style={[
+              globalTextStyles.heading3, 
+              styles.headerTitle, 
+              isTablet && { fontSize: 22 },
+              isLocked && { color: colors.text.medium }
+            ]}>
+                {title}
             </Text>
             {subtitle && (
               <Text style={[
                 globalTextStyles.bodySmall,
                 styles.headerSubtitle,
-                isTablet && { fontSize: 20 }
+                isTablet && { fontSize: 20 },
+                isLocked && { color: colors.text.medium }
               ]}>
                 {subtitle}
               </Text>
@@ -56,8 +87,7 @@ const SectionCard = React.memo(({ title, subtitle, children, right, icon, sectio
       </View>
 
       {/* Content Section */}
-      {/* Card Content with children mapping for lock prop passing */}
-      <View style={[styles.content, isLocked && { opacity: 0.7 }]}>
+      <View style={[styles.content, isLocked && { opacity: 0.5 }]} pointerEvents={isLocked ? 'none' : 'auto'}>
         {React.Children.map(children, child => {
           if (React.isValidElement(child) && (child.type as any) !== React.Fragment) {
             return React.cloneElement(child as React.ReactElement<any>, { section });

@@ -1,64 +1,67 @@
-# Módulo de Registro Colaborativo (P2P Offline)
+# Módulo de Registro Colaborativo P2P (Access Point)
 
-Este módulo permite que hasta **3 usuarios** trabajen simultáneamente en el registro de un mismo árbol en campo, sin necesidad de conexión a internet, utilizando una red local privada.
+Este módulo permite que **hasta 3 usuarios (1 Maestro y hasta 2 Workers)** trabajen simultáneamente en el registro de un mismo árbol en campo, sin necesidad de conexión a internet, utilizando una red local privada (Hotspot Wi-Fi). Se ha rediseñado para implementar un **Control de Acceso basado en Secciones (Tarjetas)**, reasignación dinámica de permisos y sincronización concurrente robusta.
 
-## 1. Arquitectura Técnica
+## 1. Arquitectura Técnica y Tecnologías Utilizadas
 
-El sistema utiliza una arquitectura **Master-Worker** (Maestro-Colaborador) basada en sockets TCP nativos:
+El sistema emplea una arquitectura **Master-Worker** (Maestro-Colaborador) centralizada en el dispositivo que actúa como Access Point (Punto de acceso):
 
--   **Transporte**: `react-native-tcp-socket` para comunicación de baja latencia.
--   **Descubrimiento**: Código QR + Hotspot Wi-Fi.
--   **Estado Global**: `Zustand` para gestión de sesiones y candados (locks).
--   **Sincronización Reactiva**: `Legend-State` para propagación de cambios en campos del formulario en tiempo real.
+- **Transporte de Red**: Sockets TCP nativos mediante `react-native-tcp-socket` para comunicación bidireccional, persistente y de baja latencia.
+- **Descubrimiento y Conexión**: Códigos QR generados dinámicamente con la IP y el puerto del servidor local del Maestro.
+- **Gestión de Estado Global**: `Zustand` (`collabSlice.ts`) para el control de la red, lista de pares, roles de sesión, y registro de observaciones (CRDT).
+- **Gestión de Formularios**: `Legend-State` (`CollabProvider.tsx`) para un manejo atómico y reactivo del estado del formulario, permitiendo actualizaciones de alto rendimiento en campos individuales sin renderizar toda la pantalla.
+- **Tolerancia a Fallos y Auto-Reasignación**: Sistema de detección de caídas mediante monitoreo de sockets y eventos `PEER_DISCONNECTED`.
 
-## 2. Roles y Funciones
+## 2. Sistema de Roles Especializados
 
-### Maestro (Master)
--   **Responsabilidad**: Actúa como el servidor central de la sesión.
--   **Funciones**:
-    -   Levanta el servidor TCP en el puerto `8888`.
-    -   Genera el código QR de conexión (contiene su IP local).
-    -   Gestiona el **Bloqueo Pesimista (Locks)**: Decide quién puede editar qué sección.
-    -   Consolida todos los cambios recibidos de los Workers.
-    -   Es el **único** que puede guardar el registro final en la base de datos local (SQLite).
+El modelo de seguridad se basa en tres roles forestales especializados principales (`collabConstants.ts`). La unidad de medida para los bloqueos son las **Pantallas y Secciones (Cards)**, no los campos individuales:
 
-### Colaborador (Worker)
--   **Responsabilidad**: Ayuda en la recolección de datos (ej. uno mide, otro analiza riesgos).
--   **Funciones**:
-    -   Escanea el QR para unirse a la sesión del Master.
-    -   Solicita permiso (Lock) para editar una sección específica.
-    -   Envía actualizaciones en tiempo real al Master mientras escribe.
+1. **Rol Georreferencial**: Acceso a Pantalla 1 (Ubicación) y Pantalla 2 (Información general).
+2. **Rol Dasométrico**: Acceso a Pantalla 3 (Medidas avanzadas).
+3. **Rol Fitosanitario**: Acceso a Pantalla 4 (Enfermedades) y Pantalla 5 (Riesgos).
+4. *Pantalla 6 (Revisión)* es de solo lectura para todos.
 
-## 3. Protocolo de Mensajería (JSON-RPC)
+### Lógica de Asignación Automática y Resiliencia
+En la pantalla de asignación, el Maestro selecciona qué rol primario (base) desempeñará cada integrante conectado. Sin embargo, **el sistema es resiliente a la falta de integrantes o a las desconexiones**:
 
-Los dispositivos se comunican mediante mensajes JSON terminados en salto de línea (`\n`).
+- **Fusión Automática (Menos de 3 usuarios)**: Si el Maestro inicia la sesión con solo 1 o 2 integrantes, el sistema ejecuta el algoritmo `autoAssignMissingRoles` (`collabUtils.ts`). Las pantallas del rol ausente son heredadas automáticamente siguiendo estas reglas:
+  1. Si falta **Dasométrico**, sus pantallas pasan a **Georreferencial**.
+  2. Si falta **Fitosanitario**, sus pantallas pasan a **Dasométrico** (si no existe, a Georreferencial).
+  3. Si falta **Georreferencial**, sus pantallas pasan a **Dasométrico** (si no existe, a Fitosanitario).
+- **Manejo de Desconexiones (Caídas)**: Si un integrante pierde la conexión, el gestor de sockets (`CollabManager.ts`) emite `PEER_DISCONNECTED`. El `CollabProvider` del Maestro intercepta la señal, elimina al usuario caído de la lista de pares y re-ejecuta el algoritmo de auto-asignación al vuelo. Las tarjetas bloqueadas se re-asignan automáticamente a los sobrevivientes y se lanza una notificación de alerta. Todo ocurre en tiempo real y sin romper la recolección de datos.
 
-| Tipo de Mensaje | Dirección | Propósito |
+## 3. Feedback Visual y Bloqueo a Nivel de Tarjeta (SectionCard)
+
+Para evitar una interfaz fragmentada, el bloqueo y la señalización visual se gestionan a nivel del contenedor principal de la interfaz: el componente `SectionCard`.
+
+- **Identificación de Permisos**: La tarjeta consume los datos de `roleLocks` (ej. `step-4`). Si el usuario actual no es el dueño de esa sección, se interceptan todos los toques mediante `pointerEvents="none"` aplicados a la tarjeta completa.
+- **Bordes Dinámicos**:
+  - **Borde Verde Brillante**: Si la tarjeta corresponde al rol del usuario actual, se ilumina con un marco verde neón para guiar su atención hacia dónde debe trabajar.
+  - **Borde Rojo Intenso**: Si la tarjeta está bloqueada (le pertenece a otra persona), recibe un marco rojo de alerta con opacidad de fondo.
+- **Banner Minimalista**: En la parte superior de cada tarjeta aparece un elegante listón que indica clara y directamente: *"Tu sección - [Tu Rol]"* o *"Asignado a: [Nombre del Otro Usuario] ([Su Rol])"*.
+
+## 4. Protocolo de Mensajería (TCP / JSON)
+
+Los datos se transmiten serializados en JSON con un delimitador personalizado `###EOM###` (End Of Message) para evitar la fragmentación de paquetes TCP grandes.
+
+| Tipo | Dirección | Propósito |
 | :--- | :--- | :--- |
-| `JOIN` | W → M | Unirse a la sesión compartida. |
-| `STATE_UPDATE` | M ↔ W | Sincronizar los valores de los campos del formulario. |
-| `LOCK_GRANTED` | M → W | Informar que una sección está bloqueada por un usuario. |
-| `LOCK_RELEASED`| M → W | Informar que una sección ha quedado libre para edición. |
-| `FINISH_SESSION`| M → W | Finalizar la sesión (el Master ha guardado el registro). |
+| `JOIN` / `RECONNECT` | W → M | El Worker se conecta/reconecta enviando su identificador y nombre. |
+| `PEER_DISCONNECTED` | Evento M | Evento local del Maestro cuando se detecta el cierre de un socket de Worker. Dispara redistribución. |
+| `ROLE_ASSIGNMENT`| M → W | Distribuye la lista de pares y los candados correspondientes a cada sección y rol. Activa la UI restrictiva. |
+| `STATE_UPDATE` | M ↔ W | Envía el estado del formulario. Incluye el `senderSpecializedRole` para validar permisos. |
+| `OBS_SYNC` | M ↔ W | Sincroniza la bitácora de observaciones concurrente (CRDT). |
+| `FINISH_SESSION` | M → W | Finaliza la sesión por decisión del Maestro. |
 
-## 4. Sistema de Bloqueo (Pessimistic Locking)
+## 5. Bitácora Concurrente de Observaciones (CRDT)
 
-Para evitar conflictos de edición (que dos personas escriban en el mismo campo al mismo tiempo), el sistema bloquea secciones completas:
+Para la colaboración escrita sin conflictos:
+- Se mantiene un arreglo *append-only* de observaciones (`{ id, author, text, timestamp }`).
+- Los comentarios usan UUIDs. En un `OBS_SYNC`, los IDs se fusionan descartando duplicados y ordenando cronológicamente, mostrándose en un chat lateral unificado.
 
-1.  Cuando un usuario entra a un paso del registro (ej. Paso 3: Mediciones), los inputs de esa sección se activan.
-2.  Automáticamente, el sistema informa a los demás dispositivos que esa sección está "En uso".
-3.  En los otros dispositivos, los campos aparecerán con un icono de candado 🔒 y estarán deshabilitados (`editable={false}`).
-4.  Al salir de la sección o terminar la sesión, el candado se libera.
-
-## 5. Instrucciones de Uso
-
-1.  **Preparación**: El Master debe activar el **Punto de acceso Wi-Fi (Hotspot)** de su celular. Los Workers deben conectarse a esa red Wi-Fi.
-2.  **Iniciar**: En la pantalla de Registro, tocar el icono de grupo (`account-group`) en el encabezado.
-3.  **Configurar**:
-    -   El **Master** selecciona "Crear Sesión". Aparecerá un QR.
-    -   Los **Workers** seleccionan "Unirse" y escanean el QR.
-4.  **Trabajar**: Los datos ingresados por cualquier integrante aparecerán instantáneamente en todos los celulares.
-5.  **Finalizar**: Solo el Master presiona "Registrar". Esto cerrará la sesión para todos y guardará el árbol.
-
----
-*Este módulo maximiza la eficiencia en inventarios forestales de alta densidad.*
+## 6. Flujo Práctico Consolidado
+1. **Configuración**: El Maestro activa el Hotspot y los Workers leen el QR.
+2. **Asignación Flexible**: El Maestro asigna roles base. El sistema rellena los huecos si faltan usuarios.
+3. **Colaboración Guiada**: Las `SectionCards` se pintan de verde o rojo según corresponda, habilitando o bloqueando las interacciones a nivel de contenedor.
+4. **Resiliencia P2P**: Si "Ana" (Fitosanitario) pierde la señal, el Maestro redistribuye silenciosamente sus pantallas a "Juan" (Dasométrico). Las tarjetas de Juan que antes eran rojas se vuelven verdes y se desbloquean.
+5. **Cierre**: El Maestro aprueba la revisión general y persiste los datos en su disco local.

@@ -199,7 +199,7 @@ export default function StepRisks({ form, setF, setPicker, setForm, useOnlineCat
 
   if (loading) {
     return (
-      <SectionCard title="Problemas y Riesgos" icon="warning" subtitle="Cargando información...">
+      <SectionCard section="step-4" title="Problemas y Riesgos" icon="warning" subtitle="Cargando información...">
         <View style={{ padding: spacing.xl, alignItems: 'center' }}>
           <ActivityIndicator size="large" color={colors.primary.green} />
           <Text style={[globalTextStyles.bodyMedium, { marginTop: spacing.md, color: colors.text.primary }]}>Cargando datos...</Text>
@@ -214,6 +214,7 @@ export default function StepRisks({ form, setF, setPicker, setForm, useOnlineCat
     <View style={{ flex: 1, gap: spacing.lg }}>
       {/* Riesgos Potenciales */}
       <SectionCard
+        section="step-4"
         title="Riesgos Potenciales"
         icon="warning"
         subtitle="Evaluación de riesgos y amenazas"
@@ -235,7 +236,7 @@ export default function StepRisks({ form, setF, setPicker, setForm, useOnlineCat
       </SectionCard>
 
       {/* Problemas Físicos */}
-      <SectionCard title="Problemas Físicos" icon="report-problem" subtitle="Daños y defectos estructurales">
+      <SectionCard section="step-4" title="Problemas Físicos" icon="report-problem" subtitle="Daños y defectos estructurales">
         <Label text="Tipo de problema físico" />
         <Select
           value={form.problemasFisicos}
@@ -253,7 +254,7 @@ export default function StepRisks({ form, setF, setPicker, setForm, useOnlineCat
       </SectionCard>
 
       {/* Evaluación de Riesgos */}
-      <SectionCard title="Evaluación de Riesgos" icon="assessment" subtitle="Nivel de riesgo y prioridad de atención">
+      <SectionCard section="step-4" title="Evaluación de Riesgos" icon="assessment" subtitle="Nivel de riesgo y prioridad de atención">
         <View onLayout={handleFieldLayout('nivelRiesgoGeneral')}>
           <Label text="Nivel de riesgo" required={true} />
           <TrafficLightSelector
@@ -274,7 +275,7 @@ export default function StepRisks({ form, setF, setPicker, setForm, useOnlineCat
       </SectionCard>
 
       {/* Acciones Recomendadas */}
-      <SectionCard title="Acciones Recomendadas" icon="build" subtitle="Medidas de manejo y corrección">
+      <SectionCard section="step-4" title="Acciones Recomendadas" icon="build" subtitle="Medidas de manejo y corrección">
         <Label text="Acciones recomendadas" />
         <Select
           value={form.acciones}

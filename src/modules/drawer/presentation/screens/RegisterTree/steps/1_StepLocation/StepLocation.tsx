@@ -179,6 +179,7 @@ export default function StepLocation({
   return (
     <View style={styles.container}>
       <SectionCard
+        section="step-0"
         title="Ubicación Geográfica"
         icon="location-on"
         subtitle="Coordenadas y datos del sitio">
@@ -418,6 +419,7 @@ export default function StepLocation({
 
       {/* Clasificación del Sitio */}
       <SectionCard
+        section="step-0"
         title="Clasificación del Sitio"
         icon="category"
         subtitle="Tipo de eje verde y emplazamiento">

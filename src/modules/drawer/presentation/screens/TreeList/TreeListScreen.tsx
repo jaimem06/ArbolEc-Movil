@@ -10,7 +10,7 @@ import {
   ImageBackground,
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
-import { colors, spacing, globalTextStyles, globalComponentStyles } from '@styles/theme';
+import { colors, spacing, globalTextStyles, globalComponentStyles, shadows } from '@styles/theme';
 import { fetchTreeData, TreeDataItem, TreeFilters } from './data/treeListService';
 import TreeCard from './components/TreeCard';
 import FilterModal from './components/FilterModal';
@@ -247,7 +247,7 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
 
         {error && (
           <View style={styles.errorContainer}>
-            <MaterialIcons name="error-outline" size={24} color={colors.status.error} />
+            <MaterialIcons name="error-outline" size={32} color={colors.status.error} />
             <Text style={styles.errorText}>{error}</Text>
             <TouchableOpacity
               style={styles.retryButton}
@@ -261,7 +261,7 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
         {loading && page === 1 ? (
           <View style={styles.loadingContainer}>
             <ActivityIndicator size="large" color={colors.primary.green} />
-            <Text style={styles.loadingText}>Cargando árboles...</Text>
+            <Text style={styles.loadingText}>Cargando inventario...</Text>
           </View>
         ) : (
           <FlatList
@@ -278,8 +278,8 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
               <RefreshControl
                 refreshing={refreshing}
                 onRefresh={onRefresh}
-                colors={[colors.primary.green]}
-                tintColor={colors.primary.green}
+                colors={[colors.primary.dark]}
+                tintColor={colors.primary.dark}
               />
             }
           />
@@ -342,11 +342,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    backgroundColor: 'rgba(160, 230, 126, 0.15)',
+    backgroundColor: 'rgba(160, 230, 126, 0.1)',
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.sm,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(160, 230, 126, 0.3)',
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(160, 230, 126, 0.2)',
   },
   activeFiltersContent: {
     flexDirection: 'row',
@@ -356,16 +356,16 @@ const styles = StyleSheet.create({
   activeFiltersText: {
     fontSize: 13,
     color: colors.primary.green,
-    fontWeight: '500',
+    fontWeight: '700',
   },
   clearFiltersText: {
     fontSize: 13,
     color: colors.primary.green,
-    fontWeight: '600',
+    fontWeight: 'bold',
     textDecorationLine: 'underline',
   },
   listContent: {
-    paddingVertical: spacing.sm,
+    paddingVertical: spacing.md,
     flexGrow: 1,
   },
   loadingContainer: {
@@ -375,14 +375,15 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   loadingText: {
-    fontSize: 14,
+    fontSize: 16,
     color: colors.text.secondary,
+    fontWeight: '500',
   },
   loadingMore: {
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
-    paddingVertical: spacing.lg,
+    paddingVertical: spacing.xl,
     gap: spacing.sm,
   },
   loadingMoreText: {
@@ -391,27 +392,31 @@ const styles = StyleSheet.create({
   },
   errorContainer: {
     margin: spacing.lg,
-    padding: spacing.lg,
-    backgroundColor: '#FFEBEE',
-    borderRadius: 8,
+    padding: spacing.xl,
+    backgroundColor: 'rgba(244, 67, 54, 0.1)',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(244, 67, 54, 0.3)',
     alignItems: 'center',
     gap: spacing.sm,
   },
   errorText: {
-    fontSize: 14,
-    color: '#C62828',
+    fontSize: 15,
+    color: colors.status.error,
     textAlign: 'center',
+    fontWeight: '500',
   },
   retryButton: {
-    marginTop: spacing.sm,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
-    backgroundColor: '#E74C3C',
+    marginTop: spacing.md,
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.md,
+    backgroundColor: colors.status.error,
     borderRadius: 8,
+    ...shadows.sm,
   },
   retryButtonText: {
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: 'bold',
     color: '#FFFFFF',
   },
   emptyContainer: {
@@ -419,31 +424,33 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     padding: spacing.xl,
+    marginTop: spacing.xl * 2,
     gap: spacing.md,
   },
   emptyTitle: {
-    fontSize: 18,
-    fontWeight: '600',
+    fontSize: 20,
+    fontWeight: 'bold',
     color: colors.text.primary,
     textAlign: 'center',
   },
   emptySubtitle: {
-    fontSize: 14,
+    fontSize: 15,
     color: colors.text.secondary,
     textAlign: 'center',
-    lineHeight: 20,
+    lineHeight: 22,
   },
   clearFiltersButton: {
-    marginTop: spacing.md,
-    paddingHorizontal: spacing.lg,
+    marginTop: spacing.lg,
+    paddingHorizontal: spacing.xl,
     paddingVertical: spacing.md,
     backgroundColor: colors.primary.green,
     borderRadius: 8,
+    ...shadows.md,
   },
   clearFiltersButtonText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: 'bold',
+    color: colors.primary.dark,
   },
 });
 

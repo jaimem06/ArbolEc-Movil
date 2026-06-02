@@ -3,7 +3,6 @@ import { View, Text, TextInput, TouchableOpacity, ScrollView, Keyboard } from 'r
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors, spacing, globalTextStyles, globalComponentStyles, borderRadius } from '@styles/theme';
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
-import { useCollabStore } from '@store/slices/collabSlice';
 
 
 export const Label = React.memo(({ text, help, required }: { text: string; help?: string; required?: boolean }) => {
@@ -21,15 +20,11 @@ export const Label = React.memo(({ text, help, required }: { text: string; help?
 export const Input = React.memo((props: any) => {
   const [isFocused, setIsFocused] = React.useState(false);
   const { isTablet } = useScreenDimensions();
-  const { locks, myName, role } = useCollabStore();
-  
-  const isLocked = role !== 'none' && props.section && locks[props.section] && locks[props.section] !== '' && locks[props.section] !== myName;
-  const lockOwner = props.section ? locks[props.section] : null;
 
   return (
     <View style={[
       globalComponentStyles.inputContainer,
-      isFocused && !isLocked && {
+      isFocused && {
         borderWidth: 1.5,
         borderColor: colors.primary.green,
         shadowColor: colors.primary.green,
@@ -38,11 +33,9 @@ export const Input = React.memo((props: any) => {
         elevation: 3,
       },
       isTablet && { paddingVertical: 8, marginBottom: 10 }, // Reduce height/margin on tablet
-      isLocked && { opacity: 0.6, backgroundColor: 'rgba(0,0,0,0.1)' }
     ]}>
       <TextInput
         {...props}
-        editable={!isLocked && props.editable !== false}
         style={[
           globalComponentStyles.inputText,
           { paddingVertical: isTablet ? 8 : spacing.sm + 2 },
@@ -52,25 +45,14 @@ export const Input = React.memo((props: any) => {
         onFocus={(e) => { setIsFocused(true); props.onFocus?.(e); }}
         onBlur={(e) => { setIsFocused(false); props.onBlur?.(e); }}
       />
-      {isLocked && (
-        <View style={{ flexDirection: 'row', alignItems: 'center', paddingRight: 8 }}>
-            <MaterialIcons name="lock" size={16} color={colors.primary.green} />
-            <Text style={{ fontSize: 10, color: colors.primary.green, marginLeft: 4 }}>{lockOwner}</Text>
-        </View>
-      )}
     </View>
   );
 });
 
 export const Select = React.memo(({ value, placeholder, onPress, disabled, section }: any) => {
   const { isTablet } = useScreenDimensions();
-  const { locks, myName, role } = useCollabStore();
-  
-  const isLocked = role !== 'none' && section && locks[section] && locks[section] !== '' && locks[section] !== myName;
-  const lockOwner = section ? locks[section] : null;
 
   const handlePress = () => {
-    if (isLocked) return;
     Keyboard.dismiss();
     onPress?.();
   };
@@ -78,17 +60,16 @@ export const Select = React.memo(({ value, placeholder, onPress, disabled, secti
   return (
     <TouchableOpacity
       onPress={handlePress}
-      disabled={disabled || isLocked}
+      disabled={disabled}
       activeOpacity={0.7}
       style={[
         globalComponentStyles.inputContainer,
         {
           justifyContent: 'space-between',
-          opacity: (disabled || isLocked) ? 0.5 : 1,
+          opacity: disabled ? 0.5 : 1,
           paddingVertical: isTablet ? 8 : spacing.sm + 2,
         },
         isTablet && { marginBottom: 10 },
-        isLocked && { backgroundColor: 'rgba(0,0,0,0.1)' }
       ]}>
       <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
         <Text
@@ -104,12 +85,6 @@ export const Select = React.memo(({ value, placeholder, onPress, disabled, secti
             {typeof value === 'object' && value !== null ? (value.label || value.nombre_cientifico || value.descripcion || value.nombre || String(value)) : (value || placeholder)}
         </Text>
         <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            {isLocked && (
-                <View style={{ flexDirection: 'row', alignItems: 'center', marginRight: 8 }}>
-                    <MaterialIcons name="lock" size={16} color={colors.primary.green} />
-                    <Text style={{ fontSize: 10, color: colors.primary.green, marginLeft: 4 }}>{lockOwner}</Text>
-                </View>
-            )}
             <MaterialIcons name="arrow-drop-down" size={isTablet ? 32 : 24} color={value ? colors.primary.green : colors.text.dark} />
         </View>
       </View>

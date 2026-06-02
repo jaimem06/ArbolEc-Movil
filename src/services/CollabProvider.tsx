@@ -3,8 +3,11 @@ import { useObservable } from '@legendapp/state/react';
 import CollabManager, { CollabMessage } from '../modules/collab/CollabManager';
 import { useCollabStore } from '../store/slices/collabSlice';
 import { RegisterTreeForm } from '../modules/drawer/presentation/screens/RegisterTree/types';
+import { ROLE_FIELDS } from '../modules/collab/collabConstants';
+import { autoAssignMissingRoles } from '../modules/collab/collabUtils';
 import { showAlert } from '@components/Alerts';
 import * as FileSystem from 'expo-file-system/legacy';
+import { StorageService } from '@utils/storage';
 
 const defaultForm: RegisterTreeForm = {
   familia: '', especie: '', nombreComun: '', sitio: '',
@@ -34,19 +37,35 @@ const CollabContext = createContext<CollabContextType | null>(null);
 export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const form$ = useObservable<RegisterTreeForm>(defaultForm);
   const { 
-    setConnected, addClient, removeClient, 
-    setLock, releaseLock, role, 
-    isConnected, resetSession, 
-    clients, locks, setMyName, myName 
+    setConnected, addPeer, removePeer, 
+    networkRole, isConnected, resetSession, 
+    peers, roleLocks, myName, setMyName, setMyId,
+    setPeers, applyRoleLocks, mergeObservations, observations,
+    specializedRole, stateVersion, sessionActive
   } = useCollabStore();
   
   const isUpdatingFromNetwork = useRef(false);
   const lastSentData = useRef<string>('');
 
-  const stateRef = useRef({ clients, locks, role, myName });
+  const stateRef = useRef({ peers, roleLocks, networkRole, myName, specializedRole, stateVersion, observations });
   useEffect(() => {
-    stateRef.current = { clients, locks, role, myName };
-  }, [clients, locks, role, myName]);
+    stateRef.current = { peers, roleLocks, networkRole, myName, specializedRole, stateVersion, observations };
+  }, [peers, roleLocks, networkRole, myName, specializedRole, stateVersion, observations]);
+
+  // Load real user name on mount
+  useEffect(() => {
+    const fetchUserName = async () => {
+      try {
+        const userData = await StorageService.getUserData();
+        if (userData && userData.nombre) {
+          setMyName(`${userData.nombre} ${userData.apellido || ''}`.trim());
+        }
+      } catch (e) {
+        console.error('Failed to load user name', e);
+      }
+    };
+    fetchUserName();
+  }, [setMyName]);
 
   const isInitialMount = useRef(true);
   useEffect(() => {
@@ -54,9 +73,9 @@ export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         isInitialMount.current = false;
         return;
     }
-    if (role === 'worker' && !isConnected) {
+    if (networkRole === 'worker' && !isConnected && sessionActive) {
         const timer = setTimeout(() => {
-            if (!isConnected) {
+            if (!useCollabStore.getState().isConnected) {
                 showAlert({ 
                     title: 'Sesión Finalizada', 
                     message: 'Se perdió la conexión permanente con el Master. El progreso se ha conservado localmente.',
@@ -67,34 +86,110 @@ export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }, 10000); // 10 segundos de gracia para reconexión
         return () => clearTimeout(timer);
     }
-  }, [isConnected, role]);
+  }, [isConnected, networkRole, sessionActive, resetSession]);
 
   useEffect(() => {
     CollabManager.setCallbacks(
       async (msg: CollabMessage) => {
-        const { role: currentRole, clients: currentClients, locks: currentLocks } = stateRef.current;
+        const { networkRole: currentRole, peers: currentPeers, roleLocks: currentLocks } = stateRef.current;
 
         switch (msg.type) {
           case 'JOIN':
-            if (currentRole === 'master') {
-              const workerName = `Worker ${currentClients.length + 1}`;
-              addClient(workerName);
-              CollabManager.sendMessage({ type: 'JOIN_ACK', senderName: workerName, data: form$.get() });
-              CollabManager.sendMessage({ type: 'ASSIGN_SECTIONS', data: currentLocks });
+          case 'RECONNECT':
+            if (currentRole === 'master' && msg.senderId) {
+              const existingPeer = currentPeers.find(p => p.id === msg.senderId);
+              const newPeer = {
+                id: msg.senderId,
+                name: msg.senderName || existingPeer?.name || 'Worker',
+                role: 'worker' as const,
+                specializedRole: existingPeer?.specializedRole || null,
+                isConnected: true,
+                lastSeen: Date.now()
+              };
+              
+              useCollabStore.getState().addPeer(newPeer);
+              
+              CollabManager.sendMessage({ 
+                type: 'JOIN_ACK', 
+                data: {
+                  form: form$.get(),
+                  peers: useCollabStore.getState().peers,
+                  roleLocks: stateRef.current.roleLocks,
+                  observations: stateRef.current.observations
+                } 
+              });
             }
             break;
+            
           case 'JOIN_ACK':
-            if (currentRole === 'worker' && msg.senderName) {
-              setMyName(msg.senderName);
-              if (msg.data) {
+            if (currentRole === 'worker' && msg.data) {
+              if (msg.data.peers) setPeers(msg.data.peers);
+              if (msg.data.roleLocks) applyRoleLocks(msg.data.roleLocks);
+              if (msg.data.observations) mergeObservations(msg.data.observations);
+              if (msg.data.form) {
                 isUpdatingFromNetwork.current = true;
-                form$.set(msg.data);
+                form$.set(msg.data.form);
                 setTimeout(() => { isUpdatingFromNetwork.current = false; }, 100);
               }
             }
             break;
+            
+          case 'PEER_LIST':
+            if (currentRole === 'worker' && msg.data?.peers) {
+                setPeers(msg.data.peers);
+            }
+            break;
+
+          case 'ROLE_ASSIGNMENT':
+            if (msg.data?.roleLocks) {
+                applyRoleLocks(msg.data.roleLocks);
+            }
+            if (msg.data?.peers) {
+                setPeers(msg.data.peers);
+                const myPeer = msg.data.peers.find((p: any) => p.name === stateRef.current.myName);
+                if (myPeer && myPeer.specializedRole) {
+                    useCollabStore.getState().setSpecializedRole(myPeer.specializedRole);
+                }
+            }
+            break;
+            
+          case 'OBS_SYNC':
+            if (msg.data?.observations) {
+                mergeObservations(msg.data.observations);
+            }
+            break;
+
+          case 'PEER_DISCONNECTED':
+            if (currentRole === 'master' && msg.senderId) {
+                useCollabStore.getState().removePeer(msg.senderId);
+                const currentStore = useCollabStore.getState();
+                const updatedPeersList = currentStore.peers;
+
+                const { roleLocks, updatedPeers } = autoAssignMissingRoles(
+                  updatedPeersList,
+                  'master',
+                  currentStore.myName,
+                  currentStore.specializedRole
+                );
+
+                applyRoleLocks(roleLocks);
+                setPeers(updatedPeers);
+
+                CollabManager.sendMessage({
+                  type: 'ROLE_ASSIGNMENT',
+                  data: { roleLocks, peers: updatedPeers }
+                });
+
+                showAlert({
+                  title: 'Usuario Desconectado',
+                  message: 'Un miembro se ha desconectado. Las pantallas han sido reasignadas automáticamente.',
+                  variant: 'warning'
+                });
+            }
+            break;
+
           case 'STATE_UPDATE':
-            if (!msg.data) return;
+            if (!msg.data || !msg.senderSpecializedRole) return;
             
             // --- INCOMING PHOTO HANDLING ---
             if (msg.data.photoUris && msg.data.photoUris.length > 0) {
@@ -116,62 +211,59 @@ export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
             const currentLocalObj = form$.peek();
             const incomingRemoteObj = msg.data;
+            const allowedFields = ROLE_FIELDS[msg.senderSpecializedRole] || [];
             
-            if (JSON.stringify(currentLocalObj) !== JSON.stringify(incomingRemoteObj)) {
-                isUpdatingFromNetwork.current = true;
-                
-                // --- SMART MERGE CON VALIDACIONES ---
-                Object.keys(incomingRemoteObj).forEach(key => {
-                    const k = key as keyof RegisterTreeForm;
+            isUpdatingFromNetwork.current = true;
+            
+            // --- SMART PARTIAL MERGE ---
+            allowedFields.forEach(field => {
+                if (incomingRemoteObj[field] !== undefined) {
+                    const k = field as keyof RegisterTreeForm;
                     const remoteVal = incomingRemoteObj[k];
                     const localVal = currentLocalObj[k];
 
-                    // Solo actualizar si el valor es diferente y no tenemos un bloqueo local activo 
-                    // o si el cambio viene del Master y somos Worker.
-                    const isSectionLockedByOthers = currentLocks[k] && currentLocks[k] !== stateRef.current.myName;
-
                     if (JSON.stringify(localVal) !== JSON.stringify(remoteVal)) {
                         if (typeof remoteVal === 'object' && remoteVal !== null && !Array.isArray(remoteVal)) {
-                            // Fitosanitario y Riesgos son objetos anidados
                             (form$[k] as any).assign(remoteVal);
                         } else {
-                            // Evitar sobrescribir campos que el usuario está editando activamente
                             form$[k].set(remoteVal);
                         }
                     }
-                });
+                }
+            });
 
-                setTimeout(() => { isUpdatingFromNetwork.current = false; }, 100);
-            }
+            setTimeout(() => { isUpdatingFromNetwork.current = false; }, 100);
             break;
-          case 'LOCK_GRANTED':
-            if (msg.section && msg.senderName) setLock(msg.section, msg.senderName);
-            break;
-          case 'LOCK_RELEASED':
-            if (msg.section) releaseLock(msg.section);
-            break;
-          case 'ASSIGN_SECTIONS':
-            if (msg.data) {
-                Object.entries(msg.data).forEach(([section, owner]: [string, any]) => {
-                    if (owner) setLock(section, owner);
-                    else releaseLock(section);
-                });
-            }
+
+          case 'FINISH_SESSION':
+            showAlert({ 
+                title: 'Sesión Finalizada', 
+                message: 'El Master ha cerrado la sesión colaborativa.',
+                variant: 'warning'
+            });
+            resetSession();
             break;
         }
       },
       (connected) => setConnected(connected)
     );
-  }, [addClient, setConnected, setLock, releaseLock, setMyName]);
+  }, [setConnected, applyRoleLocks, setPeers, mergeObservations, resetSession]);
 
   useEffect(() => {
     const unsub = form$.onChange(async ({ value }) => {
-        if (role === 'none' || isUpdatingFromNetwork.current) return;
+        if (networkRole === 'none' || isUpdatingFromNetwork.current || !stateRef.current.specializedRole) return;
 
-        const dataToSend = { ...value };
+        const myRole = stateRef.current.specializedRole;
+        const allowedFields = ROLE_FIELDS[myRole];
+        if (!allowedFields) return;
+
+        const dataToSend: Partial<RegisterTreeForm> = {};
+        allowedFields.forEach(field => {
+          // @ts-ignore
+          dataToSend[field as keyof RegisterTreeForm] = value[field as keyof RegisterTreeForm];
+        });
 
         // --- OUTGOING PHOTO HANDLING ---
-        // Convertir fotos locales a base64 para los peers
         if (dataToSend.photoUris && dataToSend.photoUris.length > 0) {
             const processedPhotos = await Promise.all(dataToSend.photoUris.map(async (uri) => {
                 if (uri.startsWith('file://')) {
@@ -191,14 +283,29 @@ export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
         const timer = setTimeout(() => {
             lastSentData.current = dataStr;
-            CollabManager.sendMessage({ type: 'STATE_UPDATE', data: dataToSend });
-        }, 1000); // 1s de debounce para dar tiempo a la conversión de fotos
+            CollabManager.sendMessage({ 
+                type: 'STATE_UPDATE', 
+                data: dataToSend,
+                senderSpecializedRole: myRole,
+                version: stateRef.current.stateVersion
+            });
+        }, 1000); // 1s debounce
 
         return () => clearTimeout(timer);
     });
 
     return () => unsub();
-  }, [role]);
+  }, [networkRole]);
+
+  // Sync peers list when master's peers change
+  useEffect(() => {
+      if (networkRole === 'master') {
+          CollabManager.sendMessage({
+              type: 'PEER_LIST',
+              data: { peers }
+          });
+      }
+  }, [peers, networkRole]);
 
   return (
     <CollabContext.Provider value={{ form$ }}>

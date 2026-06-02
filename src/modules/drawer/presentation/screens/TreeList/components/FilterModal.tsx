@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
@@ -7,10 +7,12 @@ import {
   TouchableOpacity,
   StyleSheet,
   ScrollView,
+  Platform,
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors, spacing, borderRadius, shadows } from '@styles/theme';
 import { TreeFilters } from '../data/treeListService';
+import { useStep1Selects } from '../../RegisterTree/hooks/useStep1Selects';
 
 interface FilterModalProps {
   visible: boolean;
@@ -29,201 +31,135 @@ export default function FilterModal({
   const [especie, setEspecie] = useState(initialFilters.especie || '');
   const [sitio, setSitio] = useState(initialFilters.sitio || '');
   const [section, setSection] = useState(initialFilters.section || '');
+  const [familia, setFamilia] = useState(initialFilters.familia || '');
+  const [parroquia, setParroquia] = useState(initialFilters.parroquia || '');
+  const [madurez, setMadurez] = useState(initialFilters.madurez || '');
+  const [riesgo, setRiesgo] = useState(initialFilters.riesgo || '');
+
+  const { familyOptions, parishOptions, siteOptions } = useStep1Selects({}, false);
+
+  const madurezOptions = ['Recién plantado', 'Joven', 'Maduro', 'Senescente'];
+  const riesgoOptions = ['Bajo', 'Medio', 'Alto', 'Extremo'];
 
   const handleClear = () => {
     setCodigo('');
     setEspecie('');
     setSitio('');
     setSection('');
+    setFamilia('');
+    setParroquia('');
+    setMadurez('');
+    setRiesgo('');
     onApply({});
-    onClose();
   };
 
   const handleApply = () => {
     const filters: TreeFilters = {};
-    
     if (codigo.trim()) filters.codigo = codigo.trim();
     if (especie.trim()) filters.especie = especie.trim();
-    if (sitio.trim()) filters.sitio = sitio.trim();
-    if (section.trim()) filters.section = section.trim();
-
+    if (sitio) filters.sitio = sitio;
+    if (section) filters.section = section;
+    if (familia) filters.familia = familia;
+    if (parroquia) filters.parroquia = parroquia;
+    if (madurez) filters.madurez = madurez;
+    if (riesgo) filters.riesgo = riesgo;
     onApply(filters);
     onClose();
   };
 
-  const hasFilters = Boolean(codigo || especie || sitio || section);
+  const renderSection = (label: string, icon: any, children: React.ReactNode) => (
+    <View style={styles.section}>
+      <View style={styles.sectionHeader}>
+        <MaterialIcons name={icon} size={14} color={colors.primary.green} />
+        <Text style={styles.sectionLabel}>{label}</Text>
+      </View>
+      {children}
+    </View>
+  );
+
+  const renderChips = (options: string[], selectedValue: string, onSelect: (v: string) => void) => (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipScroll}>
+      {options.map(opt => (
+        <TouchableOpacity
+          key={opt}
+          style={[styles.miniChip, selectedValue === opt && styles.miniChipActive]}
+          onPress={() => onSelect(selectedValue === opt ? '' : opt)}
+        >
+          <Text style={[styles.miniChipText, selectedValue === opt && styles.miniChipTextActive]}>
+            {opt}
+          </Text>
+        </TouchableOpacity>
+      ))}
+    </ScrollView>
+  );
 
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
-    >
-      <View style={styles.modalOverlay}>
-        <View style={styles.modalContent}>
-          {/* Header */}
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <View style={styles.overlay}>
+        <TouchableOpacity 
+          style={styles.dismissArea} 
+          activeOpacity={1} 
+          onPress={onClose} 
+        />
+        <View style={styles.content}>
+          <View style={styles.dragHandle} />
+          
           <View style={styles.header}>
-            <Text style={styles.headerTitle}>Filtrar Árboles</Text>
-            <TouchableOpacity onPress={onClose} style={styles.closeButton}>
-              <MaterialIcons name="close" size={24} color={colors.text.primary} />
+            <Text style={styles.title}>Filtros</Text>
+            <TouchableOpacity onPress={handleClear} style={styles.clearHeaderBtn}>
+              <Text style={styles.clearHeaderText}>Limpiar todo</Text>
             </TouchableOpacity>
           </View>
 
-          <ScrollView style={styles.scrollContent}>
-            {/* Code Filter */}
-            <View style={styles.inputContainer}>
-              <Text style={styles.label}>Código</Text>
-              <View style={styles.inputWrapper}>
-                <MaterialIcons
-                  name="qr-code"
-                  size={20}
-                  color={colors.text.secondary}
-                  style={styles.inputIcon}
-                />
+          <ScrollView 
+            style={styles.body} 
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={{ paddingBottom: spacing.xl * 2 }}
+          >
+            <View style={styles.inputRow}>
+              <View style={styles.inputBox}>
                 <TextInput
-                  style={styles.input}
-                  placeholder="Ej: AAME.S1.1"
-                  placeholderTextColor={colors.text.secondary}
+                  style={styles.slimInput}
+                  placeholder="Código"
+                  placeholderTextColor={colors.text.tertiary}
                   value={codigo}
                   onChangeText={setCodigo}
                   autoCapitalize="characters"
                 />
-                {codigo ? (
-                  <TouchableOpacity onPress={() => setCodigo('')}>
-                    <MaterialIcons
-                      name="clear"
-                      size={20}
-                      color={colors.text.secondary}
-                    />
-                  </TouchableOpacity>
-                ) : null}
               </View>
-            </View>
-
-            {/* Species Filter */}
-            <View style={styles.inputContainer}>
-              <Text style={styles.label}>Especie (Nombre Científico)</Text>
-              <View style={styles.inputWrapper}>
-                <MaterialIcons
-                  name="eco"
-                  size={20}
-                  color={colors.text.secondary}
-                  style={styles.inputIcon}
-                />
+              <View style={[styles.inputBox, { flex: 2 }]}>
                 <TextInput
-                  style={styles.input}
-                  placeholder="Ej: Chionanthus pubescens"
-                  placeholderTextColor={colors.text.secondary}
+                  style={styles.slimInput}
+                  placeholder="Especie"
+                  placeholderTextColor={colors.text.tertiary}
                   value={especie}
                   onChangeText={setEspecie}
-                  autoCapitalize="words"
                 />
-                {especie ? (
-                  <TouchableOpacity onPress={() => setEspecie('')}>
-                    <MaterialIcons
-                      name="clear"
-                      size={20}
-                      color={colors.text.secondary}
-                    />
-                  </TouchableOpacity>
-                ) : null}
               </View>
             </View>
 
-            {/* Site Filter */}
-            <View style={styles.inputContainer}>
-              <Text style={styles.label}>Sitio</Text>
-              <View style={styles.inputWrapper}>
-                <MaterialIcons
-                  name="location-on"
-                  size={20}
-                  color={colors.text.secondary}
-                  style={styles.inputIcon}
-                />
-                <TextInput
-                  style={styles.input}
-                  placeholder="Ej: Av. Alonso de Mercadillo"
-                  placeholderTextColor={colors.text.secondary}
-                  value={sitio}
-                  onChangeText={setSitio}
-                  autoCapitalize="words"
-                />
-                {sitio ? (
-                  <TouchableOpacity onPress={() => setSitio('')}>
-                    <MaterialIcons
-                      name="clear"
-                      size={20}
-                      color={colors.text.secondary}
-                    />
-                  </TouchableOpacity>
-                ) : null}
-              </View>
-            </View>
-
-            {/* Section Filter */}
-            <View style={styles.inputContainer}>
-              <Text style={styles.label}>Sección</Text>
-              <View style={styles.inputWrapper}>
-                <MaterialIcons
-                  name="map"
-                  size={20}
-                  color={colors.text.secondary}
-                  style={styles.inputIcon}
-                />
-                <TextInput
-                  style={styles.input}
-                  placeholder="Ej: Primera"
-                  placeholderTextColor={colors.text.secondary}
-                  value={section}
-                  onChangeText={setSection}
-                  autoCapitalize="words"
-                />
-                {section ? (
-                  <TouchableOpacity onPress={() => setSection('')}>
-                    <MaterialIcons
-                      name="clear"
-                      size={20}
-                      color={colors.text.secondary}
-                    />
-                  </TouchableOpacity>
-                ) : null}
-              </View>
-            </View>
-
-            <Text style={styles.helpText}>
-              Los filtros buscan coincidencias parciales en los campos correspondientes.
-            </Text>
+            {renderSection('Familia', 'account-tree', renderChips(
+                Array.from(new Set(familyOptions.map(o => String(o.label)))).slice(0, 15), 
+                familia, 
+                setFamilia
+            ))}
+            {renderSection('Parroquia', 'map', renderChips(
+                Array.from(new Set(parishOptions.map(o => String(o.label)))), 
+                parroquia, 
+                setParroquia
+            ))}
+            {renderSection('Ubicación', 'location-on', renderChips(
+                Array.from(new Set(siteOptions.map(o => String(o.label)))).slice(0, 12), 
+                sitio, 
+                setSitio
+            ))}
+            {renderSection('Madurez', 'hourglass-empty', renderChips(madurezOptions, madurez, setMadurez))}
+            {renderSection('Riesgo', 'warning', renderChips(riesgoOptions, riesgo, setRiesgo))}
           </ScrollView>
 
-          {/* Action Buttons */}
-          <View style={styles.buttonContainer}>
-            <TouchableOpacity
-              style={[styles.button, styles.clearButton]}
-              onPress={handleClear}
-              disabled={!hasFilters}
-            >
-              <MaterialIcons
-                name="clear-all"
-                size={20}
-                color={hasFilters ? colors.text.primary : colors.text.secondary}
-              />
-              <Text
-                style={[
-                  styles.buttonText,
-                  !hasFilters && styles.buttonTextDisabled,
-                ]}
-              >
-                Limpiar
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.button, styles.applyButton]}
-              onPress={handleApply}
-            >
-              <MaterialIcons name="check" size={20} color="#FFFFFF" />
-              <Text style={styles.applyButtonText}>Aplicar Filtros</Text>
+          <View style={styles.footer}>
+            <TouchableOpacity onPress={handleApply} style={styles.applyBtn}>
+              <Text style={styles.applyText}>Aplicar Filtros</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -233,104 +169,136 @@ export default function FilterModal({
 }
 
 const styles = StyleSheet.create({
-  modalOverlay: {
+  overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    backgroundColor: 'rgba(0,0,0,0.5)',
     justifyContent: 'flex-end',
   },
-  modalContent: {
-    backgroundColor: colors.background.card,
-    borderTopLeftRadius: borderRadius.xl,
-    borderTopRightRadius: borderRadius.xl,
-    maxHeight: '80%',
+  dismissArea: {
+    flex: 1,
+  },
+  content: {
+    backgroundColor: colors.primary.dark,
+    borderTopLeftRadius: borderRadius['2xl'],
+    borderTopRightRadius: borderRadius['2xl'],
+    maxHeight: '75%',
     ...shadows.lg,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.1)',
+  },
+  dragHandle: {
+    width: 36,
+    height: 4,
+    backgroundColor: 'rgba(255,255,255,0.15)',
+    borderRadius: 2,
+    alignSelf: 'center',
+    marginTop: spacing.sm,
   },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    padding: spacing.lg,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border.light,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.sm,
   },
-  headerTitle: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: colors.text.primary,
+  title: {
+    fontSize: 18,
+    fontWeight: '900',
+    color: colors.text.white,
+    letterSpacing: 0.5,
   },
-  closeButton: {
+  clearHeaderBtn: {
     padding: spacing.xs,
   },
-  scrollContent: {
+  clearHeaderText: {
+    fontSize: 12,
+    color: colors.primary.green,
+    fontWeight: '700',
+    opacity: 0.9,
+  },
+  body: {
     padding: spacing.lg,
   },
-  inputContainer: {
+  inputRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
     marginBottom: spacing.md,
   },
-  label: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: colors.text.primary,
-    marginBottom: spacing.sm,
+  inputBox: {
+    flex: 1,
   },
-  inputWrapper: {
+  slimInput: {
+    height: 38,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    borderRadius: borderRadius.sm,
+    paddingHorizontal: spacing.md,
+    color: colors.text.white,
+    fontSize: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+  },
+  section: {
+    marginBottom: spacing.md,
+  },
+  sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-    borderRadius: borderRadius.md,
-    paddingHorizontal: spacing.md,
+    gap: 6,
+    marginBottom: spacing.xs,
+  },
+  sectionLabel: {
+    fontSize: 10,
+    fontWeight: '900',
+    color: colors.text.tertiary,
+    textTransform: 'uppercase',
+    letterSpacing: 1,
+  },
+  chipScroll: {
+    gap: spacing.xs,
+    paddingBottom: 4,
+  },
+  miniChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 15,
+    backgroundColor: 'rgba(255,255,255,0.04)',
     borderWidth: 1,
-    borderColor: colors.border.light,
+    borderColor: 'rgba(255,255,255,0.08)',
   },
-  inputIcon: {
-    marginRight: spacing.sm,
+  miniChipActive: {
+    backgroundColor: colors.primary.green,
+    borderColor: colors.primary.green,
   },
-  input: {
-    flex: 1,
-    paddingVertical: spacing.md,
-    fontSize: 16,
-    color: colors.text.primary,
-  },
-  helpText: {
+  miniChipText: {
     fontSize: 12,
     color: colors.text.secondary,
-    fontStyle: 'italic',
-    marginTop: spacing.sm,
-    marginBottom: spacing.xl,
-  },
-  buttonContainer: {
-    flexDirection: 'row',
-    padding: spacing.lg,
-    gap: spacing.md,
-    borderTopWidth: 1,
-    borderTopColor: colors.border.light,
-  },
-  button: {
-    flex: 1,
-    height: 48,
-    borderRadius: 24,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.xs,
-  },
-  clearButton: {
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-  },
-  applyButton: {
-    backgroundColor: colors.primary.green,
-  },
-  buttonText: {
-    fontSize: 14,
     fontWeight: '600',
-    color: colors.text.primary,
   },
-  buttonTextDisabled: {
-    color: colors.text.secondary,
+  miniChipTextActive: {
+    color: colors.primary.dark,
+    fontWeight: '800',
   },
-  applyButtonText: {
-    fontSize: 14,
-    fontWeight: 'bold',
-    color: '#FFFFFF',
+  footer: {
+    padding: spacing.lg,
+    paddingBottom: Platform.OS === 'ios' ? spacing.xl : spacing.lg,
+    backgroundColor: colors.primary.dark,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.05)',
+  },
+  applyBtn: {
+    height: 48,
+    backgroundColor: colors.primary.green,
+    borderRadius: borderRadius.md,
+    justifyContent: 'center',
+    alignItems: 'center',
+    ...shadows.sm,
+  },
+  applyText: {
+    fontSize: 15,
+    color: colors.primary.dark,
+    fontWeight: '900',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
   },
 });

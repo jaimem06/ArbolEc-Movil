@@ -165,7 +165,7 @@ export default function StepPhytosanitary({ form, setF, setPicker, setForm, useO
 
   if (loading) {
     return (
-      <SectionCard title="Estado Fitosanitario" icon="healing" subtitle="Cargando información...">
+      <SectionCard section="step-3" title="Estado Fitosanitario" icon="healing" subtitle="Cargando información...">
         <View style={{ padding: spacing.xl, alignItems: 'center' }}>
           <ActivityIndicator size="large" color={colors.primary.green} />
           <Text style={[globalTextStyles.bodyMedium, { marginTop: spacing.md, color: colors.text.primary }]}>Cargando datos...</Text>
@@ -179,7 +179,7 @@ export default function StepPhytosanitary({ form, setF, setPicker, setForm, useO
   return (
     <View style={{ flex: 1, gap: spacing.lg }}>
       {/* Enfermedades */}
-      <SectionCard title="Enfermedades" icon="bug-report" subtitle="Presencia y ubicación de enfermedades">
+      <SectionCard section="step-3" title="Enfermedades" icon="bug-report" subtitle="Presencia y ubicación de enfermedades">
         <Row>
           <Col>
             <Label text="Presencia de enfermedades" />
@@ -193,7 +193,6 @@ export default function StepPhytosanitary({ form, setF, setPicker, setForm, useO
                 options: createOptions(getSimpleOptions(2)),
                 multiSelect: true
               })}
-              section="step-4"
             />
           </Col>
           <Col>
@@ -208,14 +207,13 @@ export default function StepPhytosanitary({ form, setF, setPicker, setForm, useO
                 options: createOptions(getSimpleOptions(3)),
                 multiSelect: true
               })}
-              section="step-4"
             />
           </Col>
         </Row>
       </SectionCard>
 
       {/* Plagas */}
-      <SectionCard title="Plagas" icon="pest-control" subtitle="Presencia y ubicación de plagas">
+      <SectionCard section="step-3" title="Plagas" icon="pest-control" subtitle="Presencia y ubicación de plagas">
         <Row>
           <Col>
             <Label text="Presencia de plagas" />
@@ -229,7 +227,6 @@ export default function StepPhytosanitary({ form, setF, setPicker, setForm, useO
                 options: createOptions(getSimpleOptions(4)),
                 multiSelect: true
               })}
-              section="step-4"
             />
           </Col>
           <Col>
@@ -244,7 +241,6 @@ export default function StepPhytosanitary({ form, setF, setPicker, setForm, useO
                 options: createOptions(getSimpleOptions(5)),
                 multiSelect: true
               })}
-              section="step-4"
             />
           </Col>
         </Row>
@@ -252,6 +248,7 @@ export default function StepPhytosanitary({ form, setF, setPicker, setForm, useO
 
       {/* Estado Fitosanitario */}
       <SectionCard
+        section="step-3"
         title="Estado Fitosanitario"
         icon="healing"
         subtitle="Condición de las partes del árbol"

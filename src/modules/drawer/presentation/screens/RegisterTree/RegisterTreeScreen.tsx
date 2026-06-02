@@ -335,7 +335,7 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
   const [useOnlineCatalogs, setUseOnlineCatalogs] = useState<boolean | null>(null);
 
   const [collabModalVisible, setCollabModalVisible] = useState(false);
-  const { role } = useCollabStore();
+  const { networkRole } = useCollabStore();
 
   const resolveActiveBoundaryGeoJson = useCallback(async () => {
     const tenantConfig = await getCurrentTenantMapConfig({ allowDefaultFallback: false });
@@ -986,10 +986,10 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
         title={isEditMode ? 'Editar Árbol Local' : 'Registro de Árbol'}
         rightAction={
           <TouchableOpacity onPress={() => setCollabModalVisible(true)}>
-            <MaterialCommunityIcons
-              name="account-group"
-              size={24}
-              color={role !== 'none' ? colors.primary.green : colors.primary.white}
+            <MaterialCommunityIcons 
+              name={networkRole !== 'none' ? 'account-group' : 'account-group-outline'} 
+              size={26} 
+              color={networkRole !== 'none' ? colors.primary.green : colors.primary.white} 
             />
           </TouchableOpacity>
         }
@@ -1197,10 +1197,7 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
         onClose={() => setCollabModalVisible(false)}
       />
 
-      <FloatingObservationButton
-        value={form.comentario}
-        onChange={(text) => setF('comentario', text)}
-      />
+      <FloatingObservationButton />
     </View>
   );
 }

@@ -1,14 +1,14 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, TouchableOpacity, StyleSheet, TextInput, Text, Platform, Pressable, Keyboard, Dimensions, Animated, PanResponder } from 'react-native';
+import { View, TouchableOpacity, StyleSheet, TextInput, Text, Platform, Pressable, Keyboard, Dimensions, Animated, PanResponder, ScrollView } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors, spacing, borderRadius, globalTextStyles, shadows, typography } from '@styles/theme';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
+import { useCollabStore } from '@store/slices/collabSlice';
+import CollabManager from '@modules/collab/CollabManager';
+import { roleDisplayName } from '@modules/collab/collabUtils';
 
-interface Props {
-  value: string;
-  onChange: (text: string) => void;
-}
+interface Props {}
 
 const BUBBLE_SIZE = 52;
 const { height: SCREEN_HEIGHT, width: SCREEN_WIDTH } = Dimensions.get('window');
@@ -17,10 +17,15 @@ const handleDismissKeyboard = () => {
   Keyboard.dismiss();
 };
 
-export default function FloatingObservationButton({ value, onChange }: Props) {
+const generateId = () => Date.now().toString(36) + Math.random().toString(36).substring(2);
+
+export default function FloatingObservationButton(props: Props) {
   const [isRendered, setIsRendered] = useState(false);
+  const [newText, setNewText] = useState('');
   const insets = useSafeAreaInsets();
   const { isTablet } = useScreenDimensions();
+  
+  const { observations, addObservation, myName, specializedRole, sessionActive } = useCollabStore();
 
   const bubblePosition = useRef(new Animated.ValueXY({
     x: SCREEN_WIDTH - BUBBLE_SIZE - spacing.md,
@@ -42,7 +47,6 @@ export default function FloatingObservationButton({ value, onChange }: Props) {
     PanResponder.create({
       onStartShouldSetPanResponder: () => false,
       onMoveShouldSetPanResponder: (_, gestureState) => {
-        // Only claim the gesture if the user moves a bit, allowing taps to pass through
         return Math.abs(gestureState.dx) > 5 || Math.abs(gestureState.dy) > 5;
       },
       onPanResponderGrant: () => {
@@ -147,6 +151,32 @@ export default function FloatingObservationButton({ value, onChange }: Props) {
     })
   ).current;
 
+  const submitObservation = () => {
+    if (!newText.trim()) return;
+    const entry = {
+      id: generateId(),
+      author: myName || 'Usuario Local',
+      authorRole: specializedRole,
+      text: newText.trim(),
+      timestamp: Date.now()
+    };
+    
+    addObservation(entry);
+    setNewText('');
+    
+    if (sessionActive) {
+      // Allow local state to update before broadcasting
+      setTimeout(() => {
+        CollabManager.sendMessage({
+          type: 'OBS_SYNC',
+          data: { observations: useCollabStore.getState().observations }
+        });
+      }, 50);
+    }
+  };
+
+  const scrollViewRef = useRef<ScrollView>(null);
+
   return (
     <>
       <Animated.View 
@@ -164,7 +194,11 @@ export default function FloatingObservationButton({ value, onChange }: Props) {
           <View style={styles.innerCircle}>
               <MaterialIcons name="rate-review" size={26} color={colors.primary.white} />
           </View>
-          {value.trim().length > 0 && <View style={styles.badge} />}
+          {observations.length > 0 && (
+            <View style={styles.badge}>
+                <Text style={styles.badgeText}>{observations.length > 9 ? '9+' : observations.length}</Text>
+            </View>
+          )}
         </TouchableOpacity>
       </Animated.View>
 
@@ -192,8 +226,8 @@ export default function FloatingObservationButton({ value, onChange }: Props) {
           <View style={styles.dragHandle} />
           <View style={styles.modalHeader}>
             <View style={styles.headerTitleRow}>
-              <MaterialIcons name="rate-review" size={24} color={colors.primary.dark} />
-              <Text style={styles.modalTitle}>Observaciones</Text>
+              <MaterialIcons name="forum" size={24} color={colors.primary.dark} />
+              <Text style={styles.modalTitle}>Bitácora de Observaciones</Text>
             </View>
             <TouchableOpacity onPress={() => toggleSheet(false)} style={styles.closeButton}>
               <MaterialIcons name="close" size={24} color={colors.text.secondary} />
@@ -202,19 +236,52 @@ export default function FloatingObservationButton({ value, onChange }: Props) {
         </View>
 
         <View style={styles.contentWrapper}>
-          <View style={styles.inputContainer}>
+          <ScrollView 
+            ref={scrollViewRef}
+            style={styles.obsList}
+            contentContainerStyle={styles.obsListContent}
+            onContentSizeChange={() => scrollViewRef.current?.scrollToEnd({ animated: true })}
+          >
+            {observations.length === 0 ? (
+                <View style={styles.emptyObs}>
+                    <MaterialIcons name="speaker-notes-off" size={48} color="rgba(0,0,0,0.1)" />
+                    <Text style={styles.emptyObsText}>No hay observaciones registradas. Añade una para empezar.</Text>
+                </View>
+            ) : (
+                observations.map((obs) => (
+                    <View key={obs.id} style={styles.obsItem}>
+                        <View style={styles.obsHeader}>
+                            <Text style={styles.obsAuthor}>{obs.author}</Text>
+                            {obs.authorRole && (
+                                <View style={styles.obsRoleBadge}>
+                                    <Text style={styles.obsRoleText}>{roleDisplayName(obs.authorRole)}</Text>
+                                </View>
+                            )}
+                            <Text style={styles.obsTime}>{new Date(obs.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</Text>
+                        </View>
+                        <Text style={styles.obsText}>{obs.text}</Text>
+                    </View>
+                ))
+            )}
+          </ScrollView>
+
+          <View style={styles.inputArea}>
             <TextInput
               style={styles.input}
-              value={value}
-              onChangeText={onChange}
-              placeholder="Escribe tus notas de campo aquí..."
+              value={newText}
+              onChangeText={setNewText}
+              placeholder="Escribe una observación..."
               placeholderTextColor={colors.text.medium}
               multiline
-              autoFocus={isRendered}
-              textAlignVertical="top"
               cursorColor={colors.primary.dark}
-              scrollEnabled={true}
             />
+            <TouchableOpacity 
+                style={[styles.sendButton, !newText.trim() && styles.sendButtonDisabled]}
+                onPress={submitObservation}
+                disabled={!newText.trim()}
+            >
+                <MaterialIcons name="send" size={20} color={colors.primary.white} />
+            </TouchableOpacity>
           </View>
         </View>
       </Animated.View>
@@ -253,15 +320,23 @@ const styles = StyleSheet.create({
   },
   badge: {
     position: 'absolute',
-    top: -2,
-    right: -2,
-    width: 14,
-    height: 14,
-    borderRadius: 7,
+    top: -4,
+    right: -4,
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
     backgroundColor: colors.status.error,
     borderWidth: 2,
     borderColor: colors.primary.white,
     zIndex: 10,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 4,
+  },
+  badgeText: {
+    color: '#fff',
+    fontSize: 10,
+    fontWeight: 'bold',
   },
   backdrop: {
     position: 'absolute',
@@ -332,24 +407,99 @@ const styles = StyleSheet.create({
   },
   contentWrapper: {
     flex: 1,
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: spacing.md,
+    display: 'flex',
+    flexDirection: 'column',
   },
-  inputContainer: {
+  obsList: {
+    flex: 1,
+    marginBottom: spacing.sm,
+  },
+  obsListContent: {
+    paddingVertical: spacing.sm,
+  },
+  emptyObs: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: spacing.xl * 2,
+    gap: spacing.md,
+  },
+  emptyObsText: {
+    color: colors.text.tertiary,
+    textAlign: 'center',
+    fontSize: 14,
+    paddingHorizontal: spacing.xl,
+  },
+  obsItem: {
+    backgroundColor: '#F8FAFC',
+    padding: spacing.md,
+    borderRadius: borderRadius.lg,
+    marginBottom: spacing.sm,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  obsHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: spacing.xs,
+    gap: spacing.xs,
+  },
+  obsAuthor: {
+    fontWeight: 'bold',
+    color: colors.primary.dark,
+    fontSize: 13,
+  },
+  obsRoleBadge: {
+    backgroundColor: 'rgba(160, 230, 126, 0.2)',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  obsRoleText: {
+    color: colors.primary.green,
+    fontSize: 10,
+    fontWeight: 'bold',
+  },
+  obsTime: {
+    color: colors.text.tertiary,
+    fontSize: 11,
+    marginLeft: 'auto',
+  },
+  obsText: {
+    color: colors.text.primary,
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  inputArea: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
     backgroundColor: '#F5F7F8',
     borderRadius: borderRadius.lg,
     padding: spacing.xs,
     borderWidth: 1,
     borderColor: '#E1E8ED',
-    marginBottom: spacing.lg,
+    gap: spacing.xs,
   },
   input: {
+    flex: 1,
     color: colors.text.dark,
-    minHeight: 120,
-    maxHeight: 180,
-    padding: spacing.md,
-    fontSize: 16,
-    lineHeight: 22,
-    textAlignVertical: 'top',
-    fontFamily: typography.fontFamily.primary,
+    minHeight: 40,
+    maxHeight: 120,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    fontSize: 15,
+  },
+  sendButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: colors.primary.green,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 4,
+    marginRight: 4,
+  },
+  sendButtonDisabled: {
+    backgroundColor: '#D1D5DB',
   },
 });
