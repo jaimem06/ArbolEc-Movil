@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Modal, View, Text, TouchableOpacity, StyleSheet, ScrollView, ActivityIndicator } from 'react-native';
+import { Modal, View, Text, TouchableOpacity, StyleSheet, ScrollView, ActivityIndicator, Switch } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { MaterialIcons } from '@expo/vector-icons';
@@ -34,6 +34,8 @@ const CollabSessionModal: React.FC<CollabSessionModalProps> = ({ visible, onClos
     dasometrico: null,
     fitosanitario: null,
   });
+  
+  const [pipelineDraft, setPipelineDraft] = useState(false);
 
   useEffect(() => {
     if (networkRole === 'master' && !ip) {
@@ -154,6 +156,15 @@ const CollabSessionModal: React.FC<CollabSessionModalProps> = ({ visible, onClos
 
     const masterBaseRole = Object.entries(draftRoles).find(([k, v]) => v === 'master')?.[0] as SpecializedRole || null;
 
+    if (pipelineDraft && masterBaseRole !== 'georreferencial') {
+      showAlert({
+        title: 'Acción no permitida',
+        message: 'En modo Pipeline, el Líder (Tú) debe tener asignado el rol Georreferencial obligatoriamente.',
+        variant: 'warning'
+      });
+      return;
+    }
+
     const { roleLocks, updatedPeers, masterNewRole } = autoAssignMissingRoles(
       peers,
       'master',
@@ -165,13 +176,15 @@ const CollabSessionModal: React.FC<CollabSessionModalProps> = ({ visible, onClos
     useCollabStore.getState().setSpecializedRole(masterNewRole);
     setPeers(updatedPeers);
     applyRoleLocks(roleLocks);
+    useCollabStore.getState().setPipelineMode(pipelineDraft);
 
     // Broadcast
     CollabManager.sendMessage({
       type: 'ROLE_ASSIGNMENT',
       data: {
         roleLocks,
-        peers: updatedPeers
+        peers: updatedPeers,
+        pipelineMode: pipelineDraft
       }
     });
 
@@ -336,6 +349,19 @@ const CollabSessionModal: React.FC<CollabSessionModalProps> = ({ visible, onClos
                                     </ScrollView>
                                 </View>
                             ))}
+
+                            <View style={styles.pipelineToggleCard}>
+                                <View style={{ flex: 1, paddingRight: 10 }}>
+                                    <Text style={styles.pipelineToggleTitle}>Modo Multi-Árbol (Pipeline)</Text>
+                                    <Text style={styles.pipelineToggleDesc}>Permite al Georreferencial crear múltiples árboles mientras los demás completan sus secciones en paralelo.</Text>
+                                </View>
+                                <Switch
+                                    value={pipelineDraft}
+                                    onValueChange={setPipelineDraft}
+                                    trackColor={{ false: colors.background.dark, true: colors.primary.green }}
+                                    thumbColor={pipelineDraft ? colors.primary.dark : "#f4f3f4"}
+                                />
+                            </View>
                         </View>
                     )}
 
@@ -435,7 +461,7 @@ const styles = StyleSheet.create({
   subtitle: { color: '#fff', fontSize: 18, fontWeight: 'bold' },
   cameraContainer: { width: '100%', aspectRatio: 1, borderRadius: borderRadius.xl, overflow: 'hidden', backgroundColor: colors.primary.dark },
   camera: { flex: 1 },
-  scanOverlay: { ...StyleSheet.absoluteFillObject, justifyContent: 'center', alignItems: 'center' },
+  scanOverlay: { ...StyleSheet.absoluteFill, justifyContent: 'center', alignItems: 'center' },
   scanBox: { width: '70%', height: '70%', borderWidth: 2, borderColor: colors.primary.green, borderRadius: borderRadius.lg },
   cancelBtn: { padding: spacing.lg, backgroundColor: colors.primary.dark, borderRadius: borderRadius.md, width: '100%', alignItems: 'center' },
   cancelBtnText: { color: colors.text.white, fontWeight: 'bold', fontSize: 15 },
@@ -461,6 +487,10 @@ const styles = StyleSheet.create({
   memberSelectChipActive: { backgroundColor: colors.primary.green },
   memberSelectText: { color: colors.text.secondary, fontSize: 14, fontWeight: 'bold' },
   memberSelectTextActive: { color: colors.primary.dark, fontWeight: 'bold' },
+
+  pipelineToggleCard: { flexDirection: 'row', backgroundColor: colors.primary.dark, borderRadius: borderRadius.md, padding: spacing.md, alignItems: 'center', marginTop: spacing.sm },
+  pipelineToggleTitle: { color: colors.text.white, fontSize: 15, fontWeight: 'bold', marginBottom: 4 },
+  pipelineToggleDesc: { color: colors.text.secondary, fontSize: 12, lineHeight: 16 },
 
   rolesAssignedContainer: { gap: spacing.md, backgroundColor: colors.primary.dark, padding: spacing.md, borderRadius: borderRadius.xl },
   assignedRoleRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },

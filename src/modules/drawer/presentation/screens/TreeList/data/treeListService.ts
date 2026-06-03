@@ -207,6 +207,8 @@ const fetchLocalTreeData = async (
 
     // Mapeo final
     const resultALL: TreeDataItem[] = paginatedRaw.map(tree => {
+      const familyName = tree.familyName || 'Desconocida';
+      const specieName = tree.specieName || 'Desconocida';
       let madurezVal = '';
       let fusteVal = '';
       let espaciamientoVal = '';
@@ -253,7 +255,8 @@ const fetchLocalTreeData = async (
         ...tree,
         specieName: tree.specieName || '',
         familyName: tree.familyName || '',
-        pseudonym: tree.specieName,
+        siteName: tree.siteName || '',
+        pseudonym: (tree as any).pseudonym || '',
         dap: dapVal, ht: htVal, hc: hcVal, copaNS: nsVal, copaEW: ewVal,
         madurez: madurezVal,
         fusteRectitud: fusteVal,

@@ -24,9 +24,12 @@ import StepAdvanceMeasurement from './steps/StepAdvanceMeasurement';
 import StepPhytosanitary from './steps/StepPhytosanitary';
 import StepRisks from './steps/StepRisks';
 import StepReview from './steps/StepReview';
+import PipelineReviewStep from './steps/PipelineReviewStep';
+import TreeQueueBar from './components/TreeQueueBar';
 import { spacing, globalComponentStyles, colors } from '@styles/theme';
 import { RegisterTreeForm, PickerState } from './types';
 import { useNestedSetter } from './useNestedSetter';
+import { TreeQueueItem } from '@modules/collab/treeQueue';
 
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
@@ -115,35 +118,31 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
   const { isTablet } = useScreenDimensions();
   const styles = useMemo(() => createRegisterTreeScreenStyles(isTablet), [isTablet]);
   const [step, setStep] = useState(0);
-  const stepItems = useMemo(
-    () => [
-      {
-        label: 'Ubicación Geográfica',
-        icon: <MaterialCommunityIcons key="step-location" name="map-marker" size={22} color={colors.primary.dark} />,
-      },
-      {
-        label: 'Información General',
-        icon: <MaterialCommunityIcons key="step-info" name="information-outline" size={22} color={colors.primary.dark} />,
-      },
-      {
-        label: 'Mediciones Avanzadas',
-        icon: <MaterialCommunityIcons key="step-measure" name="ruler-square-compass" size={22} color={colors.primary.dark} />,
-      },
-      {
-        label: 'Estado Fitosanitario',
-        icon: <MaterialCommunityIcons key="step-phytosanitary" name="bug" size={22} color={colors.primary.dark} />,
-      },
-      {
-        label: 'Riesgos del Árbol',
-        icon: <MaterialCommunityIcons key="step-risk" name="alert-outline" size={22} color={colors.primary.dark} />,
-      },
-      {
-        label: 'Revisión de Datos',
-        icon: <MaterialCommunityIcons key="step-review" name="clipboard-check-outline" size={22} color={colors.primary.dark} />,
-      },
-    ],
-    []
-  );
+  const { sessionActive, pipelineMode, specializedRole } = useCollabStore();
+
+  const stepItems = useMemo(() => {
+    const defaultSteps = [
+      { id: 'location', label: 'Ubicación Geográfica', icon: <MaterialCommunityIcons key="step-location" name="map-marker" size={22} color={colors.primary.dark} /> },
+      { id: 'info', label: 'Información General', icon: <MaterialCommunityIcons key="step-info" name="information-outline" size={22} color={colors.primary.dark} /> },
+      { id: 'measure', label: 'Mediciones Avanzadas', icon: <MaterialCommunityIcons key="step-measure" name="ruler-square-compass" size={22} color={colors.primary.dark} /> },
+      { id: 'phyto', label: 'Estado Fitosanitario', icon: <MaterialCommunityIcons key="step-phytosanitary" name="bug" size={22} color={colors.primary.dark} /> },
+      { id: 'risk', label: 'Riesgos del Árbol', icon: <MaterialCommunityIcons key="step-risk" name="alert-outline" size={22} color={colors.primary.dark} /> },
+      { id: 'review', label: 'Revisión de Datos', icon: <MaterialCommunityIcons key="step-review" name="clipboard-check-outline" size={22} color={colors.primary.dark} /> },
+    ];
+
+    if (!pipelineMode || !specializedRole) return defaultSteps;
+
+    if (specializedRole === 'georreferencial') {
+      return [defaultSteps[0], defaultSteps[1], defaultSteps[5]];
+    } else if (specializedRole === 'dasometrico') {
+      return [defaultSteps[2], defaultSteps[3], defaultSteps[5]];
+    } else if (specializedRole === 'fitosanitario') {
+      return [defaultSteps[3], defaultSteps[4], defaultSteps[5]];
+    }
+
+    return defaultSteps;
+  }, [pipelineMode, specializedRole]);
+
   const total = stepItems.length;
   const scrollRef = useRef<any>(null);
   const fieldLayoutsRef = useRef<Record<number, Record<string, number>>>({});
@@ -517,7 +516,7 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
       setShowNextTreePrompt(true);
     } else {
       if (store.sessionActive) {
-        CollabManager.broadcast({ type: 'FINISH_SESSION' });
+        CollabManager.sendMessage({ type: 'FINISH_SESSION' });
         store.resetSession();
       }
       setForm(createDefaultForm());
@@ -528,7 +527,7 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
 
   const handleNextTreeConfirm = useCallback(() => {
     setShowNextTreePrompt(false);
-    CollabManager.broadcast({ type: 'NEXT_TREE' });
+    CollabManager.sendMessage({ type: 'NEXT_TREE' });
     useCollabStore.getState().clearObservations();
     setForm(createDefaultForm());
     setStep(0);
@@ -536,7 +535,7 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
 
   const handleNextTreeCancel = useCallback(() => {
     setShowNextTreePrompt(false);
-    CollabManager.broadcast({ type: 'FINISH_SESSION' });
+    CollabManager.sendMessage({ type: 'FINISH_SESSION' });
     useCollabStore.getState().resetSession();
     setForm(createDefaultForm());
     setStep(0);
@@ -967,6 +966,51 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
     setConfirmRegister(true);
   };
 
+  const handlePipelineSubmit = async () => {
+    if (specializedRole === 'georreferencial') {
+      const locationValidation = await validateCurrentFormLocation();
+      if (!locationValidation.ok) {
+        showAlert({ variant: 'error', title: 'Error', message: (locationValidation as any).message });
+        return;
+      }
+      
+      const newQueueId = Date.now().toString();
+      const newItem: TreeQueueItem = {
+        queueId: newQueueId,
+        form: { ...form },
+        stage: 'queued' as const,
+        label: form.nombreComun || 'Árbol ' + newQueueId.slice(-4),
+        completedSections: { georreferencial: true, dasometrico: false, fitosanitario: false },
+        activeEditors: [],
+        createdAt: Date.now()
+      };
+      
+      useCollabStore.getState().pushToQueue(newItem);
+      CollabManager.sendMessage({ type: 'QUEUE_PUSH', data: { item: newItem } });
+      
+      showAlert({ variant: 'success', title: 'Árbol a la cola', message: 'Se ha añadido el árbol a la cola colaborativa.' });
+      
+      setForm(createDefaultForm());
+      setStep(0);
+    } else {
+      const queueId = useCollabStore.getState().activeQueueId;
+      if (queueId) {
+        useCollabStore.getState().markSectionComplete(queueId, specializedRole!);
+        CollabManager.sendMessage({ type: 'QUEUE_SECTION_DONE', data: { queueId, role: specializedRole! } });
+        CollabManager.sendMessage({ type: 'QUEUE_EDIT_END', data: { queueId, editor: useCollabStore.getState().myName } });
+        useCollabStore.getState().setActiveQueueId(null);
+        
+        showAlert({ variant: 'success', title: 'Sección completada', message: 'Has terminado tu parte para este árbol.' });
+        setForm(createDefaultForm());
+        setStep(0);
+      } else {
+        showAlert({ variant: 'warning', title: 'Atención', message: 'No tienes ningún árbol activo en la cola.' });
+      }
+    }
+  };
+
+  const onFinalSubmit = pipelineMode ? handlePipelineSubmit : handleSubmit;
+
 
   // Tabs del paso 3
   const [tab, setTab] = useState(0);
@@ -984,6 +1028,57 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
       .filter(group => group.fields.length > 0);
   }, [missingFields, stepItems]);
 
+  const currentStepId = stepItems[step]?.id;
+
+  const handleSelectTreeQueue = (queueId: string) => {
+    useCollabStore.getState().setActiveQueueId(queueId);
+    const item = useCollabStore.getState().treeQueue.find(i => i.queueId === queueId);
+    if (item) {
+      setForm(item.form);
+      setStep(0);
+      CollabManager.sendMessage({ type: 'QUEUE_EDIT_START', data: { queueId, editor: useCollabStore.getState().myName } });
+    }
+  };
+
+  const handleBatchSave = async () => {
+    if (networkRole !== 'master') return;
+    const treeQueue = useCollabStore.getState().treeQueue;
+
+    if (treeQueue.length === 0) {
+        showAlert({ variant: 'warning', title: 'Cola Vacía', message: 'No hay árboles para guardar.' });
+        return;
+    }
+
+    setIsSubmitting(true);
+    let savedCount = 0;
+    let draftCount = 0;
+
+    try {
+        for (const item of treeQueue) {
+            const isComplete = item.completedSections.georreferencial && item.completedSections.dasometrico && item.completedSections.fitosanitario;
+            const freshCode = await resolveLocalTreeCode(item.form.lat, item.form.lng, { tenantId: await StorageService.getSelectedTenantId() });
+            const finalCode = freshCode || { googleCode: '', googleCodeSuffix: null, codigoFinal: '', allLocalOccupiedSuffixes: [], pendingLocalOccupiedSuffixes: [] };
+            
+            await saveLocalTree(item.form, finalCode, { isDraft: !isComplete });
+            if (isComplete) savedCount++;
+            else draftCount++;
+        }
+
+        CollabManager.sendMessage({ type: 'BATCH_SAVE', data: { savedCount, draftCount } });
+        useCollabStore.getState().clearQueue();
+        useCollabStore.getState().clearObservations();
+        setForm(createDefaultForm());
+        setStep(0);
+        
+        showAlert({ variant: 'success', title: 'Lote Guardado', message: `Se han guardado ${savedCount} completos y ${draftCount} borradores.` });
+
+    } catch (e) {
+        showAlert({ variant: 'error', title: 'Error', message: 'Ocurrió un error al guardar los árboles.' });
+    } finally {
+        setIsSubmitting(false);
+    }
+  };
+
   return (
     <View style={[globalComponentStyles.container, { backgroundColor: '#F0F4F8' }]}>
       <HeaderBar
@@ -1000,6 +1095,9 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
           </TouchableOpacity>
         }
       />
+      
+      <TreeQueueBar onSelectTree={handleSelectTreeQueue} onBatchSave={handleBatchSave} />
+
       <Stepper
         step={step}
         total={total}
@@ -1019,7 +1117,7 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
           contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingVertical: spacing.lg, paddingBottom: spacing.lg + 40 }}
           keyboardShouldPersistTaps="handled"
         >
-        {step === 0 && (
+        {currentStepId === 'location' && (
           <StepLocation
             form={form}
             setF={setF}
@@ -1033,7 +1131,7 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
             onFieldLayout={(fieldKey: string, y: number) => registerFieldLayout(0, fieldKey, y)}
           />
         )}
-        {step === 1 && (
+        {currentStepId === 'info' && (
           <StepGeneral
             form={form}
             setPicker={setPicker}
@@ -1045,7 +1143,7 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
             onFieldLayout={(fieldKey: string, y: number) => registerFieldLayout(1, fieldKey, y)}
           />
         )}
-        {step === 2 && (
+        {currentStepId === 'measure' && (
           <StepAdvanceMeasurement
             form={form}
             setF={setF}
@@ -1054,14 +1152,18 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
             onFieldLayout={(fieldKey: string, y: number) => registerFieldLayout(2, fieldKey, y)}
           />
         )}
-        {step === 3 && (
+        {currentStepId === 'phyto' && (
           <StepPhytosanitary form={form} setF={setF} setPicker={setPicker} setForm={setForm} useOnlineCatalogs={useOnlineCatalogs === true} />
         )}
-        {step === 4 && (
+        {currentStepId === 'risk' && (
           <StepRisks form={form} setF={setF} setPicker={setPicker} setForm={setForm} useOnlineCatalogs={useOnlineCatalogs === true} />
         )}
-        {step === 5 && (
-          <StepReview form={form} />
+        {currentStepId === 'review' && (
+          pipelineMode && specializedRole ? (
+            <PipelineReviewStep form={form} role={specializedRole} />
+          ) : (
+            <StepReview form={form} />
+          )
         )}
         </ScrollView>
       </KeyboardAvoidingView>
@@ -1073,7 +1175,7 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
         onPrevious={prev}
         onNext={nextWithLocationValidation}
         onSaveDraft={handleSaveDraft}
-        onSubmit={handleSubmit}
+        onSubmit={onFinalSubmit}
         disabled={isSubmitting}
       />
 
@@ -1191,7 +1293,7 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
           onConfirm={handleNextTreeConfirm}
           cancelText="No, finalizar sesión"
           confirmText="Sí, siguiente árbol"
-          variant="info"
+          variant="warning"
         />
       )}
 

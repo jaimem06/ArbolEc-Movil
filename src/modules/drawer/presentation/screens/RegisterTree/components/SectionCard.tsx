@@ -133,7 +133,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary.dark, // Ensure background is solid inside
   },
   glassBackground: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: colors.primary.dark,
     opacity: 1, 
   },

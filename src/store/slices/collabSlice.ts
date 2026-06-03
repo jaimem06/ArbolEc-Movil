@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 import { SpecializedRole, ROLE_STEP_MAP } from '@modules/collab/collabConstants';
+import { TreeQueueItem } from '@modules/collab/treeQueue';
+import { RegisterTreeForm } from '../../modules/drawer/presentation/screens/RegisterTree/types';
 
 export type CollabRole = 'master' | 'worker' | 'none';
 
@@ -75,6 +77,23 @@ interface CollabState {
   getStepLockInfo: (stepIndex: number) => { locked: boolean; lockedBy: string; role: SpecializedRole | null } | null;
   incrementVersion: () => void;
   
+  // --- PIPELINE QUEUE ---
+  treeQueue: TreeQueueItem[];
+  activeQueueId: string | null;
+  pipelineMode: boolean;
+  treeCounter: number;
+
+  setPipelineMode: (active: boolean) => void;
+  pushToQueue: (item: TreeQueueItem) => void;
+  updateQueueItem: (queueId: string, updates: Partial<TreeQueueItem>) => void;
+  updateQueueItemForm: (queueId: string, formUpdates: Partial<RegisterTreeForm>) => void;
+  setActiveQueueId: (queueId: string | null) => void;
+  markSectionComplete: (queueId: string, role: NonNullable<SpecializedRole>) => void;
+  getNextForMyRole: () => TreeQueueItem | null;
+  syncQueue: (remoteQueue: TreeQueueItem[]) => void;
+  incrementTreeCounter: () => number;
+  clearQueue: () => void;
+
   resetSession: () => void;
 }
 
@@ -90,6 +109,11 @@ export const useCollabStore = create<CollabState>((set, get) => ({
   roleLocks: {},
   observations: [],
   stateVersion: 0,
+  
+  treeQueue: [],
+  activeQueueId: null,
+  pipelineMode: false,
+  treeCounter: 1,
 
   setNetworkRole: (role) => set({ networkRole: role }),
   setSpecializedRole: (role) => set({ specializedRole: role }),
@@ -163,6 +187,110 @@ export const useCollabStore = create<CollabState>((set, get) => ({
     };
   },
   
+  setPipelineMode: (active) => set({ pipelineMode: active }),
+  
+  pushToQueue: (item) => set((state) => ({ treeQueue: [...state.treeQueue, item] })),
+  
+  updateQueueItem: (queueId, updates) => set((state) => ({
+    treeQueue: state.treeQueue.map(item => item.queueId === queueId ? { ...item, ...updates } : item)
+  })),
+
+  updateQueueItemForm: (queueId, formUpdates) => set((state) => ({
+    treeQueue: state.treeQueue.map(item => item.queueId === queueId ? { ...item, form: { ...item.form, ...formUpdates } } : item)
+  })),
+
+  setActiveQueueId: (queueId) => set({ activeQueueId: queueId }),
+
+  markSectionComplete: (queueId, role) => set((state) => {
+    return {
+      treeQueue: state.treeQueue.map(item => {
+        if (item.queueId !== queueId) return item;
+        const newCompleted = { ...item.completedSections, [role]: true };
+        
+        let newStage = item.stage;
+        if (newCompleted.dasometrico && newCompleted.fitosanitario) {
+            newStage = 'completed';
+        } else if (newCompleted.dasometrico || newCompleted.fitosanitario) {
+            newStage = 'in_progress';
+        }
+
+        return {
+          ...item,
+          completedSections: newCompleted,
+          stage: newStage,
+        };
+      })
+    };
+  }),
+
+  getNextForMyRole: () => {
+    const state = get();
+    if (!state.pipelineMode || !state.specializedRole) return null;
+    
+    if (state.specializedRole === 'georreferencial') return null; // Geo always creates new
+
+    return state.treeQueue.find(item => {
+      if (item.stage === 'geo_pending') return false; // Not ready yet
+      if (item.stage === 'completed') return false; // Done
+      
+      if (state.specializedRole === 'dasometrico') {
+        return !item.completedSections.dasometrico;
+      }
+      if (state.specializedRole === 'fitosanitario') {
+        return !item.completedSections.fitosanitario;
+      }
+      return false;
+    }) || null;
+  },
+
+  syncQueue: (remoteQueue) => set((state) => {
+    if (!remoteQueue || remoteQueue.length === 0) return state;
+    
+    const newQueue = [...state.treeQueue];
+    
+    remoteQueue.forEach(remoteItem => {
+      const localIdx = newQueue.findIndex(i => i.queueId === remoteItem.queueId);
+      if (localIdx === -1) {
+        newQueue.push(remoteItem);
+      } else {
+        const localItem = newQueue[localIdx];
+        
+        // Deep merge of the form fields is complex, but for syncQueue we trust the remote data if we don't have it,
+        // or we take a simple approach for now. Real partial merges happen in QUEUE_UPDATE.
+        // For queue metadata:
+        const mergedCompleted = {
+            georreferencial: localItem.completedSections.georreferencial || remoteItem.completedSections.georreferencial,
+            dasometrico: localItem.completedSections.dasometrico || remoteItem.completedSections.dasometrico,
+            fitosanitario: localItem.completedSections.fitosanitario || remoteItem.completedSections.fitosanitario,
+        };
+        
+        let newStage = localItem.stage;
+        if (mergedCompleted.dasometrico && mergedCompleted.fitosanitario) newStage = 'completed';
+        else if (mergedCompleted.dasometrico || mergedCompleted.fitosanitario) newStage = 'in_progress';
+        else if (mergedCompleted.georreferencial) newStage = 'queued';
+
+        newQueue[localIdx] = {
+            ...localItem,
+            ...remoteItem,
+            form: { ...localItem.form, ...remoteItem.form }, // rudimentary merge, proper merge is in QUEUE_UPDATE
+            completedSections: mergedCompleted,
+            stage: newStage,
+            activeEditors: Array.from(new Set([...(localItem.activeEditors||[]), ...(remoteItem.activeEditors||[])]))
+        };
+      }
+    });
+    
+    return { treeQueue: newQueue };
+  }),
+
+  incrementTreeCounter: () => {
+    const next = get().treeCounter + 1;
+    set({ treeCounter: next });
+    return next;
+  },
+
+  clearQueue: () => set({ treeQueue: [], activeQueueId: null, treeCounter: 1 }),
+
   resetSession: () => set({
     networkRole: 'none',
     specializedRole: null,
@@ -171,8 +299,10 @@ export const useCollabStore = create<CollabState>((set, get) => ({
     rolesAssigned: false,
     peers: [],
     roleLocks: {},
-    // Keep observations to not lose them immediately if disconnected by accident? 
-    // Actually better to clear them or maybe let the caller clear them, but usually session end means start fresh.
     stateVersion: 0,
+    treeQueue: [],
+    activeQueueId: null,
+    pipelineMode: false,
+    treeCounter: 1,
   }),
 }));

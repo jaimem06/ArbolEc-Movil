@@ -69,3 +69,8 @@ Para la colaboración escrita sin conflictos:
 3. **Colaboración Guiada**: Las `SectionCards` se pintan de verde o rojo según corresponda, habilitando o bloqueando las interacciones a nivel de contenedor.
 4. **Resiliencia P2P**: Si "Ana" (Fitosanitario) pierde la señal, el Maestro redistribuye silenciosamente sus pantallas a "Juan" (Dasométrico). Las tarjetas de Juan que antes eran rojas se vuelven verdes y se desbloquean.
 5. **Cierre**: El Maestro aprueba la revisión general y persiste los datos en su disco local.
+## 7. Modo Pipeline (Multilote)
+
+El modo **Pipeline** optimiza la captura masiva de datos en campo permitiendo un trabajo continuo mediante colas de árboles asíncronas. Para comprender los detalles de diseño, arquitectura técnica (Zustand/TCP) y el comportamiento de sus componentes gráficos adaptativos (TreeQueueBar, PipelineReviewStep), por favor consulte el documento dedicado:
+
+👉 **[Documentación del Módulo Pipeline](./PIPELINE_MODULE.md)**

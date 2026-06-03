@@ -27,7 +27,7 @@ export default function FooterActions({
   const isLastStep = step >= totalSteps - 1;
   const { isTablet } = useScreenDimensions();
   const insets = useSafeAreaInsets();
-  const { sessionActive, networkRole } = useCollabStore();
+  const { sessionActive, networkRole, pipelineMode, specializedRole } = useCollabStore();
   const isWorker = sessionActive && networkRole === 'worker';
   const saveDisabled = disabled || isWorker;
 
@@ -38,6 +38,20 @@ export default function FooterActions({
   } : {};
 
   const buttonTextSize = isTablet ? 16 : 13;
+
+  let submitText = isWorker ? 'Esperando al Maestro...' : 'Registrar';
+  if (pipelineMode && specializedRole) {
+    if (specializedRole === 'georreferencial') {
+        submitText = 'Enviar a Cola';
+    } else {
+        submitText = 'Completar Sección';
+    }
+  }
+
+  // En modo pipeline, el guardado en lote es otra cosa, no hay "guardar borrador" por árbol localmente aquí
+  const showSaveDraft = !pipelineMode;
+  // En modo pipeline, todos pueden "enviar" su sección (incluso workers)
+  const isSubmitDisabled = pipelineMode ? disabled : saveDisabled;
 
   return (
     <View style={{
@@ -60,24 +74,26 @@ export default function FooterActions({
         flexWrap: 'wrap',
         justifyContent: 'space-between'
       }}>
-        <TouchableOpacity
-          onPress={onSaveDraft}
-          disabled={saveDisabled}
-          style={[
-            globalComponentStyles.primaryButton,
-            {
-              flex: step > 0 ? 0 : 1,
-              minWidth: step > 0 ? 100 : undefined,
-              backgroundColor: colors.primary.light,
-              opacity: saveDisabled ? 0.6 : 1,
-            },
-            buttonStyleOverride
-          ]}
-        >
-          <Text style={[globalComponentStyles.primaryButtonText, { fontSize: buttonTextSize }]}>
-            {isWorker ? 'Bloqueado' : (step > 0 ? 'Guardar' : 'Guardar Borrador')}
-          </Text>
-        </TouchableOpacity>
+        {showSaveDraft && (
+          <TouchableOpacity
+            onPress={onSaveDraft}
+            disabled={saveDisabled}
+            style={[
+              globalComponentStyles.primaryButton,
+              {
+                flex: step > 0 ? 0 : 1,
+                minWidth: step > 0 ? 100 : undefined,
+                backgroundColor: colors.primary.light,
+                opacity: saveDisabled ? 0.6 : 1,
+              },
+              buttonStyleOverride
+            ]}
+          >
+            <Text style={[globalComponentStyles.primaryButtonText, { fontSize: buttonTextSize }]}>
+              {isWorker ? 'Bloqueado' : (step > 0 ? 'Guardar' : 'Guardar Borrador')}
+            </Text>
+          </TouchableOpacity>
+        )}
 
         {step > 0 && (
           <TouchableOpacity
@@ -98,15 +114,15 @@ export default function FooterActions({
         {isLastStep ? (
           <TouchableOpacity
             onPress={onSubmit}
-            disabled={saveDisabled}
+            disabled={isSubmitDisabled}
             style={[
               globalComponentStyles.primaryButton,
-              { flex: 1, minWidth: 100, backgroundColor: colors.primary.green, opacity: saveDisabled ? 0.6 : 1 },
+              { flex: 1, minWidth: 100, backgroundColor: colors.primary.green, opacity: isSubmitDisabled ? 0.6 : 1 },
               buttonStyleOverride
             ]}
           >
             <Text style={[globalComponentStyles.primaryButtonText, { color: colors.primary.dark, fontSize: buttonTextSize }]}>
-              {isWorker ? 'Esperando al Maestro...' : 'Registrar'}
+              {submitText}
             </Text>
           </TouchableOpacity>
         ) : (

@@ -25,6 +25,16 @@ export const ROLE_STEP_MAP: Record<NonNullable<SpecializedRole>, number[]> = {
   fitosanitario: [3, 4],
 };
 
+// Steps visible per role in pipeline mode (excluyendo step de revisión parcial)
+export const PIPELINE_VISIBLE_STEPS: Record<NonNullable<SpecializedRole>, number[]> = {
+  georreferencial: [0, 1],   // Ubicación + Info General
+  dasometrico: [2],           // Mediciones Avanzadas
+  fitosanitario: [3, 4],      // Fitosanitario + Riesgos
+};
+
+// Máximo de cola antes de advertencia (no es un límite duro)
+export const QUEUE_WARNING_THRESHOLD = 30;
+
 // Steps that everyone can view but no one can edit (or everyone can view and are read-only)
 export const SHARED_STEPS = [5];
 

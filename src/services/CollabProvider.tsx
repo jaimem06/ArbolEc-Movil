@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useRef } from 'react';
 import { useObservable } from '@legendapp/state/react';
 import CollabManager, { CollabMessage } from '../modules/collab/CollabManager';
-import { useCollabStore } from '../store/slices/collabSlice';
+import { useCollabStore, ObservationEntry, CollabRole } from '../store/slices/collabSlice';
 import { RegisterTreeForm } from '../modules/drawer/presentation/screens/RegisterTree/types';
 import { ROLE_FIELDS, ROLE_STEP_MAP, SpecializedRole } from '../modules/collab/collabConstants';
 import { autoAssignMissingRoles } from '../modules/collab/collabUtils';
@@ -41,16 +41,37 @@ export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     networkRole, isConnected, resetSession, 
     peers, roleLocks, myName, setMyName, setMyId,
     setPeers, applyRoleLocks, mergeObservations, observations,
-    specializedRole, stateVersion, sessionActive
+    specializedRole, stateVersion, sessionActive, pipelineMode, activeQueueId
   } = useCollabStore();
   
   const isUpdatingFromNetwork = useRef(false);
   const lastSentData = useRef<string>('');
 
-  const stateRef = useRef({ peers, roleLocks, networkRole, myName, specializedRole, stateVersion, observations });
+  const stateRef = useRef<{
+    roleLocks: Record<string, { lockedBy: string; role: SpecializedRole }>;
+    specializedRole: SpecializedRole;
+    myName: string;
+    stateVersion: number;
+    observations: ObservationEntry[];
+    pipelineMode: boolean;
+    activeQueueId: string | null;
+    peers: any[];
+    networkRole: CollabRole;
+  }>({
+    roleLocks,
+    specializedRole,
+    myName,
+    stateVersion,
+    observations,
+    pipelineMode,
+    activeQueueId,
+    peers,
+    networkRole,
+  });
+
   useEffect(() => {
-    stateRef.current = { peers, roleLocks, networkRole, myName, specializedRole, stateVersion, observations };
-  }, [peers, roleLocks, networkRole, myName, specializedRole, stateVersion, observations]);
+    stateRef.current = { peers, roleLocks, networkRole, myName, specializedRole, stateVersion, observations, pipelineMode, activeQueueId };
+  }, [peers, roleLocks, networkRole, myName, specializedRole, stateVersion, observations, pipelineMode, activeQueueId]);
 
   // Load real user name on mount
   useEffect(() => {
@@ -115,7 +136,9 @@ export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                   form: form$.get(),
                   peers: useCollabStore.getState().peers,
                   roleLocks: stateRef.current.roleLocks,
-                  observations: stateRef.current.observations
+                  observations: stateRef.current.observations,
+                  treeQueue: useCollabStore.getState().treeQueue,
+                  pipelineMode: stateRef.current.pipelineMode
                 } 
               });
             }
@@ -126,6 +149,8 @@ export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               if (msg.data.peers) setPeers(msg.data.peers);
               if (msg.data.roleLocks) applyRoleLocks(msg.data.roleLocks);
               if (msg.data.observations) mergeObservations(msg.data.observations);
+              if (msg.data.pipelineMode !== undefined) useCollabStore.getState().setPipelineMode(msg.data.pipelineMode);
+              if (msg.data.treeQueue) useCollabStore.getState().syncQueue(msg.data.treeQueue);
               if (msg.data.form) {
                 isUpdatingFromNetwork.current = true;
                 form$.set(msg.data.form);
@@ -143,6 +168,9 @@ export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           case 'ROLE_ASSIGNMENT':
             if (msg.data?.roleLocks) {
                 applyRoleLocks(msg.data.roleLocks);
+            }
+            if (msg.data?.pipelineMode !== undefined) {
+                useCollabStore.getState().setPipelineMode(msg.data.pipelineMode);
             }
             if (msg.data?.peers) {
                 setPeers(msg.data.peers);
@@ -214,12 +242,87 @@ export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             }
             break;
 
+          case 'QUEUE_PUSH':
+            if (msg.data?.item) {
+                useCollabStore.getState().pushToQueue(msg.data.item);
+                const store = useCollabStore.getState();
+                if (store.pipelineMode && !store.activeQueueId && store.specializedRole && store.specializedRole !== 'georreferencial') {
+                    const next = store.getNextForMyRole();
+                    if (next && next.queueId === msg.data.item.queueId) {
+                        store.setActiveQueueId(next.queueId);
+                        isUpdatingFromNetwork.current = true;
+                        form$.set(next.form);
+                        setTimeout(() => { isUpdatingFromNetwork.current = false; }, 100);
+                        CollabManager.sendMessage({ type: 'QUEUE_EDIT_START', data: { queueId: next.queueId, editor: store.myName } });
+                    }
+                }
+            }
+            break;
+
+          case 'QUEUE_SECTION_DONE':
+            if (msg.data?.queueId && msg.data?.role) {
+                useCollabStore.getState().markSectionComplete(msg.data.queueId, msg.data.role);
+            }
+            break;
+            
+          case 'QUEUE_EDIT_START':
+            if (msg.data?.queueId && msg.data?.editor) {
+                const store = useCollabStore.getState();
+                const item = store.treeQueue.find(i => i.queueId === msg.data.queueId);
+                if (item) {
+                    const editors = new Set(item.activeEditors || []);
+                    editors.add(msg.data.editor);
+                    store.updateQueueItem(msg.data.queueId, { activeEditors: Array.from(editors) });
+                }
+            }
+            break;
+            
+          case 'QUEUE_EDIT_END':
+            if (msg.data?.queueId && msg.data?.editor) {
+                const store = useCollabStore.getState();
+                const item = store.treeQueue.find(i => i.queueId === msg.data.queueId);
+                if (item && item.activeEditors) {
+                    const editors = new Set(item.activeEditors);
+                    editors.delete(msg.data.editor);
+                    store.updateQueueItem(msg.data.queueId, { activeEditors: Array.from(editors) });
+                }
+            }
+            break;
+
+          case 'BATCH_SAVE':
+            if (currentRole === 'worker') {
+                const count = msg.data?.savedCount || 0;
+                const draft = msg.data?.draftCount || 0;
+                showAlert({
+                    variant: 'success',
+                    title: 'Lote Guardado',
+                    message: `El Maestro ha guardado ${count} árboles completos y ${draft} borradores. La cola ha sido vaciada.`,
+                    onClose: () => {
+                        useCollabStore.getState().clearQueue();
+                        useCollabStore.getState().clearObservations();
+                        form$.set(defaultForm);
+                    }
+                });
+            }
+            break;
+
           case 'STATE_UPDATE':
+          case 'QUEUE_UPDATE':
             if (!msg.data || !msg.senderSpecializedRole) return;
             
+            let incomingRemoteObj = msg.type === 'QUEUE_UPDATE' ? msg.data.formDelta : msg.data;
+            const targetQueueId = msg.type === 'QUEUE_UPDATE' ? msg.data.queueId : null;
+
+            if (msg.type === 'QUEUE_UPDATE' && targetQueueId) {
+                useCollabStore.getState().updateQueueItemForm(targetQueueId, incomingRemoteObj);
+                if (stateRef.current.activeQueueId !== targetQueueId) {
+                    return; // Solo aplicamos a form$ si es el árbol activo
+                }
+            }
+
             // --- INCOMING PHOTO HANDLING ---
-            if (msg.data.photoUris && msg.data.photoUris.length > 0) {
-                const localUris = await Promise.all(msg.data.photoUris.map(async (uri: string, idx: number) => {
+            if (incomingRemoteObj.photoUris && incomingRemoteObj.photoUris.length > 0) {
+                const localUris = await Promise.all(incomingRemoteObj.photoUris.map(async (uri: string, idx: number) => {
                     if (uri.startsWith('data:image')) {
                         try {
                             const base64Data = uri.split('base64,')[1];
@@ -232,33 +335,23 @@ export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                     }
                     return uri;
                 }));
-                msg.data.photoUris = localUris;
+                incomingRemoteObj.photoUris = localUris;
             }
 
             const currentLocalObj = form$.peek();
-            const incomingRemoteObj = msg.data;
-            const senderRole = msg.senderSpecializedRole;
             
-            // Resolve all logical roles the sender holds based on their locked steps
-            const senderSteps = Object.keys(stateRef.current.roleLocks)
-                .filter(key => stateRef.current.roleLocks[key].role === senderRole)
-                .map(key => parseInt(key.replace('step-', ''), 10));
-
-            const logicalRoles = new Set<SpecializedRole>();
-            Object.entries(ROLE_STEP_MAP).forEach(([r, steps]) => {
-                if (steps.some(s => senderSteps.includes(s))) {
-                    logicalRoles.add(r as SpecializedRole);
-                }
-            });
-
             const allowedFieldsSet = new Set<string>();
-            logicalRoles.forEach(r => {
-                if (ROLE_FIELDS[r]) {
-                    ROLE_FIELDS[r].forEach(f => allowedFieldsSet.add(f));
+            Object.keys(currentLocks).forEach((k) => {
+                const lock = currentLocks[k];
+                if (lock.lockedBy === msg.senderId) {
+                    const r = lock.role;
+                    if (r && ROLE_FIELDS[r]) {
+                        ROLE_FIELDS[r].forEach((f: string) => allowedFieldsSet.add(f));
+                    }
                 }
             });
-            if (allowedFieldsSet.size === 0 && ROLE_FIELDS[senderRole]) {
-                ROLE_FIELDS[senderRole].forEach(f => allowedFieldsSet.add(f));
+            if (allowedFieldsSet.size === 0 && ROLE_FIELDS[msg.senderSpecializedRole]) {
+                ROLE_FIELDS[msg.senderSpecializedRole].forEach(f => allowedFieldsSet.add(f));
             }
             
             const allowedFields = Array.from(allowedFieldsSet);
@@ -341,12 +434,12 @@ export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
         const allowedFieldsSet = new Set<string>();
         logicalRoles.forEach(r => {
-            if (ROLE_FIELDS[r]) {
-                ROLE_FIELDS[r].forEach(f => allowedFieldsSet.add(f));
+            if (r && ROLE_FIELDS[r]) {
+                ROLE_FIELDS[r].forEach((f: string) => allowedFieldsSet.add(f));
             }
         });
-        if (allowedFieldsSet.size === 0 && ROLE_FIELDS[myRole]) {
-            ROLE_FIELDS[myRole].forEach(f => allowedFieldsSet.add(f));
+        if (allowedFieldsSet.size === 0 && myRole && ROLE_FIELDS[myRole]) {
+            ROLE_FIELDS[myRole].forEach((f: string) => allowedFieldsSet.add(f));
         }
 
         const allowedFields = Array.from(allowedFieldsSet);
@@ -379,7 +472,7 @@ export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
         // --- OUTGOING PHOTO HANDLING ---
         if (dataToSend.photoUris && dataToSend.photoUris.length > 0) {
-            const processedPhotos = await Promise.all(dataToSend.photoUris.map(async (uri) => {
+            const processedPhotos = await Promise.all(dataToSend.photoUris.map(async (uri: string) => {
                 if (uri.startsWith('file://')) {
                     try {
                         const base64 = await FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64 });
@@ -397,12 +490,28 @@ export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
         const timer = setTimeout(() => {
             lastSentData.current = dataStr;
-            CollabManager.sendMessage({ 
-                type: 'STATE_UPDATE', 
-                data: dataToSend,
-                senderSpecializedRole: myRole,
-                version: stateRef.current.stateVersion
-            });
+            
+            if (stateRef.current.pipelineMode) {
+                if (stateRef.current.activeQueueId) {
+                    useCollabStore.getState().updateQueueItemForm(stateRef.current.activeQueueId, dataToSend);
+                    CollabManager.sendMessage({
+                        type: 'QUEUE_UPDATE',
+                        data: {
+                            queueId: stateRef.current.activeQueueId,
+                            formDelta: dataToSend
+                        },
+                        senderSpecializedRole: myRole,
+                        version: stateRef.current.stateVersion
+                    });
+                }
+            } else {
+                CollabManager.sendMessage({ 
+                    type: 'STATE_UPDATE', 
+                    data: dataToSend,
+                    senderSpecializedRole: myRole,
+                    version: stateRef.current.stateVersion
+                });
+            }
         }, 1000); // 1s debounce
 
         return () => clearTimeout(timer);

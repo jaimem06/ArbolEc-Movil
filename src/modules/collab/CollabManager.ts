@@ -15,6 +15,12 @@ export interface CollabMessage {
     | 'FINISH_SESSION'    // M → all: end session
     | 'NEXT_TREE'         // M → all: keep session but clear form
     | 'PEER_LIST'         // M → all: updated peer list
+    | 'QUEUE_PUSH'        // Geo → todos: nuevo árbol encolado
+    | 'QUEUE_UPDATE'      // Cualquiera → todos: actualización de form de un árbol en cola
+    | 'QUEUE_SECTION_DONE'// Daso/Fito → todos: terminé mi sección de este árbol
+    | 'QUEUE_EDIT_START'  // Cualquiera → todos: estoy editando este árbol
+    | 'QUEUE_EDIT_END'    // Cualquiera → todos: dejé de editar este árbol
+    | 'BATCH_SAVE'        // Master → todos: guardado en lote finalizado
     | 'RECONNECT'         // W → M: reconnect with previous peerId
     | 'PEER_DISCONNECTED';// local master UI event
   
