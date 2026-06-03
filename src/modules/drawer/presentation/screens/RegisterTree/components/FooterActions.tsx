@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, spacing, globalComponentStyles } from '@styles/theme';
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
+import { useCollabStore } from '../../../../../../store/slices/collabSlice';
 
 interface FooterActionsProps {
   step: number;
@@ -26,6 +27,9 @@ export default function FooterActions({
   const isLastStep = step >= totalSteps - 1;
   const { isTablet } = useScreenDimensions();
   const insets = useSafeAreaInsets();
+  const { sessionActive, networkRole } = useCollabStore();
+  const isWorker = sessionActive && networkRole === 'worker';
+  const saveDisabled = disabled || isWorker;
 
   const buttonStyleOverride = isTablet ? {
     paddingVertical: 12,
@@ -58,20 +62,20 @@ export default function FooterActions({
       }}>
         <TouchableOpacity
           onPress={onSaveDraft}
-          disabled={disabled}
+          disabled={saveDisabled}
           style={[
             globalComponentStyles.primaryButton,
             {
               flex: step > 0 ? 0 : 1,
               minWidth: step > 0 ? 100 : undefined,
               backgroundColor: colors.primary.light,
-              opacity: disabled ? 0.6 : 1,
+              opacity: saveDisabled ? 0.6 : 1,
             },
             buttonStyleOverride
           ]}
         >
           <Text style={[globalComponentStyles.primaryButtonText, { fontSize: buttonTextSize }]}>
-            {step > 0 ? 'Guardar' : 'Guardar Borrador'}
+            {isWorker ? 'Bloqueado' : (step > 0 ? 'Guardar' : 'Guardar Borrador')}
           </Text>
         </TouchableOpacity>
 
@@ -94,15 +98,15 @@ export default function FooterActions({
         {isLastStep ? (
           <TouchableOpacity
             onPress={onSubmit}
-            disabled={disabled}
+            disabled={saveDisabled}
             style={[
               globalComponentStyles.primaryButton,
-              { flex: 1, minWidth: 100, backgroundColor: colors.primary.green, opacity: disabled ? 0.6 : 1 },
+              { flex: 1, minWidth: 100, backgroundColor: colors.primary.green, opacity: saveDisabled ? 0.6 : 1 },
               buttonStyleOverride
             ]}
           >
             <Text style={[globalComponentStyles.primaryButtonText, { color: colors.primary.dark, fontSize: buttonTextSize }]}>
-              Registrar
+              {isWorker ? 'Esperando al Maestro...' : 'Registrar'}
             </Text>
           </TouchableOpacity>
         ) : (

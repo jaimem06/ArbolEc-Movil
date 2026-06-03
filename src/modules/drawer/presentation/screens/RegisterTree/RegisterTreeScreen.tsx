@@ -6,6 +6,7 @@ import CollabSessionModal from './components/CollabSessionModal';
 import FloatingObservationButton from './components/FloatingObservationButton';
 import { useCollabStore } from '../../../../../store/slices/collabSlice';
 import { useSelector } from '@legendapp/state/react';
+import CollabManager from '../../../../collab/CollabManager';
 // import removed
 import { SuccessAlert, ErrorAlert, WarningAlert, ConfirmationAlert, showAlert } from '@components/Alerts';
 import { useFocusEffect } from '@react-navigation/native';
@@ -153,6 +154,7 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
 
   const [missingFields, setMissingFields] = useState<RequiredFieldConfig[]>([]);
   const [missingFieldsOpen, setMissingFieldsOpen] = useState(false);
+  const [showNextTreePrompt, setShowNextTreePrompt] = useState(false);
 
   // States for tree code resolution
   const [isResolvingCode, setIsResolvingCode] = useState(false);
@@ -509,6 +511,38 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
     };
   };
 
+  const handlePostSave = useCallback(() => {
+    const store = useCollabStore.getState();
+    if (store.sessionActive && store.networkRole === 'master') {
+      setShowNextTreePrompt(true);
+    } else {
+      if (store.sessionActive) {
+        CollabManager.broadcast({ type: 'FINISH_SESSION' });
+        store.resetSession();
+      }
+      setForm(createDefaultForm());
+      setStep(0);
+      navigation.navigate('MyRecords');
+    }
+  }, [setForm, navigation]);
+
+  const handleNextTreeConfirm = useCallback(() => {
+    setShowNextTreePrompt(false);
+    CollabManager.broadcast({ type: 'NEXT_TREE' });
+    useCollabStore.getState().clearObservations();
+    setForm(createDefaultForm());
+    setStep(0);
+  }, [setForm]);
+
+  const handleNextTreeCancel = useCallback(() => {
+    setShowNextTreePrompt(false);
+    CollabManager.broadcast({ type: 'FINISH_SESSION' });
+    useCollabStore.getState().resetSession();
+    setForm(createDefaultForm());
+    setStep(0);
+    navigation.navigate('MyRecords');
+  }, [setForm, navigation]);
+
   const handleRegister = async () => {
     if (submitLockRef.current) return;
     submitLockRef.current = true;
@@ -545,22 +579,14 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
               variant: 'success',
               title: 'Éxito',
               message: 'Los cambios se guardaron y sincronizaron con el servidor.',
-              onClose: () => {
-                setForm(createDefaultForm());
-                setStep(0);
-                navigation.navigate('MyRecords');
-              },
+              onClose: handlePostSave,
             });
           } catch {
             showAlert({
               variant: 'success',
               title: 'Cambios Guardados',
               message: 'Los cambios se guardaron localmente. Se sincronizarán cuando haya conexión.',
-              onClose: () => {
-                setForm(createDefaultForm());
-                setStep(0);
-                navigation.navigate('MyRecords');
-              },
+              onClose: handlePostSave,
             });
           }
         } else {
@@ -568,11 +594,7 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
             variant: 'success',
             title: 'Cambios Guardados',
             message: 'Los cambios se guardaron localmente. Se sincronizarán cuando haya conexión.',
-            onClose: () => {
-              setForm(createDefaultForm());
-              setStep(0);
-              navigation.navigate('MyRecords');
-            },
+            onClose: handlePostSave,
           });
         }
         return;
@@ -588,22 +610,14 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
               variant: 'success',
               title: 'Éxito',
               message: `El registro remoto fue exitoso. También se guardó en auditoría local.`,
-              onClose: () => {
-                setForm(createDefaultForm());
-                setStep(0);
-                navigation.navigate('MyRecords');
-              },
+              onClose: handlePostSave,
             });
           } catch {
             showAlert({
               variant: 'success',
               title: 'Éxito',
               message: `El registro remoto fue exitoso, pero no se pudo guardar la auditoría local.`,
-              onClose: () => {
-                setForm(createDefaultForm());
-                setStep(0);
-                navigation.navigate('MyRecords');
-              },
+              onClose: handlePostSave,
             });
           }
         } catch (apiError: any) {
@@ -614,11 +628,7 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
             variant: 'success',
             title: 'Guardado Localmente',
             message: `Error del servidor: ${apiError.message}. El árbol se sincronizará cuando haya conexión.`,
-            onClose: () => {
-              setForm(createDefaultForm());
-              setStep(0);
-              navigation.navigate('MyRecords');
-            },
+            onClose: handlePostSave,
           });
         }
       } else {
@@ -629,11 +639,7 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
           variant: 'success',
           title: 'Guardado Localmente',
           message: 'Sin conexión a internet. El árbol se sincronizará cuando haya conexión.',
-          onClose: () => {
-            setForm(createDefaultForm());
-            setStep(0);
-            navigation.navigate('MyRecords');
-          },
+          onClose: handlePostSave,
         });
       }
     } catch (error: any) {
@@ -1172,6 +1178,20 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
           cancelText="Cancelar"
           confirmText={isEditMode ? 'Sí, Guardar' : 'Sí, Registrar'}
           variant="warning"
+        />
+      )}
+
+      {/* Confirmación de siguiente árbol colaborativo */}
+      {showNextTreePrompt && (
+        <ConfirmationAlert
+          visible={showNextTreePrompt}
+          title="Árbol Registrado"
+          message="Árbol guardado con éxito. ¿Deseas registrar un nuevo árbol manteniendo al mismo equipo conectado?"
+          onCancel={handleNextTreeCancel}
+          onConfirm={handleNextTreeConfirm}
+          cancelText="No, finalizar sesión"
+          confirmText="Sí, siguiente árbol"
+          variant="info"
         />
       )}
 

@@ -158,6 +158,32 @@ export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 mergeObservations(msg.data.observations);
             }
             break;
+          case 'FINISH_SESSION':
+            if (currentRole === 'worker') {
+              showAlert({
+                variant: 'success',
+                title: 'Registro Finalizado',
+                message: 'El Maestro ha guardado y finalizado el registro. Se cerrará la sesión colaborativa y los campos se han reiniciado.',
+                onClose: () => {
+                  resetSession();
+                  form$.set(defaultForm);
+                }
+              });
+            }
+            break;
+
+          case 'NEXT_TREE':
+            if (currentRole === 'worker') {
+              useCollabStore.getState().clearObservations();
+              form$.set(defaultForm);
+              showAlert({
+                variant: 'success',
+                title: 'Árbol Registrado',
+                message: 'El Maestro ha guardado el árbol. El formulario ha sido vaciado para el siguiente registro.',
+                onClose: () => {}
+              });
+            }
+            break;
 
           case 'PEER_DISCONNECTED':
             if (currentRole === 'master' && msg.senderId) {

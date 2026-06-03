@@ -241,6 +241,8 @@ export default function FloatingObservationButton(props: Props) {
             style={styles.obsList}
             contentContainerStyle={styles.obsListContent}
             onContentSizeChange={() => scrollViewRef.current?.scrollToEnd({ animated: true })}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={true}
           >
             {observations.length === 0 ? (
                 <View style={styles.emptyObs}>

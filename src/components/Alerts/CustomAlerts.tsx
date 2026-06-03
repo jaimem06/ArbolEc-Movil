@@ -56,7 +56,7 @@ const BaseAlert = ({
   buttonText = 'Aceptar',
   variant
 }: BaseAlertProps & { variant: AlertVariant }) => {
-  const config = alertConfig[variant];
+  const config = alertConfig[variant] ?? alertConfig['warning'];
   const { isTablet } = useScreenDimensions();
 
   return (
@@ -144,7 +144,7 @@ export const ConfirmationAlert = ({
   confirmText = 'Confirmar',
   variant = 'warning'
 }: ConfirmationAlertProps) => {
-  const config = alertConfig[variant];
+  const config = alertConfig[variant ?? 'warning'] ?? alertConfig['warning'];
   const { isTablet } = useScreenDimensions();
 
   return (

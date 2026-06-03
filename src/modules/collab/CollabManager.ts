@@ -13,6 +13,7 @@ export interface CollabMessage {
     | 'OBS_SYNC'          // bidir: sync observations
     | 'HEARTBEAT'         // bidir: keep-alive
     | 'FINISH_SESSION'    // M → all: end session
+    | 'NEXT_TREE'         // M → all: keep session but clear form
     | 'PEER_LIST'         // M → all: updated peer list
     | 'RECONNECT'         // W → M: reconnect with previous peerId
     | 'PEER_DISCONNECTED';// local master UI event
