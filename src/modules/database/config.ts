@@ -241,6 +241,8 @@ export const ensureOfflinePreparationSchema = (database: SQLiteDatabase = expoDb
         habilitado INTEGER DEFAULT 1,
         vivo INTEGER DEFAULT 1,
         arbolVerificado INTEGER DEFAULT 0,
+        estadoRegistro TEXT DEFAULT 'no_verificado',
+        observacionesRevision TEXT,
         fecha_actualizo INTEGER,
         reason_deleted TEXT,
         deleted_at TEXT,
@@ -260,6 +262,7 @@ export const ensureOfflinePreparationSchema = (database: SQLiteDatabase = expoDb
       CREATE INDEX IF NOT EXISTS idx_arbol_idEspecie ON tb_arbol (idEspecie);
       CREATE INDEX IF NOT EXISTS idx_arbol_idSitioSeccion ON tb_arbol (idSitioSeccion);
       CREATE INDEX IF NOT EXISTS idx_arbol_tenant_habilitado ON tb_arbol (tenantId, habilitado);
+      CREATE INDEX IF NOT EXISTS idx_arbol_tenant_estado ON tb_arbol (tenantId, estadoRegistro);
 
       CREATE TABLE IF NOT EXISTS tb_meta_caracteristica (
         id_mc INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -457,6 +460,8 @@ export const initializeDatabase = async () => {
         { name: 'googleCodeSuffix', def: 'TEXT' },
         { name: 'codeMode', def: "TEXT DEFAULT 'PLUS_CODE'" },
         { name: 'prioridadAtencion', def: 'TEXT' },
+        { name: 'estadoRegistro', def: "TEXT DEFAULT 'no_verificado'" },
+        { name: 'observacionesRevision', def: 'TEXT' },
       ];
 
       for (const col of missingArbolCols) {
@@ -468,6 +473,8 @@ export const initializeDatabase = async () => {
       expoDb.execSync(`
         CREATE INDEX IF NOT EXISTS idx_arbol_tenant_habilitado
           ON tb_arbol (tenantId, habilitado);
+        CREATE INDEX IF NOT EXISTS idx_arbol_tenant_estado
+          ON tb_arbol (tenantId, estadoRegistro);
         CREATE INDEX IF NOT EXISTS idx_caracteristica_arbol_meta_habilitado
           ON tb_caracteristica (idArbol, idMetaCaracteristica, habilitado);
       `);

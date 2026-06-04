@@ -1,0 +1,65 @@
+import { useCallback, useEffect, useState } from 'react';
+import { StorageService } from '@utils/storage';
+import { getCurrentUserId } from '../screens/RegisterTree/data/serverTreeService';
+import {
+  getCorrectionTrees,
+  type CorrectionTreeItem,
+} from '../screens/Corrections/data/correctionsService';
+
+interface UseCorrectionsResult {
+  mine: CorrectionTreeItem[];
+  team: CorrectionTreeItem[];
+  loading: boolean;
+  error: string | null;
+  /** No hay tenant seleccionado: el flujo operativo está bloqueado. */
+  tenantMissing: boolean;
+  refresh: () => Promise<void>;
+}
+
+/**
+ * Estado de UI para la pantalla "Por Corregir". Carga desde SQLite (offline-first) los árboles
+ * del tenant en 'en_revision', separados en "Míos" y "Del equipo".
+ */
+export const useCorrections = (): UseCorrectionsResult => {
+  const [mine, setMine] = useState<CorrectionTreeItem[]>([]);
+  const [team, setTeam] = useState<CorrectionTreeItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [tenantMissing, setTenantMissing] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [userId, tenantId] = await Promise.all([
+        getCurrentUserId(),
+        StorageService.getSelectedTenantId(),
+      ]);
+
+      if (!tenantId) {
+        setTenantMissing(true);
+        setMine([]);
+        setTeam([]);
+        return;
+      }
+      setTenantMissing(false);
+
+      const { mine: mineTrees, team: teamTrees } = await getCorrectionTrees(userId, tenantId);
+      setMine(mineTrees);
+      setTeam(teamTrees);
+    } catch (err) {
+      console.warn('[useCorrections] load error:', err);
+      setError('No se pudieron cargar los árboles por corregir.');
+      setMine([]);
+      setTeam([]);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  return { mine, team, loading, error, tenantMissing, refresh: load };
+};

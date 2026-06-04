@@ -24,6 +24,10 @@ export const tb_arbol = sqliteTable("tb_arbol", {
   habilitado: integer("habilitado", { mode: "boolean" }).default(true),
   vivo: integer("vivo", { mode: "boolean" }).default(true),
   arbolVerificado: integer("arbolVerificado", { mode: "boolean" }).default(false),
+  // Estado explícito de revisión: 'no_verificado' | 'en_revision' | 'verificado'.
+  estadoRegistro: text("estadoRegistro").default("no_verificado"),
+  // Observaciones/correcciones del supervisor (JSON serializado o null).
+  observacionesRevision: text("observacionesRevision"),
   fecha_actualizo: integer("fecha_actualizo", { mode: "timestamp" }),
   reason_deleted: text("reason_deleted", { length: 300 }),
   deleted_at: text("deleted_at"),
@@ -41,4 +45,5 @@ export const tb_arbol = sqliteTable("tb_arbol", {
   index("idSitioSeccion").on(table.idSitioSeccion),
   index("idUsuarioHabilito").on(table.idUsuarioHabilito),
   index("idAdminDeshabilito").on(table.idAdminDeshabilito),
+  index("idx_arbol_tenant_estado").on(table.tenantId, table.estadoRegistro),
 ]));

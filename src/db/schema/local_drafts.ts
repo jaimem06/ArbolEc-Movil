@@ -55,6 +55,9 @@ export const tb_arbol_local = sqliteTable("tb_arbol_local", {
   duracionRegistroSeg: integer("duracionRegistroSeg"),
   syncedPhotoUris: text("syncedPhotoUris"),  // JSON array de URIs de fotos ya confirmadas en servidor
   photoOnlyUpdate: integer("photoOnlyUpdate", { mode: 'boolean' }).default(false),
+  // Fila adoptada desde "Por Corregir" (árbol en_revision de tb_arbol). Preserva el estado en el
+  // push y excluye la fila de "Mis Registros"/badge.
+  fromCorrection: integer("fromCorrection", { mode: 'boolean' }).default(false),
 });
 
 export const tb_caracteristica_local = sqliteTable("tb_caracteristica_local", {

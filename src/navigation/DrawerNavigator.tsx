@@ -5,6 +5,7 @@ import RegisterTreeScreen from "@modules/drawer/presentation/screens/RegisterTre
 import EditTreeScreen from '@modules/drawer/presentation/screens/EditTree/EditTreeScreen';
 import TreeListScreen from '@modules/drawer/presentation/screens/TreeList/TreeListScreen';
 import MyRecordsScreen from '@modules/drawer/presentation/screens/MyRecordsScreen';
+import CorrectionsScreen from '@modules/drawer/presentation/screens/Corrections/CorrectionsScreen';
 import SettingsScreen from '@modules/drawer/presentation/screens/SettingsScreen';
 import CustomDrawer from '@modules/drawer/presentation/components/Drawer';
 import { TreeDataItem } from '@modules/drawer/presentation/screens/TreeList/data/treeListService';
@@ -13,7 +14,8 @@ import { RegisterTreeForm } from '@modules/drawer/presentation/screens/RegisterT
 export type DrawerParamList = {
   Inicio: undefined;
   MyRecords: { initialTab?: 'synced' | 'pending' | 'draft' } | undefined;
-  RegisterTree: { localTreeId?: number; initialData?: RegisterTreeForm; formSessionKey?: string; preserveCode?: boolean; editSyncStatus?: string } | undefined;
+  Corrections: undefined;
+  RegisterTree: { localTreeId?: number; initialData?: RegisterTreeForm; formSessionKey?: string; preserveCode?: boolean; editSyncStatus?: string; fromCorrection?: boolean } | undefined;
   EditTree: { treeData: TreeDataItem; treeId?: string };
   TreeList: undefined;
   Map3D: undefined;
@@ -66,6 +68,15 @@ export default function DrawerNavigator() {
           <DrawerScreenWrapper
             {...props}
             ScreenComponent={MyRecordsScreen}
+          />
+        )}
+      />
+      <Stack.Screen
+        name="Corrections"
+        children={(props) => (
+          <DrawerScreenWrapper
+            {...props}
+            ScreenComponent={CorrectionsScreen}
           />
         )}
       />

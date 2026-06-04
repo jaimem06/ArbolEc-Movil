@@ -113,6 +113,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
   const initialData = route?.params?.initialData;
   const preserveCode: boolean = route?.params?.preserveCode ?? false;
   const editSyncStatus: string | undefined = route?.params?.editSyncStatus;
+  const fromCorrection: boolean = route?.params?.fromCorrection ?? false;
   const [activeDraftId, setActiveDraftId] = useState<number | undefined>(localTreeId);
   const isEditMode = !!activeDraftId;
 
@@ -1057,6 +1058,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
             onPickImage={handlePickImage}
             onDeletePhoto={handleDeletePhoto}
             useOnlineCatalogs={useOnlineCatalogs === true}
+            hideRegistrationStatus={fromCorrection}
             onFieldLayout={(fieldKey: string, y: number) => registerFieldLayout(1, fieldKey, y)}
           />
         )}
