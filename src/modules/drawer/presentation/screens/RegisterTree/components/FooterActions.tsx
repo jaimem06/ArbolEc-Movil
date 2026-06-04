@@ -39,7 +39,7 @@ export default function FooterActions({
 
   const buttonTextSize = isTablet ? 16 : 13;
 
-  let submitText = isWorker ? 'Esperando al Maestro...' : 'Registrar';
+  let submitText = isWorker ? 'Esperando al Líder...' : 'Registrar';
   if (pipelineMode && specializedRole) {
     if (specializedRole === 'georreferencial') {
         submitText = 'Enviar a Cola';

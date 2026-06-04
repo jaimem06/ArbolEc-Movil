@@ -549,6 +549,12 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
       const formToSubmit = { ...form };
       formToSubmit.duracionRegistroSeg = Math.floor((Date.now() - startedAtRef.current) / 1000);
 
+      const obs = useCollabStore.getState().observations;
+      if (obs && obs.length > 0) {
+        const obsText = obs.map(o => o.text).join(', ');
+        formToSubmit.comentario = formToSubmit.comentario ? `${formToSubmit.comentario}, ${obsText}` : obsText;
+      }
+
       const isOnline = await hasInternetConnection();
       const freshCode = await resolveFreshCode(activeDraftId);
 
@@ -1049,7 +1055,14 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
             const freshCode = await resolveLocalTreeCode(item.form.lat, item.form.lng, { tenantId: await StorageService.getSelectedTenantId() });
             const finalCode = freshCode || { googleCode: '', googleCodeSuffix: null, codigoFinal: '', allLocalOccupiedSuffixes: [], pendingLocalOccupiedSuffixes: [] };
             
-            await saveLocalTree(item.form, finalCode, { isDraft: !isComplete });
+            const formToSubmit = { ...item.form };
+            const obs = useCollabStore.getState().observations;
+            if (obs && obs.length > 0) {
+                const obsText = obs.map(o => o.text).join(', ');
+                formToSubmit.comentario = formToSubmit.comentario ? `${formToSubmit.comentario}, ${obsText}` : obsText;
+            }
+
+            await saveLocalTree(formToSubmit, finalCode, { isDraft: !isComplete });
             if (isComplete) savedCount++;
             else draftCount++;
         }
