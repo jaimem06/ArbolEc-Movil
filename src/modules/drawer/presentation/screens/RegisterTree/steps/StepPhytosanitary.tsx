@@ -3,6 +3,7 @@ import { View, Text, ActivityIndicator, TouchableOpacity } from 'react-native';
 import SectionCard from '../components/SectionCard';
 import { Row, Col, Label, Select } from '../components/FormPrimitives';
 import { globalTextStyles, spacing, colors } from '@styles/theme';
+import { beginBatch, endBatch } from '@legendapp/state';
 import { fetchCategoryTypes, groupCategoryTypesByKey, getCategoryOptionsFromDescriptions, hasMultipleFields } from '../data/selectService';
 import { getLocalCategoryTypes } from '../data/localSelectService';
 import TrafficLightSelector from '../components/TrafficLightSelector';
@@ -121,16 +122,14 @@ export default function StepPhytosanitary({ form, setF, setPicker, setForm, useO
     categoryData[categoryId]?.isMultiField ? categoryData[categoryId].data : {};
 
   const markAllAsGood = () => {
-    const goodValues = PHYTOSANITARY_FIELDS.reduce((acc, field) => {
+    beginBatch();
+    PHYTOSANITARY_FIELDS.forEach((field) => {
       const catalogData = fitosanitario?.[field.catalogKey] || {};
       const options: string[] = catalogData.options || [];
-      acc[field.formField] = options.length > 0 ? options[0] : 'Bueno';
-      return acc;
-    }, {} as Record<string, string>);
-    setForm((prev: any) => ({
-      ...prev,
-      fitosanitario: { ...prev.fitosanitario, ...goodValues },
-    }));
+      const goodVal = options.length > 0 ? options[0] : 'Bueno';
+      setF(`fitosanitario.${field.formField}`, goodVal);
+    });
+    endBatch();
   };
 
   const renderPhytosanitaryOptionCell = (fieldName: string, fitosanitario: any) => {

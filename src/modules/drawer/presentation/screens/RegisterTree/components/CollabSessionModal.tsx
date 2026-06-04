@@ -20,21 +20,22 @@ const CollabSessionModal: React.FC<CollabSessionModalProps> = ({ visible, onClos
   const { 
     peers, networkRole, setNetworkRole, resetSession, isConnected, 
     myName, setMyName, specializedRole, rolesAssigned, sessionActive,
-    setSessionActive, applyRoleLocks, setPeers
+    setSessionActive, applyRoleLocks, setPeers, pipelineMode, setRolesAssigned
   } = useCollabStore();
   
   const [ip, setIp] = useState<string | null>(null);
   const [permission, requestPermission] = useCameraPermissions();
   const [isScanning, setIsScanning] = useState(false);
   const [isConnecting, setIsConnecting] = useState(false);
+  const [hasPermission, setHasPermission] = useState<boolean | null>(null);
+  const [pipelineDraft, setPipelineDraft] = useState(pipelineMode);
+  const [showQR, setShowQR] = useState(false);
 
   // Role assignment state for master
   const [draftRoles, setDraftRoles] = useState<Record<'dasometrico' | 'fitosanitario', string | null>>({
     dasometrico: null,
     fitosanitario: null,
   });
-  
-  const [pipelineDraft, setPipelineDraft] = useState(false);
   const [countdown, setCountdown] = useState<number | null>(null);
 
   const isWorkerReady = networkRole === 'worker' && rolesAssigned && specializedRole !== null;
@@ -341,26 +342,63 @@ const CollabSessionModal: React.FC<CollabSessionModalProps> = ({ visible, onClos
                     </View>
 
                     {rolesAssigned ? (
-                        // VISTA DE ROLES ASIGNADOS
-                        <View style={styles.rolesAssignedContainer}>
-                            <View style={styles.assignedRoleRow}>
-                                <MaterialIcons name="stars" size={20} color={colors.primary.green} />
-                                <Text style={styles.assignedRoleUser}>{myName} (Líder)</Text>
-                                <View style={styles.roleBadgeAssigned}>
-                                    <Text style={styles.roleBadgeAssignedText}>{roleDisplayName(specializedRole)}</Text>
-                                </View>
-                            </View>
-                            {peers.map(p => (
-                                <View key={p.id} style={styles.assignedRoleRow}>
-                                    <MaterialIcons name="person" size={20} color="#fff" />
-                                    <Text style={styles.assignedRoleUserWorker}>{p.name}</Text>
+                        // VISTA DE ROLES ASIGNADOS (Panel de Control del Líder)
+                        <View style={{ width: '100%' }}>
+                            <View style={styles.rolesAssignedContainer}>
+                                <View style={styles.assignedRoleRow}>
+                                    <MaterialIcons name="stars" size={20} color={colors.primary.green} />
+                                    <Text style={styles.assignedRoleUser}>{myName} (Líder)</Text>
                                     <View style={styles.roleBadgeAssigned}>
-                                        <Text style={styles.roleBadgeAssignedText}>{roleDisplayName(p.specializedRole)}</Text>
+                                        <Text style={styles.roleBadgeAssignedText}>{roleDisplayName(specializedRole)}</Text>
                                     </View>
                                 </View>
-                            ))}
-                            {countdown !== null && (
-                                <Text style={[styles.countdownText, { textAlign: 'center' }]}>La pantalla se cerrará en {countdown} segundos...</Text>
+                                {peers.map(p => (
+                                    <View key={p.id} style={styles.assignedRoleRow}>
+                                        <MaterialIcons name={p.isConnected ? "person" : "person-off"} size={20} color={p.isConnected ? "#fff" : colors.status.error} />
+                                        <Text style={[styles.assignedRoleUserWorker, !p.isConnected && { color: colors.status.error }]}>
+                                            {p.name} {!p.isConnected && "(Desconectado)"}
+                                        </Text>
+                                        <View style={[styles.roleBadgeAssigned, !p.isConnected && { backgroundColor: 'rgba(255,0,0,0.1)' }]}>
+                                            <Text style={[styles.roleBadgeAssignedText, !p.isConnected && { color: colors.status.error }]}>{roleDisplayName(p.specializedRole)}</Text>
+                                        </View>
+                                    </View>
+                                ))}
+                            </View>
+
+                            {countdown !== null ? (
+                                <Text style={[styles.countdownText, { textAlign: 'center', marginTop: 16 }]}>La pantalla se cerrará en {countdown} segundos...</Text>
+                            ) : (
+                                <View style={styles.controlPanel}>
+                                    <Text style={styles.controlPanelTitle}>Acciones Rápidas</Text>
+                                    
+                                    {showQR && ip ? (
+                                        <View style={styles.qrWrapper}>
+                                            <Text style={styles.qrHint}>Escanea para reconectar:</Text>
+                                            <View style={styles.qrContainer}>
+                                                <QRCode value={JSON.stringify({ ip, port: CollabManager.getActivePort() })} size={120} />
+                                            </View>
+                                            <TouchableOpacity onPress={() => setShowQR(false)} style={styles.hideQrBtn}>
+                                                <Text style={styles.hideQrText}>Ocultar Código QR</Text>
+                                            </TouchableOpacity>
+                                        </View>
+                                    ) : (
+                                        <TouchableOpacity 
+                                            onPress={() => setShowQR(true)} 
+                                            style={styles.actionButton}
+                                        >
+                                            <MaterialIcons name="qr-code-2" size={18} color={colors.primary.white} />
+                                            <Text style={styles.actionButtonText}>Mostrar QR de Conexión</Text>
+                                        </TouchableOpacity>
+                                    )}
+
+                                    <TouchableOpacity 
+                                        onPress={() => setRolesAssigned(false)} 
+                                        style={[styles.actionButton, styles.actionButtonOutline]}
+                                    >
+                                        <MaterialIcons name="edit" size={18} color={colors.primary.dark} />
+                                        <Text style={[styles.actionButtonText, { color: colors.primary.dark }]}>Reasignar Tareas</Text>
+                                    </TouchableOpacity>
+                                </View>
                             )}
                         </View>
                     ) : (
@@ -571,5 +609,13 @@ const styles = StyleSheet.create({
 
   masterActionsRow: { flexDirection: 'row', gap: 12, marginTop: spacing.xl, width: '100%' },
   stopButton: { flexDirection: 'row', gap: 8, marginTop: spacing.xl, padding: 12, backgroundColor: '#FFF0F0', borderRadius: borderRadius.md, width: '100%', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#FFD6D6' },
-  stopButtonText: { color: colors.status.errorDark, fontWeight: '900', textTransform: 'uppercase', letterSpacing: 1, fontSize: 13 }
+  stopButtonText: { color: colors.status.errorDark, fontWeight: '900', textTransform: 'uppercase', letterSpacing: 1, fontSize: 13 },
+
+  controlPanel: { marginTop: spacing.lg, width: '100%', backgroundColor: '#f5f5f5', padding: spacing.md, borderRadius: borderRadius.lg, borderWidth: 1, borderColor: '#e0e0e0', gap: spacing.sm },
+  controlPanelTitle: { color: colors.text.dark, fontSize: 14, fontWeight: '900', marginBottom: 4 },
+  actionButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: colors.primary.dark, paddingVertical: 10, borderRadius: borderRadius.md },
+  actionButtonOutline: { backgroundColor: 'transparent', borderWidth: 1, borderColor: colors.primary.dark },
+  actionButtonText: { color: colors.primary.white, fontSize: 13, fontWeight: 'bold' },
+  hideQrBtn: { marginTop: spacing.sm, paddingVertical: 6, paddingHorizontal: 12, backgroundColor: '#e6e6e6', borderRadius: borderRadius.sm },
+  hideQrText: { color: colors.text.dark, fontSize: 12, fontWeight: 'bold' }
 });

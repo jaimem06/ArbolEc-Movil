@@ -18,12 +18,12 @@ interface SectionCardProps {
 
 const SectionCard = React.memo(({ title, subtitle, children, right, icon, section, zIndex = 1 }: SectionCardProps) => {
   const { isTablet } = useScreenDimensions();
-  const { roleLocks, specializedRole, networkRole } = useCollabStore();
+  const { roleLocks, networkRole, myName } = useCollabStore();
 
   const isCollab = networkRole !== 'none';
   const lockData = section ? roleLocks[section] : null;
-  const isLocked = isCollab && lockData && lockData.role !== specializedRole;
-  const isMySection = isCollab && lockData && lockData.role === specializedRole;
+  const isLocked = isCollab && lockData && lockData.lockedBy !== myName;
+  const isMySection = isCollab && lockData && lockData.lockedBy === myName;
   const lockOwner = lockData ? `${lockData.lockedBy} (${roleDisplayName(lockData.role)})` : null;
 
   return (

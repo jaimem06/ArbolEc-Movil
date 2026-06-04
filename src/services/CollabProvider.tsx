@@ -46,7 +46,7 @@ export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   
   const isUpdatingFromNetwork = useRef(false);
   const lastSentData = useRef<string>('');
-  const sendTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const sendTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const stateRef = useRef<{
     roleLocks: Record<string, { lockedBy: string; role: SpecializedRole }>;
@@ -119,7 +119,7 @@ export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           case 'JOIN':
           case 'RECONNECT':
             if (currentRole === 'master' && msg.senderId) {
-              const existingPeer = currentPeers.find(p => p.id === msg.senderId);
+              const existingPeer = currentPeers.find(p => p.name === msg.senderName);
               const newPeer = {
                 id: msg.senderId,
                 name: msg.senderName || existingPeer?.name || 'Worker',
@@ -129,7 +129,13 @@ export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 lastSeen: Date.now()
               };
               
-              useCollabStore.getState().addPeer(newPeer);
+              if (existingPeer) {
+                  const updatedPeers = currentPeers.filter(p => p.name !== msg.senderName);
+                  updatedPeers.push(newPeer);
+                  useCollabStore.getState().setPeers(updatedPeers);
+              } else {
+                  useCollabStore.getState().addPeer(newPeer);
+              }
               
               CollabManager.sendMessage({ 
                 type: 'JOIN_ACK', 
@@ -218,26 +224,15 @@ export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             if (currentRole === 'master' && msg.senderId) {
                 useCollabStore.getState().removePeer(msg.senderId);
                 const currentStore = useCollabStore.getState();
-                const updatedPeersList = currentStore.peers;
-
-                const { roleLocks, updatedPeers } = autoAssignMissingRoles(
-                  updatedPeersList,
-                  'master',
-                  currentStore.myName,
-                  currentStore.specializedRole
-                );
-
-                applyRoleLocks(roleLocks);
-                setPeers(updatedPeers);
 
                 CollabManager.sendMessage({
-                  type: 'ROLE_ASSIGNMENT',
-                  data: { roleLocks, peers: updatedPeers }
+                  type: 'PEER_LIST',
+                  data: { peers: currentStore.peers }
                 });
 
                 showAlert({
                   title: 'Usuario Desconectado',
-                  message: 'Un miembro se ha desconectado. Las pantallas han sido reasignadas automáticamente.',
+                  message: 'Un miembro se ha desconectado de la red. Sus secciones siguen bloqueadas esperando a que vuelva a conectarse.',
                   variant: 'warning'
                 });
             }

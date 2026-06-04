@@ -3,6 +3,7 @@ import { View, Text, ActivityIndicator, TouchableOpacity, LayoutChangeEvent } fr
 import SectionCard from '../components/SectionCard';
 import { Row, Col, Label, Input, Select } from '../components/FormPrimitives';
 import { globalTextStyles, spacing, colors } from '@styles/theme';
+import { beginBatch, endBatch } from '@legendapp/state';
 import { fetchCategoryTypes, groupCategoryTypesByKey, getCategoryOptionsFromDescriptions, hasMultipleFields } from '../data/selectService';
 import { getLocalCategoryTypes } from '../data/localSelectService';
 import { PickerState } from '../types';
@@ -131,19 +132,17 @@ export default function StepRisks({ form, setF, setPicker, setForm, useOnlineCat
     categoryData[categoryId]?.isMultiField ? categoryData[categoryId].data : {};
 
   const markAllAsLow = () => {
-    const lowValues = RISK_FIELDS.reduce((acc, field) => {
+    beginBatch();
+    RISK_FIELDS.forEach((field) => {
       const catalogData = riesgos?.[field.catalogKey] || {};
       const options: string[] = catalogData.options || [];
       const lowOption = options.find(
         (opt, idx) => getTrafficTone(opt, idx, options.length) === 'success'
       );
-      acc[field.formField] = lowOption ?? (options.length > 0 ? options[0] : 'Bajo');
-      return acc;
-    }, {} as Record<string, string>);
-    setForm((prev: any) => ({
-      ...prev,
-      riesgos: { ...prev.riesgos, ...lowValues },
-    }));
+      const lowVal = lowOption ?? (options.length > 0 ? options[0] : 'Bajo');
+      setF(`riesgos.${field.formField}`, lowVal);
+    });
+    endBatch();
   };
 
   const renderRiskLabel = (text: string, compact: boolean = false, required: boolean = false) => (
