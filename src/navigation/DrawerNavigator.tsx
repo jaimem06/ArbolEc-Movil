@@ -5,6 +5,7 @@ import RegisterTreeScreen from "@modules/drawer/presentation/screens/RegisterTre
 import EditTreeScreen from '@modules/drawer/presentation/screens/EditTree/EditTreeScreen';
 import TreeListScreen from '@modules/drawer/presentation/screens/TreeList/TreeListScreen';
 import MyRecordsScreen from '@modules/drawer/presentation/screens/MyRecordsScreen';
+import CorrectionsScreen from '@modules/drawer/presentation/screens/Corrections/CorrectionsScreen';
 import SettingsScreen from '@modules/drawer/presentation/screens/SettingsScreen';
 import CustomDrawer from '@modules/drawer/presentation/components/Drawer';
 import { TreeDataItem } from '@modules/drawer/presentation/screens/TreeList/data/treeListService';
@@ -12,8 +13,9 @@ import { RegisterTreeForm } from '@modules/drawer/presentation/screens/RegisterT
 
 export type DrawerParamList = {
   Inicio: undefined;
-  MyRecords: undefined;
-  RegisterTree: { localTreeId?: number; initialData?: RegisterTreeForm } | undefined;
+  MyRecords: { initialTab?: 'synced' | 'pending' | 'draft' } | undefined;
+  Corrections: undefined;
+  RegisterTree: { localTreeId?: number; initialData?: RegisterTreeForm; formSessionKey?: string; preserveCode?: boolean; editSyncStatus?: string; fromCorrection?: boolean } | undefined;
   EditTree: { treeData: TreeDataItem; treeId?: string };
   TreeList: undefined;
   Map3D: undefined;
@@ -50,11 +52,12 @@ function withDrawer(ScreenComponent: React.ComponentType<any>) {
 
 export default function DrawerNavigator() {
   return (
-    <Stack.Navigator 
+    <Stack.Navigator
       screenOptions={{ headerShown: false }}
     >
       <Stack.Screen name="Inicio" component={withDrawer(InicioScreen)} />
       <Stack.Screen name="MyRecords" component={withDrawer(MyRecordsScreen)} />
+      <Stack.Screen name="Corrections" component={withDrawer(CorrectionsScreen)} />
       <Stack.Screen name="RegisterTree" component={withDrawer(RegisterTreeScreen)} />
       <Stack.Screen name="EditTree" component={withDrawer(EditTreeScreen)} />
       <Stack.Screen name="TreeList" component={withDrawer(TreeListScreen)} />

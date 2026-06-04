@@ -349,6 +349,7 @@ const saveLocalTreeWithSyncStatus = async (
   syncStatus: LocalTreeSyncStatus,
   remoteTreeId?: string | null,
   codePayload?: Partial<TreeCodePayload> | null,
+  options?: { fromCorrection?: boolean },
 ): Promise<number> => {
   const synced = syncStatus === SYNC_STATUS_SYNCED;
   const resolvedCodes = resolveTreeCodes(form, codePayload);
@@ -408,6 +409,7 @@ const saveLocalTreeWithSyncStatus = async (
         remoteTreeId: remoteTreeId || null,
         syncStatus,
         duracionRegistroSeg: form.duracionRegistroSeg ?? null,
+        fromCorrection: options?.fromCorrection ?? false,
       }).returning({ idInterno: tb_arbol_local.idInterno });
 
       if (!newTree?.idInterno) {
@@ -430,6 +432,42 @@ const saveLocalTreeWithSyncStatus = async (
     });
 
   return newTreeId;
+};
+
+/**
+ * Adopta un árbol remoto (vive solo en tb_arbol) en una fila tb_arbol_local pendiente de update,
+ * para poder corregirlo desde "Por Corregir" sin depender de tb_arbol.idInterno.
+ *
+ * - Dedupe por remoteTreeId: si ya existe fila local, la marca fromCorrection=1 y reusa su idInterno.
+ * - Si no existe, crea una nueva fila pending_update con fromCorrection=1.
+ *
+ * Devuelve el idInterno real de tb_arbol_local para navegar al editor.
+ */
+export const adoptRemoteTreeForEdit = async (
+  remoteTreeId: string,
+  form: RegisterTreeForm,
+  codePayload?: Partial<TreeCodePayload> | null,
+): Promise<number> => {
+  const [existing] = await getDb()
+    .select({ idInterno: tb_arbol_local.idInterno })
+    .from(tb_arbol_local)
+    .where(eq(tb_arbol_local.remoteTreeId, remoteTreeId));
+
+  if (existing?.idInterno) {
+    await getDb()
+      .update(tb_arbol_local)
+      .set({ fromCorrection: true })
+      .where(eq(tb_arbol_local.idInterno, existing.idInterno));
+    return existing.idInterno;
+  }
+
+  return saveLocalTreeWithSyncStatus(
+    form,
+    SYNC_STATUS_PENDING_UPDATE,
+    remoteTreeId,
+    codePayload,
+    { fromCorrection: true },
+  );
 };
 
 export const saveLocalTree = async (
@@ -554,7 +592,12 @@ export const getLocalTrees = async (tenantId?: number | null) => {
       .leftJoin(tb_familia, eq(tb_especie.idFamilia, tb_familia.id_f))
       .leftJoin(tb_caracteristica_local, eq(tb_arbol_local.id_a, tb_caracteristica_local.idArbol))
       .leftJoin(tb_inconveniente_local, eq(tb_arbol_local.id_a, tb_inconveniente_local.idArbol))
-      .where(eq(tb_arbol_local.tenantId, resolvedTenantId))
+      .where(and(
+        eq(tb_arbol_local.tenantId, resolvedTenantId),
+        // Excluir filas adoptadas para corrección (viven en "Por Corregir", no en Mis Registros).
+        // COALESCE: filas previas a la migración tienen fromCorrection NULL.
+        sql`COALESCE(${tb_arbol_local.fromCorrection}, 0) = 0`,
+      ))
       .orderBy(desc(tb_arbol_local.fechaRegistro));
 
     // Catálogos id->nombre para resolver eje verde/emplazamiento offline (catálogos pequeños).
@@ -621,6 +664,7 @@ export const getLocalTrees = async (tenantId?: number | null) => {
       const mappedTree = {
         ...t,
         ...uiFeatures,
+        codigo: storedDisplayCode || t.acronimo,
         acronimo: displayCode,
         codigoTemporal: codigoTemporal || undefined,
         codigoFinal: codigoFinal || undefined,
@@ -661,7 +705,10 @@ export const getLocalTreeCount = async (tenantId?: number | null): Promise<numbe
 
     const result = await getDb().select({ count: sql<number>`count(*)` })
       .from(tb_arbol_local)
-      .where(eq(tb_arbol_local.tenantId, resolvedTenantId));
+      .where(and(
+        eq(tb_arbol_local.tenantId, resolvedTenantId),
+        sql`COALESCE(${tb_arbol_local.fromCorrection}, 0) = 0`,
+      ));
     return result[0]?.count || 0;
   } catch {
     return 0;
@@ -710,6 +757,7 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       tenantId: tb_arbol_local.tenantId,
       syncedPhotoUris: tb_arbol_local.syncedPhotoUris,
       photoOnlyUpdate: tb_arbol_local.photoOnlyUpdate,
+      fromCorrection: tb_arbol_local.fromCorrection,
       sitioNombre: tb_sitio_local.nombre,
       especieNombre: tb_especie.nombre_cientifico,
       familiaNombre: tb_familia.nombre,
@@ -832,7 +880,10 @@ export const syncLocalTree = async (id: number): Promise<void> => {
         duracionRegistroSeg: tree.duracionRegistroSeg ?? undefined,
       };
 
-      const updateResult = await updateTree(tree.remoteTreeId, updateFormData);
+      const updateResult = await updateTree(tree.remoteTreeId, updateFormData, undefined, false, {
+        // Correcciones: no enviar campos de verificación para preservar 'en_revision' en backend.
+        preserveRegistrationStatus: tree.fromCorrection === true,
+      });
       if (!updateResult.success) {
         throw new Error(updateResult.message || 'Error al actualizar el árbol en el servidor.');
       }

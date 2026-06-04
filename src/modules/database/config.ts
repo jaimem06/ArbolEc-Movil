@@ -118,6 +118,12 @@ export const initializeDatabase = async () => {
         { name: 'reason_deleted', def: 'TEXT' },
         { name: 'deleted_at', def: 'TEXT' },
         { name: 'tenantId', def: 'INTEGER' },
+        { name: 'googleCode', def: 'TEXT' },
+        { name: 'googleCodeSuffix', def: 'TEXT' },
+        { name: 'codeMode', def: "TEXT DEFAULT 'PLUS_CODE'" },
+        { name: 'prioridadAtencion', def: 'TEXT' },
+        { name: 'estadoRegistro', def: "TEXT DEFAULT 'no_verificado'" },
+        { name: 'observacionesRevision', def: 'TEXT' },
       ];
 
       for (const col of missingArbolCols) {
@@ -129,6 +135,8 @@ export const initializeDatabase = async () => {
       expoDb.execSync(`
         CREATE INDEX IF NOT EXISTS idx_arbol_tenant_habilitado
           ON tb_arbol (tenantId, habilitado);
+        CREATE INDEX IF NOT EXISTS idx_arbol_tenant_estado
+          ON tb_arbol (tenantId, estadoRegistro);
         CREATE INDEX IF NOT EXISTS idx_caracteristica_arbol_meta_habilitado
           ON tb_caracteristica (idArbol, idMetaCaracteristica, habilitado);
       `);

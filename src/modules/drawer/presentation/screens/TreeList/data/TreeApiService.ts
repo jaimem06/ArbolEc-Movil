@@ -611,13 +611,21 @@ const updateInconveniences = async (
 /**
  * Transform form to tree table format
  */
-const transformFormToTreeTable = (form: RegisterTreeForm): Record<string, any> => {
-  return {
+const transformFormToTreeTable = (
+  form: RegisterTreeForm,
+  options?: { preserveRegistrationStatus?: boolean }
+): Record<string, any> => {
+  const base: Record<string, any> = {
     especieId: form.especieId,
     alive: form.estadoActual === 'Vivo',
-    treeVerified: form.estadoRegistro === 'Verificado' ? 'Y' : 'N',
     commit: form.comentario,
   };
+  // En correcciones NO enviamos treeVerified: el backend preserva estadoRegistro='en_revision'
+  // hasta que el admin re-verifique (si lo enviáramos, un admin lo degradaría a no_verificado).
+  if (!options?.preserveRegistrationStatus) {
+    base.treeVerified = form.estadoRegistro === 'Verificado' ? 'Y' : 'N';
+  }
+  return base;
 };
 
 /**
@@ -705,7 +713,8 @@ export const updateTree = async (
   treeId: string,
   form: RegisterTreeForm,
   originalVersion?: number,
-  reconcilePhotos: boolean = false
+  reconcilePhotos: boolean = false,
+  options?: { preserveRegistrationStatus?: boolean }
 ): Promise<TreeApiResponse> => {
   try {
     const isOnline = await hasInternetConnection();
@@ -723,7 +732,7 @@ export const updateTree = async (
 
     // 1. Update tree table (species, alive, verified)
     const treeData = {
-      ...transformFormToTreeTable(form),
+      ...transformFormToTreeTable(form, options),
       version: originalVersion,
     };
     const treeResult = await updateTreeTable(treeId, treeData, headers);

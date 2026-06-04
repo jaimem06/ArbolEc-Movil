@@ -12,7 +12,30 @@ import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
 import AddNewItemModal from '../components/AddNewItemModal';
 import { getLocalSpecies, insertLocalCommonName } from '../data/localSelectService';
 
-export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPickImage, onDeletePhoto, useOnlineCatalogs = false, onFieldLayout }: any) {
+interface StepGeneralProps {
+  form: RegisterTreeForm;
+  setPicker: (config: any) => void;
+  setF: (field: string, value: any) => void;
+  onTakePhoto: () => void;
+  onPickImage?: () => void;
+  onDeletePhoto: (uri: string) => void;
+  useOnlineCatalogs?: boolean;
+  /** Modo corrección: oculta el control de estado de verificación (el estado lo gobierna el admin). */
+  hideRegistrationStatus?: boolean;
+  onFieldLayout?: (fieldKey: string, y: number) => void;
+}
+
+export default function StepGeneral({
+  form,
+  setPicker,
+  setF,
+  onTakePhoto,
+  onPickImage,
+  onDeletePhoto,
+  useOnlineCatalogs = false,
+  hideRegistrationStatus = false,
+  onFieldLayout,
+}: StepGeneralProps) {
   const {
     loading, error,
     familyOptions, specieOptions, allSpecieOptions, commonNameOptions, allCommonNameOptions,
@@ -422,8 +445,10 @@ export default function StepGeneral({ form, setPicker, setF, onTakePhoto, onPick
           editable={true}
         />
 
-        {/* Estado de Registro - Solo visible para administradores */}
-        {isUserAdmin && (
+        {/* Estado de Registro - Solo visible para administradores.
+            En modo corrección se oculta: el estado 'en_revision' lo gobierna el admin en backend
+            y el form no puede representarlo (solo Verificado/No verificado). */}
+        {isUserAdmin && !hideRegistrationStatus && (
           <>
             <Label text="Estado de registro" />
             <Select

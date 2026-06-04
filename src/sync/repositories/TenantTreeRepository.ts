@@ -10,6 +10,8 @@ interface RemoteTree {
   id_a: string
   codigo: string | null
   arbolVerificado: boolean
+  estadoRegistro: string | null
+  observacionesRevision: unknown | null
   vivo: boolean
   idEspecie: number
   idSitioSeccion: number
@@ -27,6 +29,17 @@ interface RemoteTree {
   lng: number | null
   dap: number | null
   ht: number | null
+}
+
+// Serializa observacionesRevision (array/objeto del backend) a JSON string para SQLite, o null.
+const toObsJson = (value: unknown): string | null => {
+  if (value == null) return null
+  if (typeof value === 'string') return value
+  try {
+    return JSON.stringify(value)
+  } catch {
+    return null
+  }
 }
 
 const CHUNK = 50
@@ -219,6 +232,8 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
               .set({
                 codigo: r.codigo ?? null,
                 arbolVerificado: r.arbolVerificado,
+                estadoRegistro: r.estadoRegistro ?? 'no_verificado',
+                observacionesRevision: toObsJson(r.observacionesRevision),
                 vivo: r.vivo,
                 idEspecie: r.idEspecie,
                 idSitioSeccion: r.idSitioSeccion,
@@ -253,6 +268,8 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
                     id_a: r.id_a,
                     codigo: r.codigo ?? null,
                     arbolVerificado: r.arbolVerificado,
+                    estadoRegistro: r.estadoRegistro ?? 'no_verificado',
+                    observacionesRevision: toObsJson(r.observacionesRevision),
                     vivo: r.vivo,
                     idEspecie: r.idEspecie,
                     idSitioSeccion: r.idSitioSeccion,
@@ -274,6 +291,8 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
                 set: {
                   codigo: sql`excluded.codigo`,
                   arbolVerificado: sql`excluded.arbolVerificado`,
+                  estadoRegistro: sql`excluded.estadoRegistro`,
+                  observacionesRevision: sql`excluded.observacionesRevision`,
                   vivo: sql`excluded.vivo`,
                   idEspecie: sql`excluded.idEspecie`,
                   idSitioSeccion: sql`excluded.idSitioSeccion`,

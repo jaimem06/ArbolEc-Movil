@@ -9,6 +9,7 @@ import {
   PanResponder,
   Alert,
 } from 'react-native'
+import type { GestureResponderEvent, PanResponderGestureState } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { MaterialIcons } from '@expo/vector-icons'
 import { colors } from '@styles/theme'
@@ -22,6 +23,7 @@ import {
 } from '@modules/auth/data/authService'
 import { drawerStyles } from './DrawerStyles'
 import { getLocalTreeCount } from '../screens/RegisterTree/data/localTreeService'
+import { getCorrectionCount } from '../screens/Corrections/data/correctionsService'
 import TestModeFeedbackModal from '@modules/auth/presentation/components/TestModeFeedbackModal'
 
 interface CustomDrawerProps {
@@ -30,6 +32,18 @@ interface CustomDrawerProps {
   onClose: () => void
   currentRoute: string
 }
+
+type DrawerVisualState = {
+  userData: UserData | null
+  recordsCount: number
+  correctionsCount: number
+  hasActiveTenant: boolean
+  isPublicMode: boolean
+}
+
+const DRAWER_SWIPE_EDGE_WIDTH = 56
+const DRAWER_SWIPE_EDGE_TOLERANCE = 16
+const DRAWER_SWIPE_DISTANCE = 18
 
 export default function CustomDrawer({
   navigation,
@@ -40,6 +54,7 @@ export default function CustomDrawer({
   const { width: screenWidth, isTablet } = useScreenDimensions()
   const [userData, setUserData] = useState<UserData | null>(null)
   const [recordsCount, setRecordsCount] = useState(0)
+  const [correctionsCount, setCorrectionsCount] = useState(0)
   const [slideAnim] = useState(new Animated.Value(-400)) // Increased offset for wider drawer
   const [fadeAnim] = useState(new Animated.Value(0))
   const [hasActiveTenant, setHasActiveTenant] = useState(true)
@@ -53,6 +68,136 @@ export default function CustomDrawer({
   const [testSessionExpiredModalVisible, setTestSessionExpiredModalVisible] = useState(false)
   const testSessionExpiredShownRef = useRef(false)
   const testSessionCheckIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const isOpenRef = useRef(isOpen)
+  const pendingVisualStateRef = useRef<Partial<DrawerVisualState> | null>(null)
+  const refreshRequestIdRef = useRef(0)
+  isOpenRef.current = isOpen
+
+  const drawerWidth = isTablet ? 380 : Math.min(280, screenWidth * 0.85)
+  const iconSize = isTablet ? 28 : 22
+  const avatarSize = isTablet ? 90 : 64
+  const avatarTextSize = isTablet ? 36 : 26
+  const fontSizeName = isTablet ? 22 : 16
+  const fontSizeEmail = isTablet ? 14 : 10
+  const fontSizeItem = isTablet ? 18 : 14
+  const itemPadding = isTablet ? 16 : 12
+
+  const shouldHandleCloseSwipe = useCallback(
+    (_: GestureResponderEvent, gestureState: PanResponderGestureState) => {
+      const startedNearDrawerEdge =
+        gestureState.x0 >= drawerWidth - DRAWER_SWIPE_EDGE_WIDTH &&
+        gestureState.x0 <= drawerWidth + DRAWER_SWIPE_EDGE_TOLERANCE
+      const isHorizontalSwipe =
+        Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.2
+
+      return (
+        startedNearDrawerEdge &&
+        gestureState.dx < -DRAWER_SWIPE_DISTANCE &&
+        isHorizontalSwipe
+      )
+    },
+    [drawerWidth],
+  )
+
+  const setVisualState = useCallback((updates: Partial<DrawerVisualState>) => {
+    if (isOpenRef.current) {
+      pendingVisualStateRef.current = {
+        ...pendingVisualStateRef.current,
+        ...updates,
+      }
+      return
+    }
+
+    if ('userData' in updates) setUserData(updates.userData ?? null)
+    if (typeof updates.recordsCount === 'number') setRecordsCount(updates.recordsCount)
+    if (typeof updates.correctionsCount === 'number') setCorrectionsCount(updates.correctionsCount)
+    if (typeof updates.hasActiveTenant === 'boolean') setHasActiveTenant(updates.hasActiveTenant)
+    if (typeof updates.isPublicMode === 'boolean') setIsPublicMode(updates.isPublicMode)
+  }, [])
+
+  const flushPendingVisualState = useCallback(() => {
+    const pendingVisualState = pendingVisualStateRef.current
+    if (!pendingVisualState) return
+
+    pendingVisualStateRef.current = null
+    if ('userData' in pendingVisualState) setUserData(pendingVisualState.userData ?? null)
+    if (typeof pendingVisualState.recordsCount === 'number') {
+      setRecordsCount(pendingVisualState.recordsCount)
+    }
+    if (typeof pendingVisualState.correctionsCount === 'number') {
+      setCorrectionsCount(pendingVisualState.correctionsCount)
+    }
+    if (typeof pendingVisualState.hasActiveTenant === 'boolean') {
+      setHasActiveTenant(pendingVisualState.hasActiveTenant)
+    }
+    if (typeof pendingVisualState.isPublicMode === 'boolean') {
+      setIsPublicMode(pendingVisualState.isPublicMode)
+    }
+  }, [])
+
+  const closeDrawer = useCallback((afterClose?: () => void) => {
+    Animated.parallel([
+      Animated.timing(slideAnim, {
+        toValue: -(drawerWidth + 20),
+        duration: 250,
+        useNativeDriver: true,
+      }),
+      Animated.timing(fadeAnim, { toValue: 0, duration: 200, useNativeDriver: true }),
+    ]).start(() => {
+      onClose()
+      flushPendingVisualState()
+      afterClose?.()
+    })
+  }, [drawerWidth, fadeAnim, flushPendingVisualState, onClose, slideAnim])
+
+  const refreshDrawerData = useCallback(async () => {
+    const requestId = ++refreshRequestIdRef.current
+
+    try {
+      const [data, publicMode, token, selectedTenantId] = await Promise.all([
+        StorageService.getUserData(),
+        StorageService.getPublicMode(),
+        StorageService.getToken(),
+        StorageService.getSelectedTenantId(),
+      ])
+
+      let tokenTenantId: number | null = null
+      let hasTenant = false
+
+      if (token) {
+        tokenTenantId = getTenantIdFromRawToken(token)
+        hasTenant = Boolean(tokenTenantId)
+        if (tokenTenantId) {
+          await StorageService.saveSelectedTenantId(tokenTenantId)
+        }
+      }
+
+      const tenantForCount = tokenTenantId ?? selectedTenantId ?? undefined
+      const [count, correctionsTotal] = await Promise.all([
+        getLocalTreeCount(tenantForCount),
+        getCorrectionCount(tenantForCount ?? null),
+      ])
+
+      if (requestId !== refreshRequestIdRef.current) return
+
+      setVisualState({
+        userData: data,
+        isPublicMode: publicMode,
+        hasActiveTenant: hasTenant,
+        recordsCount: count,
+        correctionsCount: correctionsTotal,
+      })
+
+      if (token) {
+        const verifyResponse = await verifyToken(token)
+        if (requestId === refreshRequestIdRef.current && !verifyResponse.auth) {
+          setSessionExpiredAlert(true)
+        }
+      }
+    } catch (error) {
+      console.error('Error loading user data in drawer:', error)
+    }
+  }, [setVisualState])
 
   const checkTestSessionExpiration = useCallback(async () => {
     if (testSessionExpiredShownRef.current) return
@@ -65,6 +210,10 @@ export default function CustomDrawer({
       setTestSessionExpiredModalVisible(true)
     }
   }, [])
+
+  useEffect(() => {
+    refreshDrawerData()
+  }, [refreshDrawerData])
 
   useEffect(() => {
     const startPolling = async () => {
@@ -84,8 +233,10 @@ export default function CustomDrawer({
   }, [checkTestSessionExpiration])
 
   const panResponder = PanResponder.create({
-    onStartShouldSetPanResponder: () => true,
-    onMoveShouldSetPanResponder: (_, gestureState) => gestureState.dx < -10,
+    onStartShouldSetPanResponder: () => false,
+    onStartShouldSetPanResponderCapture: () => false,
+    onMoveShouldSetPanResponderCapture: shouldHandleCloseSwipe,
+    onMoveShouldSetPanResponder: shouldHandleCloseSwipe,
     onPanResponderMove: (_, gestureState) => {
       if (gestureState.dx < 0) slideAnim.setValue(gestureState.dx)
     },
@@ -101,89 +252,43 @@ export default function CustomDrawer({
         }).start()
       }
     },
+    onPanResponderTerminate: () => {
+      Animated.spring(slideAnim, {
+        toValue: 0,
+        useNativeDriver: true,
+        tension: 65,
+        friction: 11,
+      }).start()
+    },
   })
 
-  const closeDrawer = () => {
-    // Determine closed value based on drawer width (approx)
-    const closedValue = isTablet ? -400 : -300
-    Animated.parallel([
-      Animated.timing(slideAnim, {
-        toValue: closedValue,
-        duration: 250,
-        useNativeDriver: true,
-      }),
-      Animated.timing(fadeAnim, { toValue: 0, duration: 200, useNativeDriver: true }),
-    ]).start(() => onClose())
-  }
-
   useEffect(() => {
-    let mounted = true;
-
-    const loadData = async () => {
-      try {
-        const data = await StorageService.getUserData()
-        setUserData(data)
-        const publicMode = await StorageService.getPublicMode()
-        setIsPublicMode(publicMode)
-
-        // Verificar token cuando se abre el drawer
-        const token = await StorageService.getToken()
-        if (token) {
-          const tokenTenantId = getTenantIdFromRawToken(token)
-          setHasActiveTenant(Boolean(tokenTenantId))
-          if (tokenTenantId) {
-            await StorageService.saveSelectedTenantId(tokenTenantId)
-          }
-
-          const verifyResponse = await verifyToken(token)
-          if (!verifyResponse.auth) {
-            // Token expirado o inválido, cerrar sesión automáticamente
-            setSessionExpiredAlert(true)
-          }
-        } else {
-          setHasActiveTenant(false)
-        }
-
-
-
-      } catch (error) {
-        console.error('Error loading user data in drawer:', error)
-      }
+    if (!isOpen) {
+      flushPendingVisualState()
+      return
     }
 
-    const loadRecordsCount = async () => {
-      const selectedTenantId = await StorageService.getSelectedTenantId()
-      const count = await getLocalTreeCount(selectedTenantId ?? undefined)
-      setRecordsCount(count)
-    }
-
-    if (isOpen) {
-      loadData()
-      loadRecordsCount()
-      checkTestSessionExpiration()
-      Animated.parallel([
-        Animated.spring(slideAnim, {
-          toValue: 0,
-          useNativeDriver: true,
-          tension: 65,
-          friction: 11,
-        }),
-        Animated.timing(fadeAnim, { toValue: 1, duration: 300, useNativeDriver: true }),
-      ]).start()
-    }
-  }, [isOpen, checkTestSessionExpiration])
+    refreshDrawerData()
+    checkTestSessionExpiration()
+    Animated.parallel([
+      Animated.spring(slideAnim, {
+        toValue: 0,
+        useNativeDriver: true,
+        tension: 65,
+        friction: 11,
+      }),
+      Animated.timing(fadeAnim, { toValue: 1, duration: 300, useNativeDriver: true }),
+    ]).start()
+  }, [
+    checkTestSessionExpiration,
+    fadeAnim,
+    flushPendingVisualState,
+    isOpen,
+    refreshDrawerData,
+    slideAnim,
+  ])
 
   if (!isOpen) return null
-
-  // Responsive Styles Configuration
-  const drawerWidth = isTablet ? 380 : Math.min(280, screenWidth * 0.85)
-  const iconSize = isTablet ? 28 : 22
-  const avatarSize = isTablet ? 90 : 64
-  const avatarTextSize = isTablet ? 36 : 26
-  const fontSizeName = isTablet ? 22 : 16
-  const fontSizeEmail = isTablet ? 14 : 10
-  const fontSizeItem = isTablet ? 18 : 14
-  const itemPadding = isTablet ? 16 : 12
 
   const drawerItems = [
     { name: 'Inicio', icon: 'home', route: 'Inicio', badge: null },
@@ -194,6 +299,12 @@ export default function CustomDrawer({
       icon: 'list-alt',
       route: 'MyRecords',
       badge: recordsCount > 0 ? String(recordsCount) : null,
+    },
+    {
+      name: 'Por Corregir',
+      icon: 'fact-check',
+      route: 'Corrections',
+      badge: correctionsCount > 0 ? String(correctionsCount) : null,
     },
     // { name: 'Edicion de Árbol', icon: 'edit', route: 'EditTree', badge: null },
     { name: 'Configuración', icon: 'settings', route: 'Settings', badge: null },
@@ -264,10 +375,24 @@ export default function CustomDrawer({
     }, 300)
   }
 
+  const navigateToDrawerRoute = (route: string) => {
+    closeDrawer(() => {
+      if (route === 'RegisterTree') {
+        navigation.navigate('RegisterTree', {
+          formSessionKey: String(Date.now()),
+          localTreeId: undefined,
+          initialData: undefined,
+        })
+      } else {
+        navigation.navigate(route)
+      }
+    })
+  }
+
   return (
     <>
       <Animated.View style={[drawerStyles.overlay, { opacity: fadeAnim }]}>
-        <TouchableOpacity style={{ flex: 1 }} onPress={closeDrawer} activeOpacity={1} />
+        <TouchableOpacity style={{ flex: 1 }} onPress={() => closeDrawer()} activeOpacity={1} />
       </Animated.View>
 
       <Animated.View
@@ -302,7 +427,7 @@ export default function CustomDrawer({
           )}
           <View style={[drawerStyles.header, isTablet && { paddingVertical: 30 }]}>
             <TouchableOpacity
-              onPress={closeDrawer}
+              onPress={() => closeDrawer()}
               style={[
                 drawerStyles.closeButton,
                 isTablet && { width: 40, height: 40, borderRadius: 20 },
@@ -433,8 +558,7 @@ export default function CustomDrawer({
                         )
                         return
                       }
-                      navigation.navigate(item.route)
-                      closeDrawer()
+                      navigateToDrawerRoute(item.route)
                     }}
                     activeOpacity={0.7}>
                     <View
