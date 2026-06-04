@@ -130,16 +130,6 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
       { id: 'review', label: 'Revisión de Datos', icon: <MaterialCommunityIcons key="step-review" name="clipboard-check-outline" size={22} color={colors.primary.dark} /> },
     ];
 
-    if (!pipelineMode || !specializedRole) return defaultSteps;
-
-    if (specializedRole === 'georreferencial') {
-      return [defaultSteps[0], defaultSteps[1], defaultSteps[5]];
-    } else if (specializedRole === 'dasometrico') {
-      return [defaultSteps[2], defaultSteps[3], defaultSteps[5]];
-    } else if (specializedRole === 'fitosanitario') {
-      return [defaultSteps[3], defaultSteps[4], defaultSteps[5]];
-    }
-
     return defaultSteps;
   }, [pipelineMode, specializedRole]);
 

@@ -46,6 +46,7 @@ export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   
   const isUpdatingFromNetwork = useRef(false);
   const lastSentData = useRef<string>('');
+  const sendTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   const stateRef = useRef<{
     roleLocks: Record<string, { lockedBy: string; role: SpecializedRole }>;
@@ -343,10 +344,17 @@ export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             const allowedFieldsSet = new Set<string>();
             Object.keys(currentLocks).forEach((k) => {
                 const lock = currentLocks[k];
-                if (lock.lockedBy === msg.senderId) {
-                    const r = lock.role;
-                    if (r && ROLE_FIELDS[r]) {
-                        ROLE_FIELDS[r].forEach((f: string) => allowedFieldsSet.add(f));
+                if (msg.senderName && lock.lockedBy === msg.senderName) {
+                    const stepIdx = parseInt(k.replace('step-', ''), 10);
+                    let logicalRole: SpecializedRole = null;
+                    for (const [r, steps] of Object.entries(ROLE_STEP_MAP)) {
+                        if (steps.includes(stepIdx)) {
+                            logicalRole = r as SpecializedRole;
+                            break;
+                        }
+                    }
+                    if (logicalRole && ROLE_FIELDS[logicalRole]) {
+                        ROLE_FIELDS[logicalRole].forEach((f: string) => allowedFieldsSet.add(f));
                     }
                 }
             });
@@ -422,7 +430,7 @@ export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         
         // Resolve all logical roles I hold based on my locked steps
         const mySteps = Object.keys(stateRef.current.roleLocks)
-            .filter(key => stateRef.current.roleLocks[key].role === myRole)
+            .filter(key => stateRef.current.roleLocks[key].lockedBy === stateRef.current.myName)
             .map(key => parseInt(key.replace('step-', ''), 10));
 
         const logicalRoles = new Set<SpecializedRole>();
@@ -470,25 +478,28 @@ export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             }
         });
 
-        // --- OUTGOING PHOTO HANDLING ---
-        if (dataToSend.photoUris && dataToSend.photoUris.length > 0) {
-            const processedPhotos = await Promise.all(dataToSend.photoUris.map(async (uri: string) => {
-                if (uri.startsWith('file://')) {
-                    try {
-                        const base64 = await FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64 });
-                        const extension = uri.split('.').pop();
-                        return `data:image/${extension};base64,${base64}`;
-                    } catch (e) { return uri; }
-                }
-                return uri;
-            }));
-            dataToSend.photoUris = processedPhotos;
+        if (sendTimerRef.current) {
+            clearTimeout(sendTimerRef.current);
         }
 
-        const dataStr = JSON.stringify(dataToSend);
-        if (dataStr === lastSentData.current) return;
+        sendTimerRef.current = setTimeout(async () => {
+            // --- OUTGOING PHOTO HANDLING ---
+            if (dataToSend.photoUris && dataToSend.photoUris.length > 0) {
+                const processedPhotos = await Promise.all(dataToSend.photoUris.map(async (uri: string) => {
+                    if (uri.startsWith('file://')) {
+                        try {
+                            const base64 = await FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64 });
+                            const extension = uri.split('.').pop();
+                            return `data:image/${extension};base64,${base64}`;
+                        } catch (e) { return uri; }
+                    }
+                    return uri;
+                }));
+                dataToSend.photoUris = processedPhotos;
+            }
 
-        const timer = setTimeout(() => {
+            const dataStr = JSON.stringify(dataToSend);
+            if (dataStr === lastSentData.current) return;
             lastSentData.current = dataStr;
             
             if (stateRef.current.pipelineMode) {
@@ -501,6 +512,7 @@ export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                             formDelta: dataToSend
                         },
                         senderSpecializedRole: myRole,
+                        senderName: stateRef.current.myName,
                         version: stateRef.current.stateVersion
                     });
                 }
@@ -509,12 +521,12 @@ export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                     type: 'STATE_UPDATE', 
                     data: dataToSend,
                     senderSpecializedRole: myRole,
+                    senderName: stateRef.current.myName,
                     version: stateRef.current.stateVersion
                 });
             }
-        }, 1000); // 1s debounce
+        }, 1500); // 1.5s debounce
 
-        return () => clearTimeout(timer);
     });
 
     return () => unsub();

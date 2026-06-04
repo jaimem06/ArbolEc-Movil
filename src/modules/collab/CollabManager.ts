@@ -50,7 +50,7 @@ class CollabManager {
 
   // Reconnect logic
   private reconnectAttempts = 0;
-  private maxReconnectAttempts = 3;
+  private maxReconnectAttempts = 50; // Increased to 50 for better resilience on mobile (doze mode)
   private reconnectTimer: any = null;
   private lastHost: string = '';
   private lastPort: number = 0;

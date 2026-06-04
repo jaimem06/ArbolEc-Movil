@@ -30,9 +30,14 @@ En la pantalla de asignación, el Maestro selecciona qué rol primario (base) de
   3. Si falta **Georreferencial**, sus pantallas pasan a **Dasométrico** (si no existe, a Fitosanitario).
 
 ### Validación Dinámica de Permisos en Red
-Anteriormente la red bloqueaba los datos basándose rígidamente en el título principal del usuario. Ahora el motor de red (`CollabProvider.tsx`) escanea dinámicamente los **candados de pantalla (roleLocks)** que el usuario posee en tiempo real. Si un usuario `Dasométrico` heredó las pantallas 4 y 5 (`Fitosanitario`), el motor en el emisor le concederá autorización instantánea para enviar el árbol de propiedades completo de `Fitosanitario`, y el motor en los receptores reconocerá su autoridad temporal para escribir dichos campos en sus bases de datos locales.
+Anteriormente la red bloqueaba los datos basándose rígidamente en el título principal del usuario. Ahora el motor de red (`CollabProvider.tsx`) escanea dinámicamente los **candados de pantalla (roleLocks)** que el usuario posee en tiempo real. 
+- Al transmitirse una actualización de red (`STATE_UPDATE`), el paquete incluye ahora de forma estricta el identificador nominal del usuario (`msg.senderName`).
+- El nodo receptor cruza este `senderName` contra el mapa global de `roleLocks`. Si el usuario `Dasométrico` heredó las pantallas 4 y 5 (`Fitosanitario`), el motor receptor validará que los candados le pertenecen a ese nombre específico, permitiendo inyectar los datos en la base local sin pérdida de información heredada.
 
-- **Manejo de Desconexiones (Caídas)**: Si un integrante pierde la conexión, el gestor de sockets (`CollabManager.ts`) emite `PEER_DISCONNECTED`. El `CollabProvider` del Maestro intercepta la señal, elimina al usuario caído de la lista de pares y re-ejecuta el algoritmo de auto-asignación al vuelo. Las tarjetas bloqueadas se re-asignan automáticamente a los sobrevivientes y se lanza una notificación de alerta. Todo ocurre en tiempo real y sin romper la recolección de datos.
+### Tolerancia Mejorada a Suspensión (Doze Mode)
+Para combatir el modo de suspensión profunda de Android/iOS (cuando los dispositivos bloquean su pantalla para ahorrar batería), el gestor de sockets (`CollabManager.ts`) ha sido reforzado:
+- **Persistencia Extendida**: Si un integrante pierde la conexión, el trabajador no se rinde de inmediato. Intentará reconectarse utilizando un modelo de backoff exponencial hasta **50 veces** (aproximadamente 6 minutos y medio de ventana de reconexión). 
+- Si el Maestro también cerró la pantalla temporalmente, al volver a abrirla, los trabajadores sobrevivientes se reengancharán automáticamente a la sesión sin que se rompa la recolección de datos y sin falsos positivos de `PEER_DISCONNECTED`.
 
 ## 3. Feedback Visual y Bloqueo a Nivel de Tarjeta (SectionCard)
 
@@ -52,8 +57,8 @@ Los datos se transmiten serializados en JSON con un delimitador personalizado `#
 | :--- | :--- | :--- |
 | `JOIN` / `RECONNECT` | W → M | El Worker se conecta/reconecta enviando su identificador y nombre. |
 | `PEER_DISCONNECTED` | Evento M | Evento local del Maestro cuando se detecta el cierre de un socket de Worker. Dispara redistribución. |
-| `ROLE_ASSIGNMENT`| M → W | Distribuye la lista de pares y los candados correspondientes a cada sección y rol. Activa la UI restrictiva. |
-| `STATE_UPDATE` | M ↔ W | Envía el estado del formulario. Incluye el `senderSpecializedRole` para validar permisos. |
+| `ROLE_ASSIGNMENT`| M → W | Distribuye la lista de pares y los candados correspondientes a cada sección y rol, además del estado global de `pipelineMode`. Activa la UI restrictiva. |
+| `STATE_UPDATE` | M ↔ W | Envía el estado del formulario parcial. Obligatoriamente inyecta `senderName` y `senderSpecializedRole` para que el receptor verifique la autoría cruzando con `roleLocks`. |
 | `OBS_SYNC` | M ↔ W | Sincroniza la bitácora de observaciones concurrente (CRDT). |
 | `FINISH_SESSION` | M → W | Finaliza la sesión por decisión del Maestro. |
 

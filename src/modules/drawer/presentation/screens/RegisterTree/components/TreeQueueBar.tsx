@@ -5,6 +5,7 @@ import { colors, spacing, borderRadius, globalTextStyles } from '@styles/theme';
 import { ROLE_COLORS, QUEUE_WARNING_THRESHOLD } from '@modules/collab/collabConstants';
 import { MaterialIcons } from '@expo/vector-icons';
 import { TreeQueueItem } from '@modules/collab/treeQueue';
+import TreeQueueDashboardModal from './TreeQueueDashboardModal';
 
 interface TreeQueueBarProps {
   onSelectTree: (queueId: string) => void;
@@ -31,6 +32,7 @@ const getStageIcon = (item: TreeQueueItem) => {
 
 const TreeQueueBar: React.FC<TreeQueueBarProps> = ({ onSelectTree, onBatchSave }) => {
   const { treeQueue, activeQueueId, pipelineMode, networkRole } = useCollabStore();
+  const [dashboardVisible, setDashboardVisible] = React.useState(false);
   const warningOpacity = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -56,9 +58,12 @@ const TreeQueueBar: React.FC<TreeQueueBarProps> = ({ onSelectTree, onBatchSave }
       <Animated.View style={[styles.warningBg, { opacity: warningOpacity }]} />
       
       <View style={styles.header}>
-        <Text style={styles.title}>
-          Cola: {treeQueue.length} {treeQueue.length === 1 ? 'árbol' : 'árboles'}
-        </Text>
+        <TouchableOpacity style={styles.dashboardBtn} onPress={() => setDashboardVisible(true)}>
+          <MaterialIcons name="dashboard" size={18} color={colors.primary.dark} />
+          <Text style={styles.title}>
+            Cola: {treeQueue.length} {treeQueue.length === 1 ? 'árbol' : 'árboles'}
+          </Text>
+        </TouchableOpacity>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           {isWarning && (
             <Text style={styles.warningText}>⚠️ Considera guardar lote</Text>
@@ -104,6 +109,12 @@ const TreeQueueBar: React.FC<TreeQueueBarProps> = ({ onSelectTree, onBatchSave }
           );
         })}
       </ScrollView>
+
+      <TreeQueueDashboardModal 
+        visible={dashboardVisible} 
+        onClose={() => setDashboardVisible(false)} 
+        onSelectTree={onSelectTree}
+      />
     </View>
   );
 };
@@ -128,6 +139,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: spacing.sm,
     marginBottom: spacing.xs,
+  },
+  dashboardBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    padding: spacing.xs,
+    borderRadius: borderRadius.sm,
+    backgroundColor: '#fff',
+    borderWidth: 1,
+    borderColor: colors.border.light,
   },
   title: {
     ...globalTextStyles.bodySmall,

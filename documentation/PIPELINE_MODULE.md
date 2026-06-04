@@ -47,7 +47,7 @@ Para manejar la concurrencia en la cola sin sobrescribir el progreso de otros á
    - **Acción**: Inyecta un nuevo `TreeQueueItem` a la memoria de todos los pares conectados.
 2. **`QUEUE_UPDATE`**:
    - **Emisor**: Motor de Sincronización (`CollabProvider`) cuando hay cambios en el formulario activo.
-   - **Acción**: Actualiza un fragmento (chunk) del formulario en el árbol específico de la cola (`activeQueueId`).
+   - **Acción**: Actualiza un fragmento (chunk) del formulario en el árbol específico de la cola (`activeQueueId`). Inyecta rigurosamente el `senderName` para validar a nivel de receptor que los campos modificados le pertenecen legalmente al emisor, incluso si los heredó de un rol ausente.
 3. **`QUEUE_EDIT_START` / `QUEUE_EDIT_END`**:
    - **Acción**: Notifica a la red que un usuario ha entrado o salido del modo de edición de un árbol específico, manejando bloqueos de interfaz para evitar colisiones.
 4. **`QUEUE_SECTION_DONE`**:
@@ -65,14 +65,20 @@ Una barra de navegación persistente anclada en la parte superior del formulario
 - **Interacción**: Permite "saltar" entre árboles pendientes. Al seleccionar un árbol, el estado local del formulario asume la copia del árbol de la cola y despacha `QUEUE_EDIT_START`.
 - **Botón Batch Save**: Exclusivo para el maestro; guarda todo el lote de forma atómica.
 
-### 4.2. Stepper Adaptativo
-En modo Pipeline, el Stepper oculta por completo las vistas (`StepViews`) en las que el usuario no tiene permisos de edición (basado en `specializedRole`).
-- **Ejemplo**: Si el usuario es `Dasométrico`, el Stepper muestra `['Mediciones Avanzadas', 'Revisión de Datos']`. Ya no renderiza ni evalúa los campos Geográficos ni Fitosanitarios.
+### 4.2. Modal de Dashboard (TreeQueueDashboardModal)
+Se incorpora un botón principal en la barra `TreeQueueBar` que despliega un **Modal Dashboard**. Este panel provee una vista centralizada de todos los árboles en cola.
+- **Leyenda Visual**: Usa códigos de color para identificar el estado de las secciones (ej. Naranja para pendiente de Fitosanitario, Verde-Check para completado).
+- **Columnas Organizadas**: Clasifica los árboles en dos flujos visuales ("En Progreso" y "Completados"), permitiendo que cualquier trabajador analice el rendimiento del equipo y salte a un árbol interactuando con su tarjeta.
 
-### 4.3. PipelineReviewStep
-Reemplaza al `StepReview` original.
-- **Filtrado Exclusivo**: Analiza el `specializedRole` del usuario actual y renderiza **exclusivamente** el sumario de los campos asignados a ese rol.
-- Evita que un trabajador revise y asuma responsabilidad por datos que fueron digitados por roles anteriores o posteriores en la cadena.
+### 4.3. Stepper Adaptativo y Visibilidad Universal
+A diferencia de versiones anteriores, el Stepper del `RegisterTreeScreen.tsx` **no oculta las pantallas**. Renderiza absolutamente todas las vistas (Ubicación, Dendrometría, Fitosanitario, etc.) para todos los usuarios.
+- **Beneficio**: Garantiza que un usuario pueda inspeccionar los datos introducidos por sus compañeros para ganar contexto (ej. un Dasométrico viendo la especie seleccionada por el Georreferenciador).
+- **Seguridad**: El bloqueo de edición no reside en ocultar la pantalla, sino en las tarjetas `SectionCard`, las cuales interceptan toda interacción (`pointerEvents="none"`) si el usuario no es el dueño (`lockedBy`) de dicha sección.
+
+### 4.4. PipelineReviewStep Mejorado
+Reemplaza al `StepReview` original y aparece al final del flujo.
+- **Visión Completa**: Despliega un resumen jerárquico de **todas** las secciones del árbol, sin importar a qué rol pertenecen. 
+- **Validación Asignada**: De forma inteligente, solo calcula campos faltantes (`missing`) y renderiza advertencias rojas (`Requerido`) en las secciones sobre las que el usuario tiene titularidad o heredó permisos (`roleLocks[section.id].lockedBy === myName`). Las secciones de terceros se muestran en modo estrictamente informativo, evitando que el usuario sea bloqueado por la inacción de otro trabajador.
 
 ## 5. Algoritmo de Guardado y Validación (Batch Save)
 

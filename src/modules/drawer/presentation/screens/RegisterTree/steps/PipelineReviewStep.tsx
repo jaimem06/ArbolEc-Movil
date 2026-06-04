@@ -4,6 +4,7 @@ import { RegisterTreeForm } from '../types';
 import { SpecializedRole } from '@modules/collab/collabConstants';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors, spacing, borderRadius, globalTextStyles } from '@styles/theme';
+import { useCollabStore } from '@store/slices/collabSlice';
 
 interface PipelineReviewStepProps {
   form: RegisterTreeForm;
@@ -18,11 +19,12 @@ const toSafeText = (value: unknown): string => {
 const isEmptyValue = (value: string) => value.trim() === '';
 
 export default function PipelineReviewStep({ form, role }: PipelineReviewStepProps) {
-  
+  const { roleLocks, myName } = useCollabStore();
+
   const sections = useMemo(() => {
-    const allSections = [
+    return [
       {
-        id: 'step-1',
+        id: 'step-0',
         roles: ['georreferencial'],
         title: 'Ubicación y Sitio',
         icon: 'location-on' as keyof typeof MaterialIcons.glyphMap,
@@ -35,7 +37,7 @@ export default function PipelineReviewStep({ form, role }: PipelineReviewStepPro
         ]
       },
       {
-        id: 'step-2',
+        id: 'step-1',
         roles: ['georreferencial'],
         title: 'Identificación Taxonómica',
         icon: 'nature' as keyof typeof MaterialIcons.glyphMap,
@@ -49,7 +51,7 @@ export default function PipelineReviewStep({ form, role }: PipelineReviewStepPro
         ]
       },
       {
-        id: 'step-3',
+        id: 'step-2',
         roles: ['dasometrico'],
         title: 'Dendrometría',
         icon: 'straighten' as keyof typeof MaterialIcons.glyphMap,
@@ -64,8 +66,8 @@ export default function PipelineReviewStep({ form, role }: PipelineReviewStepPro
         ]
       },
       {
-        id: 'step-4',
-        roles: ['dasometrico'],
+        id: 'step-3',
+        roles: ['dasometrico', 'fitosanitario'], // Dependiendo de quién lo haga, validaremos por lock
         title: 'Características Específicas',
         icon: 'spa' as keyof typeof MaterialIcons.glyphMap,
         color: '#F57C00',
@@ -77,7 +79,7 @@ export default function PipelineReviewStep({ form, role }: PipelineReviewStepPro
         ]
       },
       {
-        id: 'step-5',
+        id: 'step-4',
         roles: ['fitosanitario'],
         title: 'Fitosanitario',
         icon: 'bug-report' as keyof typeof MaterialIcons.glyphMap,
@@ -89,7 +91,7 @@ export default function PipelineReviewStep({ form, role }: PipelineReviewStepPro
         ]
       },
       {
-        id: 'step-6',
+        id: 'step-5', // Technically shared, but we can call it step-4/step-5
         roles: ['fitosanitario'],
         title: 'Riesgos',
         icon: 'warning' as keyof typeof MaterialIcons.glyphMap,
@@ -101,22 +103,25 @@ export default function PipelineReviewStep({ form, role }: PipelineReviewStepPro
         ]
       }
     ];
-
-    return allSections.filter(s => s.roles.includes(role));
-  }, [form, role]);
+  }, [form]);
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
       <View style={styles.headerBox}>
         <MaterialIcons name="fact-check" size={24} color={colors.primary.dark} />
-        <Text style={styles.headerText}>Revisión de tu sección</Text>
+        <Text style={styles.headerText}>Revisión Completa</Text>
       </View>
 
       {sections.map(section => {
+        // En lugar de basarnos en roles, nos basamos en los candados (quién es dueño real de la sección)
+        const isMySection = roleLocks[section.id]?.lockedBy === myName;
+        
         let missing = 0;
-        section.fields.forEach(f => {
-          if (f.req && isEmptyValue(toSafeText(f.value))) missing++;
-        });
+        if (isMySection) {
+          section.fields.forEach(f => {
+            if (f.req && isEmptyValue(toSafeText(f.value))) missing++;
+          });
+        }
 
         return (
           <View key={section.id} style={[styles.card, { borderLeftColor: section.color }]}>
@@ -132,7 +137,7 @@ export default function PipelineReviewStep({ form, role }: PipelineReviewStepPro
             <View style={styles.grid}>
               {section.fields.map((f, i) => {
                 const val = toSafeText(f.value);
-                const isMiss = f.req && isEmptyValue(val);
+                const isMiss = isMySection && f.req && isEmptyValue(val);
                 return (
                   <View key={i} style={styles.row}>
                     <Text style={styles.label}>{f.label}:</Text>
