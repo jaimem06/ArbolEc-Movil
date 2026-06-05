@@ -1,9 +1,9 @@
 import AppNavigator from './src/navigation/AppNavigator';
 import { useEffect, useState } from 'react';
-import { initializeDatabase } from './src/modules/database/config';
+import { initializeDatabase, expoDb } from './src/modules/database/config';
 import { View, ActivityIndicator } from 'react-native';
 import { useDrizzleStudio } from 'expo-drizzle-studio-plugin';
-import { expoDb, runRuntimeMigrations } from './src/db';
+import { runRuntimeMigrations } from './src/db';
 import { AlertProvider } from './src/components/Alerts/AlertProvider';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -13,14 +13,18 @@ import './src/config/mapbox';
 // Register background sync task at module level (expo-task-manager requirement)
 import './src/services/backgroundSyncTask';
 
-export default function App() {
+function DrizzleStudio() {
   useDrizzleStudio(expoDb);
+  return null;
+}
+
+export default function App() {
   const [isDbReady, setIsDbReady] = useState(false);
 
   useEffect(() => {
     const init = async () => {
       await initializeDatabase();
-      runRuntimeMigrations(); // Sync schema with Drizzle definitions
+      runRuntimeMigrations(expoDb); // Sync schema with Drizzle definitions
       setIsDbReady(true);
     };
     init();
@@ -36,6 +40,7 @@ export default function App() {
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
+      <DrizzleStudio />
       <KeyboardProvider>
         <AlertProvider>
           <SyncProvider>

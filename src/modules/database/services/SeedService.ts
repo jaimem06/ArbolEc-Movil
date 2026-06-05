@@ -25,13 +25,17 @@ export const seedDatabase = async (expoDb: SQLiteDatabase): Promise<void> => {
     }
 
     const sqlAsset = Asset.fromModule(require('../../../assets/bd/data_sqlite.sql'));
-    await sqlAsset.downloadAsync();
+    let localUri = sqlAsset.localUri;
 
-    if (!sqlAsset.localUri) {
-      throw new Error('No se pudo descargar el archivo SQL localmente.');
+    // En producción (Android), los assets locales empaquetados pueden no tener localUri 
+    // inmediato. Lo descargamos a un archivo temporal para poder leerlo como string.
+    if (!localUri) {
+      const tempPath = FileSystem.cacheDirectory + 'data_sqlite.sql';
+      await FileSystem.downloadAsync(sqlAsset.uri, tempPath);
+      localUri = tempPath;
     }
 
-    const sqlContent = await FileSystem.readAsStringAsync(sqlAsset.localUri);
+    const sqlContent = await FileSystem.readAsStringAsync(localUri);
 
     // Ejecutar en una sola transacción para mayor velocidad
     // El SQL generado tiene un INSERT por fila (no multi-fila), lo que evita

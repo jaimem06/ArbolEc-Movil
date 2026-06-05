@@ -31,16 +31,10 @@ export const initializeDatabase = async () => {
   if (!fileInfo.exists || fileInfo.size < 100 * 1024) {
     try {
       const asset = Asset.fromModule(require('../../../assets/arbolec.db'));
-      await asset.downloadAsync();
-
-      if (!asset.localUri) {
-        throw new Error("Failed to download database asset: localUri is null");
-      }
-
-      await FileSystem.copyAsync({
-        from: asset.localUri,
-        to: dbPath,
-      });
+      
+      // En Android producción, los assets empaquetados están en asset:// y localUri es null.
+      // FileSystem.downloadAsync maneja correctamente tanto URLs como asset:// URIs.
+      await FileSystem.downloadAsync(asset.uri, dbPath);
     } catch (error) {
       console.error("Error copying database asset:", error);
     }
