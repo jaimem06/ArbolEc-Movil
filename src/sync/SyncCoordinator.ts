@@ -173,31 +173,39 @@ export const SyncCoordinator = {
     }
 
     // ── GUARDIA FK PARA trees ──────────────────────────────────────────────
-    // Si trees va a sincronizarse, forzar re-sync de sus deps FK críticos
-    // (site_tenants → site_sections) aunque sus versiones locales coincidan.
-    // Previene el error "Sync incompleto: faltan tb_sitio_seccion [N]" cuando
-    // una sección nueva fue añadida en el servidor entre el último sync de
-    // secciones y el sync de trees actual.
+    // Si trees va a sincronizarse, forzar re-sync FULL de sus deps FK críticos
+    // (site_tenants → site_sections). Se hace FULL (local: null) y no incremental
+    // porque el incremental solo trae secciones modificadas después del último sync:
+    // una sección VIEJA que un árbol nuevo referencia (o que se perdió en un sync
+    // parcial previo) nunca se re-descargaría → "Sync incompleto: faltan tb_sitio_seccion [N]".
+    // Un full pull de secciones/tenants es barato (son pocos) y garantiza la validación FK.
     if (targets.some(t => t.repo.resourceName === 'trees')) {
       const FK_PREREQS_FOR_TREES = ['site_tenants', 'site_sections']
-      let added = false
+      let changed = false
       for (const depName of FK_PREREQS_FOR_TREES) {
-        if (!targets.some(t => t.repo.resourceName === depName)) {
-          const depRepo = repositories.find(r => r.resourceName === depName)
-          const depRemote = manifest.resources[depName]
-          if (depRepo && depRemote) {
-            const depVersionKey = await depRepo.getVersionKey()
-            targets.push({
-              repo: depRepo,
-              versionKey: depVersionKey,
-              remote: depRemote,
-              local: localVersions[depVersionKey] ?? null,
-            })
-            added = true
+        const existing = targets.find(t => t.repo.resourceName === depName)
+        if (existing) {
+          // Ya es target (su versión cambió): forzarlo a FULL para no quedarnos en incremental.
+          if (existing.local !== null) {
+            existing.local = null
+            changed = true
           }
+          continue
+        }
+        const depRepo = repositories.find(r => r.resourceName === depName)
+        const depRemote = manifest.resources[depName]
+        if (depRepo && depRemote) {
+          const depVersionKey = await depRepo.getVersionKey()
+          targets.push({
+            repo: depRepo,
+            versionKey: depVersionKey,
+            remote: depRemote,
+            local: null, // full sync: trae todas las secciones/tenants del tenant
+          })
+          changed = true
         }
       }
-      if (added) {
+      if (changed) {
         const repoOrder = new Map(repositories.map((r, i) => [r.resourceName, i]))
         targets.sort((a, b) =>
           (repoOrder.get(a.repo.resourceName) ?? 999) - (repoOrder.get(b.repo.resourceName) ?? 999),

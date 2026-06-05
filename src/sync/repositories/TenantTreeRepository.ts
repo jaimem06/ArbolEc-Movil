@@ -218,12 +218,30 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
         const missingSpecies  = uniqueSpeciesIds.filter(id => !existingSpeciesIds.has(id))
         const missingMeta     = COORD_AND_MEASURE_META_IDS.filter(id => !existingMetaIds.has(id))
 
-        if (missingSections.length > 0 || missingSpecies.length > 0 || missingMeta.length > 0) {
-          const parts: string[] = []
-          if (missingSections.length) parts.push(`tb_sitio_seccion [${missingSections.join(', ')}]`)
-          if (missingSpecies.length)  parts.push(`tb_especie [${missingSpecies.join(', ')}]`)
-          if (missingMeta.length)     parts.push(`tb_meta_caracteristica [${missingMeta.join(', ')}]`)
-          throw new Error(`Sync incompleto: faltan ${parts.join(' y ')}.`)
+        // Meta de coordenadas/medidas es un catálogo GLOBAL (no un dato por árbol): si falta, es un
+        // error duro real (catálogo sin sincronizar) y no tiene sentido degradar por registro.
+        if (missingMeta.length > 0) {
+          throw new Error(`Sync incompleto: faltan tb_meta_caracteristica [${missingMeta.join(', ')}].`)
+        }
+
+        // Secciones/especies ausentes = datos huérfanos del servidor: algún árbol referencia una
+        // sección o especie que no existe o que pertenece a otro tenant (no llega por el endpoint
+        // scopeado, ni siquiera con full sync). En vez de ABORTAR la preparación completa del tenant,
+        // se OMITEN esos árboles y se continúa con el resto. Quedan en el warning para diagnóstico.
+        if (missingSections.length > 0 || missingSpecies.length > 0) {
+          const missingSectionSet = new Set(missingSections)
+          const missingSpeciesSet = new Set(missingSpecies)
+          const isOrphan = (r: RemoteTree): boolean =>
+            Boolean(r.habilitado) && !r.deleted_at &&
+            (missingSectionSet.has(r.idSitioSeccion) || missingSpeciesSet.has(r.idEspecie))
+
+          const skipped = records.filter(isOrphan)
+          console.warn(
+            `[TenantTreeRepository] Omitiendo ${skipped.length} árbol(es) con FK ausente y continuando el sync. ` +
+            `Secciones faltantes: [${missingSections.join(', ')}]; especies faltantes: [${missingSpecies.join(', ')}]. ` +
+            `id_a omitidos: ${skipped.map(r => r.id_a).join(', ')}`,
+          )
+          records = records.filter(r => !isOrphan(r))
         }
       }
       // ────────────────────────────────────────────────────────────────────

@@ -1,4 +1,5 @@
 import { API_CONFIG } from '../../../../../../config/apiConfig';
+import { StorageService } from '@utils/storage';
 import { getDb } from '../../../../../database/config';
 import { tb_arbol, tb_especie, tb_familia, tb_sitio, tb_sitio_seccion, tb_sitio_tenant, tb_caracteristica, tb_parroquia } from '../../../../../../db/schema';
 import { eq, like, and, sql, inArray, desc } from 'drizzle-orm';
@@ -70,8 +71,20 @@ const fetchLocalTreeData = async (
   try {
     const offset = (page - 1) * limit;
 
+    // Scope por tenant activo: tb_arbol acumula árboles de tenants sincronizados previamente y el
+    // reconcile solo desactiva los del tenant activo. Sin este filtro, "Árboles" mostraba árboles
+    // de otros tenants; al editarlos, el backend rechaza la subida de fotos con 403
+    // ("Árbol no pertenece al tenant activo"). Sin tenant activo no hay árboles que listar.
+    const selectedTenantId = await StorageService.getSelectedTenantId();
+    if (!selectedTenantId) {
+      return { resultALL: [], total: 0, page, limit };
+    }
+
     // Build where clause
-    const whereConditions = [eq(tb_arbol.habilitado, true)];
+    const whereConditions = [
+      eq(tb_arbol.habilitado, true),
+      eq(tb_arbol.tenantId, selectedTenantId),
+    ];
 
     if (filters?.codigo) {
       whereConditions.push(like(tb_arbol.codigo, `%${filters.codigo}%`));
