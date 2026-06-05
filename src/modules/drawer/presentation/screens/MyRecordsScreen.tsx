@@ -15,7 +15,8 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  StyleSheet
+  StyleSheet,
+  TextInput,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import PhotoCarousel from '@components/PhotoCarousel/PhotoCarousel'
@@ -29,7 +30,9 @@ import { getTreeById, transformServerToForm } from './TreeList/data/TreeApiServi
 import { RegisterTreeForm } from './RegisterTree/types'
 import { useScreenDimensions } from '../hooks/useScreenDimensions'
 import { useMyRecords, TabKey, DateFilter } from '../hooks/useMyRecords'
+import { parseRecordDate } from '../utils/dateFilterUtils'
 import HeaderBar from './RegisterTree/components/HeaderBar'
+import TreeDiagnosticModal from './RegisterTree/components/TreeDiagnosticModal' // TODO(diag): remover tras diagnóstico
 import {
   styles,
   cardStyles,
@@ -38,6 +41,7 @@ import {
   headerStyles,
   tabBarStyles,
   dateFilterStyles,
+  codeSearchStyles,
 } from './MyRecordsScreen.styles'
 
 // ---------------------------------------------------------------------------
@@ -76,25 +80,21 @@ const MONTHS_FULL_ES = [
 const formatDateChip = (date: Date) =>
   `${String(date.getDate()).padStart(2, '0')} ${MONTHS_ES[date.getMonth()]} ${date.getFullYear()}`
 
+const formatDateRangeLabel = (dateFilter: DateFilter) => {
+  if (dateFilter.from && dateFilter.to) {
+    return `entre ${formatDateChip(dateFilter.from)} y ${formatDateChip(dateFilter.to)}`
+  }
+  if (dateFilter.from) return `desde ${formatDateChip(dateFilter.from)}`
+  if (dateFilter.to) return `hasta ${formatDateChip(dateFilter.to)}`
+  return ''
+}
+
 const safeDateLabel = (value: string | null | undefined, full = false): string => {
-  if (!value) return '—'
-  const d = new Date(value)
-  if (isNaN(d.getTime())) return '—'
+  const d = parseRecordDate(value)
+  if (!d) return '—'
   return full
     ? d.toLocaleString()
     : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
-}
-
-const isRegisteredToday = (value: string | null | undefined): boolean => {
-  if (!value) return false
-  const d = new Date(value)
-  if (isNaN(d.getTime())) return false
-  const today = new Date()
-  return (
-    d.getFullYear() === today.getFullYear() &&
-    d.getMonth() === today.getMonth() &&
-    d.getDate() === today.getDate()
-  )
 }
 
 const getDynamicItemWidth = (contentLength: number, isTablet?: boolean) => {
@@ -388,6 +388,10 @@ interface EmptyStateProps {
   tab: TabKey
   onCreateNew: () => void
   isTablet: boolean
+  isFiltered?: boolean
+  appliedCodeQuery?: string
+  dateFilter?: DateFilter
+  isDateFilterInvalid?: boolean
 }
 
 const TAB_EMPTY_CONFIG: Record<TabKey, { icon: any; title: string; subtitle: string }> = {
@@ -410,9 +414,50 @@ const TAB_EMPTY_CONFIG: Record<TabKey, { icon: any; title: string; subtitle: str
   },
 }
 
-const EmptyState = ({ tab, onCreateNew, isTablet }: EmptyStateProps) => {
-  const config = TAB_EMPTY_CONFIG[tab]
-  const showCreateBtn = tab === 'draft'
+const EmptyState = ({
+  tab,
+  onCreateNew,
+  isTablet,
+  isFiltered = false,
+  appliedCodeQuery = '',
+  dateFilter = { from: null, to: null },
+  isDateFilterInvalid = false,
+}: EmptyStateProps) => {
+  const trimmedCodeQuery = appliedCodeQuery.trim()
+  const dateRangeLabel = formatDateRangeLabel(dateFilter)
+  const hasDateFilter = dateRangeLabel !== ''
+  const config = isDateFilterInvalid
+    ? {
+        icon: 'error-outline',
+        title: 'Rango de fechas inválido',
+        subtitle: 'La fecha de inicio debe ser anterior o igual a la fecha de fin.',
+      }
+    : trimmedCodeQuery && hasDateFilter
+    ? {
+        icon: 'search-off',
+        title: 'No se encontraron árboles',
+        subtitle: `No hay árboles sincronizados con el código "${trimmedCodeQuery}" ${dateRangeLabel}.`,
+      }
+    : trimmedCodeQuery
+    ? {
+        icon: 'search-off',
+        title: 'No se encontraron árboles',
+        subtitle: `No hay árboles sincronizados que coincidan con el código "${trimmedCodeQuery}".`,
+      }
+    : hasDateFilter
+    ? {
+        icon: 'event-busy',
+        title: 'Sin coincidencias',
+        subtitle: `No hay árboles sincronizados registrados ${dateRangeLabel}.`,
+      }
+    : isFiltered
+    ? {
+        icon: 'search-off',
+        title: 'Sin coincidencias',
+        subtitle: 'Ajusta los filtros o límpialos para ver todos los registros.',
+      }
+    : TAB_EMPTY_CONFIG[tab]
+  const showCreateBtn = tab === 'draft' && !isFiltered
 
   return (
     <View
@@ -471,28 +516,30 @@ const EmptyState = ({ tab, onCreateNew, isTablet }: EmptyStateProps) => {
           </TouchableOpacity>
         )}
 
-        <View
-          style={[
-            emptyStateStyles.tipContainer,
-            isTablet && emptyStateStyles.tipContainerTablet,
-          ]}>
-          <MaterialIcons
-            name="lightbulb-outline"
-            size={isTablet ? 18 : 14}
-            color={colors.primary.green}
-          />
-          <Text
+        {!isFiltered && (
+          <View
             style={[
-              emptyStateStyles.tipText,
-              isTablet && emptyStateStyles.tipTextTablet,
+              emptyStateStyles.tipContainer,
+              isTablet && emptyStateStyles.tipContainerTablet,
             ]}>
-            {tab === 'draft'
-              ? 'Tip: Guarda como borrador para completar después'
-              : tab === 'pending'
-                ? 'Tip: Activa la sincronización automática por WiFi'
-                : 'Tip: Sincroniza tus registros cuando tengas conexión'}
-          </Text>
-        </View>
+            <MaterialIcons
+              name="lightbulb-outline"
+              size={isTablet ? 18 : 14}
+              color={colors.primary.green}
+            />
+            <Text
+              style={[
+                emptyStateStyles.tipText,
+                isTablet && emptyStateStyles.tipTextTablet,
+              ]}>
+              {tab === 'draft'
+                ? 'Tip: Guarda como borrador para completar después'
+                : tab === 'pending'
+                  ? 'Tip: Activa la sincronización automática por WiFi'
+                  : 'Tip: Sincroniza tus registros cuando tengas conexión'}
+            </Text>
+          </View>
+        )}
       </View>
     </View>
   )
@@ -708,9 +755,15 @@ interface DateFilterRowProps {
   dateFilter: DateFilter
   onFilterChange: (filter: DateFilter) => void
   isTablet: boolean
+  errorMessage?: string
 }
 
-const DateFilterRow = ({ dateFilter, onFilterChange, isTablet }: DateFilterRowProps) => {
+const DateFilterRow = ({
+  dateFilter,
+  onFilterChange,
+  isTablet,
+  errorMessage,
+}: DateFilterRowProps) => {
   const [showFromPicker, setShowFromPicker] = useState(false)
   const [showToPicker, setShowToPicker] = useState(false)
   const hasFilter = dateFilter.from !== null || dateFilter.to !== null
@@ -784,6 +837,17 @@ const DateFilterRow = ({ dateFilter, onFilterChange, isTablet }: DateFilterRowPr
         )}
       </View>
 
+      {errorMessage && (
+        <View
+          style={[
+            dateFilterStyles.feedbackRow,
+            isTablet && dateFilterStyles.feedbackRowTablet,
+          ]}>
+          <MaterialIcons name="error-outline" size={14} color={colors.status.warning} />
+          <Text style={dateFilterStyles.feedbackText}>{errorMessage}</Text>
+        </View>
+      )}
+
       <DatePickerModal
         visible={showFromPicker}
         title="Fecha de inicio"
@@ -805,6 +869,100 @@ const DateFilterRow = ({ dateFilter, onFilterChange, isTablet }: DateFilterRowPr
         onClose={() => setShowToPicker(false)}
       />
     </>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// CodeSearchRow
+// ---------------------------------------------------------------------------
+
+interface CodeSearchRowProps {
+  value: string
+  onChangeText: (value: string) => void
+  onSearch: () => void
+  onClear: () => void
+  isTablet: boolean
+  hasActiveQuery: boolean
+  isSearching: boolean
+  onDiagnose?: () => void // TODO(diag): trigger oculto, remover tras diagnóstico
+}
+
+const CodeSearchRow = ({
+  value,
+  onChangeText,
+  onSearch,
+  onClear,
+  isTablet,
+  hasActiveQuery,
+  isSearching,
+  onDiagnose,
+}: CodeSearchRowProps) => {
+  const canSearch = value.trim().length > 0 && !isSearching
+
+  return (
+    <View
+      style={[
+        codeSearchStyles.container,
+        isTablet && codeSearchStyles.containerTablet,
+      ]}>
+      {/* TODO(diag): long-press en la lupa abre el diagnóstico de árboles omitidos */}
+      <TouchableOpacity
+        onLongPress={onDiagnose}
+        delayLongPress={700}
+        activeOpacity={1}
+        style={codeSearchStyles.icon}>
+        <MaterialIcons
+          name="search"
+          size={16}
+          color={colors.primary.dark}
+        />
+      </TouchableOpacity>
+      <TextInput
+        style={codeSearchStyles.input}
+        value={value}
+        onChangeText={onChangeText}
+        onSubmitEditing={canSearch ? onSearch : undefined}
+        placeholder="Buscar por código"
+        placeholderTextColor={colors.text.medium}
+        autoCapitalize="characters"
+        autoCorrect={false}
+        returnKeyType="search"
+        underlineColorAndroid="transparent"
+      />
+      {(value.length > 0 || hasActiveQuery) && (
+        <TouchableOpacity
+          style={codeSearchStyles.clearBtn}
+          onPress={onClear}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+          <MaterialIcons name="close" size={18} color={colors.text.medium} />
+        </TouchableOpacity>
+      )}
+      <TouchableOpacity
+        style={[
+          codeSearchStyles.searchBtn,
+          !canSearch && codeSearchStyles.searchBtnDisabled,
+        ]}
+        onPress={onSearch}
+        disabled={!canSearch}
+        activeOpacity={0.8}>
+        {isSearching ? (
+          <ActivityIndicator size="small" color={colors.primary.green} />
+        ) : (
+          <MaterialIcons
+            name="search"
+            size={14}
+            color={canSearch ? colors.primary.green : colors.text.medium}
+          />
+        )}
+        <Text
+          style={[
+            codeSearchStyles.searchBtnText,
+            !canSearch && codeSearchStyles.searchBtnTextDisabled,
+          ]}>
+          {isSearching ? 'Buscando…' : 'Buscar'}
+        </Text>
+      </TouchableOpacity>
+    </View>
   )
 }
 
@@ -882,14 +1040,11 @@ const RecordItem = React.memo(
       setExpanded(!expanded)
     }
 
-    const notToday = !isRegisteredToday(item.fechaRegistro)
-
     return (
       <View
         style={[
           cardStyles.card,
           isTablet && cardStyles.cardTablet,
-          notToday && cardStyles.cardNotToday,
         ]}>
         {/* IMAGE AREA */}
         {item.photoUris?.length > 0 ? (
@@ -920,10 +1075,7 @@ const RecordItem = React.memo(
               cardStyles.contentContainer,
               isTablet && cardStyles.contentContainerTablet,
             ]}>
-            <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={toggleExpand}
-              style={{ paddingBottom: spacing.sm }}>
+            <View style={{ paddingBottom: spacing.sm }}>
               <Text
                 style={[cardStyles.eyebrowText, isTablet && cardStyles.eyebrowTextTablet]}
                 numberOfLines={1}>
@@ -1033,7 +1185,7 @@ const RecordItem = React.memo(
                   </View>
                 </View>
               </View>
-            </TouchableOpacity>
+            </View>
 
             {/* ACTION BAR */}
             <View style={cardStyles.actionBar}>
@@ -1404,11 +1556,7 @@ const RecordItem = React.memo(
               ]}>
               <DetailRow
                 label="Última modificación"
-                value={
-                  item.fechaActualizacion
-                    ? new Date(item.fechaActualizacion).toLocaleString()
-                    : '—'
-                }
+                value={safeDateLabel(item.fechaActualizacion, true)}
                 isTablet={isTablet}
               />
               <DetailRow
@@ -1450,6 +1598,7 @@ const RecordItem = React.memo(
             </View>
           </View>
         )}
+
       </View>
     )
   },
@@ -1481,6 +1630,9 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
     setActiveTab,
     dateFilter,
     setDateFilter,
+    dateFilterInvalid,
+    codeQuery,
+    setCodeQuery,
     activeRecords,
     counts,
     confirmDelete,
@@ -1502,6 +1654,15 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
   const [confirmAutoSync, setConfirmAutoSync] = useState(false)
   const [photoManagerItem, setPhotoManagerItem] = useState<any | null>(null)
   const [isPreparingEdit, setIsPreparingEdit] = useState(false)
+  const [codeSearchText, setCodeSearchText] = useState(codeQuery)
+  const [isSearching, setIsSearching] = useState(false)
+  const [diagnosticVisible, setDiagnosticVisible] = useState(false) // TODO(diag): remover tras diagnóstico
+
+  // Apaga el spinner del botón Buscar cuando la lista filtrada ya se recalculó.
+  React.useEffect(() => {
+    if (isSearching) setIsSearching(false)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [codeQuery, activeRecords])
 
   const handleToggleSync = (value: boolean) => {
     if (value) {
@@ -1652,6 +1813,21 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
     setPhotoManagerItem(item)
   }, [])
 
+  const handleCodeSearch = useCallback(() => {
+    const normalizedQuery = codeSearchText.trim()
+    if (!normalizedQuery || normalizedQuery === codeQuery) return
+    setIsSearching(true)
+    setCodeSearchText(normalizedQuery)
+    // Diferir el filtro pesado: deja pintar el spinner antes de bloquear el hilo JS
+    // recalculando la lista filtrada (listas grandes).
+    requestAnimationFrame(() => setCodeQuery(normalizedQuery))
+  }, [codeSearchText, codeQuery, setCodeQuery])
+
+  const handleClearCodeSearch = useCallback(() => {
+    setCodeSearchText('')
+    setCodeQuery('')
+  }, [setCodeQuery])
+
   const renderHeader = () => {
     const hasAny = serverTrees.length + counts.pending + counts.draft > 0
     // codigoAnterior only exists on local records (pending/draft trees)
@@ -1677,11 +1853,28 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
           isTablet={isTablet}
         />
         {activeTab === 'synced' && (
-          <DateFilterRow
-            dateFilter={dateFilter}
-            onFilterChange={setDateFilter}
-            isTablet={isTablet}
-          />
+          <>
+            <CodeSearchRow
+              value={codeSearchText}
+              onChangeText={setCodeSearchText}
+              onSearch={handleCodeSearch}
+              onClear={handleClearCodeSearch}
+              isTablet={isTablet}
+              hasActiveQuery={codeQuery.trim() !== ''}
+              isSearching={isSearching}
+              onDiagnose={() => setDiagnosticVisible(true)}
+            />
+            <DateFilterRow
+              dateFilter={dateFilter}
+              onFilterChange={setDateFilter}
+              isTablet={isTablet}
+              errorMessage={
+                dateFilterInvalid
+                  ? 'La fecha de inicio debe ser anterior o igual a la fecha de fin.'
+                  : undefined
+              }
+            />
+          </>
         )}
         {codeChangedRecords.length > 0 && (
           <CodeChangedSection
@@ -1708,6 +1901,7 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
           <FlatList
             data={activeRecords}
             keyExtractor={item => String(item.id)}
+            keyboardShouldPersistTaps="handled"
             renderItem={({ item }) => (
               <RecordItem
                 item={item}
@@ -1722,7 +1916,7 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
             initialNumToRender={8}
             maxToRenderPerBatch={8}
             windowSize={11}
-            ListHeaderComponent={renderHeader}
+            ListHeaderComponent={renderHeader()}
             contentContainerStyle={[
               styles.listContent,
               isTablet && styles.listContentTablet,
@@ -1740,6 +1934,15 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
                   })
                 }
                 isTablet={isTablet}
+                appliedCodeQuery={activeTab === 'synced' ? codeQuery : ''}
+                dateFilter={dateFilter}
+                isDateFilterInvalid={dateFilterInvalid}
+                isFiltered={
+                  activeTab === 'synced' &&
+                  (codeQuery.trim() !== '' ||
+                    dateFilter.from !== null ||
+                    dateFilter.to !== null)
+                }
               />
             }
             refreshControl={
@@ -1815,6 +2018,12 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
           </Text>
         </View>
       )}
+      {/* TODO(diag): remover tras diagnóstico de árboles omitidos */}
+      <TreeDiagnosticModal
+        visible={diagnosticVisible}
+        onClose={() => setDiagnosticVisible(false)}
+        initialCode={codeSearchText}
+      />
     </>
   )
 }
