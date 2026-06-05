@@ -888,15 +888,23 @@ export const syncLocalTree = async (id: number): Promise<void> => {
         throw new Error(updateResult.message || 'Error al actualizar el árbol en el servidor.');
       }
 
-      // Subir solo las fotos nuevas (no presentes en la última sincronización)
-      const prevSyncedUris = parseStoredPhotoUris(tree.syncedPhotoUris);
-      const newPhotoUris = photoUris.filter(uri => !prevSyncedUris.includes(uri));
-      if (newPhotoUris.length > 0) {
-        try {
-          await registerTreePhotos(tree.remoteTreeId, newPhotoUris);
-        } catch {
-          // Fallo de fotos no es fatal en update — metadata ya se actualizó
+      // Reconciliar fotos con el servidor.
+      // Correcciones: el set incluye URLs del servidor (cargadas al adoptar). reconcileTreePhotos
+      // borra las que el usuario quitó y sube solo las nuevas (file://), sin re-subir las del
+      // servidor — registerTreePhotos no filtra https y las duplicaría/rompería la subida.
+      // Resto: subir solo las fotos nuevas respecto a la última sincronización.
+      try {
+        if (tree.fromCorrection) {
+          await reconcileTreePhotos(tree.remoteTreeId, photoUris);
+        } else {
+          const prevSyncedUris = parseStoredPhotoUris(tree.syncedPhotoUris);
+          const newPhotoUris = photoUris.filter(uri => !prevSyncedUris.includes(uri));
+          if (newPhotoUris.length > 0) {
+            await registerTreePhotos(tree.remoteTreeId, newPhotoUris);
+          }
         }
+      } catch {
+        // Fallo de fotos no es fatal en update — metadata ya se actualizó
       }
 
       await getDb().update(tb_arbol_local)
