@@ -18,6 +18,7 @@ import {
   transformServerToForm,
 } from '../TreeList/data/TreeApiService';
 import { adoptRemoteTreeForEdit } from '../RegisterTree/data/localTreeService';
+import { getTreePhotos } from '../RegisterTree/data/registerService';
 import type { CorrectionTreeItem } from './data/correctionsService';
 import { styles } from './CorrectionsScreen.styles';
 
@@ -60,6 +61,21 @@ export default function CorrectionsScreen({ navigation, onToggleDrawer }: Correc
 
         if (result.success && result.data) {
           const serverForm = transformServerToForm(result.data);
+
+          // /feature solo trae el campo legacy `tree.foto`; las fotos reales viven en
+          // /tree-photos. Sin esto el editor de corrección abre sin imágenes aunque el
+          // árbol sí las tenga, y al guardar parecería que se perdieron.
+          const serverTreeId = result.data.id || item.remoteTreeId;
+          let photoUris = serverForm.photoUris || [];
+          try {
+            const photos = await getTreePhotos(serverTreeId);
+            if (photos.length > 0) {
+              photoUris = photos.map((p) => p.url);
+            }
+          } catch (photoErr) {
+            console.warn('[CorrectionsScreen] No se pudieron cargar las fotos del árbol:', photoErr);
+          }
+
           const codePayload = {
             codigoTemporal: item.codigoFinal ?? undefined,
             codigoFinal: item.codigoFinal ?? undefined,
@@ -70,8 +86,10 @@ export default function CorrectionsScreen({ navigation, onToggleDrawer }: Correc
           };
 
           // El detalle del servidor no incluye googleCode/suffix; preservamos los códigos locales.
+          // photoUris viene de /tree-photos (URLs reales del servidor).
           const initialData = {
             ...serverForm,
+            photoUris,
             codigoFinal: item.codigoFinal ?? serverForm.codigoFinal,
             googleCode: item.googleCode ?? serverForm.googleCode,
             googleCodeSuffix: item.googleCodeSuffix ?? serverForm.googleCodeSuffix,
