@@ -47,7 +47,7 @@ Para manejar la concurrencia en la cola sin sobrescribir el progreso de otros á
    - **Acción**: Inyecta un nuevo `TreeQueueItem` a la memoria de todos los pares conectados.
 2. **`QUEUE_UPDATE`**:
    - **Emisor**: Motor de Sincronización (`CollabProvider`) cuando hay cambios en el formulario activo.
-   - **Acción**: Actualiza un fragmento (chunk) del formulario en el árbol específico de la cola (`activeQueueId`). Inyecta rigurosamente el `senderName` para validar a nivel de receptor que los campos modificados le pertenecen legalmente al emisor, incluso si los heredó de un rol ausente.
+   - **Acción**: Actualiza un fragmento (chunk) del formulario en el árbol específico de la cola (`activeQueueId`). Inyecta rigurosamente el `senderName` para validar a nivel de receptor que los campos modificados le pertenecen legalmente al emisor, incluso si los heredó de un rol ausente. Al igual que `STATE_UPDATE`, este paquete maneja inteligentemente las fotos, usando el mapa caché local para enviar rutas de imágenes en texto plano si ya fueron transmitidas, evitando la re-codificación en Base64 de las fotos de los árboles encolados.
 3. **`QUEUE_EDIT_START` / `QUEUE_EDIT_END`**:
    - **Acción**: Notifica a la red que un usuario ha entrado o salido del modo de edición de un árbol específico, manejando bloqueos de interfaz para evitar colisiones.
 4. **`QUEUE_SECTION_DONE`**:

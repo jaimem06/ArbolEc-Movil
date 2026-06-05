@@ -361,6 +361,17 @@ const CollabSessionModal: React.FC<CollabSessionModalProps> = ({ visible, onClos
                                         <View style={[styles.roleBadgeAssigned, !p.isConnected && { backgroundColor: 'rgba(255,0,0,0.1)' }]}>
                                             <Text style={[styles.roleBadgeAssignedText, !p.isConnected && { color: colors.status.error }]}>{roleDisplayName(p.specializedRole)}</Text>
                                         </View>
+                                        {!p.isConnected && networkRole === 'master' && (
+                                            <TouchableOpacity 
+                                                style={{ marginLeft: 8, padding: 4 }} 
+                                                onPress={() => {
+                                                    useCollabStore.getState().removePeerCompletely(p.id);
+                                                    CollabManager.sendMessage({ type: 'PEER_LIST', data: { peers: useCollabStore.getState().peers } });
+                                                }}
+                                            >
+                                                <MaterialIcons name="delete-outline" size={20} color={colors.status.error} />
+                                            </TouchableOpacity>
+                                        )}
                                     </View>
                                 ))}
                             </View>
@@ -402,41 +413,65 @@ const CollabSessionModal: React.FC<CollabSessionModalProps> = ({ visible, onClos
                             )}
                         </View>
                     ) : (
-                        // VISTA DE ASIGNACIÓN (DRAFT)
-                        <View style={styles.roleAssignGrid}>
-                            <View style={styles.roleAssignCard}>
-                                <View style={styles.roleAssignHeader}>
-                                    <Text style={styles.roleAssignTitle}>{ROLE_DISPLAY_NAMES['georreferencial']}</Text>
-                                </View>
-                                <View style={[styles.memberSelectChip, styles.memberSelectChipActive, { alignSelf: 'flex-start' }]}>
-                                    <Text style={styles.memberSelectTextActive}>Tú (Líder) - Fijo</Text>
+                        // VISTA DE ASIGNACIÓN (ESTÁNDAR COMPACTA)
+                        <View style={styles.rolesContainer}>
+                            
+                            {/* Tarjeta: Líder */}
+                            <View style={[styles.roleCard, styles.roleCardLeader]}>
+                                <View style={styles.roleHeader}>
+                                    <View style={styles.roleIconWrapperLeader}>
+                                        <MaterialIcons name="map" size={20} color={colors.primary.white} />
+                                    </View>
+                                    <View style={styles.roleInfo}>
+                                        <Text style={styles.roleTitleLeader}>{ROLE_DISPLAY_NAMES['georreferencial']}</Text>
+                                        <Text style={styles.roleSubtitleLeader}>Líder / Georreferenciador</Text>
+                                    </View>
+                                    <View style={styles.statusLocked}>
+                                        <MaterialIcons name="lock" size={14} color={colors.primary.dark} />
+                                        <Text style={styles.statusLockedText}>Tú (Fijo)</Text>
+                                    </View>
                                 </View>
                             </View>
 
-                            {(['dasometrico', 'fitosanitario'] as const).map(roleKey => (
-                                <View key={roleKey} style={styles.roleAssignCard}>
-                                    <View style={styles.roleAssignHeader}>
-                                        <Text style={styles.roleAssignTitle}>{ROLE_DISPLAY_NAMES[roleKey]}</Text>
+                            {/* Tarjetas Dinámicas */}
+                            {(['dasometrico', 'fitosanitario'] as const).map((roleKey) => (
+                                <View key={roleKey} style={styles.roleCard}>
+                                    <View style={styles.roleHeader}>
+                                        <View style={styles.roleIconWrapper}>
+                                            <MaterialIcons 
+                                                name={roleKey === 'dasometrico' ? 'straighten' : 'eco'} 
+                                                size={18} 
+                                                color={colors.primary.dark} 
+                                            />
+                                        </View>
+                                        <View style={styles.roleInfo}>
+                                            <Text style={styles.roleTitle}>{ROLE_DISPLAY_NAMES[roleKey]}</Text>
+                                        </View>
                                     </View>
-                                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingBottom: 4 }}>
+
+                                    {/* Trabajadores en flexWrap */}
+                                    <View style={styles.workerGrid}>
                                         {allMembersList.map(member => {
                                             const isSelected = draftRoles[roleKey] === member.id;
                                             return (
                                                 <TouchableOpacity 
                                                     key={member.id} 
-                                                    style={[styles.memberSelectChip, isSelected && styles.memberSelectChipActive]}
+                                                    style={[styles.workerChip, isSelected && styles.workerChipActive]}
                                                     onPress={() => assignRole(roleKey, isSelected ? null : member.id)}
+                                                    activeOpacity={0.7}
                                                 >
-                                                    <Text style={[styles.memberSelectText, isSelected && styles.memberSelectTextActive]}>
+                                                    <View style={[styles.workerAvatar, isSelected && styles.workerAvatarActive]}>
+                                                        <MaterialIcons name="person" size={14} color={isSelected ? colors.primary.white : colors.text.medium} />
+                                                    </View>
+                                                    <Text style={[styles.workerName, isSelected && styles.workerNameActive]} numberOfLines={1}>
                                                         {member.name}
                                                     </Text>
                                                 </TouchableOpacity>
                                             )
                                         })}
-                                    </ScrollView>
+                                    </View>
                                 </View>
                             ))}
-
                         </View>
                     )}
 
@@ -617,5 +652,30 @@ const styles = StyleSheet.create({
   actionButtonOutline: { backgroundColor: 'transparent', borderWidth: 1, borderColor: colors.primary.dark },
   actionButtonText: { color: colors.primary.white, fontSize: 13, fontWeight: 'bold' },
   hideQrBtn: { marginTop: spacing.sm, paddingVertical: 6, paddingHorizontal: 12, backgroundColor: '#e6e6e6', borderRadius: borderRadius.sm },
-  hideQrText: { color: colors.text.dark, fontSize: 12, fontWeight: 'bold' }
+  hideQrText: { color: colors.text.dark, fontSize: 12, fontWeight: 'bold' },
+
+  // --- Standard Roles Styles ---
+  rolesContainer: { width: '100%', gap: 10, paddingVertical: spacing.sm },
+  
+  roleCard: { backgroundColor: '#fff', borderRadius: borderRadius.lg, padding: 12, borderWidth: 1, borderColor: '#e0e0e0', shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 2, elevation: 1 },
+  roleCardLeader: { backgroundColor: colors.primary.dark, borderColor: colors.primary.dark },
+  
+  roleHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  roleIconWrapperLeader: { width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.15)', justifyContent: 'center', alignItems: 'center' },
+  roleIconWrapper: { width: 36, height: 36, borderRadius: 18, backgroundColor: '#f5f7fa', justifyContent: 'center', alignItems: 'center' },
+  roleInfo: { flex: 1, justifyContent: 'center' },
+  roleTitleLeader: { color: colors.primary.white, fontSize: 14, fontWeight: '800' },
+  roleSubtitleLeader: { color: 'rgba(255,255,255,0.7)', fontSize: 11, marginTop: 2 },
+  roleTitle: { color: colors.primary.dark, fontSize: 14, fontWeight: '800' },
+  
+  statusLocked: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.primary.green, paddingHorizontal: 8, paddingVertical: 4, borderRadius: borderRadius.sm, gap: 4 },
+  statusLockedText: { color: colors.text.dark, fontSize: 11, fontWeight: '800' },
+  
+  workerGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: '#f0f0f0' },
+  workerChip: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#fafafa', borderWidth: 1, borderColor: '#e6e6e6', borderRadius: borderRadius.full, paddingVertical: 4, paddingHorizontal: 8 },
+  workerChipActive: { backgroundColor: '#e8f5e9', borderColor: colors.primary.green, borderWidth: 1, elevation: 1 },
+  workerAvatar: { width: 18, height: 18, borderRadius: 9, backgroundColor: '#e0e0e0', justifyContent: 'center', alignItems: 'center', marginRight: 6 },
+  workerAvatarActive: { backgroundColor: colors.primary.green },
+  workerName: { fontSize: 11, color: colors.text.medium, fontWeight: '600' },
+  workerNameActive: { color: colors.primary.dark, fontWeight: '800' }
 });

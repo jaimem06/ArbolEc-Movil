@@ -47,6 +47,7 @@ export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const isUpdatingFromNetwork = useRef(false);
   const lastSentData = useRef<string>('');
   const sendTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const syncedLocalUris = useRef<Set<string>>(new Set());
 
   const stateRef = useRef<{
     roleLocks: Record<string, { lockedBy: string; role: SpecializedRole }>;
@@ -105,7 +106,7 @@ export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 });
                 resetSession();
             }
-        }, 10000); // 10 segundos de gracia para reconexión
+        }, 30000); // 30 segundos de gracia para reconexión (protege el uso de cámara nativa)
         return () => clearTimeout(timer);
     }
   }, [isConnected, networkRole, sessionActive, resetSession]);
@@ -229,12 +230,8 @@ export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                   type: 'PEER_LIST',
                   data: { peers: currentStore.peers }
                 });
-
-                showAlert({
-                  title: 'Usuario Desconectado',
-                  message: 'Un miembro se ha desconectado de la red. Sus secciones siguen bloqueadas esperando a que vuelva a conectarse.',
-                  variant: 'warning'
-                });
+                
+                // Alert removed: Do not block Master's UI for temporary disconnects (like opening the camera)
             }
             break;
 
@@ -318,19 +315,30 @@ export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
             // --- INCOMING PHOTO HANDLING ---
             if (incomingRemoteObj.photoUris && incomingRemoteObj.photoUris.length > 0) {
+                const currentLocalPhotos = form$.photoUris.peek() || [];
                 const localUris = await Promise.all(incomingRemoteObj.photoUris.map(async (uri: string, idx: number) => {
                     if (uri.startsWith('data:image')) {
                         try {
-                            const base64Data = uri.split('base64,')[1];
-                            const extension = uri.split(';')[0].split('/')[1];
-                            const filename = `collab_tmp_${idx}.${extension}`;
+                            const parts = uri.split(';');
+                            let filename = `collab_tmp_${Date.now()}_${idx}.jpeg`;
+                            let base64Data = '';
+                            parts.forEach((p: string) => {
+                                if (p.startsWith('name=')) filename = p.replace('name=', '');
+                                if (p.startsWith('base64,')) base64Data = p.replace('base64,', '');
+                            });
                             const localPath = `${FileSystem.cacheDirectory}${filename}`;
                             await FileSystem.writeAsStringAsync(localPath, base64Data, { encoding: FileSystem.EncodingType.Base64 });
                             return localPath;
                         } catch (e) { return uri; }
                     }
+                    if (uri.startsWith('file://')) {
+                        const incomingFilename = uri.split('/').pop();
+                        const existingMatch = currentLocalPhotos.find((p: string) => p.endsWith('/' + incomingFilename));
+                        if (existingMatch) return existingMatch;
+                    }
                     return uri;
                 }));
+                localUris.forEach(u => syncedLocalUris.current.add(u));
                 incomingRemoteObj.photoUris = localUris;
             }
 
@@ -482,10 +490,15 @@ export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             if (dataToSend.photoUris && dataToSend.photoUris.length > 0) {
                 const processedPhotos = await Promise.all(dataToSend.photoUris.map(async (uri: string) => {
                     if (uri.startsWith('file://')) {
+                        if (syncedLocalUris.current.has(uri) || uri.includes('collab_tmp_')) {
+                            return uri;
+                        }
                         try {
                             const base64 = await FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64 });
-                            const extension = uri.split('.').pop();
-                            return `data:image/${extension};base64,${base64}`;
+                            const extension = uri.split('.').pop() || 'jpeg';
+                            const filename = uri.split('/').pop() || `img_${Date.now()}.${extension}`;
+                            syncedLocalUris.current.add(uri);
+                            return `data:image/${extension};name=${filename};base64,${base64}`;
                         } catch (e) { return uri; }
                     }
                     return uri;

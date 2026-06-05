@@ -7,6 +7,7 @@ import {
   Image,
   ImageBackground,
   ActivityIndicator,
+  Animated,
 } from 'react-native'
 import { useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
@@ -51,9 +52,23 @@ export default function LoginScreen() {
   const [rememberMe, setRememberMe] = useState(false)
   const [isOnline, setIsOnline] = useState(false)
 
-
+  const fadeAnim = React.useRef(new Animated.Value(0)).current
+  const slideAnim = React.useRef(new Animated.Value(20)).current
 
   useEffect(() => {
+    Animated.parallel([
+      Animated.timing(fadeAnim, {
+        toValue: 1,
+        duration: 800,
+        useNativeDriver: true,
+      }),
+      Animated.timing(slideAnim, {
+        toValue: 0,
+        duration: 800,
+        useNativeDriver: true,
+      })
+    ]).start()
+
     const unsubscribe = NetInfo.addEventListener(state => {
       setIsOnline(state.isConnected === true && state.isInternetReachable !== false)
     })
@@ -179,19 +194,16 @@ export default function LoginScreen() {
         style={[StyleSheet.absoluteFill, { width: '100%', height: '100%' }]} 
         resizeMode="cover" 
       />
-      <View style={[styles.animatedCircle, styles.circle1]} />
-      <View style={[styles.animatedCircle, styles.circle2]} />
-      <View style={[styles.animatedCircle, styles.circle3]} />
       <View style={styles.overlay}>
-        <View style={styles.container}>
-        <View style={styles.logoWrapper}>
-          <Image source={logoApp} style={styles.logo} resizeMode="contain" />
-        </View>
-
-
+        <Animated.View style={[styles.container, { opacity: fadeAnim, transform: [{ translateY: slideAnim }] }]}>
+          <View style={styles.logoWrapper}>
+            <Image source={logoApp} style={styles.logo} resizeMode="contain" />
+            <Text style={styles.welcomeSubtitle}>Inventario Forestal</Text>
+            <Text style={styles.welcomeDescription}>Colaborativo, Rápido y Preciso.</Text>
+          </View>
 
           {/* Formulario */}
-          <View style={[{ width: '100%' }]}>
+          <View style={styles.formCard}>
             <View style={styles.inputContainer}>
               <MaterialIcons name="person" size={20} color={colors.primary.dark} style={styles.inputIcon} />
               <TextInput
@@ -230,7 +242,7 @@ export default function LoginScreen() {
             </View>
 
             {/* Recordarme y Link */}
-            <View style={styles.optionsRow}>
+            <View style={[styles.optionsRow, { marginBottom: 0, paddingBottom: 0 }]}>
               <TouchableOpacity 
                 style={styles.checkboxContainer} 
                 onPress={() => setRememberMe(!rememberMe)}
@@ -245,23 +257,9 @@ export default function LoginScreen() {
                 <Text style={styles.forgotPasswordLink}>¿Olvidaste tu contraseña?</Text>
               </TouchableOpacity>
             </View>
-
-            {/* Botón Principal */}
-            <TouchableOpacity
-              onPress={() => setShowPass(v => !v)}
-              style={{ padding: 6 }}
-              accessibilityLabel={showPass ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-              disabled={loading}>
-              <MaterialIcons
-                name={showPass ? 'visibility-off' : 'visibility'}
-                size={18}
-                color="#666"
-              />
-            </TouchableOpacity>
           </View>
-
           <TouchableOpacity
-            style={[styles.buttonContainer, loading && { opacity: 0.6 }]}
+            style={[styles.buttonContainer, { marginTop: 12 }, loading && { opacity: 0.6 }]}
             onPress={handleLogin}
             activeOpacity={0.85}
             disabled={loading}>
@@ -279,11 +277,9 @@ export default function LoginScreen() {
             onPress={() => setTestModeModalVisible(true)}
             disabled={loading}
             activeOpacity={0.7}
-            style={[styles.buttonContainer, loading && { opacity: 0.6 }]}>
-            <View style={styles.button}>
-              {/* <MaterialIcons name="science" size={16} color="#B8F28A" /> */}
-              <Text style={styles.buttonText}>Modo Pruebas</Text>
-            </View>
+            style={styles.testModeButton}>
+            <MaterialIcons name="science" size={14} color="rgba(255,255,255,0.5)" />
+            <Text style={styles.testModeText}>Probar Demo</Text>
           </TouchableOpacity>
         )}
 
@@ -301,7 +297,7 @@ export default function LoginScreen() {
             <Text style={styles.linkTextLight}>Registrarse</Text>
           </TouchableOpacity>
         </View> */}
-      </View>
+        </Animated.View>
       </View>
 
       {testModeModalVisible && (

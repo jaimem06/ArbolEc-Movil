@@ -52,7 +52,7 @@ export const ROLE_FIELDS: Record<NonNullable<SpecializedRole>, string[]> = {
     'circunferencia', 'diametro', 'alturaTotal', 'alturaComercial',
     'copaNS', 'copaEO', 'bifurcaciones', 'inclArbol', 'compInclArbol',
     'follaje', 'madurez', 'floracion', 'fructificacion',
-    'rectitud', 'espacioCrec', 'fitosanitario.copa',
+    'rectitud', 'espacioCrec', 'fitosanitario.copa', 'photoUris',
   ],
   fitosanitario: [
     'fitosanitario.raiz', 'fitosanitario.fuste', 'fitosanitario.corteza',
@@ -61,6 +61,6 @@ export const ROLE_FIELDS: Record<NonNullable<SpecializedRole>, string[]> = {
     'plagas', 'ubicPlagas', 'problemasFisicos', 'nivelRiesgoGeneral',
     'prioridadAtencion', 'riesgos.caida', 'riesgos.construcciones', 
     'riesgos.circulacion', 'riesgos.redesAereas', 'riesgos.danoRaices', 
-    'riesgos.otros', 'acciones',
+    'riesgos.otros', 'acciones', 'photoUris',
   ],
 };

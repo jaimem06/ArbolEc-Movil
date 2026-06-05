@@ -1,5 +1,5 @@
 import TcpSocket from 'react-native-tcp-socket';
-import { Platform } from 'react-native';
+import { Platform, AppState, AppStateStatus } from 'react-native';
 import { SpecializedRole } from './collabConstants';
 
 export type CollabRole = 'master' | 'worker' | 'none';
@@ -52,10 +52,25 @@ class CollabManager {
   private reconnectAttempts = 0;
   private maxReconnectAttempts = 50; // Increased to 50 for better resilience on mobile (doze mode)
   private reconnectTimer: any = null;
+  private retryTimer: any = null;
   private lastHost: string = '';
   private lastPort: number = 0;
+  private lastSenderName: string = 'Worker';
+  private appStateSubscription: any = null;
 
-  private constructor() {}
+  private constructor() {
+    this.appStateSubscription = AppState.addEventListener('change', this.handleAppStateChange);
+  }
+
+  private handleAppStateChange = (nextAppState: AppStateStatus) => {
+    if (nextAppState === 'active') {
+      const now = Date.now();
+      this.lastMasterSeen = now;
+      this.clientLastSeen.forEach((_, id) => {
+        this.clientLastSeen.set(id, now);
+      });
+    }
+  };
 
   public static getInstance(): CollabManager {
     if (!CollabManager.instance) {
@@ -76,11 +91,25 @@ class CollabManager {
 
   private lastMasterSeen: number = 0;
 
+  private lastTickTime: number = 0;
+
   // --- HEARTBEAT LOGIC ---
   private startHeartbeat() {
     this.stopHeartbeat();
+    this.lastTickTime = Date.now();
     this.heartbeatInterval = setInterval(() => {
         const now = Date.now();
+        const deltaTick = now - this.lastTickTime;
+        this.lastTickTime = now;
+        
+        // If the interval fired much later than expected, the app was suspended.
+        // Ignore this tick to prevent false timeouts.
+        if (deltaTick > 15000) {
+            console.log(`[Collab] App suspension detected (delta=${deltaTick}ms), skipping timeout check`);
+            this.lastMasterSeen = now;
+            this.clientLastSeen.forEach((_, id) => this.clientLastSeen.set(id, now));
+            return;
+        }
         
         if (this.role === 'master') {
             this.sendMessage({ type: 'HEARTBEAT' });
@@ -120,6 +149,9 @@ class CollabManager {
     this.activePort = basePort;
     
     const tryListen = (port: number) => {
+        // Abort if role changed or session stopped during retry delay
+        if (this.role !== 'master') return;
+        
         try {
           this.server = TcpSocket.createServer((socket) => {
             const clientId = `${socket.remoteAddress}:${socket.remotePort}`;
@@ -164,13 +196,16 @@ class CollabManager {
 
           this.server.on('error', (err: any) => {
             const errStr = (err?.message || err?.toString() || '').toUpperCase();
-            if (errStr.includes('EADDRINUSE') && port < basePort + 5) {
+            if (errStr.includes('EADDRINUSE') && port < basePort + 10) {
                 console.log(`[Collab] Port ${port} busy, retrying on ${port + 1} in 500ms...`);
+                try { this.server?.close(); } catch(e) {}
                 this.server = null;
-                setTimeout(() => tryListen(port + 1), 500);
+                if (this.retryTimer) clearTimeout(this.retryTimer);
+                this.retryTimer = setTimeout(() => tryListen(port + 1), 500);
             } else {
                 console.error('[Collab] Server BIND error:', err);
                 this.onConnectionStatusChange?.(false);
+                try { this.server?.close(); } catch(e) {}
                 this.server = null;
                 this.role = 'none';
             }
@@ -210,6 +245,7 @@ class CollabManager {
     if (!isReconnect) {
         this.stopSession();
         this.reconnectAttempts = 0;
+        this.lastSenderName = senderName;
     }
     
     this.role = 'worker';
@@ -223,7 +259,7 @@ class CollabManager {
         this.lastMasterSeen = Date.now();
         this.reconnectAttempts = 0; // reset on success
         this.onConnectionStatusChange?.(true);
-        this.sendMessage({ type: isReconnect ? 'RECONNECT' : 'JOIN', senderName });
+        this.sendMessage({ type: isReconnect ? 'RECONNECT' : 'JOIN', senderName: this.lastSenderName });
         this.startHeartbeat();
       });
 
@@ -308,6 +344,13 @@ class CollabManager {
 
     if (msg.type === 'HEARTBEAT') return;
 
+    // Si el Master cerró la sesión intencionalmente, el Worker debe detener
+    // su gestor TCP para no entrar en un bucle infinito de reconexión.
+    if (msg.type === 'FINISH_SESSION' && this.role === 'worker') {
+        console.log('[Collab] Intentionally stopping worker TCP session due to FINISH_SESSION');
+        this.stopSession();
+    }
+
     if (this.role === 'master' && (msg.type === 'STATE_UPDATE' || msg.type === 'OBS_SYNC')) {
       this.broadcast(msg, clientId);
     }
@@ -352,6 +395,10 @@ class CollabManager {
     if (this.reconnectTimer) {
         clearTimeout(this.reconnectTimer);
         this.reconnectTimer = null;
+    }
+    if (this.retryTimer) {
+        clearTimeout(this.retryTimer);
+        this.retryTimer = null;
     }
     if (this.server) {
       try { 

@@ -312,7 +312,16 @@ const MapModalComponent = ({
     const pitch = pitchCandidates.find((value) => typeof value === 'number');
     const bearing = bearingCandidates.find((value) => typeof value === 'number');
 
-    if (!center || typeof zoom !== 'number') return undefined;
+    // Validación rigurosa: Evita que el mapa guarde estados "corruptos" al desmontarse 
+    // (zoom 0 o cerca a 0, y coordenadas en el océano Atlántico [0,0])
+    if (
+      !center || 
+      typeof zoom !== 'number' || 
+      zoom < 4 || // Si baja de 4, es un bug de Mapbox al desmontar
+      (Math.abs(center[0]) < 0.1 && Math.abs(center[1]) < 0.1) // Evita las coordenadas [0,0]
+    ) {
+      return undefined;
+    }
 
     return {
       center,
@@ -333,13 +342,16 @@ const MapModalComponent = ({
   }, [extractCenter, extractCameraState]);
 
   const handleCameraChanged = useCallback((event: any) => {
+    // Solo registrar si el modal está visible para evitar lecturas "fantasma" al cerrarse
+    if (!visible) return;
+    
     const center = extractCenter(event);
     if (center) setCurrentCenter(center);
     const nextCameraState = extractCameraState(event);
     if (nextCameraState) {
       latestCameraStateRef.current = nextCameraState;
     }
-  }, [extractCenter, extractCameraState]);
+  }, [extractCenter, extractCameraState, visible]);
 
   const handleGeolocation = (userLocation: [number, number]) => {
     const clampedLocation = clampCoords(userLocation);

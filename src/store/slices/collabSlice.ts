@@ -61,6 +61,7 @@ interface CollabState {
   // Peer management
   addPeer: (peer: CollabPeer) => void;
   removePeer: (id: string) => void;
+  removePeerCompletely: (id: string) => void;
   updatePeerRole: (id: string, specializedRole: SpecializedRole) => void;
   setPeers: (peers: CollabPeer[]) => void;
   
@@ -134,6 +135,22 @@ export const useCollabStore = create<CollabState>((set, get) => ({
   removePeer: (id) => set((state) => ({
     peers: state.peers.map(p => p.id === id ? { ...p, isConnected: false } : p)
   })),
+  
+  removePeerCompletely: (id) => set((state) => {
+    const peerToRemove = state.peers.find(p => p.id === id);
+    const newLocks = { ...state.roleLocks };
+    if (peerToRemove) {
+      Object.keys(newLocks).forEach(key => {
+        if (newLocks[key].lockedBy === peerToRemove.name) {
+          delete newLocks[key];
+        }
+      });
+    }
+    return {
+      peers: state.peers.filter(p => p.id !== id),
+      roleLocks: newLocks
+    };
+  }),
   
   updatePeerRole: (id, role) => set((state) => ({
     peers: state.peers.map(p => p.id === id ? { ...p, specializedRole: role } : p)
