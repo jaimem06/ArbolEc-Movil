@@ -22,6 +22,7 @@ import { MaterialIcons } from '@expo/vector-icons'
 import { colors, spacing } from '@styles/theme'
 import * as ImagePicker from 'expo-image-picker'
 import { updateLocalTreePhotos } from './RegisterTree/data/localTreeService'
+import { getTreePhotos } from './RegisterTree/data/registerService'
 import { getTreeById, transformServerToForm } from './TreeList/data/TreeApiService'
 import { RegisterTreeForm } from './RegisterTree/types'
 import { useScreenDimensions } from '../hooks/useScreenDimensions'
@@ -1757,6 +1758,18 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
           const result = await getTreeById(serverTreeId)
           if (result.success && result.data) {
             const serverForm = transformServerToForm(result.data)
+            // El detalle de /feature solo trae el campo legacy `tree.foto`; las fotos
+            // reales viven en /tree-photos. Se traen de ahí para mostrarlas en el editor.
+            // Si falla o no hay conexión, se cae a las fotos que ve la card (cache local).
+            let photoUris = localForm.photoUris
+            try {
+              const serverPhotos = await getTreePhotos(serverTreeId)
+              if (serverPhotos.length > 0) {
+                photoUris = serverPhotos.map((p) => p.url)
+              }
+            } catch (photoErr) {
+              console.warn('[MyRecords] No se pudieron cargar las fotos del árbol synced:', photoErr)
+            }
             navigation.navigate('RegisterTree', {
               localTreeId: item.id,
               // El detalle del servidor no incluye googleCode/suffix; se preservan los
@@ -1768,10 +1781,7 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
                 googleCode: localForm.googleCode,
                 googleCodeSuffix: localForm.googleCodeSuffix,
                 codeMode: localForm.codeMode,
-                // Las fotos se gestionan desde la card (cache local). El detalle del
-                // servidor puede no incluir las URIs locales, así que se preservan
-                // las que ve la card para mostrarlas (solo lectura) en el formulario.
-                photoUris: localForm.photoUris,
+                photoUris,
               },
               preserveCode: true,
               editSyncStatus: item.syncStatus,

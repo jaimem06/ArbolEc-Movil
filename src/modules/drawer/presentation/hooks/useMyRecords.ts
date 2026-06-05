@@ -89,7 +89,16 @@ export function useMyRecords(initialTab: TabKey = 'synced') {
     for (const r of localSyncedRecords) {
       // Correcciones "mine": el árbol remoto ya está en serverTrees (id_a = remoteTreeId del local).
       // Saltar la fila local en ese caso para no duplicar la card (server gana).
-      if (r.remoteTreeId && byId.has(r.remoteTreeId)) continue;
+      if (r.remoteTreeId && byId.has(r.remoteTreeId)) {
+        // La cache de servidor (tb_arbol.foto) no incluye las fotos subidas a /tree-photos.
+        // Si el server no trae fotos, reusar las del registro local (tb_arbol_local.foto)
+        // para que la card siga mostrando la imagen tras el sync de catálogo.
+        const serverRecord = byId.get(r.remoteTreeId);
+        if (!serverRecord.photoUris?.length && r.photoUris?.length) {
+          byId.set(r.remoteTreeId, { ...serverRecord, photoUris: r.photoUris });
+        }
+        continue;
+      }
       if (r.id_a && !byId.has(r.id_a)) byId.set(r.id_a, r);
     }
     return Array.from(byId.values()).sort((a, b) =>
