@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useCallback, useEffect, useState, useMemo } from 'react';
 import { View, Text, ScrollView, ImageBackground, useWindowDimensions, ActivityIndicator, TouchableOpacity } from 'react-native';
 import { RouteProp, useRoute } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -6,6 +6,7 @@ import HeaderBar from '../RegisterTree/components/HeaderBar';
 import Stepper from '../RegisterTree/components/Stepper';
 import OptionSelectModal from '../RegisterTree/components/OptionSelectModal';
 import MapModal from '../RegisterTree/components/MapModal';
+import PhotoMarkerEditorModal from '../RegisterTree/components/PhotoMarkerEditorModal';
 import FooterActionsEdit from './components/FooterActionsEdit';
 import StepGeneral from '../RegisterTree/steps/StepGeneral';
 import StepLocation from '../RegisterTree/steps/1_StepLocation/StepLocation';
@@ -99,6 +100,11 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
     handleTakePhoto,
     handlePickImage,
     handleDeletePhoto,
+    photoMarkerItem,
+    handleMarkPhoto,
+    handleSaveMarkedPhoto,
+    handleSaveOriginalPhoto,
+    handleCancelPhotoMarker,
     handleSaveDraft,
     handleSubmit,
     handleResolveConflict,
@@ -112,6 +118,10 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
     onSuccess: () => navigation.navigate('TreeList', { refreshAt: Date.now() }),
     onSaveDraftSuccess: () => navigation.replace('MyRecords', { initialTab: 'draft' }),
   });
+
+  const handlePhotoMarkerError = useCallback((message: string) => {
+    showAlert({ title: 'Foto sin marcar', message, variant: 'warning' });
+  }, []);
 
   // Fetch complete tree data from server on mount
   useEffect(() => {
@@ -409,6 +419,7 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
             onTakePhoto={handleTakePhoto}
             onPickImage={handlePickImage}
             onDeletePhoto={handleDeletePhotoWithServer}
+            onMarkPhoto={handleMarkPhoto}
           />
         )}
         {step === 2 && (
@@ -464,6 +475,14 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
         selectedLocation={selectedLocation}
         onConfirm={confirmMapLocation}
         form={form}
+      />
+      <PhotoMarkerEditorModal
+        visible={!!photoMarkerItem}
+        sourceUri={photoMarkerItem?.uri}
+        onSaveMarked={handleSaveMarkedPhoto}
+        onSaveOriginal={handleSaveOriginalPhoto}
+        onCancel={handleCancelPhotoMarker}
+        onError={handlePhotoMarkerError}
       />
 
       {/* Conflict Resolution Modal */}

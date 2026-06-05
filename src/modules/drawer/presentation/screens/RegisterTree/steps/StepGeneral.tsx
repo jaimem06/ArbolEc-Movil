@@ -4,7 +4,7 @@ import SectionCard from '../components/SectionCard';
 import { Row, Col, Label, Input, Select } from '../components/FormPrimitives';
 import { useStep1Selects } from '../hooks/useStep1Selects';
 import { globalTextStyles, colors, spacing } from '@styles/theme';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { StorageService } from '@utils/storage';
 import { isAdmin, canCreateTaxonomy } from '@modules/auth/data/authService';
 import { RegisterTreeForm } from '../types';
@@ -19,6 +19,7 @@ interface StepGeneralProps {
   onTakePhoto: () => void;
   onPickImage?: () => void;
   onDeletePhoto: (uri: string) => void;
+  onMarkPhoto?: (uri: string) => void;
   useOnlineCatalogs?: boolean;
   /** Modo corrección: oculta el control de estado de verificación (el estado lo gobierna el admin). */
   hideRegistrationStatus?: boolean;
@@ -32,6 +33,7 @@ export default function StepGeneral({
   onTakePhoto,
   onPickImage,
   onDeletePhoto,
+  onMarkPhoto,
   useOnlineCatalogs = false,
   hideRegistrationStatus = false,
   onFieldLayout,
@@ -165,6 +167,22 @@ export default function StepGeneral({
             }}>
               <Text style={[globalTextStyles.caption, { color: colors.primary.dark, fontWeight: '700', fontSize: 10 }]}>#{index + 1}</Text>
             </View>
+            {onMarkPhoto && (
+              <TouchableOpacity
+                onPress={() => onMarkPhoto(uri)}
+                style={{
+                  position: 'absolute',
+                  top: 4,
+                  left: 4,
+                  backgroundColor: 'rgba(244, 67, 54, 0.92)',
+                  borderRadius: spacing.md,
+                  padding: 3,
+                  borderWidth: 1,
+                  borderColor: 'rgba(255,255,255,0.85)',
+                }}>
+                <MaterialCommunityIcons name="map-marker" size={16} color="white" />
+              </TouchableOpacity>
+            )}
             <TouchableOpacity
               onPress={() => onDeletePhoto(uri)}
               style={{
