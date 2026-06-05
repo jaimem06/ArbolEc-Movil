@@ -31,15 +31,23 @@ export class SiteRepository extends SyncableRepository<RemoteSite, typeof tb_sit
       habilitado: Boolean(r.habilitado),
     }))
 
-    await getDb()
-      .insert(tb_sitio)
-      .values(values)
-      .onConflictDoUpdate({
-        target: tb_sitio.id_s,
-        set: {
-          nombre: sql`excluded.nombre`,
-          habilitado: sql`excluded.habilitado`,
-        },
-      })
+    const db = getDb();
+    const chunkSize = 500;
+    
+    await db.transaction(async (tx) => {
+      for (let i = 0; i < values.length; i += chunkSize) {
+        const chunk = values.slice(i, i + chunkSize);
+        await tx
+          .insert(tb_sitio)
+          .values(chunk)
+          .onConflictDoUpdate({
+            target: tb_sitio.id_s,
+            set: {
+              nombre: sql`excluded.nombre`,
+              habilitado: sql`excluded.habilitado`,
+            },
+          });
+      }
+    });
   }
 }

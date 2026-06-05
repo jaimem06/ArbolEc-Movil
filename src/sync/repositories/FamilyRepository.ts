@@ -33,16 +33,24 @@ export class FamilyRepository extends SyncableRepository<RemoteFamily, typeof tb
       estado_validacion: r.estado_validacion ?? 'verificado',
     }))
 
-    await getDb()
-      .insert(tb_familia)
-      .values(values)
-      .onConflictDoUpdate({
-        target: tb_familia.id_f,
-        set: {
-          nombre: sql`excluded.nombre`,
-          habilitado: sql`excluded.habilitado`,
-          estado_validacion: sql`excluded.estado_validacion`,
-        },
-      })
+    const db = getDb();
+    const chunkSize = 500;
+    
+    await db.transaction(async (tx) => {
+      for (let i = 0; i < values.length; i += chunkSize) {
+        const chunk = values.slice(i, i + chunkSize);
+        await tx
+          .insert(tb_familia)
+          .values(chunk)
+          .onConflictDoUpdate({
+            target: tb_familia.id_f,
+            set: {
+              nombre: sql`excluded.nombre`,
+              habilitado: sql`excluded.habilitado`,
+              estado_validacion: sql`excluded.estado_validacion`,
+            },
+          });
+      }
+    });
   }
 }

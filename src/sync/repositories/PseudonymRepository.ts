@@ -35,17 +35,25 @@ export class PseudonymRepository extends SyncableRepository<RemotePseudonym, typ
       estado_validacion: r.estado_validacion ?? 'verificado',
     }))
 
-    await getDb()
-      .insert(tb_pseudonimo)
-      .values(values)
-      .onConflictDoUpdate({
-        target: tb_pseudonimo.id_ps,
-        set: {
-          nombre_comun: sql`excluded.nombre_comun`,
-          idEspecie: sql`excluded.idEspecie`,
-          habilitado: sql`excluded.habilitado`,
-          estado_validacion: sql`excluded.estado_validacion`,
-        },
-      })
+    const db = getDb();
+    const chunkSize = 500;
+    
+    await db.transaction(async (tx) => {
+      for (let i = 0; i < values.length; i += chunkSize) {
+        const chunk = values.slice(i, i + chunkSize);
+        await tx
+          .insert(tb_pseudonimo)
+          .values(chunk)
+          .onConflictDoUpdate({
+            target: tb_pseudonimo.id_ps,
+            set: {
+              nombre_comun: sql`excluded.nombre_comun`,
+              idEspecie: sql`excluded.idEspecie`,
+              habilitado: sql`excluded.habilitado`,
+              estado_validacion: sql`excluded.estado_validacion`,
+            },
+          });
+      }
+    });
   }
 }

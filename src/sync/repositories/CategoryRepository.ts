@@ -31,15 +31,23 @@ export class CategoryRepository extends SyncableRepository<RemoteCategory, typeo
       habilitado: Boolean(r.habilitado),
     }))
 
-    await getDb()
-      .insert(tb_categoria)
-      .values(values)
-      .onConflictDoUpdate({
-        target: tb_categoria.id_ctg,
-        set: {
-          nombre: sql`excluded.nombre`,
-          habilitado: sql`excluded.habilitado`,
-        },
-      })
+    const db = getDb();
+    const chunkSize = 500;
+    
+    await db.transaction(async (tx) => {
+      for (let i = 0; i < values.length; i += chunkSize) {
+        const chunk = values.slice(i, i + chunkSize);
+        await tx
+          .insert(tb_categoria)
+          .values(chunk)
+          .onConflictDoUpdate({
+            target: tb_categoria.id_ctg,
+            set: {
+              nombre: sql`excluded.nombre`,
+              habilitado: sql`excluded.habilitado`,
+            },
+          });
+      }
+    });
   }
 }

@@ -37,18 +37,26 @@ export class CategoryTypeRepository extends SyncableRepository<RemoteCategoryTyp
       habilitado: Boolean(r.habilitado),
     }))
 
-    await getDb()
-      .insert(tb_tipo_categoria)
-      .values(values)
-      .onConflictDoUpdate({
-        target: tb_tipo_categoria.id_ctgT,
-        set: {
-          idCategoria: sql`excluded.idCategoria`,
-          key: sql`excluded.key`,
-          descripcion: sql`excluded.descripcion`,
-          enum: sql`excluded.enum`,
-          habilitado: sql`excluded.habilitado`,
-        },
-      })
+    const db = getDb();
+    const chunkSize = 500;
+    
+    await db.transaction(async (tx) => {
+      for (let i = 0; i < values.length; i += chunkSize) {
+        const chunk = values.slice(i, i + chunkSize);
+        await tx
+          .insert(tb_tipo_categoria)
+          .values(chunk)
+          .onConflictDoUpdate({
+            target: tb_tipo_categoria.id_ctgT,
+            set: {
+              idCategoria: sql`excluded.idCategoria`,
+              key: sql`excluded.key`,
+              descripcion: sql`excluded.descripcion`,
+              enum: sql`excluded.enum`,
+              habilitado: sql`excluded.habilitado`,
+            },
+          });
+      }
+    });
   }
 }

@@ -37,18 +37,26 @@ export class SpeciesRepository extends SyncableRepository<RemoteSpecie, typeof t
       estado_validacion: r.estado_validacion ?? 'verificado',
     }))
 
-    await getDb()
-      .insert(tb_especie)
-      .values(values)
-      .onConflictDoUpdate({
-        target: tb_especie.id_e,
-        set: {
-          nombre_cientifico: sql`excluded.nombre_cientifico`,
-          clasificador: sql`excluded.clasificador`,
-          idFamilia: sql`excluded.idFamilia`,
-          habilitado: sql`excluded.habilitado`,
-          estado_validacion: sql`excluded.estado_validacion`,
-        },
-      })
+    const db = getDb();
+    const chunkSize = 500;
+    
+    await db.transaction(async (tx) => {
+      for (let i = 0; i < values.length; i += chunkSize) {
+        const chunk = values.slice(i, i + chunkSize);
+        await tx
+          .insert(tb_especie)
+          .values(chunk)
+          .onConflictDoUpdate({
+            target: tb_especie.id_e,
+            set: {
+              nombre_cientifico: sql`excluded.nombre_cientifico`,
+              clasificador: sql`excluded.clasificador`,
+              idFamilia: sql`excluded.idFamilia`,
+              habilitado: sql`excluded.habilitado`,
+              estado_validacion: sql`excluded.estado_validacion`,
+            },
+          });
+      }
+    });
   }
 }
