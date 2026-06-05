@@ -9,9 +9,11 @@ import Stepper from './components/Stepper';
 import SelectModal from './components/SelectModal';
 import MapModal from './components/MapModal';
 import FooterActions from './components/FooterActions';
+import PhotoMarkerEditorModal from './components/PhotoMarkerEditorModal';
 import Loader from '@components/Loader/Loader';
 import StepGeneral from './steps/StepGeneral';
 import { useStep1Selects } from './hooks/useStep1Selects';
+import { usePhotoMarkerQueue } from './hooks/usePhotoMarkerQueue';
 import StepLocation from './steps/1_StepLocation/StepLocation';
 import StepAdvanceMeasurement from './steps/StepAdvanceMeasurement';
 import StepPhytosanitary from './steps/StepPhytosanitary';
@@ -327,6 +329,18 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
   const [mapVisible, setMapVisible] = useState(false);
   const [isLocating, setIsLocating] = useState(false);
   const [useOnlineCatalogs, setUseOnlineCatalogs] = useState<boolean | null>(null);
+  const {
+    activePhotoMarker,
+    enqueuePhotoMarkers,
+    enqueuePhotoReplacement,
+    handleSaveMarkedPhoto,
+    handleSaveOriginalPhoto,
+    handleCancelPhotoMarker,
+  } = usePhotoMarkerQueue({ setForm, maxPhotos: MAX_TREE_PHOTOS });
+
+  const handlePhotoMarkerError = useCallback((message: string) => {
+    setErrorAlert(message);
+  }, []);
 
   const resolveActiveBoundaryGeoJson = useCallback(async () => {
     const tenantConfig = await getCurrentTenantMapConfig({ allowDefaultFallback: false });
@@ -758,7 +772,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
     });
 
     if (!result.canceled && result.assets && result.assets.length > 0) {
-      setForm(prev => ({ ...prev, photoUris: [...(prev.photoUris || []), result.assets[0].uri].slice(0, MAX_TREE_PHOTOS) }));
+      enqueuePhotoMarkers([result.assets[0].uri]);
     }
   };
 
@@ -790,7 +804,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
       if (acceptedUris.length < newUris.length) {
         setErrorAlert(`Solo se agregaron ${acceptedUris.length} foto(s). El máximo permitido es ${MAX_TREE_PHOTOS}.`);
       }
-      setForm(prev => ({ ...prev, photoUris: [...(prev.photoUris || []), ...acceptedUris].slice(0, MAX_TREE_PHOTOS) }));
+      enqueuePhotoMarkers(acceptedUris);
     }
   };
 
@@ -1057,6 +1071,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
             onTakePhoto={handleTakePhoto}
             onPickImage={handlePickImage}
             onDeletePhoto={handleDeletePhoto}
+            onMarkPhoto={enqueuePhotoReplacement}
             useOnlineCatalogs={useOnlineCatalogs === true}
             hideRegistrationStatus={fromCorrection}
             onFieldLayout={(fieldKey: string, y: number) => registerFieldLayout(1, fieldKey, y)}
@@ -1122,6 +1137,14 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
         selectedLocation={selectedLocation}
         onConfirm={confirmMapLocation}
         form={form}
+      />
+      <PhotoMarkerEditorModal
+        visible={!!activePhotoMarker}
+        sourceUri={activePhotoMarker?.uri}
+        onSaveMarked={handleSaveMarkedPhoto}
+        onSaveOriginal={handleSaveOriginalPhoto}
+        onCancel={handleCancelPhotoMarker}
+        onError={handlePhotoMarkerError}
       />
 
       <Modal

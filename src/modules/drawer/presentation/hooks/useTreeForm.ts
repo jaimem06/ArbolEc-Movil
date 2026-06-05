@@ -4,6 +4,7 @@ import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
 import { RegisterTreeForm, PickerState } from '../screens/RegisterTree/types';
 import { useNestedSetter } from '../screens/RegisterTree/useNestedSetter';
+import { PhotoMarkerQueueItem, usePhotoMarkerQueue } from '../screens/RegisterTree/hooks/usePhotoMarkerQueue';
 import { saveLocalTree } from '../screens/RegisterTree/data/localTreeService';
 import { MAX_TREE_PHOTOS } from '../screens/RegisterTree/data/registerService';
 import { registerTree, updateTree, checkForConflicts, TreeServerData, ConflictData } from '../screens/TreeList/data/TreeApiService';
@@ -48,6 +49,11 @@ export interface UseTreeFormReturn {
   handleTakePhoto: () => Promise<void>;
   handlePickImage: () => Promise<void>;
   handleDeletePhoto: (uri: string) => void;
+  photoMarkerItem: PhotoMarkerQueueItem | null;
+  handleMarkPhoto: (uri: string) => void;
+  handleSaveMarkedPhoto: (uri: string) => void;
+  handleSaveOriginalPhoto: () => void;
+  handleCancelPhotoMarker: () => void;
   handleSaveDraft: () => Promise<void>;
   handleSubmit: () => Promise<void>;
   handleResolveConflict: (useLocal: boolean) => void;
@@ -88,6 +94,14 @@ export function useTreeForm(options: UseTreeFormOptions = {}): UseTreeFormReturn
   const [form, setForm] = useState<RegisterTreeForm>(mergedInitialData);
   const [step, setStep] = useState(0);
   const setF = useNestedSetter(setForm);
+  const {
+    activePhotoMarker,
+    enqueuePhotoMarkers,
+    enqueuePhotoReplacement,
+    handleSaveMarkedPhoto,
+    handleSaveOriginalPhoto,
+    handleCancelPhotoMarker,
+  } = usePhotoMarkerQueue({ setForm, maxPhotos: MAX_TREE_PHOTOS });
 
   // Modal states
   const [picker, setPicker] = useState<PickerState>({ open: false });
@@ -160,9 +174,9 @@ export function useTreeForm(options: UseTreeFormOptions = {}): UseTreeFormReturn
       quality: 0.5,
     });
     if (!result.canceled && result.assets && result.assets.length > 0) {
-      setForm(prev => ({ ...prev, photoUris: [...(prev.photoUris || []), result.assets[0].uri] }));
+      enqueuePhotoMarkers([result.assets[0].uri]);
     }
-  }, [form.photoUris]);
+  }, [enqueuePhotoMarkers, form.photoUris]);
 
   const handlePickImage = useCallback(async () => {
     const currentCount = (form.photoUris || []).length;
@@ -186,9 +200,9 @@ export function useTreeForm(options: UseTreeFormOptions = {}): UseTreeFormReturn
     });
     if (!result.canceled && result.assets && result.assets.length > 0) {
       const newUris = result.assets.map(asset => asset.uri).slice(0, availableSlots);
-      setForm(prev => ({ ...prev, photoUris: [...(prev.photoUris || []), ...newUris] }));
+      enqueuePhotoMarkers(newUris);
     }
-  }, [form.photoUris]);
+  }, [enqueuePhotoMarkers, form.photoUris]);
 
   const handleDeletePhoto = useCallback((uri: string) => {
     setForm(prev => ({ ...prev, photoUris: (prev.photoUris || []).filter(item => item !== uri) }));
@@ -458,6 +472,11 @@ export function useTreeForm(options: UseTreeFormOptions = {}): UseTreeFormReturn
     handleTakePhoto,
     handlePickImage,
     handleDeletePhoto,
+    photoMarkerItem: activePhotoMarker,
+    handleMarkPhoto: enqueuePhotoReplacement,
+    handleSaveMarkedPhoto,
+    handleSaveOriginalPhoto,
+    handleCancelPhotoMarker,
     handleSaveDraft,
     handleSubmit,
     handleResolveConflict,
