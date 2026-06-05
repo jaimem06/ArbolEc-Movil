@@ -26,6 +26,7 @@ import { useNestedSetter } from './useNestedSetter';
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
 import {
+  isMissingActiveTenantError,
   markCorrectionSubmitted,
   saveLocalTree,
   savePhotoUploadPendingTree,
@@ -551,11 +552,11 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
                 message: `El árbol se creó en el servidor, pero falta confirmar ${syncError.pendingPhotoUris.length || syncError.expectedPhotoCount - syncError.confirmedPhotoCount} foto(s). Reintenta la sincronización desde Mis Registros.`,
               });
             } else {
-              setSuccessAlert({ title: 'Cambios Guardados', message: 'Los cambios se guardaron localmente. Se sincronizarán cuando haya conexión.', navigateTo: 'MyRecords' });
+              setSuccessAlert({ title: 'Cambios Guardados', message: 'Los cambios se guardaron localmente. Se sincronizarán cuando haya conexión.', navigateTo: 'MyRecords', navigateParams: { initialTab: 'pending' } });
             }
           }
         } else {
-          setSuccessAlert({ title: 'Cambios Guardados', message: 'Los cambios se guardaron localmente. Se sincronizarán cuando haya conexión.', navigateTo: 'MyRecords' });
+          setSuccessAlert({ title: 'Cambios Guardados', message: 'Los cambios se guardaron localmente. Se sincronizarán cuando haya conexión.', navigateTo: 'MyRecords', navigateParams: { initialTab: 'pending' } });
         }
         return;
       }
@@ -594,11 +595,24 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
               navigateTo: 'MyRecords',
             });
           } catch {
-            setSuccessAlert({
-              title: 'Éxito',
-              message: `${result.message} El registro remoto fue exitoso, pero no se pudo guardar la auditoría local.`,
-              navigateTo: 'MyRecords',
-            });
+            // El árbol ya existe en el servidor. Si el guardado de auditoría local 'synced' falló,
+            // persistir un respaldo con remoteTreeId para que la card aparezca en "Pendientes" y una
+            // sincronización posterior reconcilie sin recrear el árbol.
+            try {
+              await savePhotoUploadPendingTree(formToSubmit, result.treeId, formToSubmit.photoUris, result);
+              setSuccessAlert({
+                title: 'Éxito',
+                message: `${result.message} Quedó pendiente de confirmar en tu dispositivo; lo verás en "Pendientes".`,
+                navigateTo: 'MyRecords',
+                navigateParams: { initialTab: 'pending' },
+              });
+            } catch {
+              setSuccessAlert({
+                title: 'Éxito',
+                message: `${result.message} El registro remoto fue exitoso, pero no se pudo guardar la auditoría local.`,
+                navigateTo: 'MyRecords',
+              });
+            }
           }
         } catch (apiError: any) {
           if (isPendingPhotoUploadError(apiError)) {
@@ -619,6 +633,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
             title: 'Guardado Localmente',
             message: `Error del servidor: ${apiError.message}. El árbol se sincronizará cuando haya conexión.`,
             navigateTo: 'MyRecords',
+            navigateParams: { initialTab: 'pending' },
           });
         }
       } else {
@@ -627,11 +642,15 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
         const newId = await saveLocalTree(formToSubmit, freshCode);
         if (!activeDraftId) setActiveDraftId(newId);
         didSave = true;
-        setSuccessAlert({ title: 'Guardado Localmente', message: 'Sin conexión a internet. El árbol se sincronizará cuando haya conexión.', navigateTo: 'MyRecords' });
+        setSuccessAlert({ title: 'Guardado Localmente', message: 'Sin conexión a internet. El árbol se sincronizará cuando haya conexión.', navigateTo: 'MyRecords', navigateParams: { initialTab: 'pending' } });
       }
     } catch (error: any) {
-      console.error('Error en registro de árbol:', error);
-      setErrorAlert(`No se pudo guardar el árbol: ${error.message}`);
+      if (isMissingActiveTenantError(error)) {
+        setErrorAlert(error.message);
+      } else {
+        console.error('Error en registro de árbol:', error);
+        setErrorAlert(`No se pudo guardar el árbol: ${error.message}`);
+      }
     } finally {
       try {
         if (didSave) {
@@ -834,8 +853,12 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
         setSuccessAlert({ title: 'Borrador Guardado', message: 'Los datos se han guardado localmente.', navigateTo: 'MyRecords', navigateParams: { initialTab: 'draft' } });
       }
     } catch (error) {
-      console.error('Error saving draft:', error);
-      setErrorAlert('No se pudo guardar los cambios.');
+      if (isMissingActiveTenantError(error)) {
+        setErrorAlert(error.message);
+      } else {
+        console.error('Error saving draft:', error);
+        setErrorAlert('No se pudo guardar los cambios.');
+      }
     } finally {
       submitLockRef.current = false;
       setIsSubmitting(false);
@@ -1244,7 +1267,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
             const title = warningAlert.title;
             setWarningAlert(null);
             if (title === 'Fotos pendientes') {
-              navigation.replace('MyRecords');
+              navigation.replace('MyRecords', { initialTab: 'pending' });
             }
           }}
         />

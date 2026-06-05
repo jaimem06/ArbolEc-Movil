@@ -21,7 +21,7 @@ import { ErrorAlert, ConfirmationAlert } from '@components/Alerts'
 import { MaterialIcons } from '@expo/vector-icons'
 import { colors, spacing } from '@styles/theme'
 import * as ImagePicker from 'expo-image-picker'
-import { updateLocalTreePhotos } from './RegisterTree/data/localTreeService'
+import { adoptRemoteTreeForEdit, updateLocalTreePhotos } from './RegisterTree/data/localTreeService'
 import { getTreePhotos } from './RegisterTree/data/registerService'
 import { getTreeById, transformServerToForm } from './TreeList/data/TreeApiService'
 import { RegisterTreeForm } from './RegisterTree/types'
@@ -1748,13 +1748,18 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
       const isSynced = item.syncStatus === 'synced'
       const localForm = mapToForm(item)
 
-      // Árboles synced: la cache local no contiene Eje Verde, Emplazamiento, Nivel de
-      // Riesgos ni mediciones. Se trae el detalle completo del servidor para poblar
-      // todos los campos del formulario de edición.
+      // Árboles synced: la card puede venir de la cache del servidor (tb_arbol), cuyo
+      // item.id es un tb_arbol.idInterno, NO un tb_arbol_local.idInterno. Editar con ese
+      // id rompe updateLocalTree ("Local tree not found"). Se adopta el árbol remoto a
+      // tb_arbol_local (idempotente, dedupe por remoteTreeId) para obtener el idInterno
+      // real, igual que TreeList y Por Corregir. La cache local tampoco trae Eje Verde,
+      // Emplazamiento, Nivel de Riesgos ni mediciones, así que se trae el detalle del
+      // servidor para poblar todos los campos del editor.
       const serverTreeId = item.remoteTreeId || item.id_a
       if (isSynced && serverTreeId) {
         setIsPreparingEdit(true)
         try {
+          let initialData = localForm
           const result = await getTreeById(serverTreeId)
           if (result.success && result.data) {
             const serverForm = transformServerToForm(result.data)
@@ -1770,36 +1775,57 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
             } catch (photoErr) {
               console.warn('[MyRecords] No se pudieron cargar las fotos del árbol synced:', photoErr)
             }
-            navigation.navigate('RegisterTree', {
-              localTreeId: item.id,
-              // El detalle del servidor no incluye googleCode/suffix; se preservan los
-              // códigos resueltos localmente para no romper el flujo preserveCode.
-              initialData: {
-                ...serverForm,
-                codigoTemporal: localForm.codigoTemporal,
-                codigoFinal: localForm.codigoFinal,
-                googleCode: localForm.googleCode,
-                googleCodeSuffix: localForm.googleCodeSuffix,
-                codeMode: localForm.codeMode,
-                photoUris,
-              },
-              preserveCode: true,
-              editSyncStatus: item.syncStatus,
-            })
-            return
+            // El detalle del servidor no incluye googleCode/suffix; se preservan los
+            // códigos resueltos localmente para no romper el flujo preserveCode.
+            initialData = {
+              ...serverForm,
+              codigoTemporal: localForm.codigoTemporal,
+              codigoFinal: localForm.codigoFinal,
+              googleCode: localForm.googleCode,
+              googleCodeSuffix: localForm.googleCodeSuffix,
+              codeMode: localForm.codeMode,
+              photoUris,
+            }
+          } else {
+            // Sin detalle del servidor (offline o incompleto): se edita con los datos
+            // locales disponibles. La adopción de abajo sigue siendo necesaria para
+            // obtener un idInterno válido y poder guardar.
+            Alert.alert(
+              result.error === 'NO_CONNECTION' ? 'Sin conexión' : 'Datos incompletos',
+              result.error === 'NO_CONNECTION'
+                ? 'Sin conexión no se pueden cargar todos los campos (Eje Verde, Emplazamiento, Nivel de Riesgos). Se editará con los datos disponibles localmente.'
+                : 'No se pudo obtener el detalle completo del árbol. Se editará con los datos disponibles localmente.',
+            )
           }
-          Alert.alert(
-            result.error === 'NO_CONNECTION' ? 'Sin conexión' : 'Datos incompletos',
-            result.error === 'NO_CONNECTION'
-              ? 'Sin conexión no se pueden cargar todos los campos (Eje Verde, Emplazamiento, Nivel de Riesgos). Se editará con los datos disponibles localmente.'
-              : 'No se pudo obtener el detalle completo del árbol. Se editará con los datos disponibles localmente.',
+
+          const codePayload = {
+            codigoTemporal: localForm.codigoTemporal,
+            codigoFinal: localForm.codigoFinal,
+            codigo: localForm.codigoFinal || localForm.codigoTemporal,
+            googleCode: localForm.googleCode,
+            googleCodeSuffix: localForm.googleCodeSuffix,
+            codeMode: localForm.codeMode,
+          }
+          const localTreeId = await adoptRemoteTreeForEdit(
+            serverTreeId,
+            initialData,
+            codePayload,
+            { mode: 'edit' },
           )
+          navigation.navigate('RegisterTree', {
+            localTreeId,
+            initialData,
+            preserveCode: true,
+            editSyncStatus: item.syncStatus,
+          })
+          return
         } catch (error) {
-          console.warn('[MyRecords] No se pudo cargar el detalle del árbol synced:', error)
+          console.error('[MyRecords] No se pudo preparar la edición del árbol synced:', error)
           Alert.alert(
-            'Datos incompletos',
-            'No se pudo obtener el detalle completo del árbol. Se editará con los datos disponibles localmente.',
+            'No se pudo editar',
+            'No se pudo preparar la edición del árbol. Intenta nuevamente.',
           )
+          return
         } finally {
           setIsPreparingEdit(false)
         }

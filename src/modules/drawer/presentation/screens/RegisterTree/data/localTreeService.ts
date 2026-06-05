@@ -36,6 +36,22 @@ const SYNC_STATUS_PENDING_PHOTOS: LocalTreeSyncStatus = 'pending_photos';
 const SYNC_STATUS_PENDING_UPDATE: LocalTreeSyncStatus = 'pending_update';
 const SYNC_STATUS_SYNCED: LocalTreeSyncStatus = 'synced';
 
+/**
+ * Se lanza cuando se intenta persistir un árbol local sin un tenant activo.
+ * Evita crear filas huérfanas con tenantId=null que luego quedan invisibles en
+ * "Mis Registros" (getLocalTrees filtra por tenant). La UI debe mapearlo a un
+ * mensaje que guíe al usuario a seleccionar/activar un tenant.
+ */
+export class MissingActiveTenantError extends Error {
+  constructor() {
+    super('No hay un tenant activo. Selecciona o activa un tenant antes de registrar.');
+    this.name = 'MissingActiveTenantError';
+  }
+}
+
+export const isMissingActiveTenantError = (error: unknown): error is MissingActiveTenantError =>
+  error instanceof MissingActiveTenantError;
+
 type TreeCodePayload = Pick<
   SubmitFullRegistrationResult,
   'codigoTemporal' | 'codigoFinal' | 'codigo' | 'googleCode' | 'googleCodeSuffix' | 'codeMode'
@@ -358,6 +374,11 @@ const saveLocalTreeWithSyncStatus = async (
     persistLocalPhotoUris(form.photoUris),
     StorageService.getSelectedTenantId(),
   ]);
+  // Sin tenant activo, la fila quedaría con tenantId=null e invisible en "Mis Registros".
+  // Rechazamos la escritura para no crear borradores huérfanos y dar feedback claro al usuario.
+  if (typeof tenantId !== 'number' || !Number.isFinite(tenantId) || tenantId <= 0) {
+    throw new MissingActiveTenantError();
+  }
   const storedPhotoValue = stringifyPhotoUris(persistedPhotoUris);
 
   const newTreeId = await getDb().transaction(async (tx) => {
@@ -744,6 +765,9 @@ export const getLocalTrees = async (tenantId?: number | null) => {
       return mappedTree;
     });
   } catch (error) {
+    // No silenciar: una query fallida aquí oculta TODOS los registros locales y parece
+    // un "problema de internet". Logueamos con contexto para diagnosticar en campo.
+    console.error('[getLocalTrees] query failed, returning empty list', error);
     return [];
   }
 };
@@ -760,7 +784,8 @@ export const getLocalTreeCount = async (tenantId?: number | null): Promise<numbe
         sql`COALESCE(${tb_arbol_local.fromCorrection}, 0) = 0 AND COALESCE(${tb_arbol_local.adoptedForEdit}, 0) = 0`,
       ));
     return result[0]?.count || 0;
-  } catch {
+  } catch (error) {
+    console.error('[getLocalTreeCount] query failed, returning 0', error);
     return 0;
   }
 };
