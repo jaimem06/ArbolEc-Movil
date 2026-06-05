@@ -174,7 +174,7 @@ export const styles = StyleSheet.create({
   },
 
   preparingOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: colors.secondary.darkOverlay,
     alignItems: 'center',
     justifyContent: 'center',

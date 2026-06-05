@@ -99,7 +99,7 @@ export function useTreeForm(options: UseTreeFormOptions = {}): UseTreeFormReturn
     handleSaveMarkedPhoto,
     handleSaveOriginalPhoto,
     handleCancelPhotoMarker,
-  } = usePhotoMarkerQueue({ setForm, maxPhotos: MAX_TREE_PHOTOS });
+  } = usePhotoMarkerQueue({ setForm, maxPhotos: 5 });
 
   // Modal states
   const [picker, setPicker] = useState<PickerState>({ open: false });

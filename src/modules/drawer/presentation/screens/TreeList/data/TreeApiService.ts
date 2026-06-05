@@ -3,7 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { hasInternetConnection } from '../../../../../../utils/networkService';
 import { RegisterTreeForm } from '../../RegisterTree/types';
 
-
+import { reconcileTreePhotos } from '../../RegisterTree/data/registerService';
 
 export interface TreeApiResponse {
   success: boolean;

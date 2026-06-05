@@ -144,9 +144,6 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
   const scrollRef = useRef<any>(null);
   const fieldLayoutsRef = useRef<Record<number, Record<string, number>>>({});
   const pendingNavigationRef = useRef<RequiredFieldConfig | null>(null);
-  const [activeDraftId, setActiveDraftId] = useState<number | undefined>(localTreeId);
-  const isEditMode = !!activeDraftId;
-  const preserveCode: boolean = route?.params?.preserveCode ?? false;
 
   const [missingFields, setMissingFields] = useState<RequiredFieldConfig[]>([]);
   const [missingFieldsOpen, setMissingFieldsOpen] = useState(false);
@@ -338,10 +335,10 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
     handleSaveMarkedPhoto,
     handleSaveOriginalPhoto,
     handleCancelPhotoMarker,
-  } = usePhotoMarkerQueue({ setForm, maxPhotos: MAX_TREE_PHOTOS });
+  } = usePhotoMarkerQueue({ setForm, maxPhotos: 5 });
 
   const handlePhotoMarkerError = useCallback((message: string) => {
-    setErrorAlert(message);
+    showAlert({ title: 'Foto sin marcar', message, variant: 'warning' });
   }, []);
 
   const [collabModalVisible, setCollabModalVisible] = useState(false);

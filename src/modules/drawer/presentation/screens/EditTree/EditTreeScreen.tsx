@@ -22,6 +22,7 @@ import { ErrorAlert, showAlert, showConfirm } from '@components/Alerts';
 import { useScreenDimensions } from '../../hooks/useScreenDimensions';
 import { TreeDataItem } from '../TreeList/data/treeListService';
 import { getTreeById, transformServerToForm, TreeServerData, validateTreeCode } from '../TreeList/data/TreeApiService';
+import { getTreePhotos } from '../RegisterTree/data/registerService';
 import { hasInternetConnection } from '../../../../../utils/networkService';
 import { styles, emptyStateStyles, offlineStyles } from './EditTreeScreen.styles';
 
@@ -50,6 +51,7 @@ export default function EditTreeScreen({ navigation, onToggleDrawer }: EditTreeS
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [originalVersion, setOriginalVersion] = useState<number | undefined>(undefined);
+  const [photosLoaded, setPhotosLoaded] = useState(false);
   const [serverPhotos, setServerPhotos] = useState<string[]>([]);
 
   // Convert TreeDataItem to initial form data
