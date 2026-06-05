@@ -13,6 +13,7 @@ import { RegisterTreeForm } from '../types';
 import {
   isPendingPhotoUploadError,
   MIN_TREE_PHOTOS,
+  PendingPhotoUploadError,
   reconcileTreePhotos,
   registerTreePhotos,
   submitFullRegistration,
@@ -349,7 +350,7 @@ const saveLocalTreeWithSyncStatus = async (
   syncStatus: LocalTreeSyncStatus,
   remoteTreeId?: string | null,
   codePayload?: Partial<TreeCodePayload> | null,
-  options?: { fromCorrection?: boolean },
+  options?: { fromCorrection?: boolean; adoptedForEdit?: boolean },
 ): Promise<number> => {
   const synced = syncStatus === SYNC_STATUS_SYNCED;
   const resolvedCodes = resolveTreeCodes(form, codePayload);
@@ -410,6 +411,7 @@ const saveLocalTreeWithSyncStatus = async (
         syncStatus,
         duracionRegistroSeg: form.duracionRegistroSeg ?? null,
         fromCorrection: options?.fromCorrection ?? false,
+        adoptedForEdit: options?.adoptedForEdit ?? false,
       }).returning({ idInterno: tb_arbol_local.idInterno });
 
       if (!newTree?.idInterno) {
@@ -436,10 +438,16 @@ const saveLocalTreeWithSyncStatus = async (
 
 /**
  * Adopta un árbol remoto (vive solo en tb_arbol) en una fila tb_arbol_local pendiente de update,
- * para poder corregirlo desde "Por Corregir" sin depender de tb_arbol.idInterno.
+ * para poder editarlo con el editor completo sin depender de tb_arbol.idInterno.
  *
- * - Dedupe por remoteTreeId: si ya existe fila local, la marca fromCorrection=1 y reusa su idInterno.
- * - Si no existe, crea una nueva fila pending_update con fromCorrection=1.
+ * - mode 'correction' (default): adopción desde "Por Corregir" (árbol en_revision). Marca
+ *   fromCorrection=1 → preserva el estado de verificación en el push.
+ * - mode 'edit': adopción desde "Árboles" (edición normal de un árbol synced). Marca
+ *   adoptedForEdit=1 → envía el estado de verificación normalmente al sincronizar.
+ *
+ * Ambos modos ocultan la fila de "Mis Registros"/badge hasta que se presiona Registrar.
+ * - Dedupe por remoteTreeId: si ya existe fila local, setea el flag del modo pedido (sin degradar
+ *   una corrección previa) y reusa su idInterno.
  *
  * Devuelve el idInterno real de tb_arbol_local para navegar al editor.
  */
@@ -447,16 +455,21 @@ export const adoptRemoteTreeForEdit = async (
   remoteTreeId: string,
   form: RegisterTreeForm,
   codePayload?: Partial<TreeCodePayload> | null,
+  options?: { mode?: 'correction' | 'edit' },
 ): Promise<number> => {
+  const isCorrection = (options?.mode ?? 'correction') === 'correction';
+
   const [existing] = await getDb()
     .select({ idInterno: tb_arbol_local.idInterno })
     .from(tb_arbol_local)
     .where(eq(tb_arbol_local.remoteTreeId, remoteTreeId));
 
   if (existing?.idInterno) {
+    // No degradar una corrección previa: si ya era corrección y ahora se reabre como edición,
+    // se marca también adoptedForEdit pero se conserva fromCorrection.
     await getDb()
       .update(tb_arbol_local)
-      .set({ fromCorrection: true })
+      .set(isCorrection ? { fromCorrection: true } : { adoptedForEdit: true })
       .where(eq(tb_arbol_local.idInterno, existing.idInterno));
     return existing.idInterno;
   }
@@ -466,8 +479,44 @@ export const adoptRemoteTreeForEdit = async (
     SYNC_STATUS_PENDING_UPDATE,
     remoteTreeId,
     codePayload,
-    { fromCorrection: true },
+    isCorrection ? { fromCorrection: true } : { adoptedForEdit: true },
   );
+};
+
+/**
+ * Marca una adopción (corrección o edición desde "Árboles") como "enviada" al presionar Registrar
+ * (online u offline).
+ *
+ * - Setea correccionGuardadaAt para sacar el árbol de su origen oculto y mostrarlo en "Mis Registros".
+ * - Guarda un snapshot del nº de observaciones de revisión actuales del árbol remoto; si el revisor
+ *   del servidor agrega observaciones nuevas después, el árbol reaparece en "Por Corregir".
+ *
+ * No-op si la fila no es una adopción (fromCorrection ni adoptedForEdit) o no tiene remoteTreeId.
+ */
+export const markCorrectionSubmitted = async (idInterno: number): Promise<void> => {
+  const [row] = await getDb()
+    .select({
+      remoteTreeId: tb_arbol_local.remoteTreeId,
+      fromCorrection: tb_arbol_local.fromCorrection,
+      adoptedForEdit: tb_arbol_local.adoptedForEdit,
+    })
+    .from(tb_arbol_local)
+    .where(eq(tb_arbol_local.idInterno, idInterno));
+
+  if (!row?.remoteTreeId || !(row.fromCorrection === true || row.adoptedForEdit === true)) return;
+
+  await getDb()
+    .update(tb_arbol_local)
+    .set({
+      correccionGuardadaAt: sql`(datetime('now', 'localtime'))`,
+      // Snapshot del contenido (no del conteo): permite detectar borrar+agregar del revisor.
+      correccionObsSnapshot: sql<string | null>`(
+        SELECT ${tb_arbol.observacionesRevision}
+        FROM ${tb_arbol}
+        WHERE ${tb_arbol.id_a} = ${row.remoteTreeId}
+      )`,
+    })
+    .where(eq(tb_arbol_local.idInterno, idInterno));
 };
 
 export const saveLocalTree = async (
@@ -594,9 +643,10 @@ export const getLocalTrees = async (tenantId?: number | null) => {
       .leftJoin(tb_inconveniente_local, eq(tb_arbol_local.id_a, tb_inconveniente_local.idArbol))
       .where(and(
         eq(tb_arbol_local.tenantId, resolvedTenantId),
-        // Excluir filas adoptadas para corrección (viven en "Por Corregir", no en Mis Registros).
-        // COALESCE: filas previas a la migración tienen fromCorrection NULL.
-        sql`COALESCE(${tb_arbol_local.fromCorrection}, 0) = 0`,
+        // Mostrar registros normales y las adopciones ya enviadas (Registrar presionado).
+        // Las adopciones (corrección o edición desde "Árboles") abiertas y no guardadas siguen
+        // ocultas. COALESCE: filas previas a la migración tienen los flags NULL.
+        sql`((COALESCE(${tb_arbol_local.fromCorrection}, 0) = 0 AND COALESCE(${tb_arbol_local.adoptedForEdit}, 0) = 0) OR ${tb_arbol_local.correccionGuardadaAt} IS NOT NULL)`,
       ))
       .orderBy(desc(tb_arbol_local.fechaRegistro));
 
@@ -707,7 +757,7 @@ export const getLocalTreeCount = async (tenantId?: number | null): Promise<numbe
       .from(tb_arbol_local)
       .where(and(
         eq(tb_arbol_local.tenantId, resolvedTenantId),
-        sql`COALESCE(${tb_arbol_local.fromCorrection}, 0) = 0`,
+        sql`COALESCE(${tb_arbol_local.fromCorrection}, 0) = 0 AND COALESCE(${tb_arbol_local.adoptedForEdit}, 0) = 0`,
       ));
     return result[0]?.count || 0;
   } catch {
@@ -758,6 +808,7 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       syncedPhotoUris: tb_arbol_local.syncedPhotoUris,
       photoOnlyUpdate: tb_arbol_local.photoOnlyUpdate,
       fromCorrection: tb_arbol_local.fromCorrection,
+      adoptedForEdit: tb_arbol_local.adoptedForEdit,
       sitioNombre: tb_sitio_local.nombre,
       especieNombre: tb_especie.nombre_cientifico,
       familiaNombre: tb_familia.nombre,
@@ -889,12 +940,16 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       }
 
       // Reconciliar fotos con el servidor.
-      // Correcciones: el set incluye URLs del servidor (cargadas al adoptar). reconcileTreePhotos
-      // borra las que el usuario quitó y sube solo las nuevas (file://), sin re-subir las del
-      // servidor — registerTreePhotos no filtra https y las duplicaría/rompería la subida.
+      // Adopciones (corrección o edición desde "Árboles"): el set incluye URLs del servidor
+      // (http(s)://, cargadas al adoptar vía getTreePhotos). reconcileTreePhotos borra las que el
+      // usuario quitó y sube solo las nuevas (file://), sin re-subir las del servidor —
+      // registerTreePhotos no filtra https y las duplicaría/rompería la subida.
       // Resto: subir solo las fotos nuevas respecto a la última sincronización.
+      // La decisión se basa en la presencia de URLs del servidor (no en un flag), de modo que
+      // cualquier set con fotos adoptadas se reconcilia correctamente.
       try {
-        if (tree.fromCorrection) {
+        const hasServerPhotos = photoUris.some(uri => uri.startsWith('http://') || uri.startsWith('https://'));
+        if (hasServerPhotos || tree.fromCorrection || tree.adoptedForEdit) {
           await reconcileTreePhotos(tree.remoteTreeId, photoUris);
         } else {
           const prevSyncedUris = parseStoredPhotoUris(tree.syncedPhotoUris);
@@ -903,8 +958,34 @@ export const syncLocalTree = async (id: number): Promise<void> => {
             await registerTreePhotos(tree.remoteTreeId, newPhotoUris);
           }
         }
-      } catch {
-        // Fallo de fotos no es fatal en update — metadata ya se actualizó
+      } catch (photoError) {
+        // La metadata ya se actualizó en el servidor, pero las fotos no subieron. NO marcar synced:
+        // dejar el árbol como pending_update photo-only para reintentar solo el paso de fotos desde
+        // "Mis Registros" (sin repetir updateTree), y propagar el error para avisar al usuario.
+        // Antes esto se tragaba el error y se marcaba synced igual: el móvil mostraba las fotos
+        // locales pero el backend quedaba sin ellas.
+        console.warn('[localTreeService] Falló la sincronización de fotos en edición (pending_update):', photoError);
+
+        await getDb().update(tb_arbol_local)
+          .set({
+            sincronizado: false,
+            syncStatus: SYNC_STATUS_PENDING_UPDATE,
+            photoOnlyUpdate: true,
+            fechaActualizacion: sql`(datetime('now', 'localtime'))`,
+          })
+          .where(eq(tb_arbol_local.idInterno, id));
+
+        if (isPendingPhotoUploadError(photoError)) {
+          throw photoError;
+        }
+        throw new PendingPhotoUploadError({
+          treeId: tree.remoteTreeId,
+          expectedPhotoCount: photoUris.length,
+          confirmedPhotoCount: 0,
+          pendingPhotoUris: photoUris.filter(uri => uri.startsWith('file://')),
+          message: 'El árbol se actualizó, pero falta subir las fotos. Reintenta desde Mis Registros.',
+          cause: photoError,
+        });
       }
 
       await getDb().update(tb_arbol_local)

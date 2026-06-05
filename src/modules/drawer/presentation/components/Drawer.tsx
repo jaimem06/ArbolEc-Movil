@@ -306,7 +306,6 @@ export default function CustomDrawer({
       route: 'Corrections',
       badge: correctionsCount > 0 ? String(correctionsCount) : null,
     },
-    // { name: 'Edicion de Árbol', icon: 'edit', route: 'EditTree', badge: null },
     { name: 'Configuración', icon: 'settings', route: 'Settings', badge: null },
   ]
   const shouldBlockRouteWithoutTenant = (route: string) =>

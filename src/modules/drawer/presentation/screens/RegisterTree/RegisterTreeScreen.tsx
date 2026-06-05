@@ -26,6 +26,7 @@ import { useNestedSetter } from './useNestedSetter';
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
 import {
+  markCorrectionSubmitted,
   saveLocalTree,
   savePhotoUploadPendingTree,
   saveSyncedLocalTree,
@@ -535,6 +536,10 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
         const isOnline = await hasInternetConnection();
         await updateLocalTree(activeDraftId, formToSubmit, freshCode, { preserveCode });
         didSave = true;
+        // Adopción (corrección o edición desde "Árboles"): marcar como enviada al presionar
+        // Registrar (online u offline) para sacarla de su origen oculto y mostrarla en "Mis
+        // Registros". El guard interno hace no-op si la fila no es una adopción.
+        await markCorrectionSubmitted(activeDraftId);
         if (isOnline) {
           try {
             await syncLocalTree(activeDraftId);
@@ -874,7 +879,8 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
         keyPath: 'bifurcaciones',
         label: 'Bifurcaciones en raíz',
         step: 2,
-        isMissing: (source: RegisterTreeForm) => !isIntegerInRange(source.bifurcaciones, 1, 10),
+        // Rango 0–10: el servidor acepta 0 como valor válido. Sigue siendo obligatorio (vacío falta).
+        isMissing: (source: RegisterTreeForm) => !isIntegerInRange(source.bifurcaciones, 0, 10),
       },
       {
         keyPath: 'inclArbol',

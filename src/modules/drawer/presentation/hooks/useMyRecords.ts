@@ -87,6 +87,9 @@ export function useMyRecords(initialTab: TabKey = 'synced') {
       if (r.id_a) byId.set(r.id_a, r);
     }
     for (const r of localSyncedRecords) {
+      // Correcciones "mine": el árbol remoto ya está en serverTrees (id_a = remoteTreeId del local).
+      // Saltar la fila local en ese caso para no duplicar la card (server gana).
+      if (r.remoteTreeId && byId.has(r.remoteTreeId)) continue;
       if (r.id_a && !byId.has(r.id_a)) byId.set(r.id_a, r);
     }
     return Array.from(byId.values()).sort((a, b) =>

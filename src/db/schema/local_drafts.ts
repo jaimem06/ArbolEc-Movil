@@ -58,6 +58,18 @@ export const tb_arbol_local = sqliteTable("tb_arbol_local", {
   // Fila adoptada desde "Por Corregir" (árbol en_revision de tb_arbol). Preserva el estado en el
   // push y excluye la fila de "Mis Registros"/badge.
   fromCorrection: integer("fromCorrection", { mode: 'boolean' }).default(false),
+  // Fila adoptada desde "Árboles" para editar un árbol remoto sincronizado con el editor completo.
+  // Comparte con fromCorrection el "ocultar hasta guardar" y la reconciliación de fotos, pero NO
+  // preserva el estado de verificación en el push (edición normal lo envía).
+  adoptedForEdit: integer("adoptedForEdit", { mode: 'boolean' }).default(false),
+  // Marcador de "adopción enviada": se setea al presionar Registrar sobre una corrección o una
+  // edición adoptada. Su presencia saca el árbol de su origen oculto y lo muestra en "Mis Registros".
+  correccionGuardadaAt: text("correccionGuardadaAt"),
+  // Snapshot del CONTENIDO de observacionesRevision (JSON) al corregir. Si el servidor luego trae
+  // observaciones distintas (re-rechazo del revisor, incluido borrar+agregar), el contenido difiere
+  // y el árbol reaparece en "Por Corregir". Se usa contenido y no conteo: un borrar+agregar deja el
+  // conteo igual pero cambia el texto.
+  correccionObsSnapshot: text("correccionObsSnapshot"),
 });
 
 export const tb_caracteristica_local = sqliteTable("tb_caracteristica_local", {

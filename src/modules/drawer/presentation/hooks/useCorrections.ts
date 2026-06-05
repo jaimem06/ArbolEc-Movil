@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { StorageService } from '@utils/storage';
+import { SyncCoordinator } from '@sync/SyncCoordinator';
 import { getCurrentUserId } from '../screens/RegisterTree/data/serverTreeService';
 import {
   getCorrectionTrees,
@@ -13,7 +14,12 @@ interface UseCorrectionsResult {
   error: string | null;
   /** No hay tenant seleccionado: el flujo operativo está bloqueado. */
   tenantMissing: boolean;
+  /** Re-lee SQLite local (sin red). Para useFocusEffect. */
   refresh: () => Promise<void>;
+  /** true mientras el pull-to-refresh baja árboles del servidor. */
+  syncing: boolean;
+  /** Pull-to-refresh: baja cambios del servidor (árboles) y luego re-lee local. */
+  syncAndRefresh: () => Promise<void>;
 }
 
 /**
@@ -26,6 +32,7 @@ export const useCorrections = (): UseCorrectionsResult => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [tenantMissing, setTenantMissing] = useState(false);
+  const [syncing, setSyncing] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -57,9 +64,23 @@ export const useCorrections = (): UseCorrectionsResult => {
     }
   }, []);
 
+  // Pull-to-refresh: baja del servidor los cambios de árboles (observaciones/estado de revisión)
+  // antes de re-leer local. SyncCoordinator maneja offline sin lanzar (no-op + reload local).
+  const syncAndRefresh = useCallback(async () => {
+    setSyncing(true);
+    try {
+      await SyncCoordinator.sync(['trees']);
+    } catch (err) {
+      console.warn('[useCorrections] syncAndRefresh error:', err);
+    } finally {
+      setSyncing(false);
+    }
+    await load();
+  }, [load]);
+
   useEffect(() => {
     load();
   }, [load]);
 
-  return { mine, team, loading, error, tenantMissing, refresh: load };
+  return { mine, team, loading, error, tenantMissing, refresh: load, syncing, syncAndRefresh };
 };

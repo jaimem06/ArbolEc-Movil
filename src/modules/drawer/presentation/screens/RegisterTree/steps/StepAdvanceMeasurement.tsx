@@ -69,14 +69,9 @@ export default function StepAdvanceMeasurement({
       return;
     }
     if (!/^\d+$/.test(text)) return;
-    const clamped = Math.min(10, Math.max(1, parseInt(text, 10)));
+    // El servidor acepta 0 como valor válido; el rango es 0 a 10. Vacío se permite (default vacío).
+    const clamped = Math.min(10, Math.max(0, parseInt(text, 10)));
     setF('bifurcaciones', String(clamped));
-  };
-
-  const handleBlurBifurcaciones = () => {
-    if (!String(form.bifurcaciones || '').trim()) {
-      setF('bifurcaciones', '1');
-    }
   };
 
   // ... (keep loading/error checks)
@@ -155,8 +150,7 @@ export default function StepAdvanceMeasurement({
                 <Input
                   value={form.bifurcaciones}
                   onChangeText={handleChangeBifurcaciones}
-                  onBlur={handleBlurBifurcaciones}
-                  placeholder="1 a 10"
+                  placeholder="0 a 10"
                   keyboardType="number-pad"
                   maxLength={2}
                 />
@@ -362,8 +356,7 @@ export default function StepAdvanceMeasurement({
                 <Input
                   value={form.bifurcaciones}
                   onChangeText={handleChangeBifurcaciones}
-                  onBlur={handleBlurBifurcaciones}
-                  placeholder="1 a 10"
+                  placeholder="0 a 10"
                   keyboardType="number-pad"
                   maxLength={2}
                 />

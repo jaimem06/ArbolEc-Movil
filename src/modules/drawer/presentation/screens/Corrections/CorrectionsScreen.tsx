@@ -35,7 +35,7 @@ const formatObsDate = (iso?: string): string | null => {
 };
 
 export default function CorrectionsScreen({ navigation, onToggleDrawer }: CorrectionsScreenProps) {
-  const { mine, team, loading, error, tenantMissing, refresh } = useCorrections();
+  const { mine, team, loading, error, tenantMissing, refresh, syncing, syncAndRefresh } = useCorrections();
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [collapsedMine, setCollapsedMine] = useState(false);
   const [collapsedTeam, setCollapsedTeam] = useState(false);
@@ -275,7 +275,7 @@ export default function CorrectionsScreen({ navigation, onToggleDrawer }: Correc
       <ScrollView
         contentContainerStyle={styles.content}
         refreshControl={
-          <RefreshControl refreshing={false} onRefresh={refresh} tintColor={colors.primary.green} />
+          <RefreshControl refreshing={syncing} onRefresh={syncAndRefresh} tintColor={colors.primary.green} />
         }
       >
         {renderSection('Míos', mine, collapsedMine, () => setCollapsedMine((v) => !v))}

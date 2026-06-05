@@ -1,5 +1,6 @@
 import { API_CONFIG } from '../../../../../../config/apiConfig';
 import SecureStorage from '@modules/auth/data/secureStorage';
+import { StorageService } from '@utils/storage';
 import { hasInternetConnection } from '../../../../../../utils/networkService';
 import { RegisterTreeForm } from '../../RegisterTree/types';
 import { getLocalSiteTypes, getLocalZoneTypes, getLocalMetaFeatures } from '../../RegisterTree/data/localSelectService';
@@ -492,9 +493,11 @@ export const transformServerToForm = (data: TreeServerData): RegisterTreeForm =>
     diametro: data.caracteristicas?.dap ? String(data.caracteristicas.dap) : '',
     alturaTotal: data.caracteristicas?.alturaTotal ? String(data.caracteristicas.alturaTotal) : '',
     alturaComercial: data.caracteristicas?.alturaComercial ? String(data.caracteristicas.alturaComercial) : '',
-    bifurcaciones: data.caracteristicas?.bifurcaciones ? String(data.caracteristicas.bifurcaciones) : '1',
-    inclArbol: data.caracteristicas?.inclArbol ? String(data.caracteristicas.inclArbol) : '',
-    compInclArbol: data.caracteristicas?.compInclArbol ? String(data.caracteristicas.compInclArbol) : '',
+    // != null (no truthy): el servidor acepta 0 como valor válido en estos tres campos. Un
+    // chequeo truthy descartaría el 0 y dejaría el campo vacío/forzado al editar. Default vacío.
+    bifurcaciones: data.caracteristicas?.bifurcaciones != null ? String(data.caracteristicas.bifurcaciones) : '',
+    inclArbol: data.caracteristicas?.inclArbol != null ? String(data.caracteristicas.inclArbol) : '',
+    compInclArbol: data.caracteristicas?.compInclArbol != null ? String(data.caracteristicas.compInclArbol) : '',
     copaNS: data.caracteristicas?.copaNS ? String(data.caracteristicas.copaNS) : '',
     copaEO: data.caracteristicas?.copaEW ? String(data.caracteristicas.copaEW) : '',
 
@@ -794,16 +797,27 @@ const transformFormToTreeTable = (
 };
 
 /**
- * Transform form to site format
+ * Construye el payload de clasificación del sitio para POST /site/register-site (backend createSite).
+ *
+ * El backend EXIGE `sitio` y `acronimoSitio`: sin `acronimoSitio` responde 'warning' y NO actualiza
+ * la clasificación (eje verde/emplazamiento). Ubica el siteTenant por (idSitio, tenantId), por eso
+ * se envía `tenantId`. `acronimoSitio`/`seccion` usan los defaults del registro móvil ('GPS'/'S1');
+ * todos los árboles registrados desde el móvil usan esa convención (Plus Code), así que no crea
+ * secciones extra. Contrato espejo del web: { sitio, seccion, idTipoZona, idTipoSitio, acronimoSitio }.
  */
-const transformFormToSite = (form: RegisterTreeForm): Record<string, any> => {
-  const siteClassification = buildSiteClassificationPayload(form);
-
-  return {
-    nombre: form.sitio,
+const transformFormToSite = (
+  form: RegisterTreeForm,
+  tenantId?: number | null,
+): Record<string, any> => {
+  const payload: Record<string, any> = {
     sitio: form.sitio,
-    ...siteClassification,
+    acronimoSitio: 'GPS',
+    seccion: 'S1',
   };
+  if (form.ejeVerdeId !== undefined && form.ejeVerdeId !== null) payload.idTipoZona = form.ejeVerdeId;
+  if (form.emplazamientoId !== undefined && form.emplazamientoId !== null) payload.idTipoSitio = form.emplazamientoId;
+  if (tenantId !== undefined && tenantId !== null) payload.tenantId = tenantId;
+  return payload;
 };
 
 // IDs de metaCaracterística por clave (catálogo sembrado, idéntico a la web).
@@ -930,9 +944,12 @@ export const updateTree = async (
       };
     }
 
-    // 2. Update site (if site data changed)
-    const siteData = transformFormToSite(form);
-    if (Object.keys(siteData).some(k => siteData[k])) {
+    // 2. Update site classification (eje verde / emplazamiento) si hay clasificación seleccionada.
+    // Se envía con el contrato del backend (sitio + acronimoSitio + tenantId), sin lo cual el
+    // endpoint descartaba silenciosamente la clasificación.
+    const tenantId = await StorageService.getSelectedTenantId();
+    const siteData = transformFormToSite(form, tenantId);
+    if (siteData.idTipoZona !== undefined || siteData.idTipoSitio !== undefined) {
       const siteResult = await updateSiteTable(siteData, headers);
       results.push(siteResult);
     }

@@ -9,10 +9,14 @@ import {
   StyleSheet,
   RefreshControl,
   ImageBackground,
+  Alert,
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors, spacing, globalTextStyles, globalComponentStyles } from '@styles/theme';
 import { fetchTreeData, TreeDataItem, TreeFilters } from './data/treeListService';
+import { getTreeById, transformServerToForm } from './data/TreeApiService';
+import { getTreePhotos } from '../RegisterTree/data/registerService';
+import { adoptRemoteTreeForEdit } from '../RegisterTree/data/localTreeService';
 import TreeCard from './components/TreeCard';
 import FilterModal from './components/FilterModal';
 import ScreenHeader from '@components/ScreenHeader';
@@ -42,6 +46,7 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [testModeStartDate, setTestModeStartDate] = useState<Date | null>(null);
   const [testModeEndDate, setTestModeEndDate] = useState<Date | null>(null);
+  const [preparing, setPreparing] = useState(false);
   const ITEMS_PER_PAGE = 20;
 
   // Load initial data
@@ -110,7 +115,7 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
     loadTrees(1, filters);
   }, []);
 
-  // Refrescar al volver de editar un árbol (param refreshAt desde EditTreeScreen).
+  // Refrescar al volver con el param refreshAt (p.ej. si otro flujo reabre la lista tras cambios).
   // En el montaje inicial refreshAt es undefined, así que no duplica la carga inicial.
   useEffect(() => {
     if (refreshAt) loadTrees(1, filters);
@@ -153,10 +158,78 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
 
   const hasActiveFilters = Object.keys(filters).length > 0;
 
-  // Handle edit tree navigation
-  const handleEditTree = useCallback((item: TreeDataItem) => {
-    navigation.navigate('EditTree', { treeData: item, treeId: item.code });
-  }, [navigation]);
+  // Handle edit tree navigation.
+  // Adopta el árbol remoto (synced en tb_arbol) como borrador local pending_update y abre el
+  // editor completo (RegisterTree), igual que "Por Corregir" pero en modo edición normal:
+  // permite editar/enviar el estado de verificación y oculta la fila de "Mis Registros" hasta
+  // presionar Registrar. Requiere internet la primera vez para traer detalle + fotos del servidor.
+  const handleEditTree = useCallback(async (item: TreeDataItem) => {
+    if (preparing) return;
+    setPreparing(true);
+    try {
+      const result = await getTreeById(item.id);
+
+      if (result.success && result.data) {
+        const serverForm = transformServerToForm(result.data);
+
+        // /feature solo trae el campo legacy `tree.foto`; las fotos reales viven en /tree-photos.
+        // Sin esto el editor abriría sin imágenes aunque el árbol sí las tenga.
+        const serverTreeId = result.data.id || item.id;
+        let photoUris = serverForm.photoUris || [];
+        try {
+          const photos = await getTreePhotos(serverTreeId);
+          if (photos.length > 0) {
+            photoUris = photos.map((p) => p.url);
+          }
+        } catch (photoErr) {
+          console.warn('[TreeListScreen] No se pudieron cargar las fotos del árbol:', photoErr);
+        }
+
+        const codePayload = {
+          codigoTemporal: item.code ?? undefined,
+          codigoFinal: item.code ?? undefined,
+          codigo: item.code ?? undefined,
+        };
+
+        const initialData = {
+          ...serverForm,
+          photoUris,
+          codigoFinal: item.code ?? serverForm.codigoFinal,
+        };
+
+        const localTreeId = await adoptRemoteTreeForEdit(
+          item.id,
+          initialData,
+          codePayload,
+          { mode: 'edit' },
+        );
+
+        navigation.navigate('RegisterTree', {
+          localTreeId,
+          editSyncStatus: 'synced',
+          fromCorrection: false,
+          initialData,
+          preserveCode: true,
+        });
+        return;
+      }
+
+      if (result.error === 'NO_CONNECTION') {
+        Alert.alert(
+          'Sin conexión',
+          'Conéctate a internet para editar este árbol por primera vez. Una vez descargado, podrás reabrirlo sin conexión.',
+        );
+        return;
+      }
+
+      Alert.alert('No disponible', 'No se pudo obtener el detalle del árbol. Intenta nuevamente.');
+    } catch (err) {
+      console.warn('[TreeListScreen] handleEditTree error:', err);
+      Alert.alert('Error', 'Ocurrió un problema al preparar la edición.');
+    } finally {
+      setPreparing(false);
+    }
+  }, [navigation, preparing]);
 
   // Render header
   const renderHeader = () => (
@@ -308,6 +381,13 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
           onApply={handleApplyFilters}
           initialFilters={filters}
         />
+
+        {preparing && (
+          <View style={styles.preparingOverlay}>
+            <ActivityIndicator size="large" color={colors.primary.green} />
+            <Text style={styles.preparingText}>Preparando edición…</Text>
+          </View>
+        )}
       </View>
     </ImageBackground>
   );
@@ -461,5 +541,16 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     color: '#FFFFFF',
+  },
+  preparingOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.md,
+  },
+  preparingText: {
+    color: colors.text.white,
+    fontSize: 15,
   },
 });
