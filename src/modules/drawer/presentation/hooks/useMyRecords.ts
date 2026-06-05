@@ -13,13 +13,16 @@ import {
 } from '../screens/RegisterTree/data/serverTreeService';
 import { StorageService } from '@utils/storage';
 import { useSyncContext } from '../../../../services/SyncProvider';
+import {
+  compareRecordDatesDesc,
+  isDateFilterInvalid,
+  isRecordInsideDateFilter,
+  type DateFilter,
+} from '../utils/dateFilterUtils';
+import { recordMatchesCodeQuery } from '../utils/treeCodeSearch';
 
 export type TabKey = 'synced' | 'pending' | 'draft';
-
-export interface DateFilter {
-  from: Date | null;
-  to: Date | null;
-}
+export type { DateFilter } from '../utils/dateFilterUtils';
 
 const PENDING_STATUSES = ['pending_full', 'pending_photos', 'pending_update'];
 
@@ -30,6 +33,7 @@ export function useMyRecords(initialTab: TabKey = 'synced') {
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<TabKey>(initialTab);
   const [dateFilter, setDateFilter] = useState<DateFilter>({ from: null, to: null });
+  const [codeQuery, setCodeQuery] = useState('');
   const [confirmDelete, setConfirmDelete] = useState<{ id: number } | null>(null);
   const [errorAlert, setErrorAlert] = useState<string | null>(null);
   const [manualSyncingId, setManualSyncingId] = useState<number | null>(null);
@@ -77,9 +81,7 @@ export function useMyRecords(initialTab: TabKey = 'synced') {
     [records]
   );
 
-  // Tab 1: union of server cache (tb_arbol) + local synced audit (tb_arbol_local),
-  // deduped by id_a. serverTrees wins when present (catalog post-sync is authoritative).
-  const syncedRecords = useMemo(() => {
+  const allSyncedRecords = useMemo(() => {
     const byId = new Map<string, any>();
     for (const r of serverTrees) {
       if (r.id_a) byId.set(r.id_a, r);
@@ -87,33 +89,32 @@ export function useMyRecords(initialTab: TabKey = 'synced') {
     for (const r of localSyncedRecords) {
       if (r.id_a && !byId.has(r.id_a)) byId.set(r.id_a, r);
     }
-    let result = Array.from(byId.values());
+    return Array.from(byId.values()).sort((a, b) =>
+      compareRecordDatesDesc(a.fechaRegistro, b.fechaRegistro)
+    );
+  }, [serverTrees, localSyncedRecords]);
 
-    if (dateFilter.from) {
-      const from = new Date(dateFilter.from);
-      from.setHours(0, 0, 0, 0);
-      result = result.filter(r => {
-        const d = r.fechaRegistro ? new Date(r.fechaRegistro) : null;
-        return d && d >= from;
-      });
-    }
-    if (dateFilter.to) {
-      const to = new Date(dateFilter.to);
-      to.setHours(23, 59, 59, 999);
-      result = result.filter(r => {
-        const d = r.fechaRegistro ? new Date(r.fechaRegistro) : null;
-        return d && d <= to;
-      });
+  const dateFilterInvalid = useMemo(
+    () => isDateFilterInvalid(dateFilter),
+    [dateFilter]
+  );
+
+  // Tab 1: union of server cache (tb_arbol) + local synced audit (tb_arbol_local),
+  // deduped by id_a. serverTrees wins when present (catalog post-sync is authoritative).
+  const syncedRecords = useMemo(() => {
+    let result = allSyncedRecords;
+
+    if (dateFilter.from || dateFilter.to) {
+      result = result.filter(r => isRecordInsideDateFilter(r.fechaRegistro, dateFilter));
     }
 
-    result.sort((a, b) => {
-      const ta = a.fechaRegistro ? new Date(a.fechaRegistro).getTime() : 0;
-      const tb = b.fechaRegistro ? new Date(b.fechaRegistro).getTime() : 0;
-      return tb - ta;
-    });
+    const normalizedCodeQuery = codeQuery.trim().toLowerCase();
+    if (normalizedCodeQuery) {
+      result = result.filter(r => recordMatchesCodeQuery(r, normalizedCodeQuery));
+    }
 
     return result;
-  }, [serverTrees, localSyncedRecords, dateFilter]);
+  }, [allSyncedRecords, dateFilter, codeQuery]);
 
   // Tab 2: local trees awaiting sync
   const pendingRecords = useMemo(
@@ -129,11 +130,11 @@ export function useMyRecords(initialTab: TabKey = 'synced') {
 
   // Badge counts
   const counts = useMemo(() => ({
-    synced: syncedRecords.length,
+    synced: allSyncedRecords.length,
     pending: records.filter(r => PENDING_STATUSES.includes(r.syncStatus)).length,
     pendingFull: records.filter(r => r.syncStatus === 'pending_full').length,
     draft: records.filter(r => r.syncStatus === 'pending_draft').length,
-  }), [syncedRecords, records]);
+  }), [allSyncedRecords, records]);
 
   const activeRecords = useMemo(() => {
     if (activeTab === 'synced') return syncedRecords;
@@ -188,6 +189,9 @@ export function useMyRecords(initialTab: TabKey = 'synced') {
     setActiveTab,
     dateFilter,
     setDateFilter,
+    dateFilterInvalid,
+    codeQuery,
+    setCodeQuery,
     syncedRecords,
     pendingRecords,
     draftRecords,

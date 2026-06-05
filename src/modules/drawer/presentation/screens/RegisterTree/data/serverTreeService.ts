@@ -35,6 +35,27 @@ const toISOSafe = (value: Date | number | null | undefined): string | null => {
   }
 };
 
+const cleanCode = (value: unknown): string | null => {
+  if (value === null || value === undefined) return null;
+  const text = String(value).trim().toUpperCase();
+  return text || null;
+};
+
+const buildCodigoFinal = (
+  googleCode: unknown,
+  googleCodeSuffix: unknown,
+  codigo: unknown,
+): string | null => {
+  const normalizedGoogleCode = cleanCode(googleCode);
+  const normalizedSuffix = cleanCode(googleCodeSuffix);
+
+  if (normalizedGoogleCode) {
+    return `${normalizedGoogleCode}${normalizedSuffix || ''}`;
+  }
+
+  return cleanCode(codigo);
+};
+
 export const getTenantTreeCount = async (tenantId: number | null): Promise<number> => {
   if (!tenantId) return 0;
   try {
@@ -68,6 +89,7 @@ export const getMyServerTrees = async (
       .select({
         id: tb_arbol.idInterno,
         id_a: tb_arbol.id_a,
+        codigo: tb_arbol.codigo,
         acronimo: tb_arbol.codigo,
         // Usar sql<number> para evitar que Drizzle haga new Date(value*1000) internamente.
         // Con mode:"timestamp", Drizzle convierte antes de retornar y puede lanzar RangeError
@@ -103,14 +125,12 @@ export const getMyServerTrees = async (
 
     return trees.map(t => {
       const fechaISO = toISOSafe(t.fechaRegistro);
-      const codigoFinal =
-        t.googleCode && t.googleCodeSuffix
-          ? `${t.googleCode}+${t.googleCodeSuffix}`
-          : t.acronimo ?? null;
+      const codigoFinal = buildCodigoFinal(t.googleCode, t.googleCodeSuffix, t.codigo);
 
       return {
         id: t.id,
         id_a: t.id_a,
+        codigo: t.codigo,
         acronimo: t.acronimo,
         fechaRegistro: fechaISO,
         fechaActualizacion: toISOSafe(t.fechaActualizacion),

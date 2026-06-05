@@ -35,10 +35,6 @@ export const cardStyles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(0,0,0,0.03)',
   },
-  cardNotToday: {
-    backgroundColor: '#EFEDE8',
-    borderColor: 'rgba(0,0,0,0.06)',
-  },
   cardTablet: {
     width: '100%',
     maxWidth: '95%',
@@ -204,6 +200,7 @@ export const cardStyles = StyleSheet.create({
   },
   actionDelete: {
     backgroundColor: colors.status.errorLight,
+    marginRight: spacing.base,
   },
   actionSync: {
     backgroundColor: 'rgba(160, 230, 126, 0.25)',
@@ -711,6 +708,67 @@ export const tabBarStyles = StyleSheet.create({
   },
 })
 
+export const codeSearchStyles = StyleSheet.create({
+  container: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255,255,255,0.85)',
+    marginHorizontal: spacing.sm,
+    marginTop: spacing.sm,
+    marginBottom: spacing.sm,
+    borderRadius: borderRadius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.base,
+    minHeight: 52,
+    gap: spacing.sm,
+    ...shadows.sm,
+  },
+  containerTablet: {
+    marginHorizontal: spacing.xl,
+    maxWidth: '95%',
+    alignSelf: 'center',
+    width: '100%',
+  },
+  icon: {
+    marginRight: 2,
+  },
+  input: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 34,
+    paddingVertical: 4,
+    color: colors.text.dark,
+    fontSize: 13,
+    fontWeight: '500',
+  },
+  clearBtn: {
+    padding: 4,
+  },
+  searchBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.primary.dark,
+    borderRadius: 8,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 3,
+    minHeight: 28,
+    gap: 4,
+    minWidth: 78,
+  },
+  searchBtnDisabled: {
+    backgroundColor: 'rgba(0,0,0,0.08)',
+  },
+  searchBtnText: {
+    color: colors.primary.green,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  searchBtnTextDisabled: {
+    color: colors.text.medium,
+  },
+})
+
 export const dateFilterStyles = StyleSheet.create({
   container: {
     flexDirection: 'row',
@@ -721,7 +779,8 @@ export const dateFilterStyles = StyleSheet.create({
     marginBottom: spacing.md,
     borderRadius: borderRadius.md,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
+    paddingVertical: spacing.base,
+    minHeight: 52,
     gap: spacing.sm,
     ...shadows.sm,
   },
@@ -749,7 +808,8 @@ export const dateFilterStyles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(0,0,0,0.12)',
     paddingHorizontal: spacing.sm,
-    paddingVertical: 5,
+    paddingVertical: 4,
+    minHeight: 28,
     gap: 4,
   },
   chipActive: {
@@ -773,6 +833,32 @@ export const dateFilterStyles = StyleSheet.create({
   clearBtn: {
     marginLeft: 'auto' as any,
     padding: 4,
+  },
+  feedbackRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(230,126,34,0.1)',
+    borderColor: 'rgba(230,126,34,0.35)',
+    borderWidth: 1,
+    borderRadius: 8,
+    marginHorizontal: spacing.sm,
+    marginTop: -spacing.sm,
+    marginBottom: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    gap: spacing.xs,
+  },
+  feedbackRowTablet: {
+    marginHorizontal: spacing.xl,
+    maxWidth: '95%',
+    alignSelf: 'center',
+    width: '100%',
+  },
+  feedbackText: {
+    flex: 1,
+    color: colors.status.warning,
+    fontSize: 12,
+    fontWeight: '600',
   },
   // Date picker modal
   modalOverlay: {
