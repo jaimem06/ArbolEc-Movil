@@ -1,23 +1,36 @@
-import React from 'react';
-import { View, Text } from 'react-native';
+import React, { useMemo } from 'react';
+import { View, Text, useWindowDimensions } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { styles } from './QuantityTreeStyles';
+import {
+  createResponsiveStyles,
+  getQuantityTreeIconSize,
+  styles,
+  type QuantityTreePlacement,
+} from './QuantityTreeStyles';
 
 interface QuantityTreeProps {
   count: number;
+  placement?: QuantityTreePlacement;
 }
 
-const QuantityTree: React.FC<QuantityTreeProps> = ({ count }) => {
+const QuantityTree: React.FC<QuantityTreeProps> = ({ count, placement = 'default' }) => {
+  const { width } = useWindowDimensions();
+  const responsiveStyles = useMemo(
+    () => createResponsiveStyles(width, placement),
+    [placement, width],
+  );
+  const iconSize = useMemo(() => getQuantityTreeIconSize(width), [width]);
+
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, responsiveStyles.container]}>
       <View style={styles.content}>
         <MaterialCommunityIcons 
           name="tree" 
-          size={20} 
+          size={iconSize}
           color="#A0E67E" 
-          style={styles.icon}
+          style={[styles.icon, responsiveStyles.icon]}
         />
-        <Text style={styles.text}>
+        <Text style={[styles.text, responsiveStyles.text]} numberOfLines={1}>
           {count} Árboles Registrados
         </Text>
       </View>

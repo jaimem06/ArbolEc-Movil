@@ -1,16 +1,59 @@
 import { StyleSheet, Platform } from 'react-native';
-import { colors, typography, spacing, borderRadius } from '@styles/theme';
+import { colors, typography } from '@styles/theme';
+import {
+  boundedScaleForWidth,
+  getPublicTreeCountTop,
+  isPublicMapTabletWidth,
+} from '@modules/map/presentation/utils/publicMapControlsLayout';
+
+export type QuantityTreePlacement = 'default' | 'publicMap';
+
+const getDefaultTop = (width: number): number => {
+  const isTablet = isPublicMapTabletWidth(width);
+
+  return isTablet
+    ? boundedScaleForWidth(44, width, 52)
+    : boundedScaleForWidth(36, width, 42);
+};
+
+export const createResponsiveStyles = (
+  width: number,
+  placement: QuantityTreePlacement,
+) => {
+  const isTablet = isPublicMapTabletWidth(width);
+  const boundedScale = (size: number, max = size * 1.18): number =>
+    boundedScaleForWidth(size, width, max);
+
+  return {
+    container: {
+      top: placement === 'publicMap' ? getPublicTreeCountTop(width) : getDefaultTop(width),
+      right: isTablet ? boundedScale(24, 32) : boundedScale(16, 20),
+      paddingHorizontal: isTablet ? boundedScale(14, 18) : boundedScale(12, 14),
+      paddingVertical: isTablet ? boundedScale(8, 10) : boundedScale(6, 8),
+      borderRadius: isTablet ? boundedScale(10, 12) : boundedScale(8, 10),
+    },
+    text: {
+      fontSize: isTablet ? boundedScale(14, 16) : boundedScale(12, 14),
+    },
+    icon: {
+      marginRight: isTablet ? boundedScale(6, 8) : boundedScale(4, 6),
+    },
+  };
+};
+
+export const getQuantityTreeIconSize = (width: number): number => {
+  const isTablet = isPublicMapTabletWidth(width);
+
+  return isTablet
+    ? boundedScaleForWidth(22, width, 24)
+    : boundedScaleForWidth(20, width, 22);
+};
 
 export const styles = StyleSheet.create({
   container: {
     position: 'absolute',
-    top: spacing.xl + spacing.lg + (Platform.OS === 'ios' ? 0 : 0),
-    right: spacing.lg,
     zIndex: 20,
     backgroundColor: colors.primary.dark,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: borderRadius.base,
     borderWidth: 1,
     borderColor: 'rgba(160, 230, 126, 0.2)',
     ...Platform.select({
@@ -30,7 +73,6 @@ export const styles = StyleSheet.create({
   text: {
     color: colors.primary.green,
     fontWeight: typography.fontWeight.bold,
-    fontSize: typography.fontSize.sm,
     fontFamily: typography.fontFamily.primary,
     textAlign: 'center',
   },
@@ -42,7 +84,5 @@ export const styles = StyleSheet.create({
     justifyContent: 'center',
   },
 
-  icon: {
-    marginRight: spacing.xs,
-  },
+  icon: {},
 });

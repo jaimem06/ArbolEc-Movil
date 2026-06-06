@@ -483,7 +483,7 @@ export default function MapScreen() {
         lightingPreset={lightingPreset}
         setLightingPreset={setLightingPreset}
       />
-      <QuantityTree count={treeCount} />
+      <QuantityTree count={treeCount} placement={isPublicMapMode ? 'publicMap' : 'default'} />
       <GeolocationButton onLocationReceived={handleLocationFound} />
       {isPublicMapMode && (
         <PublicMapSelectorBar
