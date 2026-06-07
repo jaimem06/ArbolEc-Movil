@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, FlatList, Keyboard, Modal, PanResponder, Platform, SectionList, TouchableOpacity, View, Text, TextInput, ActivityIndicator } from 'react-native';
+import { Animated, FlatList, Keyboard, LayoutChangeEvent, Modal, PanResponder, Platform, SectionList, TouchableOpacity, View, Text, TextInput, ActivityIndicator } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { showAlert } from '@components/Alerts';
 import { colors, spacing } from '@styles/theme';
@@ -64,7 +64,20 @@ export default function SelectModal({
   const [isCreating, setIsCreating] = useState(false);
   const [keyboardOffset, setKeyboardOffset] = useState(0);
   const [modalVisible, setModalVisible] = useState(false);
+  // Altura real del chrome (handle+header y buscador) medida con onLayout.
+  // 0 = aún sin medir → se usa un fallback conservador hasta el primer layout.
+  const [topChromeH, setTopChromeH] = useState(0);
+  const [bottomChromeH, setBottomChromeH] = useState(0);
   const fadeAnim = useRef(new Animated.Value(0)).current;
+
+  const handleTopChromeLayout = (event: LayoutChangeEvent) => {
+    const next = Math.round(event.nativeEvent.layout.height);
+    setTopChromeH(prev => (prev === next ? prev : next));
+  };
+  const handleBottomChromeLayout = (event: LayoutChangeEvent) => {
+    const next = Math.round(event.nativeEvent.layout.height);
+    setBottomChromeH(prev => (prev === next ? prev : next));
+  };
 
   useEffect(() => {
     if (picker.open) {
@@ -121,7 +134,13 @@ export default function SelectModal({
   const showAddNewButton = canShowAddNew(picker);
   const addNewButtonLabel = getAddNewLabel(picker);
   const useTwoColumnOptions = !isTaxonomyField && shouldUseTwoColumnOptions(picker, filteredOptions.length);
-  const optionRowHeight = isTablet ? 52 : 44;
+  // Derivado de los tokens reales del optionItem (minHeight + paddingVertical escalado + lineHeight).
+  // Sigue siendo una estimación de la altura *natural*; la garantía de scroll viene del criterio
+  // compuesto (cuenta de opciones), no de este valor.
+  const optionRowHeight = Math.max(
+    isTablet ? 48 : 40,
+    (isTablet ? 20 : 18) + 2 * (isTablet ? spacing.md : spacing.sm),
+  );
   const sectionHeaderHeight = isTablet ? 24 : 20;
   const visibleOptionCount = Math.min(filteredOptions.length, MAX_VISIBLE_OPTIONS);
   const visibleRowCount = isTaxonomyField
@@ -145,14 +164,22 @@ export default function SelectModal({
     isTablet ? 320 : 220,
     Math.min(baseModalMaxHeight, height - keyboardOffset - spacing.md),
   );
-  const estimatedChromeHeight =
-    (isTablet ? 72 : 54) +
-    (isTablet ? 78 : 64) +
-    Math.max(insets.bottom, spacing.md);
-  const optionListHeight = Math.min(
-    rawOptionListHeight,
-    Math.max(optionRowHeight, modalMaxHeight - estimatedChromeHeight),
-  );
+  // Chrome no-lista medido con onLayout. Padding vertical del contentWrapper se toma de los tokens
+  // reales (escalan). Fallback conservador (sobreestima) hasta el primer layout para que el buscador
+  // nunca aparezca recortado en el primer frame.
+  const contentPadV = (isTablet ? spacing.lg : spacing.md) + spacing.xs;
+  const fallbackTopChrome = isTablet ? 132 : 100;
+  const fallbackBottomChrome = isTablet ? 120 : 96;
+  const effectiveTop = topChromeH > 0 ? topChromeH : fallbackTopChrome;
+  const effectiveBottom = picker.hideSearch
+    ? 0
+    : bottomChromeH > 0
+    ? bottomChromeH
+    : fallbackBottomChrome;
+  const availableListHeight = modalMaxHeight - effectiveTop - effectiveBottom - contentPadV;
+  // Clamp a >= 0: si ni una fila cabe (teclado + landscape + safe area), se prioriza mantener el
+  // buscador visible y la lista hace scroll, en vez de forzar una fila que desborde el maxHeight.
+  const optionListHeight = Math.min(rawOptionListHeight, Math.max(0, availableListHeight));
   const shouldScrollOptions =
     isTaxonomyField ||
     filteredOptions.length > MAX_VISIBLE_OPTIONS ||
@@ -499,6 +526,8 @@ export default function SelectModal({
             style={[styles.modalContainer, { marginBottom: keyboardPanelOffset }]}
             onTouchStart={(event) => event.stopPropagation()}
           >
+            {/* Chrome superior (handle + header) medido para reservar espacio real al buscador */}
+            <View onLayout={handleTopChromeLayout}>
             {/* Handle bar — área ampliada para arrastrar hacia abajo y cerrar */}
             <View
               style={{ paddingVertical: 10, width: '100%', alignItems: 'center' }}
@@ -532,6 +561,7 @@ export default function SelectModal({
               <TouchableOpacity onPress={handleClose} style={styles.closeButton}>
                 <MaterialIcons name="close" size={iconSizes.closeIcon} color={colors.text.white} />
               </TouchableOpacity>
+            </View>
             </View>
 
             <View style={[styles.contentWrapper, showAddNew && { paddingBottom: Math.max(insets.bottom, spacing.md) }]}>
@@ -632,7 +662,10 @@ export default function SelectModal({
             </View>
 
             {!showAddNew && !picker.hideSearch && (
-              <View style={[styles.bottomControls, { paddingBottom: Math.max(insets.bottom, spacing.md) }]}>
+              <View
+                style={[styles.bottomControls, { paddingBottom: Math.max(insets.bottom, spacing.md) }]}
+                onLayout={handleBottomChromeLayout}
+              >
                 <View style={styles.searchContainer}>
                   <MaterialIcons
                     name="search"

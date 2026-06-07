@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState, useEffect } from 'react';
-import { Animated, FlatList, Keyboard, Modal, PanResponder, Platform, SectionList, TouchableOpacity, View, Text, TextInput } from 'react-native';
+import { Animated, FlatList, Keyboard, LayoutChangeEvent, Modal, PanResponder, Platform, SectionList, TouchableOpacity, View, Text, TextInput } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, spacing } from '@styles/theme';
 import { PickerState } from '../../types';
@@ -60,7 +60,19 @@ export default function MultiSelectModal({
   const [customInputBaseOption, setCustomInputBaseOption] = useState<string | null>(null);
   const [keyboardOffset, setKeyboardOffset] = useState(0);
   const [modalVisible, setModalVisible] = useState(false);
+  // Altura real del chrome (handle+header y barra inferior buscador+confirmar) medida con onLayout.
+  const [topChromeH, setTopChromeH] = useState(0);
+  const [bottomChromeH, setBottomChromeH] = useState(0);
   const fadeAnim = useRef(new Animated.Value(0)).current;
+
+  const handleTopChromeLayout = (event: LayoutChangeEvent) => {
+    const next = Math.round(event.nativeEvent.layout.height);
+    setTopChromeH(prev => (prev === next ? prev : next));
+  };
+  const handleBottomChromeLayout = (event: LayoutChangeEvent) => {
+    const next = Math.round(event.nativeEvent.layout.height);
+    setBottomChromeH(prev => (prev === next ? prev : next));
+  };
 
   useEffect(() => {
     if (picker.open) {
@@ -125,7 +137,12 @@ export default function MultiSelectModal({
 
   const optionSections = useMemo(() => buildOptionSections(combinedOptions), [combinedOptions]);
   const useTwoColumnOptions = shouldUseTwoColumnOptions(picker, combinedOptions.length);
-  const optionRowHeight = isTablet ? 52 : 44;
+  // Derivado de los tokens reales del optionItem (sólo afecta la altura natural; la garantía de
+  // scroll viene del criterio compuesto por cuenta de opciones).
+  const optionRowHeight = Math.max(
+    isTablet ? 48 : 40,
+    (isTablet ? 20 : 18) + 2 * (isTablet ? spacing.md : spacing.sm),
+  );
   const sectionHeaderHeight = isTablet ? 24 : 20;
   const visibleOptionCount = Math.min(combinedOptions.length, MAX_VISIBLE_OPTIONS);
   const visibleRowCount = useTwoColumnOptions
@@ -147,14 +164,17 @@ export default function MultiSelectModal({
     isTablet ? 320 : 220,
     Math.min(baseModalMaxHeight, height - keyboardOffset - spacing.md),
   );
-  const estimatedChromeHeight =
-    (isTablet ? 72 : 54) +
-    (isTablet ? 134 : 112) +
-    Math.max(insets.bottom, spacing.md);
-  const optionListHeight = Math.min(
-    rawOptionListHeight,
-    Math.max(optionRowHeight, modalMaxHeight - estimatedChromeHeight),
-  );
+  // Chrome no-lista medido con onLayout. El bottomControls (buscador opcional + botón "CONFIRMAR")
+  // siempre se renderiza en modo selección, así que su medida cubre ambos sin separar casos.
+  // Fallback conservador (sobreestima) hasta el primer layout.
+  const contentPadV = (isTablet ? spacing.lg : spacing.md) + spacing.xs;
+  const fallbackTopChrome = isTablet ? 132 : 100;
+  const fallbackBottomChrome = isTablet ? 180 : 150;
+  const effectiveTop = topChromeH > 0 ? topChromeH : fallbackTopChrome;
+  const effectiveBottom = bottomChromeH > 0 ? bottomChromeH : fallbackBottomChrome;
+  const availableListHeight = modalMaxHeight - effectiveTop - effectiveBottom - contentPadV;
+  // Clamp a >= 0: si ni una fila cabe, se prioriza mantener buscador+confirmar visibles.
+  const optionListHeight = Math.min(rawOptionListHeight, Math.max(0, availableListHeight));
   const shouldScrollOptions =
     combinedOptions.length > MAX_VISIBLE_OPTIONS || rawOptionListHeight > optionListHeight;
   const styles = createSelectModalStyles(isTablet, modalMaxHeight, optionListHeight);
@@ -293,6 +313,8 @@ export default function MultiSelectModal({
             style={[styles.modalContainer, { marginBottom: keyboardPanelOffset }]}
             onTouchStart={(event) => event.stopPropagation()}
           >
+            {/* Chrome superior (handle + header) medido para reservar espacio real abajo */}
+            <View onLayout={handleTopChromeLayout}>
             <View
               style={{ paddingVertical: 10, width: '100%', alignItems: 'center' }}
               {...handleBarPan.panHandlers}
@@ -312,6 +334,7 @@ export default function MultiSelectModal({
               <TouchableOpacity onPress={handleClose} style={styles.closeButton}>
                 <MaterialIcons name="close" size={iconSizes.closeIcon} color={colors.text.white} />
               </TouchableOpacity>
+            </View>
             </View>
 
             <View style={[styles.contentWrapper, showAddNew && { paddingBottom: Math.max(insets.bottom, spacing.md) }]}>
@@ -379,7 +402,10 @@ export default function MultiSelectModal({
             </View>
 
             {!showAddNew && (
-              <View style={[styles.bottomControls, { paddingBottom: Math.max(insets.bottom, spacing.md) }]}>
+              <View
+                style={[styles.bottomControls, { paddingBottom: Math.max(insets.bottom, spacing.md) }]}
+                onLayout={handleBottomChromeLayout}
+              >
                 {!picker.hideSearch && (
                   <View style={styles.searchContainer}>
                     <MaterialIcons
