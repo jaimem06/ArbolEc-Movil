@@ -1,4 +1,3 @@
-import { API_CONFIG } from '../../../../../../config/apiConfig';
 import { StorageService } from '@utils/storage';
 import { getDb } from '../../../../../database/config';
 import { tb_arbol, tb_especie, tb_familia, tb_sitio, tb_sitio_seccion, tb_sitio_tenant, tb_caracteristica, tb_parroquia } from '../../../../../../db/schema';
@@ -142,6 +141,11 @@ const fetchLocalTreeData = async (
       .offset(offset)
       .orderBy(desc(tb_arbol.fechaRegistro));
 
+    // Página fuera de rango: el conteo total es > 0 pero esta página no tiene filas.
+    // Devolver vacío antes de consultar características evita una query inútil y
+    // protege el borde de paginación (inArray(..., []) en SQLite).
+    if (trees.length === 0) return { resultALL: [], total, page, limit };
+
     const treeIds = trees.map(t => t.id_a);
 
     // Fetch characteristics
@@ -262,69 +266,22 @@ const formatDateLog = (dateValue: any): string => {
   }
 };
 
+/**
+ * Fuente única de la "Lista de Árboles": SQLite local, ya scopeado al tenant activo
+ * (ver fetchLocalTreeData). No hay fallback a servidor: el antiguo endpoint público
+ * /public-reports/data no es filtrable por tenant ni autenticado, y filtraba árboles
+ * de otros tenants (sobre todo al paginar más allá de los árboles del tenant activo).
+ *
+ * fetchLocalTreeData devuelve un PaginatedTreeResponse (posiblemente vacío) en operación
+ * normal y null solo ante un error real de SQLite. En ese caso lanzamos para que la
+ * pantalla muestre su estado de error/reintentar.
+ */
 export const fetchTreeData = async (
   page: number = 1,
   limit: number = 20,
   filters?: TreeFilters
 ): Promise<PaginatedTreeResponse> => {
-  try {
-    const localData = await fetchLocalTreeData(page, limit, filters);
-
-    if (localData && localData.resultALL.length > 0) {
-      return localData;
-    }
-
-    // 2. Fallback to Server
-    // Build query parameters
-    const params = new URLSearchParams();
-    params.append('page', page.toString());
-    params.append('limit', limit.toString());
-
-    if (filters?.codigo) {
-      params.append('codigo', filters.codigo);
-    }
-    if (filters?.especie) {
-      params.append('especie', filters.especie);
-    }
-    if (filters?.sitio) {
-      params.append('sitio', filters.sitio);
-    }
-    if (filters?.section) {
-      params.append('section', filters.section);
-    }
-
-    const url = `${API_CONFIG.REPORTS.DATA}?${params.toString()}`;
-
-    const response = await fetch(url, {
-      method: 'GET',
-      headers: {
-        'Accept': 'application/json',
-        'Content-Type': 'application/json',
-      },
-    });
-
-    if (!response.ok) {
-      throw new Error(`Error ${response.status}: ${response.statusText}`);
-    }
-
-    const data: PaginatedTreeResponse = await response.json();
-
-    if (!data.resultALL || !Array.isArray(data.resultALL)) {
-      throw new Error('Formato de respuesta inválido');
-    }
-
-    // Ensure every item from the server has registeredByUserId (API may not return it)
-    data.resultALL = data.resultALL.map(item => ({
-      ...item,
-      bifurcaciones: item.bifurcaciones ?? 0,
-      inclArbol: item.inclArbol ?? 0,
-      compInclArbol: item.compInclArbol ?? 0,
-      registeredByUserId: item.registeredByUserId ?? '',
-    }));
-
-    return data;
-  } catch (error) {
-    console.error('Error fetching tree data:', error);
-    throw new Error('Error al cargar los datos de árboles. Verifica tu conexión.');
-  }
+  const localData = await fetchLocalTreeData(page, limit, filters);
+  if (localData !== null) return localData;
+  throw new Error('No se pudieron cargar los árboles locales. Intenta nuevamente.');
 };
