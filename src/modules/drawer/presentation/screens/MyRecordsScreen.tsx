@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react'
+import React, { useCallback, useEffect, useState } from 'react'
 import {
   View,
   Text,
@@ -16,14 +16,17 @@ import {
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import PhotoCarousel from '@components/PhotoCarousel/PhotoCarousel'
+import PhotoMarkerEditorModal from '@components/photoEditing/PhotoMarkerEditorModal'
+import CropEditorModal from '@components/photoEditing/CropEditorModal'
+import PhotoActionsSheet from '@components/photoEditing/PhotoActionsSheet'
+import PhotoViewerModal from '@components/photoEditing/PhotoViewerModal'
 import CustomToggle from '@components/CustomToggle'
 import { ErrorAlert, ConfirmationAlert } from '@components/Alerts'
 import { MaterialIcons } from '@expo/vector-icons'
 import { colors, spacing } from '@styles/theme'
 import * as ImagePicker from 'expo-image-picker'
 import { adoptRemoteTreeForEdit, updateLocalTreePhotos } from './RegisterTree/data/localTreeService'
-import { getTreePhotos } from './RegisterTree/data/registerService'
-import { getTreeById, transformServerToForm } from './TreeList/data/TreeApiService'
+import { getTreeDetailCache } from './RegisterTree/data/treeDetailService'
 import { RegisterTreeForm } from './RegisterTree/types'
 import { useScreenDimensions } from '../hooks/useScreenDimensions'
 import { useMyRecords, TabKey, DateFilter } from '../hooks/useMyRecords'
@@ -974,14 +977,20 @@ const RecordItem = React.memo(
     onSync,
     onEdit,
     onManagePhotos,
+    onPrepare,
     isSyncing,
+    isReady,
+    isPreparing,
   }: {
     item: any
     onDelete: (id: number) => void
     onSync: (id: number) => void
     onEdit: (item: any) => void
     onManagePhotos: (item: any) => void
+    onPrepare: (item: any) => void
     isSyncing: boolean
+    isReady: boolean
+    isPreparing: boolean
   }) => {
     const [expanded, setExpanded] = useState(false)
     const { isTablet } = useScreenDimensions()
@@ -1184,6 +1193,24 @@ const RecordItem = React.memo(
               </View>
             </View>
 
+            {/* Estado de preparación para edición (solo árboles sincronizados) */}
+            {isSynced && (
+              <View style={cardStyles.editReadinessRow}>
+                <MaterialIcons
+                  name={isReady ? 'edit' : 'cloud-download'}
+                  size={13}
+                  color={isReady ? colors.status.successDark : colors.status.infoDark}
+                />
+                <Text style={cardStyles.editReadinessText}>
+                  {isReady
+                    ? 'Listo para editar'
+                    : isPreparing
+                      ? 'Descargando datos…'
+                      : 'Descarga los datos para editar'}
+                </Text>
+              </View>
+            )}
+
             {/* ACTION BAR */}
             <View style={cardStyles.actionBar}>
               <View style={cardStyles.actionsLeft}>
@@ -1197,11 +1224,26 @@ const RecordItem = React.memo(
                   />
                 </TouchableOpacity>
                 {!isPendingPhotos && (
-                  <TouchableOpacity
-                    onPress={() => onEdit(item)}
-                    style={[cardStyles.actionIconBtn, cardStyles.actionEdit]}>
-                    <MaterialIcons name="edit" size={18} color={colors.status.infoDark} />
-                  </TouchableOpacity>
+                  isSynced && !isReady ? (
+                    // Árbol sincronizado sin detalle completo en local: hay que descargarlo
+                    // (requiere conexión) antes de poder editar, para no perder datos al sincronizar.
+                    <TouchableOpacity
+                      onPress={() => onPrepare(item)}
+                      disabled={isPreparing}
+                      style={[cardStyles.actionIconBtn, cardStyles.actionEdit, isPreparing && { opacity: 0.6 }]}>
+                      {isPreparing ? (
+                        <ActivityIndicator size="small" color={colors.status.infoDark} />
+                      ) : (
+                        <MaterialIcons name="cloud-download" size={18} color={colors.status.infoDark} />
+                      )}
+                    </TouchableOpacity>
+                  ) : (
+                    <TouchableOpacity
+                      onPress={() => onEdit(item)}
+                      style={[cardStyles.actionIconBtn, cardStyles.actionEdit]}>
+                      <MaterialIcons name="edit" size={18} color={colors.status.infoDark} />
+                    </TouchableOpacity>
+                  )
                 )}
                 <TouchableOpacity
                   onPress={() => onManagePhotos(item)}
@@ -1638,6 +1680,9 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
     errorAlert,
     setErrorAlert,
     manualSyncingId,
+    isTreeReady,
+    preparingTreeId,
+    handlePrepareTreeDetail,
     handleDelete,
     handleSync,
     handleMarkReviewed,
@@ -1650,7 +1695,25 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
 
   const [confirmAutoSync, setConfirmAutoSync] = useState(false)
   const [photoManagerItem, setPhotoManagerItem] = useState<any | null>(null)
+  // Estado de fotos del gestor elevado al screen: evita Modales anidados y reinicia por item.
+  const [managedPhotos, setManagedPhotos] = useState<string[]>([])
+  const [photoEdit, setPhotoEdit] = useState<{ index: number; mode: 'pin' | 'crop' } | null>(null)
+  const [photoViewer, setPhotoViewer] = useState<number | null>(null)
   const [isPreparingEdit, setIsPreparingEdit] = useState(false)
+
+  useEffect(() => {
+    setManagedPhotos(photoManagerItem?.photoUris || [])
+    setPhotoEdit(null)
+    setPhotoViewer(null)
+  }, [photoManagerItem])
+
+  const replaceManagedPhoto = useCallback((uri: string) => {
+    setPhotoEdit(prev => {
+      if (!prev) return null
+      setManagedPhotos(photos => photos.map((u, i) => (i === prev.index ? uri : u)))
+      return null
+    })
+  }, [])
   const [codeSearchText, setCodeSearchText] = useState(codeQuery)
   const [isSearching, setIsSearching] = useState(false)
   const [diagnosticVisible, setDiagnosticVisible] = useState(false) // TODO(diag): remover tras diagnóstico
@@ -1746,99 +1809,81 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
   const handleEditLocal = useCallback(
     async (item: any) => {
       const isSynced = item.syncStatus === 'synced'
-      const localForm = mapToForm(item)
 
-      // Árboles synced: la card puede venir de la cache del servidor (tb_arbol), cuyo
-      // item.id es un tb_arbol.idInterno, NO un tb_arbol_local.idInterno. Editar con ese
-      // id rompe updateLocalTree ("Local tree not found"). Se adopta el árbol remoto a
-      // tb_arbol_local (idempotente, dedupe por remoteTreeId) para obtener el idInterno
-      // real, igual que TreeList y Por Corregir. La cache local tampoco trae Eje Verde,
-      // Emplazamiento, Nivel de Riesgos ni mediciones, así que se trae el detalle del
-      // servidor para poblar todos los campos del editor.
-      const serverTreeId = item.remoteTreeId || item.id_a
-      if (isSynced && serverTreeId) {
-        setIsPreparingEdit(true)
-        try {
-          let initialData = localForm
-          const result = await getTreeById(serverTreeId)
-          if (result.success && result.data) {
-            const serverForm = transformServerToForm(result.data)
-            // El detalle de /feature solo trae el campo legacy `tree.foto`; las fotos
-            // reales viven en /tree-photos. Se traen de ahí para mostrarlas en el editor.
-            // Si falla o no hay conexión, se cae a las fotos que ve la card (cache local).
-            let photoUris = localForm.photoUris
-            try {
-              const serverPhotos = await getTreePhotos(serverTreeId)
-              if (serverPhotos.length > 0) {
-                photoUris = serverPhotos.map((p) => p.url)
-              }
-            } catch (photoErr) {
-              console.warn('[MyRecords] No se pudieron cargar las fotos del árbol synced:', photoErr)
-            }
-            // El detalle del servidor no incluye googleCode/suffix; se preservan los
-            // códigos resueltos localmente para no romper el flujo preserveCode.
-            initialData = {
-              ...serverForm,
-              codigoTemporal: localForm.codigoTemporal,
-              codigoFinal: localForm.codigoFinal,
-              googleCode: localForm.googleCode,
-              googleCodeSuffix: localForm.googleCodeSuffix,
-              codeMode: localForm.codeMode,
-              photoUris,
-            }
-          } else {
-            // Sin detalle del servidor (offline o incompleto): se edita con los datos
-            // locales disponibles. La adopción de abajo sigue siendo necesaria para
-            // obtener un idInterno válido y poder guardar.
-            Alert.alert(
-              result.error === 'NO_CONNECTION' ? 'Sin conexión' : 'Datos incompletos',
-              result.error === 'NO_CONNECTION'
-                ? 'Sin conexión no se pueden cargar todos los campos (Eje Verde, Emplazamiento, Nivel de Riesgos). Se editará con los datos disponibles localmente.'
-                : 'No se pudo obtener el detalle completo del árbol. Se editará con los datos disponibles localmente.',
-            )
-          }
-
-          const codePayload = {
-            codigoTemporal: localForm.codigoTemporal,
-            codigoFinal: localForm.codigoFinal,
-            codigo: localForm.codigoFinal || localForm.codigoTemporal,
-            googleCode: localForm.googleCode,
-            googleCodeSuffix: localForm.googleCodeSuffix,
-            codeMode: localForm.codeMode,
-          }
-          const localTreeId = await adoptRemoteTreeForEdit(
-            serverTreeId,
-            initialData,
-            codePayload,
-            { mode: 'edit' },
-          )
-          navigation.navigate('RegisterTree', {
-            localTreeId,
-            initialData,
-            preserveCode: true,
-            editSyncStatus: item.syncStatus,
-          })
-          return
-        } catch (error) {
-          console.error('[MyRecords] No se pudo preparar la edición del árbol synced:', error)
-          Alert.alert(
-            'No se pudo editar',
-            'No se pudo preparar la edición del árbol. Intenta nuevamente.',
-          )
-          return
-        } finally {
-          setIsPreparingEdit(false)
-        }
+      // Cards no-synced (pending/draft): fila tb_arbol_local con datos completos en local.
+      // item.id ya es un idInterno válido → edición directa (camino seguro existente).
+      if (!isSynced) {
+        navigation.navigate('RegisterTree', {
+          localTreeId: item.id,
+          initialData: mapToForm(item),
+          preserveCode: false,
+          editSyncStatus: item.syncStatus,
+        })
+        return
       }
 
-      navigation.navigate('RegisterTree', {
-        localTreeId: item.id,
-        initialData: localForm,
-        preserveCode: isSynced,
-        editSyncStatus: item.syncStatus,
-      })
+      // Cards synced: el espejo local es parcial. Solo se edita desde el detalle COMPLETO
+      // cacheado en tb_arbol_detalle_local (descargado por "Descargar datos"). El botón de
+      // editar solo aparece cuando isTreeReady(item) es true; validamos defensivamente.
+      const serverTreeId: string | undefined = item.remoteTreeId || item.id_a
+      if (!serverTreeId) {
+        setErrorAlert('El árbol no tiene identificador remoto; no se puede editar.')
+        return
+      }
+
+      setIsPreparingEdit(true)
+      try {
+        const cache = await getTreeDetailCache(serverTreeId)
+        if (!cache) {
+          Alert.alert(
+            'Datos no preparados',
+            'Descarga primero los datos completos de este árbol para poder editarlo sin perder información.',
+          )
+          return
+        }
+
+        // /feature no garantiza códigos (googleCode/suffix/codeMode); se preservan los de la
+        // card sobre el detalle cacheado para no romper el flujo preserveCode.
+        const cardForm = mapToForm(item)
+        const initialData: RegisterTreeForm = {
+          ...cache.detalleForm,
+          codigoTemporal: cardForm.codigoTemporal,
+          codigoFinal: cardForm.codigoFinal,
+          googleCode: cardForm.googleCode,
+          googleCodeSuffix: cardForm.googleCodeSuffix,
+          codeMode: cardForm.codeMode,
+        }
+        const codePayload = {
+          codigoTemporal: cardForm.codigoTemporal,
+          codigoFinal: cardForm.codigoFinal,
+          codigo: cardForm.codigoFinal || cardForm.codigoTemporal,
+          googleCode: cardForm.googleCode,
+          googleCodeSuffix: cardForm.googleCodeSuffix,
+          codeMode: cardForm.codeMode,
+        }
+        const localTreeId = await adoptRemoteTreeForEdit(
+          serverTreeId,
+          initialData,
+          codePayload,
+          { mode: 'edit' },
+        )
+        navigation.navigate('RegisterTree', {
+          localTreeId,
+          initialData,
+          preserveCode: true,
+          editSyncStatus: item.syncStatus,
+        })
+      } catch (error) {
+        console.error('[MyRecords] No se pudo abrir el editor del árbol synced:', error)
+        Alert.alert(
+          'No se pudo editar',
+          'No se pudo preparar la edición del árbol. Intenta nuevamente.',
+        )
+      } finally {
+        setIsPreparingEdit(false)
+      }
     },
-    [navigation],
+    [navigation, setErrorAlert],
   )
 
   const handleManagePhotos = useCallback((item: any) => {
@@ -1943,7 +1988,10 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
                 onSync={handleSync}
                 onEdit={handleEditLocal}
                 onManagePhotos={handleManagePhotos}
+                onPrepare={handlePrepareTreeDetail}
                 isSyncing={syncingId === item.id || manualSyncingId === item.id}
+                isReady={isTreeReady(item)}
+                isPreparing={preparingTreeId != null && preparingTreeId === (item.id_a || item.remoteTreeId)}
               />
             )}
             ListHeaderComponent={renderHeader()}
@@ -2020,15 +2068,42 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
         />
       )}
       {photoManagerItem && (
-        <PhotoManagerModal
-          item={photoManagerItem}
-          onClose={() => setPhotoManagerItem(null)}
-          onSaved={() => {
-            setPhotoManagerItem(null)
-            loadRecords()
-          }}
-          onError={msg => setErrorAlert(msg)}
-        />
+        <>
+          <PhotoManagerModal
+            item={photoManagerItem}
+            visible={!photoEdit && photoViewer === null}
+            photos={managedPhotos}
+            onPhotosChange={setManagedPhotos}
+            onRequestEdit={(index, mode) => setPhotoEdit({ index, mode })}
+            onRequestView={index => setPhotoViewer(index)}
+            onClose={() => setPhotoManagerItem(null)}
+            onSaved={() => {
+              setPhotoManagerItem(null)
+              loadRecords()
+            }}
+            onError={msg => setErrorAlert(msg)}
+          />
+          <PhotoMarkerEditorModal
+            visible={photoEdit?.mode === 'pin'}
+            sourceUri={photoEdit?.mode === 'pin' ? managedPhotos[photoEdit.index] : null}
+            onSaveMarked={replaceManagedPhoto}
+            onCancel={() => setPhotoEdit(null)}
+            onError={msg => setErrorAlert(msg)}
+          />
+          <CropEditorModal
+            visible={photoEdit?.mode === 'crop'}
+            sourceUri={photoEdit?.mode === 'crop' ? managedPhotos[photoEdit.index] : null}
+            onSave={replaceManagedPhoto}
+            onCancel={() => setPhotoEdit(null)}
+            onError={msg => setErrorAlert(msg)}
+          />
+          <PhotoViewerModal
+            visible={photoViewer !== null}
+            uris={managedPhotos}
+            index={photoViewer ?? 0}
+            onClose={() => setPhotoViewer(null)}
+          />
+        </>
       )}
       {isPreparingEdit && (
         <View
@@ -2064,15 +2139,30 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
 
 interface PhotoManagerModalProps {
   item: any
+  visible: boolean
+  photos: string[]
+  onPhotosChange: (photos: string[]) => void
+  onRequestEdit: (index: number, mode: 'pin' | 'crop') => void
+  onRequestView: (index: number) => void
   onClose: () => void
   onSaved: () => void
   onError: (msg: string) => void
 }
 
-function PhotoManagerModal({ item, onClose, onSaved, onError }: PhotoManagerModalProps) {
+function PhotoManagerModal({
+  item,
+  visible,
+  photos,
+  onPhotosChange,
+  onRequestEdit,
+  onRequestView,
+  onClose,
+  onSaved,
+  onError,
+}: PhotoManagerModalProps) {
   const { isTablet } = useScreenDimensions()
-  const [photos, setPhotos] = useState<string[]>(item.photoUris || [])
   const [isSaving, setIsSaving] = useState(false)
+  const [menuIndex, setMenuIndex] = useState<number | null>(null)
   const isSynced = item.syncStatus === 'synced'
 
   const pickFromGallery = async () => {
@@ -2083,10 +2173,7 @@ function PhotoManagerModal({ item, onClose, onSaved, onError }: PhotoManagerModa
     })
     if (!result.canceled && result.assets.length > 0) {
       const newUris = result.assets.map(a => a.uri)
-      setPhotos(prev => {
-        const combined = [...prev, ...newUris]
-        return combined.slice(0, 6)
-      })
+      onPhotosChange([...photos, ...newUris].slice(0, 6))
     }
   }
 
@@ -2100,15 +2187,21 @@ function PhotoManagerModal({ item, onClose, onSaved, onError }: PhotoManagerModa
       quality: 0.85,
     })
     if (!result.canceled && result.assets.length > 0) {
-      setPhotos(prev => {
-        const combined = [...prev, result.assets[0].uri]
-        return combined.slice(0, 6)
-      })
+      onPhotosChange([...photos, result.assets[0].uri].slice(0, 6))
     }
   }
 
-  const removePhoto = (index: number) => {
-    setPhotos(prev => prev.filter((_, i) => i !== index))
+  const handleMenuAction = (mode: 'crop' | 'pin' | 'delete') => {
+    if (menuIndex === null) return
+    const index = menuIndex
+    const uri = photos[index]
+    setMenuIndex(null)
+    if (!uri) return // el array cambió mientras el menú estaba abierto
+    if (mode === 'delete') {
+      onPhotosChange(photos.filter((_, i) => i !== index))
+    } else {
+      onRequestEdit(index, mode)
+    }
   }
 
   const handleSave = async () => {
@@ -2124,7 +2217,7 @@ function PhotoManagerModal({ item, onClose, onSaved, onError }: PhotoManagerModa
   }
 
   return (
-    <Modal visible animationType="slide" transparent onRequestClose={onClose}>
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View
         style={{
           flex: 1,
@@ -2225,21 +2318,24 @@ function PhotoManagerModal({ item, onClose, onSaved, onError }: PhotoManagerModa
                   <View
                     key={`${uri}-${index}`}
                     style={{ width: isTablet ? 120 : 90, height: isTablet ? 120 : 90 }}>
-                    <Image
-                      source={{ uri }}
-                      style={{ width: '100%', height: '100%', borderRadius: 8 }}
-                    />
+                    <TouchableOpacity activeOpacity={0.85} onPress={() => onRequestView(index)}>
+                      <Image
+                        source={{ uri }}
+                        style={{ width: '100%', height: '100%', borderRadius: 8 }}
+                      />
+                    </TouchableOpacity>
                     <TouchableOpacity
-                      onPress={() => removePhoto(index)}
+                      onPress={() => setMenuIndex(index)}
+                      hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
                       style={{
                         position: 'absolute',
                         top: 4,
                         right: 4,
-                        backgroundColor: 'rgba(0,0,0,0.6)',
+                        backgroundColor: 'rgba(30,59,79,0.85)',
                         borderRadius: 12,
                         padding: 2,
                       }}>
-                      <MaterialIcons name="close" size={14} color="#fff" />
+                      <MaterialIcons name="more-vert" size={16} color="#fff" />
                     </TouchableOpacity>
                   </View>
                 ))}
@@ -2344,6 +2440,14 @@ function PhotoManagerModal({ item, onClose, onSaved, onError }: PhotoManagerModa
             </TouchableOpacity>
           </ScrollView>
         </View>
+
+        <PhotoActionsSheet
+          visible={menuIndex !== null}
+          onCrop={() => handleMenuAction('crop')}
+          onPin={() => handleMenuAction('pin')}
+          onDelete={() => handleMenuAction('delete')}
+          onClose={() => setMenuIndex(null)}
+        />
       </View>
     </Modal>
   )

@@ -9,7 +9,10 @@ import Stepper from './components/Stepper';
 import SelectModal from './components/SelectModal';
 import MapModal from './components/MapModal';
 import FooterActions from './components/FooterActions';
-import PhotoMarkerEditorModal from './components/PhotoMarkerEditorModal';
+import PhotoMarkerEditorModal from '@components/photoEditing/PhotoMarkerEditorModal';
+import CropEditorModal from '@components/photoEditing/CropEditorModal';
+import PhotoActionsSheet from '@components/photoEditing/PhotoActionsSheet';
+import PhotoViewerModal from '@components/photoEditing/PhotoViewerModal';
 import Loader from '@components/Loader/Loader';
 import StepGeneral from './steps/StepGeneral';
 import { useStep1Selects } from './hooks/useStep1Selects';
@@ -333,16 +336,34 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
   const [useOnlineCatalogs, setUseOnlineCatalogs] = useState<boolean | null>(null);
   const {
     activePhotoMarker,
-    enqueuePhotoMarkers,
-    enqueuePhotoReplacement,
-    handleSaveMarkedPhoto,
-    handleSaveOriginalPhoto,
+    addPhotos,
+    enqueuePhotoEdit,
+    handleSaveEditedPhoto,
     handleCancelPhotoMarker,
   } = usePhotoMarkerQueue({ setForm, maxPhotos: MAX_TREE_PHOTOS });
+
+  // Menú de 3 puntos y visor de fotos (montados a nivel de screen, no en StepGeneral).
+  const [photoMenuIndex, setPhotoMenuIndex] = useState<number | null>(null);
+  const [photoViewerIndex, setPhotoViewerIndex] = useState<number | null>(null);
 
   const handlePhotoMarkerError = useCallback((message: string) => {
     setErrorAlert(message);
   }, []);
+
+  const handlePhotoMenuAction = useCallback((mode: 'crop' | 'pin' | 'delete') => {
+    setPhotoMenuIndex(prev => {
+      if (prev === null) return null;
+      const uris = form.photoUris || [];
+      const uri = uris[prev];
+      if (!uri) return null; // el array cambió mientras el menú estaba abierto
+      if (mode === 'delete') {
+        setForm(f => ({ ...f, photoUris: (f.photoUris || []).filter((_, i) => i !== prev) }));
+      } else {
+        enqueuePhotoEdit(uri, prev, mode);
+      }
+      return null;
+    });
+  }, [enqueuePhotoEdit, form.photoUris, setForm]);
 
   const resolveActiveBoundaryGeoJson = useCallback(async () => {
     const tenantConfig = await getCurrentTenantMapConfig({ allowDefaultFallback: false });
@@ -790,18 +811,12 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
     }
 
     const result = await ImagePicker.launchCameraAsync({
-      allowsEditing: true,
-      aspect: [3, 4],
       quality: 0.5,
     });
 
     if (!result.canceled && result.assets && result.assets.length > 0) {
-      enqueuePhotoMarkers([result.assets[0].uri]);
+      addPhotos([result.assets[0].uri]);
     }
-  };
-
-  const handleDeletePhoto = (uri: string) => {
-    setForm(prev => ({ ...prev, photoUris: (prev.photoUris || []).filter(item => item !== uri) }));
   };
 
   const handlePickImage = async () => {
@@ -828,7 +843,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
       if (acceptedUris.length < newUris.length) {
         setErrorAlert(`Solo se agregaron ${acceptedUris.length} foto(s). El máximo permitido es ${MAX_TREE_PHOTOS}.`);
       }
-      enqueuePhotoMarkers(acceptedUris);
+      addPhotos(acceptedUris);
     }
   };
 
@@ -1099,8 +1114,8 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
             setF={setF}
             onTakePhoto={handleTakePhoto}
             onPickImage={handlePickImage}
-            onDeletePhoto={handleDeletePhoto}
-            onMarkPhoto={enqueuePhotoReplacement}
+            onRequestPhotoMenu={(index: number) => setPhotoMenuIndex(index)}
+            onRequestPhotoView={(index: number) => setPhotoViewerIndex(index)}
             useOnlineCatalogs={useOnlineCatalogs === true}
             hideRegistrationStatus={fromCorrection}
             onFieldLayout={(fieldKey: string, y: number) => registerFieldLayout(1, fieldKey, y)}
@@ -1168,12 +1183,31 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
         form={form}
       />
       <PhotoMarkerEditorModal
-        visible={!!activePhotoMarker}
-        sourceUri={activePhotoMarker?.uri}
-        onSaveMarked={handleSaveMarkedPhoto}
-        onSaveOriginal={handleSaveOriginalPhoto}
+        visible={!!activePhotoMarker && activePhotoMarker.mode === 'pin'}
+        sourceUri={activePhotoMarker?.mode === 'pin' ? activePhotoMarker.uri : null}
+        onSaveMarked={handleSaveEditedPhoto}
         onCancel={handleCancelPhotoMarker}
         onError={handlePhotoMarkerError}
+      />
+      <CropEditorModal
+        visible={!!activePhotoMarker && activePhotoMarker.mode === 'crop'}
+        sourceUri={activePhotoMarker?.mode === 'crop' ? activePhotoMarker.uri : null}
+        onSave={handleSaveEditedPhoto}
+        onCancel={handleCancelPhotoMarker}
+        onError={handlePhotoMarkerError}
+      />
+      <PhotoActionsSheet
+        visible={photoMenuIndex !== null}
+        onCrop={() => handlePhotoMenuAction('crop')}
+        onPin={() => handlePhotoMenuAction('pin')}
+        onDelete={() => handlePhotoMenuAction('delete')}
+        onClose={() => setPhotoMenuIndex(null)}
+      />
+      <PhotoViewerModal
+        visible={photoViewerIndex !== null}
+        uris={form.photoUris || []}
+        index={photoViewerIndex ?? 0}
+        onClose={() => setPhotoViewerIndex(null)}
       />
 
       <Modal

@@ -19,8 +19,8 @@ interface StepGeneralProps {
   setF: (field: string, value: any) => void;
   onTakePhoto: () => void;
   onPickImage?: () => void;
-  onDeletePhoto: (uri: string) => void;
-  onMarkPhoto?: (uri: string) => void;
+  onRequestPhotoMenu: (index: number) => void;
+  onRequestPhotoView: (index: number) => void;
   useOnlineCatalogs?: boolean;
   /** Modo corrección: oculta el control de estado de verificación (el estado lo gobierna el admin). */
   hideRegistrationStatus?: boolean;
@@ -33,8 +33,8 @@ export default function StepGeneral({
   setF,
   onTakePhoto,
   onPickImage,
-  onDeletePhoto,
-  onMarkPhoto,
+  onRequestPhotoMenu,
+  onRequestPhotoView,
   useOnlineCatalogs = false,
   hideRegistrationStatus = false,
   onFieldLayout,
@@ -163,18 +163,20 @@ export default function StepGeneral({
     <SectionCard title="Fotografías del Árbol" icon="photo-camera" subtitle={`${photoCount}/${MAX_TREE_PHOTOS} foto(s) agregada(s) · mínimo ${MIN_TREE_PHOTOS}`}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.md, alignItems: 'center', paddingVertical: spacing.xs }}>
         {(form.photoUris || []).map((uri: string, index: number) => (
-          <View key={uri} style={{ position: 'relative' }}>
-            <Image
-              source={{ uri }}
-              style={{
-                width: 100,
-                height: 100,
-                borderRadius: spacing.md,
-                backgroundColor: colors.background.dark,
-                borderWidth: 2,
-                borderColor: colors.primary.green,
-              }}
-            />
+          <View key={`${uri}-${index}`} style={{ position: 'relative' }}>
+            <TouchableOpacity activeOpacity={0.85} onPress={() => onRequestPhotoView(index)}>
+              <Image
+                source={{ uri }}
+                style={{
+                  width: 100,
+                  height: 100,
+                  borderRadius: spacing.md,
+                  backgroundColor: colors.background.dark,
+                  borderWidth: 2,
+                  borderColor: colors.primary.green,
+                }}
+              />
+            </TouchableOpacity>
             <View style={{
               position: 'absolute',
               bottom: 4,
@@ -186,33 +188,20 @@ export default function StepGeneral({
             }}>
               <Text style={[globalTextStyles.caption, { color: colors.primary.dark, fontWeight: '700', fontSize: 10 }]}>#{index + 1}</Text>
             </View>
-            {onMarkPhoto && (
-              <TouchableOpacity
-                onPress={() => onMarkPhoto(uri)}
-                style={{
-                  position: 'absolute',
-                  top: 4,
-                  left: 4,
-                  backgroundColor: 'rgba(244, 67, 54, 0.92)',
-                  borderRadius: spacing.md,
-                  padding: 3,
-                  borderWidth: 1,
-                  borderColor: 'rgba(255,255,255,0.85)',
-                }}>
-                <MaterialCommunityIcons name="map-marker" size={16} color="white" />
-              </TouchableOpacity>
-            )}
             <TouchableOpacity
-              onPress={() => onDeletePhoto(uri)}
+              onPress={() => onRequestPhotoMenu(index)}
+              hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
               style={{
                 position: 'absolute',
                 top: 4,
                 right: 4,
-                backgroundColor: 'rgba(176, 0, 32, 0.9)',
+                backgroundColor: 'rgba(30, 59, 79, 0.92)',
                 borderRadius: spacing.md,
                 padding: 3,
+                borderWidth: 1,
+                borderColor: 'rgba(255,255,255,0.85)',
               }}>
-              <Ionicons name="close" size={16} color="white" />
+              <MaterialCommunityIcons name="dots-vertical" size={18} color="white" />
             </TouchableOpacity>
           </View>
         ))}

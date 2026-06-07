@@ -9,18 +9,20 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import * as FileSystem from 'expo-file-system';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import { runOnJS, useSharedValue } from 'react-native-reanimated';
 import { captureRef } from 'react-native-view-shot';
 import { borderRadius, colors, globalTextStyles, shadows, spacing } from '@styles/theme';
-
-type Size = {
-  width: number;
-  height: number;
-};
+import {
+  FALLBACK_IMAGE_SIZE,
+  Size,
+  computeCaptureSize,
+  downloadRemoteImage,
+  getImageSize,
+  isRemoteUri,
+} from './imageUtils';
 
 type MarkerPosition = {
   x: number;
@@ -31,7 +33,8 @@ interface PhotoMarkerEditorModalProps {
   visible: boolean;
   sourceUri?: string | null;
   onSaveMarked: (uri: string) => void;
-  onSaveOriginal: () => void;
+  /** Opcional: solo se muestra el botón "Sin marca" si se provee (flujo legacy de apertura automática). */
+  onSaveOriginal?: () => void;
   onCancel: () => void;
   onError?: (message: string) => void;
 }
@@ -41,45 +44,6 @@ const MARKER_SIZE = 52;
 const MIN_MARKER_SCALE = 0.45;
 const MAX_MARKER_SCALE = 1;
 const MARKER_HIT_SLOP = 18;
-const MAX_CAPTURE_SIDE = 1600;
-const FALLBACK_IMAGE_SIZE: Size = { width: 3, height: 4 };
-
-const isRemoteUri = (uri: string): boolean => /^https?:\/\//i.test(uri);
-
-const clamp = (value: number, min: number, max: number): number =>
-  Math.min(Math.max(value, min), max);
-
-const getUriExtension = (uri: string): string => {
-  const cleanUri = uri.split('?')[0].toLowerCase();
-  const match = cleanUri.match(/\.(jpg|jpeg|png|webp|heic)$/i);
-  const extension = match?.[1] || 'jpg';
-  return extension === 'jpeg' || extension === 'heic' ? 'jpg' : extension;
-};
-
-const getImageSize = (uri: string): Promise<Size> =>
-  new Promise(resolve => {
-    Image.getSize(
-      uri,
-      (width, height) => resolve({ width, height }),
-      () => resolve(FALLBACK_IMAGE_SIZE),
-    );
-  });
-
-const downloadRemoteImage = async (uri: string): Promise<string> => {
-  const baseDir = FileSystem.cacheDirectory ?? FileSystem.documentDirectory;
-  if (!baseDir) return uri;
-
-  const markerDir = `${baseDir}photo_marker`;
-  const markerDirInfo = await FileSystem.getInfoAsync(markerDir);
-  if (!markerDirInfo.exists) {
-    await FileSystem.makeDirectoryAsync(markerDir, { intermediates: true });
-  }
-
-  const extension = getUriExtension(uri);
-  const destination = `${markerDir}/${Date.now()}_${Math.random().toString(36).slice(2)}.${extension}`;
-  const result = await FileSystem.downloadAsync(uri, destination);
-  return result.uri;
-};
 
 export default function PhotoMarkerEditorModal({
   visible,
@@ -138,9 +102,13 @@ export default function PhotoMarkerEditorModal({
       } catch (error) {
         console.warn('[PhotoMarkerEditorModal] Error preparing image:', error);
         if (!cancelled) {
-          setWorkingUri(cleanUri);
+          setWorkingUri(isRemoteUri(cleanUri) ? null : cleanUri);
           setNaturalSize(FALLBACK_IMAGE_SIZE);
-          onError?.('No se pudo preparar la foto para marcarla. Puedes guardarla sin marca.');
+          onError?.(
+            isRemoteUri(cleanUri)
+              ? 'Necesitas conexión para editar esta foto.'
+              : 'No se pudo preparar la foto para marcarla.',
+          );
         }
       } finally {
         if (!cancelled) setIsPreparing(false);
@@ -173,14 +141,7 @@ export default function PhotoMarkerEditorModal({
     };
   }, [naturalSize, stageSize]);
 
-  const captureSize = useMemo<Size>(() => {
-    const largestSide = Math.max(naturalSize.width, naturalSize.height);
-    const scale = largestSide > MAX_CAPTURE_SIDE ? MAX_CAPTURE_SIDE / largestSide : 1;
-    return {
-      width: Math.max(1, Math.round(naturalSize.width * scale)),
-      height: Math.max(1, Math.round(naturalSize.height * scale)),
-    };
-  }, [naturalSize]);
+  const captureSize = useMemo<Size>(() => computeCaptureSize(naturalSize), [naturalSize]);
 
   const isReadyToCapture = Boolean(
     workingUri &&
@@ -298,7 +259,7 @@ export default function PhotoMarkerEditorModal({
       onSaveMarked(capturedUri);
     } catch (error) {
       console.warn('[PhotoMarkerEditorModal] Error capturing marked photo:', error);
-      onError?.('No se pudo guardar la foto con el pin. Intenta nuevamente o guárdala sin marca.');
+      onError?.('No se pudo guardar la foto con el pin. Intenta nuevamente.');
     } finally {
       setIsSaving(false);
     }
@@ -398,14 +359,16 @@ export default function PhotoMarkerEditorModal({
           >
             <Text style={styles.cancelButtonText}>Cancelar</Text>
           </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.button, styles.secondaryButton, originalSaveDisabled && styles.disabledButton]}
-            onPress={onSaveOriginal}
-            activeOpacity={0.85}
-            disabled={originalSaveDisabled}
-          >
-            <Text style={styles.secondaryButtonText}>Sin marca</Text>
-          </TouchableOpacity>
+          {onSaveOriginal && (
+            <TouchableOpacity
+              style={[styles.button, styles.secondaryButton, originalSaveDisabled && styles.disabledButton]}
+              onPress={onSaveOriginal}
+              activeOpacity={0.85}
+              disabled={originalSaveDisabled}
+            >
+              <Text style={styles.secondaryButtonText}>Sin marca</Text>
+            </TouchableOpacity>
+          )}
           <TouchableOpacity
             style={[styles.button, styles.primaryButton, markedSaveDisabled && styles.disabledButton]}
             onPress={handleSaveMarked}

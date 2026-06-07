@@ -2,9 +2,13 @@ import { useCallback, useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import { RegisterTreeForm } from '../types';
 
+export type PhotoEditMode = 'pin' | 'crop';
+
 export type PhotoMarkerQueueItem = {
   uri: string;
-  replaceUri?: string;
+  /** Índice de la foto a reemplazar en el array del form (edición bajo demanda). */
+  replaceIndex?: number;
+  mode: PhotoEditMode;
 };
 
 type UsePhotoMarkerQueueOptions = {
@@ -26,14 +30,28 @@ export const usePhotoMarkerQueue = ({
     setQueue(prev => prev.slice(1));
   }, []);
 
+  /** Agrega fotos nuevas directamente al form (captura/galería), sin abrir editor. */
+  const addPhotos = useCallback((uris: string[]) => {
+    const cleanUris = normalizeUris(uris);
+    if (cleanUris.length === 0) return;
+    setForm(prev => {
+      const currentUris = prev.photoUris || [];
+      return {
+        ...prev,
+        photoUris: [...currentUris, ...cleanUris].slice(0, maxPhotos),
+      };
+    });
+  }, [maxPhotos, setForm]);
+
   const applyPhotoResult = useCallback((item: PhotoMarkerQueueItem, resultUri: string) => {
     setForm(prev => {
       const currentUris = prev.photoUris || [];
 
-      if (item.replaceUri) {
+      if (typeof item.replaceIndex === 'number') {
+        if (item.replaceIndex < 0 || item.replaceIndex >= currentUris.length) return prev;
         return {
           ...prev,
-          photoUris: currentUris.map(uri => (uri === item.replaceUri ? resultUri : uri)),
+          photoUris: currentUris.map((uri, index) => (index === item.replaceIndex ? resultUri : uri)),
         };
       }
 
@@ -46,27 +64,16 @@ export const usePhotoMarkerQueue = ({
     });
   }, [maxPhotos, setForm]);
 
-  const enqueuePhotoMarkers = useCallback((uris: string[]) => {
-    const nextItems = normalizeUris(uris).map(uri => ({ uri }));
-    if (nextItems.length === 0) return;
-    setQueue(prev => [...prev, ...nextItems]);
-  }, []);
-
-  const enqueuePhotoReplacement = useCallback((uri: string) => {
+  /** Encola la edición (pin o recorte) de una foto existente por índice. */
+  const enqueuePhotoEdit = useCallback((uri: string, index: number, mode: PhotoEditMode) => {
     const cleanUri = String(uri || '').trim();
-    if (!cleanUri) return;
-    setQueue(prev => [...prev, { uri: cleanUri, replaceUri: cleanUri }]);
+    if (!cleanUri || index < 0) return;
+    setQueue(prev => [...prev, { uri: cleanUri, replaceIndex: index, mode }]);
   }, []);
 
-  const handleSaveMarkedPhoto = useCallback((markedUri: string) => {
+  const handleSaveEditedPhoto = useCallback((resultUri: string) => {
     if (!activePhotoMarker) return;
-    applyPhotoResult(activePhotoMarker, markedUri);
-    advanceQueue();
-  }, [activePhotoMarker, advanceQueue, applyPhotoResult]);
-
-  const handleSaveOriginalPhoto = useCallback(() => {
-    if (!activePhotoMarker) return;
-    applyPhotoResult(activePhotoMarker, activePhotoMarker.uri);
+    applyPhotoResult(activePhotoMarker, resultUri);
     advanceQueue();
   }, [activePhotoMarker, advanceQueue, applyPhotoResult]);
 
@@ -76,10 +83,9 @@ export const usePhotoMarkerQueue = ({
 
   return {
     activePhotoMarker,
-    enqueuePhotoMarkers,
-    enqueuePhotoReplacement,
-    handleSaveMarkedPhoto,
-    handleSaveOriginalPhoto,
+    addPhotos,
+    enqueuePhotoEdit,
+    handleSaveEditedPhoto,
     handleCancelPhotoMarker,
   };
 };
