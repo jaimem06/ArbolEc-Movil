@@ -1,4 +1,5 @@
 import { API_CONFIG } from '../../../../../../config/apiConfig';
+import { StorageService } from '@utils/storage';
 
 // --- API responses (campos reales de la API)
 interface FamilyResponse { id_f: number; nombre: string; habilitado?: any; estado_validacion?: string; }
@@ -143,7 +144,12 @@ export const fetchCommonNames = async (): Promise<CommonName[]> => {
 
 export const fetchSites = async (): Promise<Site[]> => {
   try {
-    const data = await validateResponse(await fetch(API_CONFIG.GEO.SITE), 'sitios');
+    const tenantId = await StorageService.getSelectedTenantId();
+    // Sin tenant activo no se piden sitios: /site sin filtro devolveria todos los tenants.
+    if (tenantId == null) return [];
+
+    const url = `${API_CONFIG.GEO.SITE}?tenantId=${tenantId}`;
+    const data = await validateResponse(await fetch(url), 'sitios');
     if (!data.res || !Array.isArray(data.res)) throw new Error('Formato de respuesta inválido para sitios');
     return data.res.map((s: SiteResponse) => ({
       id: s.id_s,

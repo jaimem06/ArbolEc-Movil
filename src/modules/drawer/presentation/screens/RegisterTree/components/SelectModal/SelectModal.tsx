@@ -318,16 +318,23 @@ export default function SelectModal({
             break;
 
           case 'sitio': {
+            const selectedTenantId = await StorageService.getSelectedTenantId();
+            // Sin tenant activo no se crea el sitio: evita relaciones huerfanas en backend/local.
+            if (selectedTenantId == null) {
+              showAlert({
+                title: 'Tenant requerido',
+                message: 'Selecciona un tenant activo antes de crear un sitio.',
+                variant: 'error',
+              });
+              setIsCreating(false);
+              return;
+            }
+
+            let remoteSiteId: number | undefined;
             try {
-              const selectedTenantId = await StorageService.getSelectedTenantId();
-              const siteResult = await createSite(
-                value,
-                'GPS',
-                'S1',
-                token,
-                selectedTenantId ?? undefined,
-              );
+              const siteResult = await createSite(value, 'GPS', 'S1', token, selectedTenantId);
               if (siteResult.success && siteResult.id) {
+                remoteSiteId = siteResult.id;
                 setField('sitioId', siteResult.id);
               } else {
                 setField('sitioId', undefined);
@@ -337,7 +344,7 @@ export default function SelectModal({
             }
             setField('sitio', value);
             setField('sitioLabel', value);
-            insertLocalSite(value).catch(() => {});
+            insertLocalSite(value, selectedTenantId, { remoteSiteId }).catch(() => {});
             break;
           }
 
