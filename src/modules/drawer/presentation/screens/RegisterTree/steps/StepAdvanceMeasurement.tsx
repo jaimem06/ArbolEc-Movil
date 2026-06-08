@@ -3,14 +3,19 @@ import { Text, View, StyleSheet, ActivityIndicator, LayoutChangeEvent } from 're
 import { MaterialIcons } from '@expo/vector-icons';
 import SectionCard from '../components/SectionCard';
 import { Row, Col, Label, Input, Select } from '../components/FormPrimitives';
+import BifurcacionesField from '../components/BifurcacionesField';
 import SliderInput from '../components/SliderInput';
 import { useStep3Selects } from '../hooks/useStep3Selects';
+import { CrownSymmetryIcon } from '../components/SelectModal/CrownSymmetryIcon';
+import { TreeMaturityIcon } from '../components/SelectModal/TreeMaturityIcon';
+import { GrowthSpaceIcon } from '../components/SelectModal/GrowthSpaceIcon';
+import { TrunkStraightnessIcon } from '../components/SelectModal/TrunkStraightnessIcon';
 import { globalTextStyles, spacing, colors } from '@styles/theme';
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
 
 // Paso 3: Registro de árbol para Mediciones avanzadas
 export default function StepAdvanceMeasurement({
-  form, setF, setPicker, useOnlineCatalogs = false, onFieldLayout
+  form, setF, setPicker, onFieldLayout
 }: any) {
   const {
     loading,
@@ -22,9 +27,65 @@ export default function StepAdvanceMeasurement({
     espacioCrecOptions,
     estadoCopaLabel,
     estadoCopaOptions
-  } = useStep3Selects(useOnlineCatalogs);
+  } = useStep3Selects();
 
   const { isTablet } = useScreenDimensions();
+
+  // Estado de Copa: 3 columnas (Irregular, Poco simétrica, Simétrica) con icono de copa por
+  // variante. El value se mantiene igual (es el que se persiste/envía como calidadCopa).
+  const iconSize = isTablet ? 46 : 38;
+  const estadoCopaIconOptions = React.useMemo(
+    () =>
+      estadoCopaOptions.map(option => ({
+        label: option.label,
+        value: option.value,
+        icon: option.variant ? (
+          <CrownSymmetryIcon variant={option.variant} size={iconSize} />
+        ) : undefined,
+      })),
+    [estadoCopaOptions, iconSize]
+  );
+
+  // Madurez: 3 columnas (Joven → Adulto → Viejo) con icono de árbol según el porte.
+  const madurezIconOptions = React.useMemo(
+    () =>
+      madurezOptions.map(option => ({
+        label: option.label,
+        value: option.value,
+        icon: option.variant ? (
+          <TreeMaturityIcon variant={option.variant} size={iconSize} />
+        ) : undefined,
+      })),
+    [madurezOptions, iconSize]
+  );
+
+  // Espacio de crecimiento: 3 columnas (Estrecho → Moderado → Amplio) con icono de árbol entre
+  // barreras laterales según el espacio disponible.
+  const espacioCrecIconOptions = React.useMemo(
+    () =>
+      espacioCrecOptions.map(option => ({
+        label: option.label,
+        value: option.value,
+        icon: option.variant ? (
+          <GrowthSpaceIcon variant={option.variant} size={iconSize} />
+        ) : undefined,
+      })),
+    [espacioCrecOptions, iconSize]
+  );
+
+  // Rectitud de fuste: grid de 3 columnas (Recto → Inclinado → Muy inclinado → Torcido) con icono
+  // según la forma del tronco.
+  const rectitudIconOptions = React.useMemo(
+    () =>
+      rectitudOptions.map(option => ({
+        label: option.label,
+        value: option.value,
+        icon: option.variant ? (
+          <TrunkStraightnessIcon variant={option.variant} size={iconSize} />
+        ) : undefined,
+      })),
+    [rectitudOptions, iconSize]
+  );
 
   const PI = 3.14159265358979323846;
 
@@ -61,17 +122,6 @@ export default function StepAdvanceMeasurement({
     const [integerPart, ...decimalParts] = normalized.split('.');
     if (decimalParts.length === 0) return integerPart;
     return `${integerPart}.${decimalParts.join('')}`;
-  };
-
-  const handleChangeBifurcaciones = (text: string) => {
-    if (text === '') {
-      setF('bifurcaciones', '');
-      return;
-    }
-    if (!/^\d+$/.test(text)) return;
-    // El servidor acepta 0 como valor válido; el rango es 0 a 10. Vacío se permite (default vacío).
-    const clamped = Math.min(10, Math.max(0, parseInt(text, 10)));
-    setF('bifurcaciones', String(clamped));
   };
 
   // ... (keep loading/error checks)
@@ -146,13 +196,11 @@ export default function StepAdvanceMeasurement({
             </Row>
             <Row style={styles.row}>
               <Col style={styles.colFull} onLayout={handleFieldLayout('bifurcaciones')}>
-                <Label text="Bifurcaciones en raíz (nro)" required={true} />
-                <Input
+                <BifurcacionesField
+                  label="Bifurcaciones de fuste"
+                  required={true}
                   value={form.bifurcaciones}
-                  onChangeText={handleChangeBifurcaciones}
-                  placeholder="0 a 10"
-                  keyboardType="number-pad"
-                  maxLength={2}
+                  onChange={(v: string) => setF('bifurcaciones', v)}
                 />
               </Col>
             </Row>
@@ -224,8 +272,9 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'fitosanitario.copa',
                     displayName: 'Estado de Copa',
-                    options: estadoCopaOptions,
+                    options: estadoCopaIconOptions,
                     hideSearch: true,
+                    optionLayout: 'grid3',
                   })}
                 />
               </Col>
@@ -238,8 +287,9 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'rectitud',
                     displayName: 'Rectitud de Fuste',
-                    options: rectitudOptions,
+                    options: rectitudIconOptions,
                     hideSearch: true,
+                    optionLayout: 'grid3',
                   })}
                 />
               </Col>
@@ -255,8 +305,9 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'madurez',
                     displayName: 'Madurez',
-                    options: madurezOptions,
+                    options: madurezIconOptions,
                     hideSearch: true,
+                    optionLayout: 'grid3',
                   })}
                 />
               </Col>
@@ -300,8 +351,9 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'espacioCrec',
                     displayName: 'Espacio de Crecimiento',
-                    options: espacioCrecOptions,
+                    options: espacioCrecIconOptions,
                     hideSearch: true,
+                    optionLayout: 'grid3',
                   })}
                 />
               </Col>
@@ -352,13 +404,11 @@ export default function StepAdvanceMeasurement({
             </Row>
             <Row style={styles.row}>
               <Col style={styles.colFull} onLayout={handleFieldLayout('bifurcaciones')}>
-                <Label text="Bifurcaciones en raíz (nro)" required={true} />
-                <Input
+                <BifurcacionesField
+                  label="Bifurcaciones de fuste"
+                  required={true}
                   value={form.bifurcaciones}
-                  onChangeText={handleChangeBifurcaciones}
-                  placeholder="0 a 10"
-                  keyboardType="number-pad"
-                  maxLength={2}
+                  onChange={(v: string) => setF('bifurcaciones', v)}
                 />
               </Col>
             </Row>
@@ -430,8 +480,9 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'fitosanitario.copa',
                     displayName: 'Estado de Copa',
-                    options: estadoCopaOptions,
+                    options: estadoCopaIconOptions,
                     hideSearch: true,
+                    optionLayout: 'grid3',
                   })}
                 />
               </Col>
@@ -444,8 +495,9 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'rectitud',
                     displayName: 'Rectitud de Fuste',
-                    options: rectitudOptions,
+                    options: rectitudIconOptions,
                     hideSearch: true,
+                    optionLayout: 'grid3',
                   })}
                 />
               </Col>
@@ -461,8 +513,9 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'madurez',
                     displayName: 'Madurez',
-                    options: madurezOptions,
+                    options: madurezIconOptions,
                     hideSearch: true,
+                    optionLayout: 'grid3',
                   })}
                 />
               </Col>
@@ -506,8 +559,9 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'espacioCrec',
                     displayName: 'Espacio de Crecimiento',
-                    options: espacioCrecOptions,
+                    options: espacioCrecIconOptions,
                     hideSearch: true,
+                    optionLayout: 'grid3',
                   })}
                 />
               </Col>

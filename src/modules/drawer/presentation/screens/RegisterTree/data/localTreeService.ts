@@ -20,7 +20,7 @@ import {
   type SubmitFullRegistrationResult,
 } from './registerService';
 import { updateTree } from '../../TreeList/data/TreeApiService';
-import { getLocalZoneTypes, getLocalSiteTypes } from './localSelectService';
+import { getLocalZoneTypes, getLocalSiteTypes, markLocalSiteVerifiedByName } from './localSelectService';
 import { desc, eq, sql, lt, and, ne, or, isNull, isNotNull } from 'drizzle-orm';
 import * as FileSystem from 'expo-file-system';
 import { StorageService } from '@utils/storage';
@@ -612,7 +612,10 @@ const resolveTenantId = async (tenantId?: number | null): Promise<number | null>
   if (typeof tenantId === 'number' && Number.isFinite(tenantId) && tenantId > 0) {
     return tenantId;
   }
-  return StorageService.getSelectedTenantId();
+  // Resolver unificado (mismo que usa el mapa de Inicio): lee ambas claves de tenant y
+  // loguea si divergen, para que "Mis Registros" y el mapa nunca apunten a tenants distintos.
+  const { tenantId: resolved } = await StorageService.getSelectedTenantContext();
+  return resolved;
 };
 
 export const getLocalTrees = async (tenantId?: number | null) => {
@@ -676,7 +679,10 @@ export const getLocalTrees = async (tenantId?: number | null) => {
     const zoneNameById = new Map(zoneTypes.map(z => [z.id, z.nombre]));
     const siteNameById = new Map(siteTypes.map(s => [s.id, s.nombre]));
 
-    return trees.map((t) => {
+    // flatMap + try/catch por fila: una fila con datos inesperados se omite (y se loguea) en
+    // vez de tumbar toda la lista al catch externo (que dejaría "Mis Registros" vacío).
+    return trees.flatMap((t) => {
+      try {
       const features = safeJsonParse<LocalFeatures>(t.featuresJson) || {};
       const inconveniences = safeJsonParse<LocalInconveniences>(t.inconveniencesJson) || {};
       const photoUris = parseStoredPhotoUris(t.foto);
@@ -762,7 +768,11 @@ export const getLocalTrees = async (tenantId?: number | null) => {
         nombreComunLocal: undefined,
       };
 
-      return mappedTree;
+      return [mappedTree];
+      } catch (rowError) {
+        console.error('[getLocalTrees] fila local omitida por error de mapeo', { id: t.id, rowError });
+        return [];
+      }
     });
   } catch (error) {
     // No silenciar: una query fallida aquí oculta TODOS los registros locales y parece
@@ -913,7 +923,7 @@ export const syncLocalTree = async (id: number): Promise<void> => {
         diametro: features.dap || '',
         alturaTotal: features.ht || '',
         alturaComercial: features.hc || '',
-        bifurcaciones: features.bifurcaciones || '1',
+        bifurcaciones: features.bifurcaciones || '',
         inclArbol: features.inclArbol || '',
         compInclArbol: features.compInclArbol || '',
         copaNS: features.copaNS || '',
@@ -963,6 +973,7 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       if (!updateResult.success) {
         throw new Error(updateResult.message || 'Error al actualizar el árbol en el servidor.');
       }
+      await markLocalSiteVerifiedByName(updateFormData.sitio);
 
       // Reconciliar fotos con el servidor.
       // Adopciones (corrección o edición desde "Árboles"): el set incluye URLs del servidor
@@ -1059,6 +1070,7 @@ export const syncLocalTree = async (id: number): Promise<void> => {
           totalSincronizaciones: sql`COALESCE(${tb_arbol_local.totalSincronizaciones}, 0) + 1`
         })
         .where(eq(tb_arbol_local.idInterno, id));
+      await markLocalSiteVerifiedByName(tree.sitioNombre || '');
 
       return;
     }
@@ -1101,7 +1113,7 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       diametro: features.dap || '',
       alturaTotal: features.ht || '',
       alturaComercial: features.hc || '',
-      bifurcaciones: features.bifurcaciones || '1',
+      bifurcaciones: features.bifurcaciones || '',
       inclArbol: features.inclArbol || '',
       compInclArbol: features.compInclArbol || '',
       copaNS: features.copaNS || '',
@@ -1180,8 +1192,10 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       const result = await submitFullRegistration(formData, freshCode, { requirePhotoUpload: photoUris.length > 0 });
       registrationResult = result;
       remoteTreeId = result.treeId;
+      await markLocalSiteVerifiedByName(formData.sitio);
     } catch (error) {
       if (isPendingPhotoUploadError(error)) {
+        await markLocalSiteVerifiedByName(formData.sitio);
         const codigoFinalPending = error.codigoFinal || null;
         const codeCambiadoPending = freshCode.codigoFinal && codigoFinalPending && codigoFinalPending !== freshCode.codigoFinal;
         await getDb().update(tb_arbol_local)

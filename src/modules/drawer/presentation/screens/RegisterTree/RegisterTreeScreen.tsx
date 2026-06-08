@@ -3,7 +3,6 @@ import { View, Text, TouchableOpacity, ImageBackground, Modal, ScrollView, Inter
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { SuccessAlert, ErrorAlert, WarningAlert, ConfirmationAlert } from '@components/Alerts';
-import NetInfo from '@react-native-community/netinfo';
 import HeaderBar from './components/HeaderBar';
 import Stepper from './components/Stepper';
 import SelectModal from './components/SelectModal';
@@ -15,7 +14,8 @@ import PhotoActionsSheet from '@components/photoEditing/PhotoActionsSheet';
 import PhotoViewerModal from '@components/photoEditing/PhotoViewerModal';
 import Loader from '@components/Loader/Loader';
 import StepGeneral from './steps/StepGeneral';
-import { useStep1Selects } from './hooks/useStep1Selects';
+import { RegisterCatalogsProvider, useRegisterCatalogs } from './context/RegisterCatalogsContext';
+import RegisterCatalogsGate from './components/RegisterCatalogsGate';
 import { usePhotoMarkerQueue } from './hooks/usePhotoMarkerQueue';
 import StepLocation from './steps/1_StepLocation/StepLocation';
 import StepAdvanceMeasurement from './steps/StepAdvanceMeasurement';
@@ -38,6 +38,7 @@ import {
   updateLocalTree
 } from './data/localTreeService';
 import { isPendingPhotoUploadError, MAX_TREE_PHOTOS, MIN_TREE_PHOTOS, submitFullRegistration } from './data/registerService';
+import { markLocalSiteVerifiedByName } from './data/localSelectService';
 import { hasInternetConnection } from '../../../../../utils/networkService';
 import { useScreenDimensions } from '../../hooks/useScreenDimensions';
 import { createRegisterTreeScreenStyles } from './RegisterTreeScreen.styles';
@@ -53,6 +54,7 @@ const backgroundImage = require('@assets/backgrounds/screen_register.png');
 
 const createDefaultForm = (): RegisterTreeForm => ({
   familia: '', especie: '', nombreComun: '', sitio: '',
+  sitioEstadoValidacion: undefined,
   estadoActual: 'Vivo', estadoRegistro: 'No verificado', colector: '', comentario: '',
   photoUris: [],
   referencia_ubicacion: '', prioridadAtencion: '',
@@ -61,7 +63,7 @@ const createDefaultForm = (): RegisterTreeForm => ({
   codigoTemporal: '', codigoFinal: '', googleCode: '', googleCodeSuffix: '', codeMode: 'PLUS_CODE',
   familiaId: undefined, especieId: undefined, nombreComunId: undefined,
   altitud: '', lat: '', lng: '', circunferencia: '', diametro: '', alturaTotal: '',
-  alturaComercial: '', copaNS: '', copaEO: '', bifurcaciones: '1', inclArbol: '', compInclArbol: '',
+  alturaComercial: '', copaNS: '', copaEO: '', bifurcaciones: '', inclArbol: '', compInclArbol: '',
   follaje: '', madurez: '', floracion: '', fructificacion: '',
   rectitud: '', espacioCrec: '',
   fitosanitario: { raiz: '', fuste: '', corteza: '', ramas: '', hojas: '', cima: '', copa: '' },
@@ -115,7 +117,7 @@ const stripConfirmedCodeCoordinates = (code: ConfirmedOnlineTreeCode): ResolvedT
   return resolvedCode;
 };
 
-export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }: any) {
+function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
   const localTreeId: number | undefined = route?.params?.localTreeId;
   const initialData = route?.params?.initialData;
   const preserveCode: boolean = route?.params?.preserveCode ?? false;
@@ -124,11 +126,14 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
   const [activeDraftId, setActiveDraftId] = useState<number | undefined>(localTreeId);
   const isEditMode = !!activeDraftId;
 
-  // Para pasar funciones de lookup al modal
+  // Catálogos precargados local-first (fuente única para steps, lookups del modal y gate).
   const {
+    status: catalogStatus,
+    errorDetail: catalogErrorDetail,
+    refreshCatalogs,
     lookupFamilyBySpecie,
-    lookupSpecieByCommonName
-  } = useStep1Selects({}, true); // true: usar online para asegurar catálogo completo
+    lookupSpecieByCommonName,
+  } = useRegisterCatalogs();
   const { isTablet } = useScreenDimensions();
   const styles = useMemo(() => createRegisterTreeScreenStyles(isTablet), [isTablet]);
   const [step, setStep] = useState(0);
@@ -333,7 +338,6 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
 
   const [mapVisible, setMapVisible] = useState(false);
   const [isLocating, setIsLocating] = useState(false);
-  const [useOnlineCatalogs, setUseOnlineCatalogs] = useState<boolean | null>(null);
   const {
     activePhotoMarker,
     addPhotos,
@@ -476,24 +480,6 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
     setStep(targetStep);
   }, [step, validateCurrentFormLocation]);
 
-  useEffect(() => {
-    let mounted = true;
-
-    const update = (isOnline: boolean) => {
-      if (mounted) setUseOnlineCatalogs(isOnline);
-    };
-
-    hasInternetConnection().then(update);
-    const unsubscribe = NetInfo.addEventListener(state => {
-      update(Boolean(state.isConnected) && state.isInternetReachable !== false);
-    });
-
-    return () => {
-      mounted = false;
-      unsubscribe();
-    };
-  }, []);
-
   const resolveFreshCode = async (localId?: number): Promise<ResolvedTreeCode> => {
     // Para registros synced: el código final ya fue asignado por el backend, preservarlo
     if (preserveCode && form.codigoFinal && form.googleCode) {
@@ -565,6 +551,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
         if (isOnline) {
           try {
             await syncLocalTree(activeDraftId);
+            await refreshCatalogs();
             setSuccessAlert({ title: 'Éxito', message: 'Los cambios se guardaron y sincronizaron con el servidor.', navigateTo: 'MyRecords' });
           } catch (syncError: any) {
             if (isPendingPhotoUploadError(syncError)) {
@@ -607,6 +594,8 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
           const hasPhotos = (formToSubmit.photoUris || []).length > 0;
           const result = await submitFullRegistration(formToSubmit, finalFresh, { requirePhotoUpload: hasPhotos });
           didSave = true;
+          await markLocalSiteVerifiedByName(formToSubmit.sitio);
+          await refreshCatalogs();
           if (result.codeConflictWarning) setCodeConflictWarning(result.codeConflictWarning);
           try {
             await saveSyncedLocalTree(formToSubmit, result);
@@ -637,6 +626,8 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
           }
         } catch (apiError: any) {
           if (isPendingPhotoUploadError(apiError)) {
+            await markLocalSiteVerifiedByName(formToSubmit.sitio);
+            await refreshCatalogs();
             await savePhotoUploadPendingTree(formToSubmit, apiError.treeId, apiError.pendingPhotoUris, apiError);
             didSave = true;
             setWarningAlert({
@@ -1044,127 +1035,105 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
         onStepPress={handleStepPress}
       />
 
-      <View style={{
-        width: '100%',
-        maxWidth: isTablet ? '90%' : 800,
-        alignSelf: 'center',
-        marginTop: spacing.sm,
-        paddingHorizontal: spacing.lg,
-      }}>
-        <View style={{
-          borderRadius: 10,
-          paddingVertical: 8,
-          paddingHorizontal: 12,
-          backgroundColor: useOnlineCatalogs
-            ? 'rgba(76, 175, 80, 0.15)'
-            : 'rgba(255, 152, 0, 0.15)',
-          borderWidth: 1,
-          borderColor: useOnlineCatalogs
-            ? 'rgba(76, 175, 80, 0.45)'
-            : 'rgba(255, 152, 0, 0.45)',
-        }}>
-          <Text style={{
-            color: useOnlineCatalogs ? colors.primary.dark : colors.text.dark,
-            fontSize: isTablet ? 14 : 12,
-            fontWeight: '600',
-          }}>
-            {useOnlineCatalogs === null
-              ? 'Verificando conectividad para catálogos...'
-              : useOnlineCatalogs
-                ? 'Catálogos: modo online (con respaldo local)'
-                : 'Catálogos: modo local offline'}
-          </Text>
+      {catalogStatus !== 'ready' ? (
+        // Gate offline-first: bloquea el formulario hasta tener catálogos locales listos.
+        // Evita spinners por step y consultas online; guía a preparar el tenant o reintentar.
+        <View style={{ flex: 1, width: '100%', maxWidth: isTablet ? '90%' : 800, alignSelf: 'center' }}>
+          <RegisterCatalogsGate
+            status={catalogStatus}
+            errorDetail={catalogErrorDetail}
+            onRetry={refreshCatalogs}
+            onPrepareTenant={() => navigation.navigate('Settings', { requiredTenantSetup: true })}
+            isTablet={isTablet}
+          />
         </View>
-      </View>
+      ) : (
+        <>
+          <KeyboardAwareScrollView
+            ref={scrollRef}
+            style={{
+              flex: 1,
+              width: '100%',
+              maxWidth: isTablet ? '90%' : 800,
+              alignSelf: 'center',
+              marginTop: isTablet ? spacing.lg : 0,
+            }}
+            contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingVertical: spacing.lg, paddingBottom: spacing.lg }}
+            keyboardShouldPersistTaps="handled"
+            bottomOffset={40}
+          >
+            {step === 0 && (
+              <StepLocation
+                form={form}
+                setF={setF}
+                setPicker={setPicker}
+                selectedLocation={selectedLocation}
+                setMapVisible={setMapVisible}
+                mapVisible={mapVisible}
+                getCurrentLocation={getCurrentLocation}
+                isEditMode={isEditMode}
+                onFieldLayout={(fieldKey: string, y: number) => registerFieldLayout(0, fieldKey, y)}
+                isResolvingCode={isResolvingCode}
+                codeConfirmedOnline={codeConfirmedOnline}
+                codeConflictWarning={codeConflictWarning}
+              />
+            )}
+            {step === 1 && (
+              <StepGeneral
+                form={form}
+                setPicker={setPicker}
+                setF={setF}
+                onTakePhoto={handleTakePhoto}
+                onPickImage={handlePickImage}
+                onRequestPhotoMenu={(index: number) => setPhotoMenuIndex(index)}
+                onRequestPhotoView={(index: number) => setPhotoViewerIndex(index)}
+                hideRegistrationStatus={fromCorrection}
+                onFieldLayout={(fieldKey: string, y: number) => registerFieldLayout(1, fieldKey, y)}
+              />
+            )}
+            {step === 2 && (
+              <StepAdvanceMeasurement
+                form={form}
+                setF={setF}
+                setPicker={setPicker}
+                onFieldLayout={(fieldKey: string, y: number) => registerFieldLayout(2, fieldKey, y)}
+              />
+            )}
+            {step === 3 && (
+              <StepPhytosanitary
+                form={form}
+                setF={setF}
+                setPicker={setPicker}
+                setForm={setForm}
+                onFieldLayout={(fieldKey: string, y: number) => registerFieldLayout(3, fieldKey, y)}
+              />
+            )}
+            {step === 4 && (
+              <StepRisks
+                form={form}
+                setF={setF}
+                setPicker={setPicker}
+                setForm={setForm}
+                onFieldLayout={(fieldKey: string, y: number) => registerFieldLayout(4, fieldKey, y)}
+              />
+            )}
+            {step === 5 && (
+              <StepReview form={form} />
+            )}
+          </KeyboardAwareScrollView>
 
-      <KeyboardAwareScrollView
-        ref={scrollRef}
-        style={{
-          flex: 1,
-          width: '100%',
-          maxWidth: isTablet ? '90%' : 800,
-          alignSelf: 'center',
-          marginTop: isTablet ? spacing.lg : 0,
-        }}
-        contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingVertical: spacing.lg, paddingBottom: spacing.lg }}
-        keyboardShouldPersistTaps="handled"
-        bottomOffset={40}
-      >
-        {step === 0 && (
-          <StepLocation
-            form={form}
-            setF={setF}
-            setPicker={setPicker}
-            selectedLocation={selectedLocation}
-            setMapVisible={setMapVisible}
-            mapVisible={mapVisible}
-            getCurrentLocation={getCurrentLocation}
-            useOnlineCatalogs={useOnlineCatalogs === true}
-            isEditMode={isEditMode}
-            onFieldLayout={(fieldKey: string, y: number) => registerFieldLayout(0, fieldKey, y)}
-            isResolvingCode={isResolvingCode}
-            codeConfirmedOnline={codeConfirmedOnline}
-            codeConflictWarning={codeConflictWarning}
+          {/* Footer con acciones */}
+          <FooterActions
+            step={step}
+            totalSteps={total}
+            onPrevious={prev}
+            onNext={nextWithLocationValidation}
+            onSaveDraft={handleSaveDraft}
+            onSubmit={handleSubmit}
+            disabled={isSubmitting}
           />
-        )}
-        {step === 1 && (
-          <StepGeneral
-            form={form}
-            setPicker={setPicker}
-            setF={setF}
-            onTakePhoto={handleTakePhoto}
-            onPickImage={handlePickImage}
-            onRequestPhotoMenu={(index: number) => setPhotoMenuIndex(index)}
-            onRequestPhotoView={(index: number) => setPhotoViewerIndex(index)}
-            useOnlineCatalogs={useOnlineCatalogs === true}
-            hideRegistrationStatus={fromCorrection}
-            onFieldLayout={(fieldKey: string, y: number) => registerFieldLayout(1, fieldKey, y)}
-          />
-        )}
-        {step === 2 && (
-          <StepAdvanceMeasurement
-            form={form}
-            setF={setF}
-            setPicker={setPicker}
-            useOnlineCatalogs={useOnlineCatalogs === true}
-            onFieldLayout={(fieldKey: string, y: number) => registerFieldLayout(2, fieldKey, y)}
-          />
-        )}
-        {step === 3 && (
-          <StepPhytosanitary
-            form={form}
-            setF={setF}
-            setPicker={setPicker}
-            setForm={setForm}
-            useOnlineCatalogs={useOnlineCatalogs === true}
-            onFieldLayout={(fieldKey: string, y: number) => registerFieldLayout(3, fieldKey, y)}
-          />
-        )}
-        {step === 4 && (
-          <StepRisks
-            form={form}
-            setF={setF}
-            setPicker={setPicker}
-            setForm={setForm}
-            useOnlineCatalogs={useOnlineCatalogs === true}
-            onFieldLayout={(fieldKey: string, y: number) => registerFieldLayout(4, fieldKey, y)}
-          />
-        )}
-        {step === 5 && (
-          <StepReview form={form} />
-        )}
-      </KeyboardAwareScrollView>
-
-      {/* Footer con acciones */}
-      <FooterActions
-        step={step}
-        totalSteps={total}
-        onPrevious={prev}
-        onNext={nextWithLocationValidation}
-        onSaveDraft={handleSaveDraft}
-        onSubmit={handleSubmit}
-        disabled={isSubmitting}
-      />
+        </>
+      )}
 
       {/* Modales reutilizables */}
       <SelectModal
@@ -1174,6 +1143,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
         form={form}
         lookupFamilyBySpecie={lookupFamilyBySpecie}
         lookupSpecieByCommonName={lookupSpecieByCommonName}
+        onCatalogMutation={refreshCatalogs}
       />
       <MapModal
         visible={mapVisible}
@@ -1336,7 +1306,7 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
         />
       )}
 
-      {(useOnlineCatalogs === null || isLocating || isSubmitting) && (
+      {(isLocating || isSubmitting) && (
         <View
           style={{
             position: 'absolute',
@@ -1354,5 +1324,16 @@ export default function RegisterTreeScreen({ navigation, onToggleDrawer, route }
         </View>
       )}
     </ImageBackground>
+  );
+}
+
+// El formulario de registro/edición consume catálogos vía useRegisterCatalogs (hooks de steps).
+// Montamos el provider aquí para que TODA entrada al editor (registro nuevo, Mis Registros,
+// Árboles, Por Corregir) tenga la fuente única de catálogos offline disponible.
+export default function RegisterTreeScreen(props: any) {
+  return (
+    <RegisterCatalogsProvider>
+      <RegisterTreeScreenInner {...props} />
+    </RegisterCatalogsProvider>
   );
 }
