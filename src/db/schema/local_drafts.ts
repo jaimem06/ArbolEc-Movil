@@ -55,6 +55,13 @@ export const tb_arbol_local = sqliteTable("tb_arbol_local", {
   duracionRegistroSeg: integer("duracionRegistroSeg"),
   syncedPhotoUris: text("syncedPhotoUris"),  // JSON array de URIs de fotos ya confirmadas en servidor
   photoOnlyUpdate: integer("photoOnlyUpdate", { mode: 'boolean' }).default(false),
+  // URI (estable, post-persist) de la foto marcada como principal. Fuente de verdad durable para
+  // el sync; la UI deriva el índice con resolvePrincipalIndex. Sobrevive a que `foto` se reduzca a
+  // pendientes en pending_photos (un índice al array reducido no podría).
+  principalPhotoUri: text("principalPhotoUri"),
+  // JSON { expectedPhotoCount, pendingPhotoUris } para el pre-check de idempotencia al reintentar
+  // subida en pending_photos (evita re-subir si el server ya tiene la cantidad esperada).
+  photoUploadState: text("photoUploadState"),
   // Fila adoptada desde "Por Corregir" (árbol en_revision de tb_arbol). Preserva el estado en el
   // push y excluye la fila de "Mis Registros"/badge.
   fromCorrection: integer("fromCorrection", { mode: 'boolean' }).default(false),
@@ -70,6 +77,24 @@ export const tb_arbol_local = sqliteTable("tb_arbol_local", {
   // y el árbol reaparece en "Por Corregir". Se usa contenido y no conteo: un borrar+agregar deja el
   // conteo igual pero cambia el texto.
   correccionObsSnapshot: text("correccionObsSnapshot"),
+});
+
+// Cache de DETALLE COMPLETO de un árbol sincronizado, descargado bajo demanda desde
+// el backend (GET /feature/:id + /tree-photos) para poder editarlo offline sin perder
+// datos. Es SOLO LECTURA: no es la fila editable (esa es tb_arbol_local). Un árbol está
+// "listo para editar" únicamente si existe aquí una fila fresca (detailUpdatedAt >=
+// tb_arbol.fecha_actualizo). Scope por tenant.
+export const tb_arbol_detalle_local = sqliteTable("tb_arbol_detalle_local", {
+  id_a: text("id_a").primaryKey(),                 // UUID remoto (36 chars) → globalmente único
+  tenantId: integer("tenantId"),
+  detalleForm: text("detalleForm").notNull(),      // JSON RegisterTreeForm (salida de transformServerToForm)
+  photoUris: text("photoUris"),                    // JSON string[] de URLs del servidor
+  // true solo si getTreePhotos respondió con éxito (lista vacía válida). Si la llamada
+  // falló, NO se persiste la fila → el árbol no queda "listo" (evita que el sync borre
+  // fotos remotas vía reconcileTreePhotos con una lista no autoritativa).
+  photosLoaded: integer("photosLoaded", { mode: 'boolean' }).default(false),
+  detailUpdatedAt: integer("detailUpdatedAt"),     // epoch ms: snapshot de tb_arbol.fecha_actualizo al descargar
+  fetchedAt: integer("fetchedAt"),                 // epoch ms: cuándo se descargó
 });
 
 export const tb_caracteristica_local = sqliteTable("tb_caracteristica_local", {

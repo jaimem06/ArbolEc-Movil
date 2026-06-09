@@ -19,6 +19,10 @@ interface PhotoActionsSheetProps {
   onClose: () => void;
   /** Oculta la opción "Poner pin" cuando no aplique. Default: true. */
   showPin?: boolean;
+  /** Marca esta foto como principal. La fila solo se muestra si se provee. */
+  onSetPrincipal?: () => void;
+  /** Si la foto ya es la principal: oculta la fila "Asignar como principal". */
+  isPrincipal?: boolean;
 }
 
 /**
@@ -34,6 +38,8 @@ export default function PhotoActionsSheet({
   onDelete,
   onClose,
   showPin = true,
+  onSetPrincipal,
+  isPrincipal = false,
 }: PhotoActionsSheetProps) {
   const insets = useSafeAreaInsets();
 
@@ -55,6 +61,12 @@ export default function PhotoActionsSheet({
       <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
       <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, spacing.md) }]}>
         <View style={styles.handle} />
+        {onSetPrincipal && !isPrincipal && (
+          <TouchableOpacity style={styles.row} onPress={onSetPrincipal} activeOpacity={0.7}>
+            <MaterialCommunityIcons name="star" size={22} color="#FFC107" />
+            <Text style={styles.rowLabel}>Asignar como principal</Text>
+          </TouchableOpacity>
+        )}
         <TouchableOpacity style={styles.row} onPress={onCrop} activeOpacity={0.7}>
           <MaterialCommunityIcons name="crop" size={22} color={colors.text.dark} />
           <Text style={styles.rowLabel}>Recortar</Text>

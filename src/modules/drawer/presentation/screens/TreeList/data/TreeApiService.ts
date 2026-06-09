@@ -994,7 +994,11 @@ export const updateTree = async (
     // reconcilePhotos garantiza que el caller cargó el set actual del servidor.
     if (reconcilePhotos) {
       try {
-        await reconcileTreePhotos(serverTreeId, form.photoUris || []);
+        const photoUris = form.photoUris || [];
+        const principalUri = photoUris.length > 0
+          ? photoUris[Math.min(Math.max(form.principalPhotoIndex ?? 0, 0), photoUris.length - 1)]
+          : undefined;
+        await reconcileTreePhotos(serverTreeId, photoUris, principalUri);
       } catch (photoError) {
         console.error('Error reconciling tree photos:', photoError);
         return {

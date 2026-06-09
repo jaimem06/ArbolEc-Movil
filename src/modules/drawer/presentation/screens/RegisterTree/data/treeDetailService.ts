@@ -1,0 +1,212 @@
+import { eq, sql } from 'drizzle-orm';
+import { getDb } from '../../../../../database/config';
+import { tb_arbol } from '../../../../../../db/schema/arbol';
+import { tb_arbol_detalle_local } from '../../../../../../db/schema/local_drafts';
+import { getTreeById, transformServerToForm } from '../../TreeList/data/TreeApiService';
+import { getTreePhotos, isPrincipalFlag } from './registerService';
+import { StorageService } from '@utils/storage';
+import { RegisterTreeForm } from '../types';
+
+/**
+ * treeDetailService — preparación y cache de DETALLE COMPLETO de árboles sincronizados.
+ *
+ * El espejo local (tb_arbol + tb_caracteristica con meta 2,3,5,6) es parcial: solo trae
+ * lat/lng/dap/ht. Para editar un árbol sincronizado sin perder datos hay que descargar su
+ * detalle completo (GET /feature/:id + /tree-photos) y guardarlo en tb_arbol_detalle_local.
+ *
+ * Reglas:
+ * - Preparar ≠ adoptar: esto SOLO llena la cache de lectura; la fila editable (pending_update)
+ *   la crea el editor vía adoptRemoteTreeForEdit.
+ * - Un árbol queda "listo" únicamente si /feature Y /tree-photos descargaron con éxito.
+ * - Frescura: la cache es válida mientras detailUpdatedAt >= tb_arbol.fecha_actualizo (epoch ms).
+ */
+
+// Normaliza un raw integer de SQLite (segundos o ms) a epoch ms.
+// Umbral 1e10: segundos actuales ~1.7e9, ms actuales ~1.7e12. Espeja toISOSafe de serverTreeService.
+const toEpochMs = (value: number | null | undefined): number | null => {
+  if (value == null) return null;
+  const num = Number(value);
+  if (!isFinite(num) || num <= 0) return null;
+  return num > 1e10 ? num : num * 1000;
+};
+
+export interface PrepareTreeDetailResult {
+  success: boolean;
+  error?: 'NO_REMOTE_ID' | 'NO_CONNECTION' | 'DETAIL_UNAVAILABLE' | 'PHOTOS_UNAVAILABLE';
+  message?: string;
+}
+
+export interface TreeDetailReadiness {
+  photosLoaded: boolean;
+  detailUpdatedAt: number | null;
+}
+
+export interface TreeDetailCacheEntry extends TreeDetailReadiness {
+  detalleForm: RegisterTreeForm;
+  photoUris: string[];
+}
+
+/** Lee la fecha_actualizo del espejo (tb_arbol) para un árbol, normalizada a epoch ms. */
+export const getMirrorUpdatedAtMs = async (remoteTreeId: string): Promise<number | null> => {
+  try {
+    const [row] = await getDb()
+      .select({ updatedAt: sql<number | null>`${tb_arbol.fecha_actualizo}` })
+      .from(tb_arbol)
+      .where(eq(tb_arbol.id_a, remoteTreeId));
+    return toEpochMs(row?.updatedAt);
+  } catch {
+    return null;
+  }
+};
+
+/** Mapa id_a -> fecha_actualizo (epoch ms) del espejo, scope por tenant. Para readiness en listas. */
+export const getMirrorUpdatedAtMap = async (
+  tenantId: number | null,
+): Promise<Map<string, number | null>> => {
+  const map = new Map<string, number | null>();
+  if (typeof tenantId !== 'number') return map;
+  try {
+    const rows = await getDb()
+      .select({ id_a: tb_arbol.id_a, updatedAt: sql<number | null>`${tb_arbol.fecha_actualizo}` })
+      .from(tb_arbol)
+      .where(eq(tb_arbol.tenantId, tenantId));
+    for (const r of rows) map.set(r.id_a, toEpochMs(r.updatedAt));
+  } catch (error) {
+    console.warn('[treeDetailService] getMirrorUpdatedAtMap error:', error);
+  }
+  return map;
+};
+
+/** Mapa id_a -> readiness (photosLoaded, detailUpdatedAt) de la cache, scope por tenant. */
+export const getDetailReadinessMap = async (
+  tenantId: number | null,
+): Promise<Map<string, TreeDetailReadiness>> => {
+  const map = new Map<string, TreeDetailReadiness>();
+  try {
+    const base = getDb()
+      .select({
+        id_a: tb_arbol_detalle_local.id_a,
+        photosLoaded: tb_arbol_detalle_local.photosLoaded,
+        detailUpdatedAt: tb_arbol_detalle_local.detailUpdatedAt,
+      })
+      .from(tb_arbol_detalle_local);
+    const rows = typeof tenantId === 'number'
+      ? await base.where(eq(tb_arbol_detalle_local.tenantId, tenantId))
+      : await base;
+    for (const r of rows) {
+      map.set(r.id_a, {
+        photosLoaded: Boolean(r.photosLoaded),
+        detailUpdatedAt: r.detailUpdatedAt ?? null,
+      });
+    }
+  } catch (error) {
+    console.warn('[treeDetailService] getDetailReadinessMap error:', error);
+  }
+  return map;
+};
+
+/**
+ * Decide si un árbol está "listo para editar".
+ * - Requiere cache con fotos cargadas con éxito.
+ * - Si el espejo no tiene versión (mirror null), la cache es autoritativa.
+ * - Si el espejo tiene versión, la cache debe ser igual o más nueva.
+ */
+export const isDetailReady = (
+  cache: TreeDetailReadiness | null | undefined,
+  mirrorUpdatedAtMs: number | null,
+): boolean => {
+  if (!cache || !cache.photosLoaded) return false;
+  if (mirrorUpdatedAtMs == null) return true;
+  if (cache.detailUpdatedAt == null) return false;
+  return cache.detailUpdatedAt >= mirrorUpdatedAtMs;
+};
+
+/** Lee la cache de detalle de un árbol para abrir el editor offline. */
+export const getTreeDetailCache = async (
+  remoteTreeId: string,
+): Promise<TreeDetailCacheEntry | null> => {
+  try {
+    const [row] = await getDb()
+      .select()
+      .from(tb_arbol_detalle_local)
+      .where(eq(tb_arbol_detalle_local.id_a, remoteTreeId));
+    if (!row) return null;
+    const detalleForm = JSON.parse(row.detalleForm) as RegisterTreeForm;
+    const photoUris = row.photoUris ? (JSON.parse(row.photoUris) as string[]) : [];
+    return {
+      detalleForm: { ...detalleForm, photoUris },
+      photoUris,
+      photosLoaded: Boolean(row.photosLoaded),
+      detailUpdatedAt: row.detailUpdatedAt ?? null,
+    };
+  } catch (error) {
+    console.warn('[treeDetailService] getTreeDetailCache parse error:', error);
+    return null;
+  }
+};
+
+/**
+ * Descarga el detalle completo + fotos de un árbol sincronizado y lo guarda en cache.
+ * NO adopta ni crea pending_update. Solo marca "listo" si AMBAS llamadas tuvieron éxito:
+ * si getTreePhotos falla, NO persiste la fila (una lista de fotos no autoritativa haría que
+ * el sync borre las fotos remotas vía reconcileTreePhotos).
+ */
+export const prepareTreeDetail = async (
+  remoteTreeId: string,
+): Promise<PrepareTreeDetailResult> => {
+  if (!remoteTreeId) {
+    return { success: false, error: 'NO_REMOTE_ID', message: 'El árbol no tiene identificador remoto.' };
+  }
+
+  const detailResult = await getTreeById(remoteTreeId);
+  if (!detailResult.success || !detailResult.data) {
+    return {
+      success: false,
+      error: detailResult.error === 'NO_CONNECTION' ? 'NO_CONNECTION' : 'DETAIL_UNAVAILABLE',
+      message: detailResult.message,
+    };
+  }
+
+  const detalleForm = transformServerToForm(detailResult.data);
+
+  // photoUris=[] es válido SOLO si la llamada respondió con éxito (árbol sin fotos).
+  // Si la llamada falla, abortamos: no marcar listo con una lista no autoritativa.
+  let photoUris: string[];
+  let principalPhotoIndex = 0;
+  try {
+    const serverPhotos = await getTreePhotos(remoteTreeId);
+    photoUris = serverPhotos.map((p) => p.url);
+    const serverPrincipalIdx = serverPhotos.findIndex((p) => isPrincipalFlag(p.es_principal));
+    principalPhotoIndex = serverPrincipalIdx >= 0 ? serverPrincipalIdx : 0;
+  } catch (photoErr) {
+    console.warn('[treeDetailService] getTreePhotos falló; no se marca el árbol como listo:', photoErr);
+    return {
+      success: false,
+      error: 'PHOTOS_UNAVAILABLE',
+      message: 'No se pudieron descargar las fotos del árbol. Intenta nuevamente con buena conexión.',
+    };
+  }
+
+  const tenantId = await StorageService.getSelectedTenantId();
+  const detailUpdatedAt = await getMirrorUpdatedAtMs(remoteTreeId);
+  const now = Date.now();
+
+  const detalleFormJson = JSON.stringify({ ...detalleForm, photoUris, principalPhotoIndex });
+  const photoUrisJson = JSON.stringify(photoUris);
+
+  const cacheValues = {
+    tenantId: typeof tenantId === 'number' ? tenantId : null,
+    detalleForm: detalleFormJson,
+    photoUris: photoUrisJson,
+    photosLoaded: true,
+    detailUpdatedAt,
+    fetchedAt: now,
+  };
+
+  await getDb()
+    .insert(tb_arbol_detalle_local)
+    .values({ id_a: remoteTreeId, ...cacheValues })
+    .onConflictDoUpdate({ target: tb_arbol_detalle_local.id_a, set: cacheValues });
+
+  return { success: true };
+};

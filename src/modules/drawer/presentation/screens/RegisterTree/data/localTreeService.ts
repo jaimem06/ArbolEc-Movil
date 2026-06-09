@@ -11,7 +11,9 @@ import {
 } from '../../../../../../db/schema';
 import { RegisterTreeForm } from '../types';
 import {
+  getTreePhotos,
   isPendingPhotoUploadError,
+  isPrincipalFlag,
   MIN_TREE_PHOTOS,
   PendingPhotoUploadError,
   reconcileTreePhotos,
@@ -19,6 +21,7 @@ import {
   submitFullRegistration,
   type SubmitFullRegistrationResult,
 } from './registerService';
+import { resolvePrincipalIndex } from './photoPrincipal';
 import { updateTree } from '../../TreeList/data/TreeApiService';
 import { getLocalZoneTypes, getLocalSiteTypes, markLocalSiteVerifiedByName } from './localSelectService';
 import { desc, eq, sql, lt, and, ne, or, isNull, isNotNull } from 'drizzle-orm';
@@ -366,6 +369,20 @@ const normalizeSyncStatus = (
 const stringifyPhotoUris = (photoUris: string[]): string | null =>
   photoUris.length > 0 ? JSON.stringify(photoUris) : null;
 
+/**
+ * Convierte el índice de principal (estado de UI) a la URI persistida durable.
+ * `persistLocalPhotoUris` preserva el orden, así que el índice mapea 1:1 al array persistido
+ * (clamp por si persistLocalPhotoUri descartó algún item). Devuelve null si no hay fotos.
+ */
+const computePrincipalPhotoUri = (
+  persistedUris: string[],
+  principalPhotoIndex?: number,
+): string | null => {
+  if (!persistedUris.length) return null;
+  const idx = Math.min(Math.max(principalPhotoIndex ?? 0, 0), persistedUris.length - 1);
+  return persistedUris[idx] || null;
+};
+
 const saveLocalTreeWithSyncStatus = async (
   form: RegisterTreeForm,
   syncStatus: LocalTreeSyncStatus,
@@ -385,6 +402,7 @@ const saveLocalTreeWithSyncStatus = async (
     throw new MissingActiveTenantError();
   }
   const storedPhotoValue = stringifyPhotoUris(persistedPhotoUris);
+  const principalPhotoUri = computePrincipalPhotoUri(persistedPhotoUris, form.principalPhotoIndex);
 
   const newTreeId = await getDb().transaction(async (tx) => {
       const treeUUID = generateUUID();
@@ -415,6 +433,7 @@ const saveLocalTreeWithSyncStatus = async (
         idSitio: site.id,
         comentario: form.comentario,
         foto: storedPhotoValue,
+        principalPhotoUri,
         idUsuarioHabilito: "local-user",
         habilitado: true,
         vivo: form.estadoActual === 'Vivo',
@@ -654,6 +673,7 @@ export const getLocalTrees = async (tenantId?: number | null) => {
       estadoActual: sql<string>`CASE WHEN ${tb_arbol_local.vivo} THEN 'Vivo' ELSE 'Muerto' END`,
       estadoRegistro: sql<string>`CASE WHEN ${tb_arbol_local.arbolVerificado} THEN 'Verificado' ELSE 'No verificado' END`,
       foto: tb_arbol_local.foto,
+      principalPhotoUri: tb_arbol_local.principalPhotoUri,
       nombreComunLocal: tb_arbol_local.nombre_comun,
       familiaNombreLocal: tb_arbol_local.familia_nombre,
       especieNombreLocal: tb_arbol_local.especie_nombre,
@@ -767,6 +787,8 @@ export const getLocalTrees = async (tenantId?: number | null) => {
         codeMode: cleanCode(t.codeMode) || 'PLUS_CODE',
         foto: photoUris[0] || undefined,
         photoUris,
+        principalPhotoUri: t.principalPhotoUri ?? undefined,
+        principalPhotoIndex: resolvePrincipalIndex(photoUris, t.principalPhotoUri, 0),
         remoteTreeId: t.remoteTreeId || undefined,
         syncStatus,
         sincronizado: syncStatus === SYNC_STATUS_SYNCED,
@@ -859,6 +881,8 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       tenantId: tb_arbol_local.tenantId,
       syncedPhotoUris: tb_arbol_local.syncedPhotoUris,
       photoOnlyUpdate: tb_arbol_local.photoOnlyUpdate,
+      principalPhotoUri: tb_arbol_local.principalPhotoUri,
+      photoUploadState: tb_arbol_local.photoUploadState,
       fromCorrection: tb_arbol_local.fromCorrection,
       adoptedForEdit: tb_arbol_local.adoptedForEdit,
       sitioNombre: tb_sitio_local.nombre,
@@ -882,6 +906,12 @@ export const syncLocalTree = async (id: number): Promise<void> => {
 
     const photoUris = (await resolveSyncPhotoUris(tree.foto)).slice(0, MAX_LOCAL_PHOTOS);
     const syncStatus = normalizeSyncStatus(tree.syncStatus, tree.sincronizado);
+    // Índice principal para reconstruir el form (UI): siempre válido, default 0.
+    const principalIdx = resolvePrincipalIndex(photoUris, tree.principalPhotoUri, 0);
+    // URI durable CRUDA para el sync: puede ser null (→ backend default a la primera) o estar fuera
+    // del batch (→ findPrincipalIndexInBatch da null y NO se reenvía). NO usar la resuelta con
+    // fallback, que marcaría mal la primera pendiente en un retry parcial.
+    const principalUriForSync = tree.principalPhotoUri || undefined;
 
     if (syncStatus === SYNC_STATUS_PENDING_UPDATE) {
       if (!tree.remoteTreeId) {
@@ -892,7 +922,7 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       // desde PhotoManagerModal — no llamar a updateTree (que dispara los 4 endpoints
       // de edición completa). Reconciliar el set de fotos del servidor con el local.
       if (tree.photoOnlyUpdate) {
-        await reconcileTreePhotos(tree.remoteTreeId, photoUris);
+        await reconcileTreePhotos(tree.remoteTreeId, photoUris, principalUriForSync);
 
         await getDb().update(tb_arbol_local)
           .set({
@@ -925,6 +955,7 @@ export const syncLocalTree = async (id: number): Promise<void> => {
         colector: tree.colector,
         comentario: tree.comentario || '',
         photoUris,
+        principalPhotoIndex: principalIdx,
         especieId: isNewTaxonomy ? undefined : tree.idEspecie,
         referencia_ubicacion: tree.referencia_ubicacion || '',
         prioridadAtencion: tree.prioridadAtencion || '',
@@ -1003,12 +1034,15 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       try {
         const hasServerPhotos = photoUris.some(uri => uri.startsWith('http://') || uri.startsWith('https://'));
         if (hasServerPhotos || tree.fromCorrection || tree.adoptedForEdit) {
-          await reconcileTreePhotos(tree.remoteTreeId, photoUris);
+          await reconcileTreePhotos(tree.remoteTreeId, photoUris, principalUriForSync);
         } else {
           const prevSyncedUris = parseStoredPhotoUris(tree.syncedPhotoUris);
           const newPhotoUris = photoUris.filter(uri => !prevSyncedUris.includes(uri));
           if (newPhotoUris.length > 0) {
-            await registerTreePhotos(tree.remoteTreeId, newPhotoUris);
+            await registerTreePhotos(tree.remoteTreeId, newPhotoUris, { principalUri: principalUriForSync });
+          } else if (principalUriForSync) {
+            // Sin fotos nuevas: solo cambió la principal (entre las ya subidas) → reconciliar el flag.
+            await reconcileTreePhotos(tree.remoteTreeId, photoUris, principalUriForSync);
           }
         }
       } catch (photoError) {
@@ -1064,13 +1098,45 @@ export const syncLocalTree = async (id: number): Promise<void> => {
         throw new Error('No hay fotos locales disponibles para completar la sincronización.');
       }
 
+      // Total esperado: el del intento original (sobrevive aunque `foto` se haya reducido a pendientes).
+      const prevUploadState = safeJsonParse<{ expectedPhotoCount?: number }>(tree.photoUploadState);
+      const expectedPhotoCount = prevUploadState?.expectedPhotoCount ?? photoUris.length;
+
+      // Idempotencia ante respuesta perdida: si el server ya tiene la cantidad esperada, NO re-subir
+      // (evita "máximo 6 fotos"/duplicados). La principal ya quedó marcada por el principalIndex del
+      // intento atómico previo; solo sincronizamos el flag local desde el server.
       try {
-        await registerTreePhotos(tree.remoteTreeId, photoUris);
-      } catch (error) {
-        if (isPendingPhotoUploadError(error)) {
+        const serverPhotos = await getTreePhotos(tree.remoteTreeId);
+        if (serverPhotos.length >= expectedPhotoCount) {
+          const serverPrincipal = serverPhotos.find(p => isPrincipalFlag(p.es_principal));
           await getDb().update(tb_arbol_local)
             .set({
-              foto: stringifyPhotoUris(error.pendingPhotoUris.length > 0 ? error.pendingPhotoUris : photoUris),
+              sincronizado: true,
+              syncStatus: SYNC_STATUS_SYNCED,
+              principalPhotoUri: serverPrincipal?.url ?? tree.principalPhotoUri,
+              photoUploadState: null,
+              fechaSincronizacion: sql`(datetime('now', 'localtime'))`,
+              fechaActualizacion: sql`(datetime('now', 'localtime'))`,
+              totalSincronizaciones: sql`COALESCE(${tb_arbol_local.totalSincronizaciones}, 0) + 1`,
+            })
+            .where(eq(tb_arbol_local.idInterno, id));
+          await markLocalSiteVerifiedByName(tree.sitioNombre || '');
+          return;
+        }
+      } catch (precheckError) {
+        // Si el pre-check falla (red/parse), continuar con el flujo normal de subida.
+        console.warn('[localTreeService] pre-check de idempotencia falló, se intenta subir:', precheckError);
+      }
+
+      try {
+        await registerTreePhotos(tree.remoteTreeId, photoUris, { principalUri: principalUriForSync });
+      } catch (error) {
+        if (isPendingPhotoUploadError(error)) {
+          const pending = error.pendingPhotoUris.length > 0 ? error.pendingPhotoUris : photoUris;
+          await getDb().update(tb_arbol_local)
+            .set({
+              foto: stringifyPhotoUris(pending),
+              photoUploadState: JSON.stringify({ expectedPhotoCount, pendingPhotoUris: pending }),
               fechaActualizacion: sql`(datetime('now', 'localtime'))`,
             })
             .where(eq(tb_arbol_local.idInterno, id));
@@ -1082,6 +1148,7 @@ export const syncLocalTree = async (id: number): Promise<void> => {
         .set({
           sincronizado: true,
           syncStatus: SYNC_STATUS_SYNCED,
+          photoUploadState: null,
           fechaSincronizacion: sql`(datetime('now', 'localtime'))`,
           fechaActualizacion: sql`(datetime('now', 'localtime'))`,
           totalSincronizaciones: sql`COALESCE(${tb_arbol_local.totalSincronizaciones}, 0) + 1`
@@ -1114,6 +1181,7 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       colector: tree.colector,
       comentario: tree.comentario || '',
       photoUris,
+      principalPhotoIndex: principalIdx,
       especieId: isNewTaxonomy ? undefined : tree.idEspecie,
       referencia_ubicacion: tree.referencia_ubicacion || '',
       prioridadAtencion: tree.prioridadAtencion || '',
@@ -1215,9 +1283,13 @@ export const syncLocalTree = async (id: number): Promise<void> => {
         await markLocalSiteVerifiedByName(formData.sitio);
         const codigoFinalPending = error.codigoFinal || null;
         const codeCambiadoPending = freshCode.codigoFinal && codigoFinalPending && codigoFinalPending !== freshCode.codigoFinal;
+        const pendingFull = error.pendingPhotoUris.length > 0 ? error.pendingPhotoUris : photoUris;
         await getDb().update(tb_arbol_local)
           .set({
-            foto: stringifyPhotoUris(error.pendingPhotoUris.length > 0 ? error.pendingPhotoUris : photoUris),
+            foto: stringifyPhotoUris(pendingFull),
+            // Total esperado del intento (sobrevive a que `foto` quede solo con pendientes) para el
+            // pre-check de idempotencia al reintentar.
+            photoUploadState: JSON.stringify({ expectedPhotoCount: photoUris.length, pendingPhotoUris: pendingFull }),
             remoteTreeId: error.treeId,
             codigo: error.codigoFinal || error.codigoTemporal || tree.codigo,
             codigoTemporal: error.codigoTemporal || formData.codigoTemporal || null,
@@ -1306,6 +1378,7 @@ export const updateLocalTree = async (
   const storedPhotoValue = persistedPhotoUris.length > 0
     ? JSON.stringify(persistedPhotoUris)
     : null;
+  const principalPhotoUri = computePrincipalPhotoUri(persistedPhotoUris, form.principalPhotoIndex);
 
   // Determinar nuevo syncStatus
   let newSyncStatus: LocalTreeSyncStatus;
@@ -1328,6 +1401,7 @@ export const updateLocalTree = async (
         idEspecie: form.especieId || 0,
         comentario: form.comentario,
         foto: storedPhotoValue,
+        principalPhotoUri,
         vivo: form.estadoActual === 'Vivo',
         arbolVerificado: form.estadoRegistro === 'Verificado',
         nombre_comun: form.nombreComun || null,
@@ -1518,6 +1592,7 @@ export const getPendingLocalTreeIdsByTenant = async (tenantId: number): Promise<
 export const updateLocalTreePhotos = async (
   id: number,
   newPhotoUris: string[],
+  principalPhotoIndex?: number,
 ): Promise<void> => {
   const [tree] = await getDb().select({
     syncStatus: tb_arbol_local.syncStatus,
@@ -1529,6 +1604,7 @@ export const updateLocalTreePhotos = async (
 
   const persistedUris = await persistLocalPhotoUris(newPhotoUris);
   const storedPhotoValue = stringifyPhotoUris(persistedUris);
+  const principalPhotoUri = computePrincipalPhotoUri(persistedUris, principalPhotoIndex);
 
   const currentStatus = normalizeSyncStatus(tree.syncStatus, tree.sincronizado);
   const wasSynced = currentStatus === SYNC_STATUS_SYNCED || currentStatus === SYNC_STATUS_PENDING_UPDATE;
@@ -1536,6 +1612,7 @@ export const updateLocalTreePhotos = async (
   await getDb().update(tb_arbol_local)
     .set({
       foto: storedPhotoValue,
+      principalPhotoUri,
       fechaActualizacion: sql`(datetime('now', 'localtime'))`,
       ...(wasSynced ? {
         sincronizado: false,

@@ -9,6 +9,7 @@ import { StorageService } from '@utils/storage';
 import { isAdmin, canCreateTaxonomy } from '@modules/auth/data/authService';
 import { RegisterTreeForm } from '../types';
 import { MAX_TREE_PHOTOS, MIN_TREE_PHOTOS } from '../data/registerService';
+import { resolvePrincipalIndex } from '../data/photoPrincipal';
 
 // ... imports
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
@@ -21,7 +22,6 @@ interface StepGeneralProps {
   onPickImage?: () => void;
   onRequestPhotoMenu: (index: number) => void;
   onRequestPhotoView: (index: number) => void;
-  useOnlineCatalogs?: boolean;
   /** Modo corrección: oculta el control de estado de verificación (el estado lo gobierna el admin). */
   hideRegistrationStatus?: boolean;
   onFieldLayout?: (fieldKey: string, y: number) => void;
@@ -35,7 +35,6 @@ export default function StepGeneral({
   onPickImage,
   onRequestPhotoMenu,
   onRequestPhotoView,
-  useOnlineCatalogs = false,
   hideRegistrationStatus = false,
   onFieldLayout,
 }: StepGeneralProps) {
@@ -44,7 +43,7 @@ export default function StepGeneral({
     familyOptions, specieOptions, allSpecieOptions, commonNameOptions, allCommonNameOptions,
     lookupFamilyBySpecie, lookupSpecieByCommonName,
     families, species
-  } = useStep1Selects({ familyId: form.familiaId, specieId: form.especieId }, useOnlineCatalogs);
+  } = useStep1Selects({ familyId: form.familiaId, specieId: form.especieId });
   const { isTablet } = useScreenDimensions();
   const [isUserAdmin, setIsUserAdmin] = useState(false);
   const [canUserCreateTaxonomy, setCanUserCreateTaxonomy] = useState(false);
@@ -155,14 +154,18 @@ export default function StepGeneral({
   // Auto-selección inversa: si solo hay una especie para un nombre común (ya está cubierto por lookupSpecieByCommonName)
 
   const renderPhotoSection = () => {
-    const photoCount = (form.photoUris || []).length;
+    const photoUris = form.photoUris || [];
+    const photoCount = photoUris.length;
     const canAddPhoto = photoCount < MAX_TREE_PHOTOS;
+    const principalIdx = resolvePrincipalIndex(photoUris, photoUris[form.principalPhotoIndex ?? 0], form.principalPhotoIndex ?? 0);
 
     return (
     <View onLayout={handleFieldLayout('photoUris')}>
     <SectionCard title="Fotografías del Árbol" icon="photo-camera" subtitle={`${photoCount}/${MAX_TREE_PHOTOS} foto(s) agregada(s) · mínimo ${MIN_TREE_PHOTOS}`}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.md, alignItems: 'center', paddingVertical: spacing.xs }}>
-        {(form.photoUris || []).map((uri: string, index: number) => (
+        {photoUris.map((uri: string, index: number) => {
+          const isPrincipal = index === principalIdx;
+          return (
           <View key={`${uri}-${index}`} style={{ position: 'relative' }}>
             <TouchableOpacity activeOpacity={0.85} onPress={() => onRequestPhotoView(index)}>
               <Image
@@ -173,20 +176,32 @@ export default function StepGeneral({
                   borderRadius: spacing.md,
                   backgroundColor: colors.background.dark,
                   borderWidth: 2,
-                  borderColor: colors.primary.green,
+                  borderColor: isPrincipal ? '#FFC107' : colors.primary.green,
                 }}
               />
             </TouchableOpacity>
+            {/* Badge estrella con el nº de foto: clara = principal, oscura = no principal */}
             <View style={{
               position: 'absolute',
-              bottom: 4,
-              left: 4,
-              backgroundColor: 'rgba(160, 230, 126, 0.9)',
-              borderRadius: spacing.sm,
-              paddingHorizontal: spacing.xs,
-              paddingVertical: 2,
+              bottom: 2,
+              left: 2,
+              width: 26,
+              height: 26,
+              alignItems: 'center',
+              justifyContent: 'center',
             }}>
-              <Text style={[globalTextStyles.caption, { color: colors.primary.dark, fontWeight: '700', fontSize: 10 }]}>#{index + 1}</Text>
+              <MaterialCommunityIcons
+                name="star"
+                size={26}
+                color={isPrincipal ? '#FFC107' : 'rgba(30, 59, 79, 0.88)'}
+                style={{ textShadowColor: 'rgba(0,0,0,0.45)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 2 }}
+              />
+              <Text style={[globalTextStyles.caption, {
+                position: 'absolute',
+                color: isPrincipal ? colors.primary.dark : '#fff',
+                fontWeight: '800',
+                fontSize: 10,
+              }]}>{index + 1}</Text>
             </View>
             <TouchableOpacity
               onPress={() => onRequestPhotoMenu(index)}
@@ -204,7 +219,8 @@ export default function StepGeneral({
               <MaterialCommunityIcons name="dots-vertical" size={18} color="white" />
             </TouchableOpacity>
           </View>
-        ))}
+          );
+        })}
         {canAddPhoto && (
           <TouchableOpacity
             onPress={onTakePhoto}

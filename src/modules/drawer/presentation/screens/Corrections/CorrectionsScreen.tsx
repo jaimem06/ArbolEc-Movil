@@ -18,7 +18,7 @@ import {
   transformServerToForm,
 } from '../TreeList/data/TreeApiService';
 import { adoptRemoteTreeForEdit } from '../RegisterTree/data/localTreeService';
-import { getTreePhotos } from '../RegisterTree/data/registerService';
+import { getTreePhotos, isPrincipalFlag } from '../RegisterTree/data/registerService';
 import type { CorrectionTreeItem } from './data/correctionsService';
 import { styles } from './CorrectionsScreen.styles';
 
@@ -67,10 +67,13 @@ export default function CorrectionsScreen({ navigation, onToggleDrawer }: Correc
           // árbol sí las tenga, y al guardar parecería que se perdieron.
           const serverTreeId = result.data.id || item.remoteTreeId;
           let photoUris = serverForm.photoUris || [];
+          let principalPhotoIndex = 0;
           try {
             const photos = await getTreePhotos(serverTreeId);
             if (photos.length > 0) {
               photoUris = photos.map((p) => p.url);
+              const idx = photos.findIndex((p) => isPrincipalFlag(p.es_principal));
+              principalPhotoIndex = idx >= 0 ? idx : 0;
             }
           } catch (photoErr) {
             console.warn('[CorrectionsScreen] No se pudieron cargar las fotos del árbol:', photoErr);
@@ -90,6 +93,7 @@ export default function CorrectionsScreen({ navigation, onToggleDrawer }: Correc
           const initialData = {
             ...serverForm,
             photoUris,
+            principalPhotoIndex,
             codigoFinal: item.codigoFinal ?? serverForm.codigoFinal,
             googleCode: item.googleCode ?? serverForm.googleCode,
             googleCodeSuffix: item.googleCodeSuffix ?? serverForm.googleCodeSuffix,

@@ -22,10 +22,11 @@ import PhotoActionsSheet from '@components/photoEditing/PhotoActionsSheet'
 import PhotoViewerModal from '@components/photoEditing/PhotoViewerModal'
 import CustomToggle from '@components/CustomToggle'
 import { ErrorAlert, ConfirmationAlert } from '@components/Alerts'
-import { MaterialIcons } from '@expo/vector-icons'
+import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons'
 import { colors, spacing } from '@styles/theme'
 import * as ImagePicker from 'expo-image-picker'
 import { adoptRemoteTreeForEdit, updateLocalTreePhotos } from './RegisterTree/data/localTreeService'
+import { resolvePrincipalIndex } from './RegisterTree/data/photoPrincipal'
 import { getTreeDetailCache } from './RegisterTree/data/treeDetailService'
 import { RegisterTreeForm } from './RegisterTree/types'
 import { useScreenDimensions } from '../hooks/useScreenDimensions'
@@ -1689,12 +1690,17 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
   const [photoManagerItem, setPhotoManagerItem] = useState<any | null>(null)
   // Estado de fotos del gestor elevado al screen: evita Modales anidados y reinicia por item.
   const [managedPhotos, setManagedPhotos] = useState<string[]>([])
+  // Índice de la principal en el gestor. null cuando no hay fotos (no fabricar principal fantasma).
+  const [managedPrincipalIndex, setManagedPrincipalIndex] = useState<number | null>(null)
   const [photoEdit, setPhotoEdit] = useState<{ index: number; mode: 'pin' | 'crop' } | null>(null)
   const [photoViewer, setPhotoViewer] = useState<number | null>(null)
   const [isPreparingEdit, setIsPreparingEdit] = useState(false)
 
   useEffect(() => {
-    setManagedPhotos(photoManagerItem?.photoUris || [])
+    const uris = photoManagerItem?.photoUris || []
+    setManagedPhotos(uris)
+    // Inicializar desde la principal cargada del árbol (no asumir 0 si ya hay otra principal).
+    setManagedPrincipalIndex(uris.length ? resolvePrincipalIndex(uris, photoManagerItem?.principalPhotoUri, 0) : null)
     setPhotoEdit(null)
     setPhotoViewer(null)
   }, [photoManagerItem])
@@ -2064,6 +2070,8 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
             visible={!photoEdit && photoViewer === null}
             photos={managedPhotos}
             onPhotosChange={setManagedPhotos}
+            principalIndex={managedPrincipalIndex}
+            onPrincipalChange={setManagedPrincipalIndex}
             onRequestEdit={(index, mode) => setPhotoEdit({ index, mode })}
             onRequestView={index => setPhotoViewer(index)}
             onClose={() => setPhotoManagerItem(null)}
@@ -2126,6 +2134,8 @@ interface PhotoManagerModalProps {
   visible: boolean
   photos: string[]
   onPhotosChange: (photos: string[]) => void
+  principalIndex: number | null
+  onPrincipalChange: (index: number | null) => void
   onRequestEdit: (index: number, mode: 'pin' | 'crop') => void
   onRequestView: (index: number) => void
   onClose: () => void
@@ -2138,6 +2148,8 @@ function PhotoManagerModal({
   visible,
   photos,
   onPhotosChange,
+  principalIndex,
+  onPrincipalChange,
   onRequestEdit,
   onRequestView,
   onClose,
@@ -2148,6 +2160,15 @@ function PhotoManagerModal({
   const [isSaving, setIsSaving] = useState(false)
   const [menuIndex, setMenuIndex] = useState<number | null>(null)
   const isSynced = item.syncStatus === 'synced'
+  // Índice de la principal a pintar (default 0 cuando hay fotos).
+  const effectivePrincipal = principalIndex ?? 0
+
+  // Dedupe al agregar: el array debe ser único para que el índice principal sea estable.
+  const addUris = (newUris: string[]) => {
+    const merged = Array.from(new Set([...photos, ...newUris])).slice(0, 6)
+    onPhotosChange(merged)
+    if (principalIndex === null && merged.length > 0) onPrincipalChange(0)
+  }
 
   const pickFromGallery = async () => {
     const result = await ImagePicker.launchImageLibraryAsync({
@@ -2156,8 +2177,7 @@ function PhotoManagerModal({
       quality: 0.85,
     })
     if (!result.canceled && result.assets.length > 0) {
-      const newUris = result.assets.map(a => a.uri)
-      onPhotosChange([...photos, ...newUris].slice(0, 6))
+      addUris(result.assets.map(a => a.uri))
     }
   }
 
@@ -2171,18 +2191,28 @@ function PhotoManagerModal({
       quality: 0.85,
     })
     if (!result.canceled && result.assets.length > 0) {
-      onPhotosChange([...photos, result.assets[0].uri].slice(0, 6))
+      addUris([result.assets[0].uri])
     }
   }
 
-  const handleMenuAction = (mode: 'crop' | 'pin' | 'delete') => {
+  const handleMenuAction = (mode: 'crop' | 'pin' | 'delete' | 'principal') => {
     if (menuIndex === null) return
     const index = menuIndex
     const uri = photos[index]
     setMenuIndex(null)
     if (!uri) return // el array cambió mientras el menú estaba abierto
     if (mode === 'delete') {
-      onPhotosChange(photos.filter((_, i) => i !== index))
+      const nextPhotos = photos.filter((_, i) => i !== index)
+      onPhotosChange(nextPhotos)
+      // Ajustar la principal: anterior → -1; era la principal → 0; vacío → null.
+      const current = principalIndex ?? 0
+      let next: number | null = current
+      if (index < current) next = current - 1
+      else if (index === current) next = 0
+      next = nextPhotos.length === 0 ? null : Math.min(Math.max(next, 0), nextPhotos.length - 1)
+      onPrincipalChange(next)
+    } else if (mode === 'principal') {
+      onPrincipalChange(index)
     } else {
       onRequestEdit(index, mode)
     }
@@ -2191,7 +2221,7 @@ function PhotoManagerModal({
   const handleSave = async () => {
     setIsSaving(true)
     try {
-      await updateLocalTreePhotos(item.id, photos)
+      await updateLocalTreePhotos(item.id, photos, principalIndex ?? 0)
       onSaved()
     } catch {
       onError('No se pudieron guardar los cambios en las fotos.')
@@ -2298,16 +2328,46 @@ function PhotoManagerModal({
                   gap: 8,
                   marginBottom: spacing.md,
                 }}>
-                {photos.map((uri, index) => (
+                {photos.map((uri, index) => {
+                  const isPrincipal = index === effectivePrincipal
+                  return (
                   <View
                     key={`${uri}-${index}`}
                     style={{ width: isTablet ? 120 : 90, height: isTablet ? 120 : 90 }}>
                     <TouchableOpacity activeOpacity={0.85} onPress={() => onRequestView(index)}>
                       <Image
                         source={{ uri }}
-                        style={{ width: '100%', height: '100%', borderRadius: 8 }}
+                        style={{
+                          width: '100%',
+                          height: '100%',
+                          borderRadius: 8,
+                          borderWidth: isPrincipal ? 2 : 0,
+                          borderColor: isPrincipal ? '#FFC107' : 'transparent',
+                        }}
                       />
                     </TouchableOpacity>
+                    {/* Badge estrella con nº: clara = principal, oscura = no principal */}
+                    <View style={{
+                      position: 'absolute',
+                      bottom: 2,
+                      left: 2,
+                      width: 24,
+                      height: 24,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}>
+                      <MaterialCommunityIcons
+                        name="star"
+                        size={24}
+                        color={isPrincipal ? '#FFC107' : 'rgba(30,59,79,0.88)'}
+                      />
+                      <Text style={{
+                        position: 'absolute',
+                        color: isPrincipal ? colors.primary.dark : '#fff',
+                        fontWeight: '800',
+                        fontSize: 9,
+                      }}>{index + 1}</Text>
+                    </View>
                     <TouchableOpacity
                       onPress={() => setMenuIndex(index)}
                       hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
@@ -2322,7 +2382,8 @@ function PhotoManagerModal({
                       <MaterialIcons name="more-vert" size={16} color="#fff" />
                     </TouchableOpacity>
                   </View>
-                ))}
+                  )
+                })}
               </View>
             )}
 
@@ -2430,6 +2491,8 @@ function PhotoManagerModal({
           onCrop={() => handleMenuAction('crop')}
           onPin={() => handleMenuAction('pin')}
           onDelete={() => handleMenuAction('delete')}
+          onSetPrincipal={() => handleMenuAction('principal')}
+          isPrincipal={menuIndex !== null && menuIndex === effectivePrincipal}
           onClose={() => setMenuIndex(null)}
         />
       </View>

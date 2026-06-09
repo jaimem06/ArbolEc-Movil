@@ -117,6 +117,11 @@ const stripConfirmedCodeCoordinates = (code: ConfirmedOnlineTreeCode): ResolvedT
   return resolvedCode;
 };
 
+const getActiveTenantId = async (): Promise<number | null> => {
+  const { tenantId } = await StorageService.getSelectedTenantContext();
+  return tenantId;
+};
+
 function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
   const localTreeId: number | undefined = route?.params?.localTreeId;
   const initialData = route?.params?.initialData;
@@ -205,7 +210,7 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
     (async () => {
       try {
         const excludeId = activeDraftId ?? undefined;
-        const tenantId = await StorageService.getSelectedTenantId();
+        const tenantId = await getActiveTenantId();
         const localCode = await resolveLocalTreeCode(lat, lng, {
           tenantId,
           excludeDraftId: excludeId,
@@ -354,14 +359,25 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
     setErrorAlert(message);
   }, []);
 
-  const handlePhotoMenuAction = useCallback((mode: 'crop' | 'pin' | 'delete') => {
+  const handlePhotoMenuAction = useCallback((mode: 'crop' | 'pin' | 'delete' | 'principal') => {
     setPhotoMenuIndex(prev => {
       if (prev === null) return null;
       const uris = form.photoUris || [];
       const uri = uris[prev];
       if (!uri) return null; // el array cambió mientras el menú estaba abierto
       if (mode === 'delete') {
-        setForm(f => ({ ...f, photoUris: (f.photoUris || []).filter((_, i) => i !== prev) }));
+        setForm(f => {
+          const nextUris = (f.photoUris || []).filter((_, i) => i !== prev);
+          // Ajustar la principal: si se borró una anterior, decrementa; si era la principal, reset a 0.
+          const current = f.principalPhotoIndex ?? 0;
+          let nextPrincipal = current;
+          if (prev < current) nextPrincipal = current - 1;
+          else if (prev === current) nextPrincipal = 0;
+          nextPrincipal = nextUris.length === 0 ? 0 : Math.min(Math.max(nextPrincipal, 0), nextUris.length - 1);
+          return { ...f, photoUris: nextUris, principalPhotoIndex: nextPrincipal };
+        });
+      } else if (mode === 'principal') {
+        setForm(f => ({ ...f, principalPhotoIndex: prev }));
       } else {
         enqueuePhotoEdit(uri, prev, mode);
       }
@@ -502,7 +518,7 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
       return stripConfirmedCodeCoordinates(confirmedOnlineCode);
     }
 
-    const tenantId = await StorageService.getSelectedTenantId();
+    const tenantId = await getActiveTenantId();
     const resolved = await resolveLocalTreeCode(form.lat, form.lng, {
       tenantId,
       excludeDraftId: localId,
@@ -666,7 +682,7 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
     } finally {
       try {
         if (didSave) {
-          const tenantId = await StorageService.getSelectedTenantId();
+          const tenantId = await getActiveTenantId();
           invalidateDashboardCache(tenantId);
         }
       } finally {
@@ -882,6 +898,14 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
       const text = String(value ?? '').trim();
       return /^\d+(\.\d+)?$/.test(text) && Number(text) >= 0;
     };
+    const parsePositiveDecimal = (value: unknown): number | null => {
+      const text = String(value ?? '').trim().replace(',', '.');
+      if (!/^\d+(\.\d+)?$/.test(text)) return null;
+
+      const numericValue = Number(text);
+      return Number.isFinite(numericValue) && numericValue > 0 ? numericValue : null;
+    };
+    const isPositiveDecimal = (value: unknown) => parsePositiveDecimal(value) !== null;
 
     const requiredFields: RequiredFieldConfig[] = [
       { keyPath: 'lat', label: 'Latitud', step: 0 },
@@ -900,10 +924,30 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
         isMissing: (source: RegisterTreeForm) => (source.photoUris || []).length < MIN_TREE_PHOTOS,
       },
       { keyPath: 'colector', label: 'Colector', step: 1 },
-      { keyPath: 'alturaTotal', label: 'Altura total', step: 2 },
-      { keyPath: 'alturaComercial', label: 'Altura comercial', step: 2 },
-      { keyPath: 'circunferencia', label: 'Circunferencia', step: 2 },
-      { keyPath: 'diametro', label: 'Diámetro', step: 2 },
+      {
+        keyPath: 'alturaTotal',
+        label: 'Altura total',
+        step: 2,
+        isMissing: (source: RegisterTreeForm) => !isPositiveDecimal(source.alturaTotal),
+      },
+      {
+        keyPath: 'alturaComercial',
+        label: 'Altura comercial',
+        step: 2,
+        isMissing: (source: RegisterTreeForm) => !isPositiveDecimal(source.alturaComercial),
+      },
+      {
+        keyPath: 'circunferencia',
+        label: 'Circunferencia',
+        step: 2,
+        isMissing: (source: RegisterTreeForm) => !isPositiveDecimal(source.circunferencia),
+      },
+      {
+        keyPath: 'diametro',
+        label: 'Diámetro',
+        step: 2,
+        isMissing: (source: RegisterTreeForm) => !isPositiveDecimal(source.diametro),
+      },
       {
         keyPath: 'bifurcaciones',
         label: 'Bifurcaciones en raíz',
@@ -923,8 +967,18 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
         step: 2,
         isMissing: (source: RegisterTreeForm) => !isNonNegativeDecimal(source.compInclArbol),
       },
-      { keyPath: 'copaNS', label: 'Copa N-S', step: 2 },
-      { keyPath: 'copaEO', label: 'Copa E-O', step: 2 },
+      {
+        keyPath: 'copaNS',
+        label: 'Copa N-S',
+        step: 2,
+        isMissing: (source: RegisterTreeForm) => !isPositiveDecimal(source.copaNS),
+      },
+      {
+        keyPath: 'copaEO',
+        label: 'Copa E-O',
+        step: 2,
+        isMissing: (source: RegisterTreeForm) => !isPositiveDecimal(source.copaEO),
+      },
       { keyPath: 'follaje', label: 'Follaje', step: 2 },
       { keyPath: 'fitosanitario.copa', label: 'Estado de copa', step: 2 },
       { keyPath: 'madurez', label: 'Madurez', step: 2 },
@@ -965,6 +1019,29 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
     if (missing.length > 0) {
       setMissingFields(missing);
       setMissingFieldsOpen(true);
+      return;
+    }
+
+    const alturaTotal = parsePositiveDecimal(form.alturaTotal);
+    const alturaComercial = parsePositiveDecimal(form.alturaComercial);
+    if (alturaTotal !== null && alturaComercial !== null && alturaComercial > alturaTotal) {
+      const targetField: RequiredFieldConfig = {
+        keyPath: 'alturaComercial',
+        label: 'Altura comercial',
+        step: 2,
+      };
+
+      if (step !== targetField.step) {
+        pendingNavigationRef.current = targetField;
+        setStep(targetField.step);
+      } else {
+        const couldScroll = scrollToField(targetField.step, targetField.keyPath);
+        if (!couldScroll) {
+          scrollToPosition(0);
+        }
+      }
+
+      setErrorAlert('La altura total debe ser mayor o igual a la altura comercial.');
       return;
     }
 
@@ -1171,6 +1248,8 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
         onCrop={() => handlePhotoMenuAction('crop')}
         onPin={() => handlePhotoMenuAction('pin')}
         onDelete={() => handlePhotoMenuAction('delete')}
+        onSetPrincipal={() => handlePhotoMenuAction('principal')}
+        isPrincipal={photoMenuIndex !== null && photoMenuIndex === (form.principalPhotoIndex ?? 0)}
         onClose={() => setPhotoMenuIndex(null)}
       />
       <PhotoViewerModal

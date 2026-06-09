@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+
 export type Fitosanitario = {
   raiz: string; fuste: string; corteza: string; ramas: string; hojas: string; cima: string; copa: string;
 };
@@ -12,11 +14,14 @@ export type RegisterTreeForm = {
   sitio: string;
   sitioLabel?: string;
   sitioId?: number;
+  sitioEstadoValidacion?: string;
   ejeVerde?: string; ejeVerdeId?: number;
   emplazamiento?: string; emplazamientoId?: number;
   estadoActual: string; estadoRegistro: string;
   colector: string; comentario: string;
   photoUris?: string[];
+  /** Índice (en photoUris) de la foto marcada como principal. Default 0. Estado de UI. */
+  principalPhotoIndex?: number;
   referencia_ubicacion?: string;
   prioridadAtencion?: string;
   codigoTemporal?: string;
@@ -54,15 +59,27 @@ export type PickerState = {
   open: boolean;
   field?: string;
   displayName?: string;
-  options?: { label: string; value: any; estadoValidacion?: string }[];
-  allOptions?: { label: string; value: any; estadoValidacion?: string }[]; // Opciones globales para búsqueda sin filtro
+  options?: {
+    label: string;
+    value: any;
+    estadoValidacion?: string;
+    icon?: ReactNode;
+    guidanceTone?: 'recommended' | 'usual' | 'unusual';
+  }[];
+  allOptions?: {
+    label: string;
+    value: any;
+    estadoValidacion?: string;
+    icon?: ReactNode;
+    guidanceTone?: 'recommended' | 'usual' | 'unusual';
+  }[]; // Opciones globales para búsqueda sin filtro
   relatedFields?: string[]; // Campos que deben resetearse cuando este campo cambia
   multiSelect?: boolean; // Permite selección múltiple (valores separados por coma)
   isAdminField?: boolean; // Indica si el usuario es admin y puede agregar nuevos elementos
   parentId?: number; // ID del elemento padre para crear relaciones (ej: familiaId para especie)
   allowAddNew?: boolean; // Permite agregar nuevos elementos sin validar admin
   addNewLabel?: string; // Texto del botón fijo para agregar una nueva opción
-  optionLayout?: 'auto' | 'grid' | 'list'; // Controla si las opciones se muestran en columnas o filas
+  optionLayout?: 'auto' | 'grid' | 'list' | 'grid3' | 'grid4'; // Columnas/filas ('grid3'/'grid4' = 3 o 4 columnas con icono)
   hideSearch?: boolean; // Oculta el buscador en el modal
   extraData?: Record<string, any>; // Datos extra necesarios para crear el elemento (ej: tipo de sitio)
 };

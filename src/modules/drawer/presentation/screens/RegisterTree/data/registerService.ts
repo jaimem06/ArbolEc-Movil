@@ -7,6 +7,7 @@ import { type ResolvedTreeCode } from '@utils/treeCodeResolver';
 import { tb_tipo_sitio, tb_tipo_zona } from '@db/schema/sitio';
 import { and, eq } from 'drizzle-orm';
 import { RegisterTreeForm } from '../types';
+import { findPrincipalIndexInBatch } from './photoPrincipal';
 
 export { getAuthHeaders, type ApiHeaders };
 
@@ -96,8 +97,14 @@ export interface UploadedPhoto {
   originalName: string;
   size: number;
   order: number;
+  /** Flag de foto principal del backend (se muestra primero). Puede llegar como tinyint. */
+  es_principal?: boolean;
   createdAt: string;
 }
+
+/** Parser tolerante de es_principal: acepta true, 1 o '1' (Sequelize/MySQL puede devolver tinyint). */
+export const isPrincipalFlag = (value: unknown): boolean =>
+  value === true || value === 1 || value === '1';
 
 export interface TreePhotosUploadResponse {
   saved: boolean;
@@ -501,6 +508,7 @@ export const registerPseudonyms = (
 export const registerTreePhotos = async (
   treeId: string,
   photoUris: string[],
+  opts?: { principalUri?: string },
 ): Promise<TreePhotosUploadResponse | null> => {
   if (!treeId || !photoUris?.length) return null;
 
@@ -524,6 +532,13 @@ export const registerTreePhotos = async (
       type: photo.mimeType,
     } as any);
   });
+
+  // Si la principal está DENTRO de este batch, enviar su índice → el backend la marca atómicamente.
+  // Si no está (null), no se envía y el backend conserva/define la principal por su cuenta.
+  const principalIndex = findPrincipalIndexInBatch(photosToUpload, opts?.principalUri);
+  if (principalIndex !== null) {
+    multipartBody.append('principalIndex', String(principalIndex));
+  }
 
   const tenantId = await StorageService.getSelectedTenantId();
 
@@ -630,6 +645,31 @@ export const deleteTreePhoto = async (photoId: number | string): Promise<void> =
   }
 };
 
+export const setPrincipalTreePhoto = async (photoId: number | string): Promise<void> => {
+  const token = await SecureStorage.getToken();
+  if (!token) {
+    throw new Error('Token de autenticación no encontrado.');
+  }
+
+  const tenantId = await StorageService.getSelectedTenantId();
+
+  const response = await fetch(API_CONFIG.TREE.PHOTO_SET_PRINCIPAL(photoId), {
+    method: 'PATCH',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/json',
+      ...(tenantId ? { 'x-tenant-id': String(tenantId) } : {}),
+    },
+  });
+
+  if (!response.ok) {
+    const errorBody = await response.text();
+    throw new Error(
+      `Error de API (${response.status}) al marcar foto principal: ${errorBody || response.statusText}`,
+    );
+  }
+};
+
 const getPhotoFilename = (uri: string): string => uri.split('?')[0].split('/').pop() || '';
 
 /**
@@ -642,6 +682,7 @@ const getPhotoFilename = (uri: string): string => uri.split('?')[0].split('/').p
 export const reconcileTreePhotos = async (
   remoteTreeId: string | null | undefined,
   desiredPhotoUris: string[],
+  principalUri?: string,
 ): Promise<void> => {
   if (!remoteTreeId) return;
 
@@ -659,8 +700,24 @@ export const reconcileTreePhotos = async (
   }
 
   const toUpload = desired.filter((uri) => uri.startsWith('file://'));
+  const principalIsNew = !!principalUri && toUpload.includes(principalUri);
+
   if (toUpload.length > 0) {
-    await registerTreePhotos(remoteTreeId, toUpload);
+    // Si la principal es una foto NUEVA, se marca atómicamente en la subida (principalIndex).
+    await registerTreePhotos(remoteTreeId, toUpload, principalIsNew ? { principalUri } : undefined);
+  }
+
+  // Si la principal es una foto REMOTA ya subida: resolver su id_tp por filename y PATCH
+  // (idempotente) — solo si difiere de la principal actual del server para evitar escrituras de más.
+  if (principalUri && !principalIsNew) {
+    const principalFilename = getPhotoFilename(principalUri);
+    const target = serverPhotos.find(
+      (sp) => sp.url === principalUri || getPhotoFilename(sp.url) === principalFilename,
+    );
+    const alreadyPrincipal = target ? isPrincipalFlag(target.es_principal) : false;
+    if (target && !alreadyPrincipal) {
+      await setPrincipalTreePhoto(target.id_tp);
+    }
   }
 };
 
@@ -788,6 +845,11 @@ export const submitFullRegistration = async (
   try {
     const headers = await getAuthHeaders();
     const uploadablePhotoUris = getUploadablePhotoUris(formData.photoUris).slice(0, MAX_TREE_PHOTOS);
+    // URI de la principal (foto marcada o, por defecto, la primera) para marcarla al subir.
+    const allPhotoUris = formData.photoUris || [];
+    const principalUri = allPhotoUris.length > 0
+      ? allPhotoUris[Math.min(Math.max(formData.principalPhotoIndex ?? 0, 0), allPhotoUris.length - 1)]
+      : undefined;
 
     // 1. Get category types (needed to build inconveniences body)
     const categoryTypesRes = await fetchCategoryTypes(headers);
@@ -894,7 +956,7 @@ export const submitFullRegistration = async (
     let photoUpload: TreePhotosUploadResponse | null = null;
     if (uploadablePhotoUris.length > 0) {
       try {
-        photoUpload = await registerTreePhotos(treeId, uploadablePhotoUris);
+        photoUpload = await registerTreePhotos(treeId, uploadablePhotoUris, { principalUri });
       } catch (photoError) {
         if (requirePhotoUpload) {
           if (isPendingPhotoUploadError(photoError)) {

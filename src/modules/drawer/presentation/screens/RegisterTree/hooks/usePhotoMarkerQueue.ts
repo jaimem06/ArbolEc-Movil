@@ -36,9 +36,12 @@ export const usePhotoMarkerQueue = ({
     if (cleanUris.length === 0) return;
     setForm(prev => {
       const currentUris = prev.photoUris || [];
+      // Dedupe contra las existentes: el array del form debe ser único para que el índice de la
+      // foto principal sea estable aguas abajo (persist/sync deduplican igualmente).
+      const merged = Array.from(new Set([...currentUris, ...cleanUris])).slice(0, maxPhotos);
       return {
         ...prev,
-        photoUris: [...currentUris, ...cleanUris].slice(0, maxPhotos),
+        photoUris: merged,
       };
     });
   }, [maxPhotos, setForm]);
