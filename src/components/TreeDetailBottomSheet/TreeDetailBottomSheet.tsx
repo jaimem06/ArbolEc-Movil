@@ -1,9 +1,12 @@
 import React, { useRef, useEffect, useState, useCallback } from 'react';
 import { Modal, View, Text, TouchableOpacity, ScrollView, Animated, Dimensions, PanResponder, Platform } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { treeDetailBottomSheetStyles as styles } from './TreeDetailBottomSheetStyles';
 import { colors } from '@styles/theme';
 import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { scale } from '@styles/utils';
+
+const COPIED_FEEDBACK_DURATION = 1500;
 
 export interface TreeDetailData {
   properties: {
@@ -37,7 +40,35 @@ const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({
   const opacity = useRef(new Animated.Value(0)).current;
   const scaleAnim = useRef(new Animated.Value(0.95)).current;
   const [isScrollAtTop, setIsScrollAtTop] = useState(true);
+  const [codeCopied, setCodeCopied] = useState(false);
   const scrollViewRef = useRef<ScrollView>(null);
+  const copiedTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimeoutRef.current) clearTimeout(copiedTimeoutRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!visible) {
+      setCodeCopied(false);
+      if (copiedTimeoutRef.current) clearTimeout(copiedTimeoutRef.current);
+    }
+  }, [visible]);
+
+  const handleCopyCode = useCallback(async () => {
+    const code = data?.properties.code;
+    if (!code) return;
+    try {
+      await Clipboard.setStringAsync(code);
+      setCodeCopied(true);
+      if (copiedTimeoutRef.current) clearTimeout(copiedTimeoutRef.current);
+      copiedTimeoutRef.current = setTimeout(() => setCodeCopied(false), COPIED_FEEDBACK_DURATION);
+    } catch (error) {
+      console.warn('No se pudo copiar el código del árbol:', error);
+    }
+  }, [data]);
 
   useEffect(() => {
     if (visible) {
@@ -395,9 +426,28 @@ const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({
                       size={getSecondaryIconSize()}
                       color={colors.primary.green}
                     />
-                    <Text style={styles.codeText}>
+                    <Text style={styles.codeText} selectable>
                       {data.properties.code || 'Sin código'}
                     </Text>
+                    {data.properties.code ? (
+                      <TouchableOpacity
+                        style={styles.copyButton}
+                        activeOpacity={0.7}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        accessibilityRole="button"
+                        accessibilityLabel="Copiar código del árbol"
+                        onPress={handleCopyCode}
+                      >
+                        <MaterialIcons
+                          name={codeCopied ? 'check' : 'content-copy'}
+                          size={getSecondaryIconSize()}
+                          color={codeCopied ? colors.status.success : colors.primary.green}
+                        />
+                        {codeCopied && (
+                          <Text style={styles.copyFeedbackText}>Copiado</Text>
+                        )}
+                      </TouchableOpacity>
+                    ) : null}
                   </View>
                   <TouchableOpacity
                     style={styles.actionButton}
