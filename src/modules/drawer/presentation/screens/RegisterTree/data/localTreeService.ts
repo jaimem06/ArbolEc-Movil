@@ -117,6 +117,11 @@ const buildFallbackTreeCode = (form: RegisterTreeForm): ResolvedTreeCode => ({
   pendingLocalOccupiedSuffixes: [],
 });
 
+const getActiveTenantId = async (): Promise<number | null> => {
+  const { tenantId } = await StorageService.getSelectedTenantContext();
+  return tenantId;
+};
+
 interface LocalFeatures {
   altitud?: string;
   lng?: string;
@@ -372,7 +377,7 @@ const saveLocalTreeWithSyncStatus = async (
   const resolvedCodes = resolveTreeCodes(form, codePayload);
   const [persistedPhotoUris, tenantId] = await Promise.all([
     persistLocalPhotoUris(form.photoUris),
-    StorageService.getSelectedTenantId(),
+    getActiveTenantId(),
   ]);
   // Sin tenant activo, la fila quedaría con tenantId=null e invisible en "Mis Registros".
   // Rechazamos la escritura para no crear borradores huérfanos y dar feedback claro al usuario.
@@ -545,7 +550,7 @@ export const saveLocalTree = async (
   freshCode?: ResolvedTreeCode,
   options?: { isDraft?: boolean },
 ): Promise<number> => {
-  const tenantId = await StorageService.getSelectedTenantId();
+  const tenantId = await getActiveTenantId();
   const resolved = freshCode ?? await resolveLocalTreeCode(form.lat, form.lng, { tenantId });
   const codePayload = resolved ? {
     codigoTemporal: resolved.googleCode,
@@ -577,7 +582,7 @@ export const savePhotoUploadPendingTree = async (
   };
   await saveLocalTreeWithSyncStatus(formWithPendingPhotos, SYNC_STATUS_PENDING_PHOTOS, remoteTreeId, codePayload);
   const googleCode = (codePayload as any)?.googleCode ?? form.googleCode;
-  const tenantId = await StorageService.getSelectedTenantId();
+  const tenantId = await getActiveTenantId();
   if (googleCode && typeof tenantId === 'number') {
     try { await reorganizeLocalDrafts(googleCode, tenantId); }
     catch (err) { console.error('[localTreeService] reorganizeLocalDrafts failed after savePhotoUploadPendingTree:', err); }
@@ -601,7 +606,7 @@ export const saveSyncedLocalTree = async (
 
   const result = typeof remoteResult === 'object' ? remoteResult : null;
   const googleCode = result?.googleCode ?? form.googleCode;
-  const tenantId = await StorageService.getSelectedTenantId();
+  const tenantId = await getActiveTenantId();
   if (googleCode && typeof tenantId === 'number') {
     try { await reorganizeLocalDrafts(googleCode, tenantId); }
     catch (err) { console.error('[localTreeService] reorganizeLocalDrafts failed after saveSyncedLocalTree:', err); }
@@ -617,6 +622,18 @@ const resolveTenantId = async (tenantId?: number | null): Promise<number | null>
   const { tenantId: resolved } = await StorageService.getSelectedTenantContext();
   return resolved;
 };
+
+/**
+ * Cláusula SQL: "los flags de adopción están apagados" (la fila NO es una adopción abierta).
+ *
+ * fromCorrection/adoptedForEdit son booleanos, pero en instalaciones existentes la migración
+ * runtime los creó con afinidad TEXT (fallback), por lo que Drizzle guarda 0/1 como texto '0'/'1'.
+ * En SQLite, comparar TEXT vs INTEGER (`COALESCE(col,0) = 0`) nunca da igualdad, así que TODA fila
+ * quedaba excluida y "Mis Registros" salía vacío. Normalizamos con CAST(... AS INTEGER) para que
+ * funcione con cualquier afinidad (TEXT en instalaciones viejas, INTEGER en nuevas).
+ */
+const adoptionFlagsOffSql = () =>
+  sql`CAST(COALESCE(${tb_arbol_local.fromCorrection}, 0) AS INTEGER) = 0 AND CAST(COALESCE(${tb_arbol_local.adoptedForEdit}, 0) AS INTEGER) = 0`;
 
 export const getLocalTrees = async (tenantId?: number | null) => {
   try {
@@ -669,8 +686,8 @@ export const getLocalTrees = async (tenantId?: number | null) => {
         eq(tb_arbol_local.tenantId, resolvedTenantId),
         // Mostrar registros normales y las adopciones ya enviadas (Registrar presionado).
         // Las adopciones (corrección o edición desde "Árboles") abiertas y no guardadas siguen
-        // ocultas. COALESCE: filas previas a la migración tienen los flags NULL.
-        sql`((COALESCE(${tb_arbol_local.fromCorrection}, 0) = 0 AND COALESCE(${tb_arbol_local.adoptedForEdit}, 0) = 0) OR ${tb_arbol_local.correccionGuardadaAt} IS NOT NULL)`,
+        // ocultas. Ver adoptionFlagsOffSql: usa CAST por afinidad TEXT/INTEGER de los flags.
+        sql`((${adoptionFlagsOffSql()}) OR ${tb_arbol_local.correccionGuardadaAt} IS NOT NULL)`,
       ))
       .orderBy(desc(tb_arbol_local.fechaRegistro));
 
@@ -791,7 +808,7 @@ export const getLocalTreeCount = async (tenantId?: number | null): Promise<numbe
       .from(tb_arbol_local)
       .where(and(
         eq(tb_arbol_local.tenantId, resolvedTenantId),
-        sql`COALESCE(${tb_arbol_local.fromCorrection}, 0) = 0 AND COALESCE(${tb_arbol_local.adoptedForEdit}, 0) = 0`,
+        adoptionFlagsOffSql(),
       ));
     return result[0]?.count || 0;
   } catch (error) {
@@ -1350,7 +1367,7 @@ export const updateLocalTree = async (
   // Solo reorganizar sufijos para registros no-synced (los synced ya tienen código fijo)
   if (!wasSynced) {
     const googleCode = codePayload?.googleCode ?? form.googleCode;
-    const tenantId = await StorageService.getSelectedTenantId();
+    const tenantId = await getActiveTenantId();
     if (googleCode && typeof tenantId === 'number') {
       try { await reorganizeLocalDrafts(googleCode, tenantId); }
       catch (err) { console.error('[localTreeService] reorganizeLocalDrafts failed after updateLocalTree:', err); }

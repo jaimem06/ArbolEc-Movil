@@ -16,6 +16,7 @@ import { getTableConfig } from 'drizzle-orm/sqlite-core';
 import {
   tb_sitio_local,
   tb_arbol_local,
+  tb_arbol_detalle_local,
   tb_caracteristica_local,
   tb_inconveniente_local,
 } from './schema/local_drafts';
@@ -40,10 +41,16 @@ interface SchemaDiff {
   missingColumns: ExpectedColumn[];
 }
 
+interface ApplyResult {
+  columnsAdded: number;
+  failures: number;
+}
+
 // All local tables that should be synchronized
 const LOCAL_TABLES = [
   tb_sitio_local,
   tb_arbol_local,
+  tb_arbol_detalle_local,
   tb_caracteristica_local,
   tb_inconveniente_local,
 ];
@@ -55,6 +62,11 @@ const mapDrizzleTypeToSQLite = (drizzleType: string): string => {
   const typeMap: Record<string, string> = {
     'SQLiteText': 'TEXT',
     'SQLiteInteger': 'INTEGER',
+    // boolean y timestamp se respaldan en INTEGER. Sin esta entrada caían al fallback TEXT y se
+    // creaban columnas con afinidad TEXT: el booleano (0/1) se guardaba como texto '0'/'1' y
+    // COALESCE(col,0)=0 (TEXT vs INTEGER) nunca daba true, dejando "Mis Registros" vacío.
+    'SQLiteBoolean': 'INTEGER',
+    'SQLiteTimestamp': 'INTEGER',
     'SQLiteReal': 'REAL',
     'SQLiteBlob': 'BLOB',
   };
@@ -143,8 +155,9 @@ const calculateSchemaDiff = (
 const applyMissingColumns = (
   db: SQLite.SQLiteDatabase,
   diffs: SchemaDiff[]
-): number => {
+): ApplyResult => {
   let columnsAdded = 0;
+  let failures = 0;
 
   for (const diff of diffs) {
     for (const column of diff.missingColumns) {
@@ -159,13 +172,14 @@ const applyMissingColumns = (
         if (error.message?.includes('duplicate column name')) {
           console.log(`[Schema Sync] Column ${column.name} already exists in ${diff.tableName}`);
         } else {
+          failures++;
           console.error(`[Schema Sync] ✗ Failed to add column ${column.name} to ${diff.tableName}:`, error);
         }
       }
     }
   }
 
-  return columnsAdded;
+  return { columnsAdded, failures };
 };
 
 /**
@@ -243,29 +257,34 @@ export const runSchemaSyncMigrations = (db: SQLite.SQLiteDatabase): void => {
     console.log(`[Schema Sync] Current schema hash: ${currentHash}`);
     console.log(`[Schema Sync] Stored schema hash: ${storedHash || 'none'}`);
 
-    // Si el hash no cambió, no hay nada que hacer
-    if (storedHash === currentHash) {
+    const diffs = calculateSchemaDiff(db);
+
+    // Aunque el hash coincida, verificamos columnas faltantes. En instalaciones previas
+    // el hash pudo quedar guardado después de una migración parcial y eso ocultaba tablas
+    // locales completas en pantallas como "Mis Registros".
+    if (storedHash === currentHash && diffs.length === 0) {
       console.log('[Schema Sync] Schema is up to date, no migrations needed');
       return;
     }
 
-    console.log('[Schema Sync] Schema change detected, checking for missing columns...');
-
-    // Calcular diferencias
-    const diffs = calculateSchemaDiff(db);
+    console.log('[Schema Sync] Checking for missing columns...');
 
     if (diffs.length === 0) {
       console.log('[Schema Sync] No missing columns found');
+      storeSchemaHash(db, currentHash);
     } else {
       console.log(`[Schema Sync] Found ${diffs.reduce((acc, d) => acc + d.missingColumns.length, 0)} missing columns in ${diffs.length} tables`);
 
       // Aplicar migraciones
-      const columnsAdded = applyMissingColumns(db, diffs);
+      const { columnsAdded, failures } = applyMissingColumns(db, diffs);
       console.log(`[Schema Sync] Added ${columnsAdded} columns successfully`);
+      if (failures === 0) {
+        storeSchemaHash(db, currentHash);
+      } else {
+        console.warn(`[Schema Sync] ${failures} column migration(s) failed; schema hash not updated so the next startup can retry.`);
+      }
     }
 
-    // Guardar nuevo hash
-    storeSchemaHash(db, currentHash);
     console.log('[Schema Sync] Schema synchronization completed');
 
   } catch (error) {

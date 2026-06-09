@@ -226,6 +226,19 @@ Regla: no bloquear el login con datos que puedan sincronizarse en background, sa
 - Evita migraciones destructivas en startup salvo plan explicito y respaldo/justificacion.
 - No guardes datos grandes duplicados en SQLite y AsyncStorage al mismo tiempo sin una razon clara.
 
+### Afinidad de columnas y migracion runtime (gotcha critico)
+
+- `runSchemaSyncMigrations` (`src/db/runtimeMigration.ts`) crea columnas faltantes via `ALTER TABLE ADD COLUMN` mapeando el `columnType` de Drizzle a un tipo SQLite. Cuidado: una columna `integer(..., { mode: 'boolean' })` tiene `columnType === 'SQLiteBoolean'` y `timestamp` es `'SQLiteTimestamp'`; ambas se respaldan en INTEGER pero NO contienen `'SQLiteInteger'`. Si el mapper no las contempla, caen al fallback y crean la columna con afinidad equivocada (TEXT).
+- Una columna boolean creada como TEXT guarda el `0/1` que escribe Drizzle como texto `'0'`/`'1'`. En SQLite **comparar TEXT vs INTEGER nunca da igualdad**: `COALESCE(col, 0) = 0` resulta falso para toda fila y un `WHERE` que filtra por ese flag deja la lista vacia (caso real: arbol registrado no aparecia en Mis Registros; ver memoria del proyecto).
+- Regla: en SQL crudo sobre flags booleanos usa `CAST(COALESCE(col, 0) AS INTEGER) = 0`, robusto ante cualquier afinidad. Para nuevas columnas boolean/timestamp via ALTER, declara el tipo INTEGER explicito; nunca dejes que el mapper caiga a TEXT.
+- La afinidad de una columna existente no se cambia con `ALTER`; en instalaciones ya desplegadas se corrige robusteciendo la comparacion (CAST), no migrando datos.
+
+### Diagnostico de persistencia/visibilidad antes de tocar nada
+
+- Para sintomas tipo "se guardo pero no aparece", MIDE en dispositivo antes de cambiar tenant, migraciones o esquema. La app ya expone Drizzle Studio (`useDrizzleStudio(expoDb)` en `App.tsx`).
+- Herramientas de medicion: `SELECT typeof(col) ...` revela la clase de almacenamiento real (integer/text/null); descomponer el `WHERE` en conteos por clausula aisla cual filtra de mas; `query.toSQL()` muestra el SQL y params compilados por Drizzle.
+- Un `tsc --noEmit` verde NO valida persistencia: confirma siempre con consulta SQLite o flujo manual.
+
 ---
 
 ## UI y estilos
@@ -314,5 +327,7 @@ Una tarea esta terminada cuando pasa lo siguiente.
 - No mezclar estilos extensos y funcionalidad en el mismo archivo.
 - No usar caches globales sin scope por tenant.
 - No borrar datos locales pendientes durante login, logout o cambio de tenant sin plan explicito.
+- No comparar flags booleanos en SQL crudo con `COALESCE(col,0)=0` directo; usar `CAST(... AS INTEGER)` por la afinidad TEXT/INTEGER de columnas creadas en runtime.
+- No dar por resuelto un bug de persistencia/visibilidad solo con `tsc`; medir en SQLite (typeof/toSQL/Drizzle Studio) o flujo manual.
 - No commitear `.env`, tokens, credenciales o datos sensibles.
 - No hacer `force push` a `main`.
