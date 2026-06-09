@@ -32,7 +32,6 @@ import { useScreenDimensions } from '../hooks/useScreenDimensions'
 import { useMyRecords, TabKey, DateFilter } from '../hooks/useMyRecords'
 import { parseRecordDate } from '../utils/dateFilterUtils'
 import HeaderBar from './RegisterTree/components/HeaderBar'
-import TreeDiagnosticModal from './RegisterTree/components/TreeDiagnosticModal' // TODO(diag): remover tras diagnóstico
 import {
   styles,
   cardStyles,
@@ -884,7 +883,6 @@ interface CodeSearchRowProps {
   isTablet: boolean
   hasActiveQuery: boolean
   isSearching: boolean
-  onDiagnose?: () => void // TODO(diag): trigger oculto, remover tras diagnóstico
 }
 
 const CodeSearchRow = ({
@@ -895,7 +893,6 @@ const CodeSearchRow = ({
   isTablet,
   hasActiveQuery,
   isSearching,
-  onDiagnose,
 }: CodeSearchRowProps) => {
   const canSearch = value.trim().length > 0 && !isSearching
 
@@ -905,18 +902,13 @@ const CodeSearchRow = ({
         codeSearchStyles.container,
         isTablet && codeSearchStyles.containerTablet,
       ]}>
-      {/* TODO(diag): long-press en la lupa abre el diagnóstico de árboles omitidos */}
-      <TouchableOpacity
-        onLongPress={onDiagnose}
-        delayLongPress={700}
-        activeOpacity={1}
-        style={codeSearchStyles.icon}>
+      <View style={codeSearchStyles.icon}>
         <MaterialIcons
           name="search"
           size={16}
           color={colors.primary.dark}
         />
-      </TouchableOpacity>
+      </View>
       <TextInput
         style={codeSearchStyles.input}
         value={value}
@@ -1716,7 +1708,6 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
   }, [])
   const [codeSearchText, setCodeSearchText] = useState(codeQuery)
   const [isSearching, setIsSearching] = useState(false)
-  const [diagnosticVisible, setDiagnosticVisible] = useState(false) // TODO(diag): remover tras diagnóstico
 
   // Apaga el spinner del botón Buscar cuando la lista filtrada ya se recalculó.
   React.useEffect(() => {
@@ -1939,7 +1930,6 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
               isTablet={isTablet}
               hasActiveQuery={codeQuery.trim() !== ''}
               isSearching={isSearching}
-              onDiagnose={() => setDiagnosticVisible(true)}
             />
             <DateFilterRow
               dateFilter={dateFilter}
@@ -2123,12 +2113,6 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
           </Text>
         </View>
       )}
-      {/* TODO(diag): remover tras diagnóstico de árboles omitidos */}
-      <TreeDiagnosticModal
-        visible={diagnosticVisible}
-        onClose={() => setDiagnosticVisible(false)}
-        initialCode={codeSearchText}
-      />
     </>
   )
 }
