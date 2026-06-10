@@ -30,7 +30,7 @@ import { resolvePrincipalIndex } from './RegisterTree/data/photoPrincipal'
 import { getTreeDetailCache, resolveDetailCacheId, resolveServerTreeId } from './RegisterTree/data/treeDetailService'
 import { RegisterTreeForm } from './RegisterTree/types'
 import { useScreenDimensions } from '../hooks/useScreenDimensions'
-import { useMyRecords, TabKey, DateFilter } from '../hooks/useMyRecords'
+import { useMyRecords, TabKey } from '../hooks/useMyRecords'
 import { parseRecordDate } from '../utils/dateFilterUtils'
 import HeaderBar from './RegisterTree/components/HeaderBar'
 import {
@@ -40,54 +40,12 @@ import {
   emptyStateStyles,
   headerStyles,
   tabBarStyles,
-  dateFilterStyles,
   codeSearchStyles,
 } from './MyRecordsScreen.styles'
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-const MONTHS_ES = [
-  'Ene',
-  'Feb',
-  'Mar',
-  'Abr',
-  'May',
-  'Jun',
-  'Jul',
-  'Ago',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dic',
-]
-const MONTHS_FULL_ES = [
-  'Enero',
-  'Febrero',
-  'Marzo',
-  'Abril',
-  'Mayo',
-  'Junio',
-  'Julio',
-  'Agosto',
-  'Septiembre',
-  'Octubre',
-  'Noviembre',
-  'Diciembre',
-]
-
-const formatDateChip = (date: Date) =>
-  `${String(date.getDate()).padStart(2, '0')} ${MONTHS_ES[date.getMonth()]} ${date.getFullYear()}`
-
-const formatDateRangeLabel = (dateFilter: DateFilter) => {
-  if (dateFilter.from && dateFilter.to) {
-    return `entre ${formatDateChip(dateFilter.from)} y ${formatDateChip(dateFilter.to)}`
-  }
-  if (dateFilter.from) return `desde ${formatDateChip(dateFilter.from)}`
-  if (dateFilter.to) return `hasta ${formatDateChip(dateFilter.to)}`
-  return ''
-}
 
 const safeDateLabel = (value: string | null | undefined, full = false): string => {
   const d = parseRecordDate(value)
@@ -390,8 +348,6 @@ interface EmptyStateProps {
   isTablet: boolean
   isFiltered?: boolean
   appliedCodeQuery?: string
-  dateFilter?: DateFilter
-  isDateFilterInvalid?: boolean
 }
 
 const TAB_EMPTY_CONFIG: Record<TabKey, { icon: any; title: string; subtitle: string }> = {
@@ -420,35 +376,13 @@ const EmptyState = ({
   isTablet,
   isFiltered = false,
   appliedCodeQuery = '',
-  dateFilter = { from: null, to: null },
-  isDateFilterInvalid = false,
 }: EmptyStateProps) => {
   const trimmedCodeQuery = appliedCodeQuery.trim()
-  const dateRangeLabel = formatDateRangeLabel(dateFilter)
-  const hasDateFilter = dateRangeLabel !== ''
-  const config = isDateFilterInvalid
-    ? {
-        icon: 'error-outline',
-        title: 'Rango de fechas inválido',
-        subtitle: 'La fecha de inicio debe ser anterior o igual a la fecha de fin.',
-      }
-    : trimmedCodeQuery && hasDateFilter
-    ? {
-        icon: 'search-off',
-        title: 'No se encontraron árboles',
-        subtitle: `No hay árboles sincronizados con el código "${trimmedCodeQuery}" ${dateRangeLabel}.`,
-      }
-    : trimmedCodeQuery
+  const config = trimmedCodeQuery
     ? {
         icon: 'search-off',
         title: 'No se encontraron árboles',
         subtitle: `No hay árboles sincronizados que coincidan con el código "${trimmedCodeQuery}".`,
-      }
-    : hasDateFilter
-    ? {
-        icon: 'event-busy',
-        title: 'Sin coincidencias',
-        subtitle: `No hay árboles sincronizados registrados ${dateRangeLabel}.`,
       }
     : isFiltered
     ? {
@@ -615,264 +549,6 @@ const TabBar = ({ activeTab, counts, onSelect, isTablet }: TabBarProps) => (
   </View>
 )
 
-// ---------------------------------------------------------------------------
-// DatePickerModal
-// ---------------------------------------------------------------------------
-
-interface DatePickerModalProps {
-  visible: boolean
-  title: string
-  value: Date | null
-  onConfirm: (date: Date) => void
-  onClose: () => void
-}
-
-const DatePickerModal = ({
-  visible,
-  title,
-  value,
-  onConfirm,
-  onClose,
-}: DatePickerModalProps) => {
-  const [day, setDay] = useState(() => (value ?? new Date()).getDate())
-  const [month, setMonth] = useState(() => (value ?? new Date()).getMonth())
-  const [year, setYear] = useState(() => (value ?? new Date()).getFullYear())
-
-  // Sync state every time the modal opens (avoids stale initial value on re-open)
-  React.useEffect(() => {
-    if (visible) {
-      const date = value ?? new Date()
-      setDay(date.getDate())
-      setMonth(date.getMonth())
-      setYear(date.getFullYear())
-    }
-  }, [visible])
-
-  const daysInMonth = new Date(year, month + 1, 0).getDate()
-  const safeDay = Math.min(day, daysInMonth)
-
-  const currentYear = new Date().getFullYear()
-
-  return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={dateFilterStyles.modalOverlay}>
-        <View style={dateFilterStyles.modalCard}>
-          <Text style={dateFilterStyles.modalTitle}>{title}</Text>
-
-          <View style={dateFilterStyles.spinnerRow}>
-            {/* Day */}
-            <View style={dateFilterStyles.spinnerCol}>
-              <Text style={dateFilterStyles.spinnerLabel}>Día</Text>
-              <TouchableOpacity
-                style={dateFilterStyles.spinnerBtn}
-                onPress={() => setDay(d => Math.max(1, d - 1))}>
-                <MaterialIcons name="expand-less" size={22} color={colors.primary.dark} />
-              </TouchableOpacity>
-              <Text style={dateFilterStyles.spinnerValue}>
-                {String(safeDay).padStart(2, '0')}
-              </Text>
-              <TouchableOpacity
-                style={dateFilterStyles.spinnerBtn}
-                onPress={() => setDay(d => Math.min(daysInMonth, d + 1))}>
-                <MaterialIcons name="expand-more" size={22} color={colors.primary.dark} />
-              </TouchableOpacity>
-            </View>
-
-            {/* Month */}
-            <View style={dateFilterStyles.spinnerCol}>
-              <Text style={dateFilterStyles.spinnerLabel}>Mes</Text>
-              <TouchableOpacity
-                style={dateFilterStyles.spinnerBtn}
-                onPress={() => {
-                  if (month === 0) {
-                    setMonth(11)
-                    setYear(y => y - 1)
-                  } else {
-                    setMonth(m => m - 1)
-                  }
-                }}>
-                <MaterialIcons name="expand-less" size={22} color={colors.primary.dark} />
-              </TouchableOpacity>
-              <Text style={[dateFilterStyles.spinnerValue, { fontSize: 16 }]}>
-                {MONTHS_FULL_ES[month]}
-              </Text>
-              <TouchableOpacity
-                style={dateFilterStyles.spinnerBtn}
-                onPress={() => {
-                  if (month === 11) {
-                    if (year < currentYear) {
-                      setMonth(0)
-                      setYear(y => y + 1)
-                    }
-                  } else {
-                    setMonth(m => m + 1)
-                  }
-                }}>
-                <MaterialIcons name="expand-more" size={22} color={colors.primary.dark} />
-              </TouchableOpacity>
-            </View>
-
-            {/* Year */}
-            <View style={dateFilterStyles.spinnerCol}>
-              <Text style={dateFilterStyles.spinnerLabel}>Año</Text>
-              <TouchableOpacity
-                style={dateFilterStyles.spinnerBtn}
-                onPress={() => setYear(y => y - 1)}>
-                <MaterialIcons name="expand-less" size={22} color={colors.primary.dark} />
-              </TouchableOpacity>
-              <Text style={dateFilterStyles.spinnerValue}>{year}</Text>
-              <TouchableOpacity
-                style={dateFilterStyles.spinnerBtn}
-                onPress={() => setYear(y => Math.min(currentYear, y + 1))}>
-                <MaterialIcons name="expand-more" size={22} color={colors.primary.dark} />
-              </TouchableOpacity>
-            </View>
-          </View>
-
-          <View style={dateFilterStyles.modalActions}>
-            <TouchableOpacity
-              style={dateFilterStyles.modalBtnSecondary}
-              onPress={onClose}>
-              <Text style={dateFilterStyles.modalBtnSecondaryText}>Cancelar</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={dateFilterStyles.modalBtnPrimary}
-              onPress={() => onConfirm(new Date(year, month, safeDay))}>
-              <Text style={dateFilterStyles.modalBtnPrimaryText}>Aplicar</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </View>
-    </Modal>
-  )
-}
-
-// ---------------------------------------------------------------------------
-// DateFilterRow
-// ---------------------------------------------------------------------------
-
-interface DateFilterRowProps {
-  dateFilter: DateFilter
-  onFilterChange: (filter: DateFilter) => void
-  isTablet: boolean
-  errorMessage?: string
-}
-
-const DateFilterRow = ({
-  dateFilter,
-  onFilterChange,
-  isTablet,
-  errorMessage,
-}: DateFilterRowProps) => {
-  const [showFromPicker, setShowFromPicker] = useState(false)
-  const [showToPicker, setShowToPicker] = useState(false)
-  const hasFilter = dateFilter.from !== null || dateFilter.to !== null
-
-  return (
-    <>
-      <View
-        style={[
-          dateFilterStyles.container,
-          isTablet && dateFilterStyles.containerTablet,
-        ]}>
-        <MaterialIcons
-          name="date-range"
-          size={16}
-          color={colors.primary.dark}
-          style={dateFilterStyles.icon}
-        />
-        <Text style={dateFilterStyles.label}>Filtrar:</Text>
-
-        <TouchableOpacity
-          style={[
-            dateFilterStyles.chip,
-            dateFilter.from !== null && dateFilterStyles.chipActive,
-          ]}
-          onPress={() => setShowFromPicker(true)}
-          activeOpacity={0.7}>
-          <MaterialIcons
-            name="calendar-today"
-            size={12}
-            color={dateFilter.from ? colors.primary.dark : colors.text.medium}
-          />
-          <Text
-            style={[
-              dateFilterStyles.chipText,
-              !dateFilter.from && dateFilterStyles.chipPlaceholder,
-            ]}>
-            {dateFilter.from ? formatDateChip(dateFilter.from) : 'Desde'}
-          </Text>
-        </TouchableOpacity>
-
-        <Text style={dateFilterStyles.separator}>→</Text>
-
-        <TouchableOpacity
-          style={[
-            dateFilterStyles.chip,
-            dateFilter.to !== null && dateFilterStyles.chipActive,
-          ]}
-          onPress={() => setShowToPicker(true)}
-          activeOpacity={0.7}>
-          <MaterialIcons
-            name="event"
-            size={12}
-            color={dateFilter.to ? colors.primary.dark : colors.text.medium}
-          />
-          <Text
-            style={[
-              dateFilterStyles.chipText,
-              !dateFilter.to && dateFilterStyles.chipPlaceholder,
-            ]}>
-            {dateFilter.to ? formatDateChip(dateFilter.to) : 'Hasta'}
-          </Text>
-        </TouchableOpacity>
-
-        {hasFilter && (
-          <TouchableOpacity
-            style={dateFilterStyles.clearBtn}
-            onPress={() => onFilterChange({ from: null, to: null })}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-            <MaterialIcons name="close" size={18} color={colors.text.medium} />
-          </TouchableOpacity>
-        )}
-      </View>
-
-      {errorMessage && (
-        <View
-          style={[
-            dateFilterStyles.feedbackRow,
-            isTablet && dateFilterStyles.feedbackRowTablet,
-          ]}>
-          <MaterialIcons name="error-outline" size={14} color={colors.status.warning} />
-          <Text style={dateFilterStyles.feedbackText}>{errorMessage}</Text>
-        </View>
-      )}
-
-      <DatePickerModal
-        visible={showFromPicker}
-        title="Fecha de inicio"
-        value={dateFilter.from}
-        onConfirm={date => {
-          onFilterChange({ ...dateFilter, from: date })
-          setShowFromPicker(false)
-        }}
-        onClose={() => setShowFromPicker(false)}
-      />
-      <DatePickerModal
-        visible={showToPicker}
-        title="Fecha de fin"
-        value={dateFilter.to}
-        onConfirm={date => {
-          onFilterChange({ ...dateFilter, to: date })
-          setShowToPicker(false)
-        }}
-        onClose={() => setShowToPicker(false)}
-      />
-    </>
-  )
-}
-
-// ---------------------------------------------------------------------------
 // CodeSearchRow
 // ---------------------------------------------------------------------------
 
@@ -1660,9 +1336,6 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
     loading,
     activeTab,
     setActiveTab,
-    dateFilter,
-    setDateFilter,
-    dateFilterInvalid,
     codeQuery,
     setCodeQuery,
     activeRecords,
@@ -1941,16 +1614,6 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
               hasActiveQuery={codeQuery.trim() !== ''}
               isSearching={isSearching}
             />
-            <DateFilterRow
-              dateFilter={dateFilter}
-              onFilterChange={setDateFilter}
-              isTablet={isTablet}
-              errorMessage={
-                dateFilterInvalid
-                  ? 'La fecha de inicio debe ser anterior o igual a la fecha de fin.'
-                  : undefined
-              }
-            />
           </>
         )}
         {codeChangedRecords.length > 0 && (
@@ -2013,13 +1676,8 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
                 }
                 isTablet={isTablet}
                 appliedCodeQuery={activeTab === 'synced' ? codeQuery : ''}
-                dateFilter={dateFilter}
-                isDateFilterInvalid={dateFilterInvalid}
                 isFiltered={
-                  activeTab === 'synced' &&
-                  (codeQuery.trim() !== '' ||
-                    dateFilter.from !== null ||
-                    dateFilter.to !== null)
+                  activeTab === 'synced' && codeQuery.trim() !== ''
                 }
               />
             }

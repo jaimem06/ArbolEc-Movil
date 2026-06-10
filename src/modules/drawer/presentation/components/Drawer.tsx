@@ -22,8 +22,8 @@ import {
   isTestSessionExpired,
 } from '@modules/auth/data/authService'
 import { drawerStyles } from './DrawerStyles'
-import { getLocalTreeCount } from '../screens/RegisterTree/data/localTreeService'
 import { getCorrectionCount } from '../screens/Corrections/data/correctionsService'
+import { getMyRecordsTotalCount } from '../utils/myRecordsCount'
 import TestModeFeedbackModal from '@modules/auth/presentation/components/TestModeFeedbackModal'
 
 interface CustomDrawerProps {
@@ -174,7 +174,7 @@ export default function CustomDrawer({
 
       const tenantForCount = tokenTenantId ?? selectedTenantId ?? undefined
       const [count, correctionsTotal] = await Promise.all([
-        getLocalTreeCount(tenantForCount),
+        getMyRecordsTotalCount(tenantForCount),
         getCorrectionCount(tenantForCount ?? null),
       ])
 
