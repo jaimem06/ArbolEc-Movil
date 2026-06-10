@@ -8,6 +8,7 @@ interface RemoteSite {
   id_s: number
   nombre: string
   habilitado: number | boolean
+  estado_validacion?: string
 }
 
 export class SiteRepository extends SyncableRepository<RemoteSite, typeof tb_sitio.$inferInsert> {
@@ -29,6 +30,7 @@ export class SiteRepository extends SyncableRepository<RemoteSite, typeof tb_sit
       id_s: r.id_s,
       nombre: r.nombre,
       habilitado: Boolean(r.habilitado),
+      estado_validacion: r.estado_validacion ?? 'verificado',
     }))
 
     await getDb()
@@ -39,6 +41,7 @@ export class SiteRepository extends SyncableRepository<RemoteSite, typeof tb_sit
         set: {
           nombre: sql`excluded.nombre`,
           habilitado: sql`excluded.habilitado`,
+          estado_validacion: sql`excluded.estado_validacion`,
         },
       })
   }

@@ -99,6 +99,25 @@ export const styles = StyleSheet.create({
   temporaryCodeValueTablet: {
     fontSize: 22,
   },
+  coordinateBoundaryAlert: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: spacing.xs,
+    marginTop: -spacing.xs,
+    marginBottom: spacing.md,
+    borderWidth: 1,
+    borderColor: `${colors.status.warning}66`,
+    borderRadius: borderRadius.sm,
+    backgroundColor: `${colors.status.warning}18`,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  coordinateBoundaryAlertText: {
+    ...globalTextStyles.bodySmall,
+    color: colors.status.warningDark,
+    fontWeight: '700' as const,
+    flex: 1,
+  },
   mapMarkerOuter: {
     position: 'absolute' as const,
     top: 0,

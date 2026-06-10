@@ -5,7 +5,7 @@ import { StorageService } from '@utils/storage';
 interface FamilyResponse { id_f: number; nombre: string; habilitado?: any; estado_validacion?: string; }
 interface SpecieResponse { id_e: number; nombre_cientifico: string; idFamilia: number; habilitado?: any; estado_validacion?: string; }
 interface PseudonymApiItem { id_ps: number; nombre_comun: string; idEspecie: number; habilitado?: { type?: string; data?: number[] } | number | boolean | null; estado_validacion?: string; }
-interface SiteResponse { id_s: number; nombre: string; tipo: string; acronimoSitio: string; seccion: string; idParroquia: number; }
+interface SiteResponse { id_s: number; nombre: string; tipo: string; acronimoSitio: string; seccion: string; idParroquia: number; estado_validacion?: string; }
 interface CategoryResponse { id_ctg: number; nombre: string; habilitado?: any; }
 interface CategoryTypeResponse { id_ctgT: number; key: string; descripcion: string; enum: string; habilitado?: any; }
 interface MetaFeatureResponse { id_mc: number; key: string; nombre: string; tipo_dato: string; u_medida: string; habilitado?: any; }
@@ -34,6 +34,7 @@ export interface Site {
   acronym: string;
   section: string;
   parishId: number;
+  estadoValidacion?: string;
 }
 
 export interface MetaFeature {
@@ -158,6 +159,7 @@ export const fetchSites = async (): Promise<Site[]> => {
       acronym: s.acronimoSitio,
       section: s.seccion,
       parishId: s.idParroquia,
+      estadoValidacion: s.estado_validacion ?? 'verificado',
     }));
   } catch (e) { return handleFetchError('sitios')(e); }
 };
@@ -241,6 +243,23 @@ export const getCategoryOptionsFromDescriptions = (types: CategoryType[]): strin
 export const hasMultipleFields = (types: CategoryType[]): boolean => {
   // Si alguno tiene enum, significa que usa el patrón de múltiples campos
   return types.some(type => type.enumValue !== null && type.enumValue !== '');
+};
+
+export interface CategoryData {
+  isMultiField: boolean;
+  data: Record<string, { description: string; options: string[] }> | string[];
+}
+
+/**
+ * Construye la estructura que consumen StepPhytosanitary/StepRisks a partir de los tipos
+ * de una categoría: agrupado por key (multi-campo) o lista de descripciones (select simple).
+ */
+export const buildCategoryData = (types: CategoryType[]): CategoryData => {
+  const isMultiField = hasMultipleFields(types);
+  return {
+    isMultiField,
+    data: isMultiField ? groupCategoryTypesByKey(types) : getCategoryOptionsFromDescriptions(types),
+  };
 };
 
 // ───────── Helpers (cascadas) ─────────

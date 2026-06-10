@@ -46,6 +46,29 @@ export interface TreeDetailCacheEntry extends TreeDetailReadiness {
   photoUris: string[];
 }
 
+interface TreeRecordIds {
+  id_a?: string | null;
+  remoteTreeId?: string | null;
+}
+
+/**
+ * Id con el que se ESCRIBE, se verifica el readiness y se LEE la cache de detalle
+ * (tb_arbol_detalle_local.id_a). Debe ser idéntico en las tres rutas o la card aparece
+ * "Listo para editar" pero el editor no encuentra la fila (→ "Datos no preparados").
+ * En cards locales sincronizadas id_a (UUID local) ≠ remoteTreeId (id del servidor);
+ * la descarga usa id_a primero, así que la lectura DEBE usar la misma precedencia.
+ */
+export const resolveDetailCacheId = (item: TreeRecordIds): string | undefined =>
+  item?.id_a || item?.remoteTreeId || undefined;
+
+/**
+ * Id del servidor para adoptar/sincronizar la edición: reusa la fila local existente por
+ * remoteTreeId (evita duplicados) y es el target de PATCH/upload en el sync. Distinto del
+ * cache id en cards locales sincronizadas, donde remoteTreeId es el id remoto real.
+ */
+export const resolveServerTreeId = (item: TreeRecordIds): string | undefined =>
+  item?.remoteTreeId || item?.id_a || undefined;
+
 /** Lee la fecha_actualizo del espejo (tb_arbol) para un árbol, normalizada a epoch ms. */
 export const getMirrorUpdatedAtMs = async (remoteTreeId: string): Promise<number | null> => {
   try {

@@ -1,43 +1,91 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, FlatList, Keyboard, LayoutChangeEvent, Modal, PanResponder, Platform, SectionList, TouchableOpacity, View, Text, TextInput, ActivityIndicator } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { showAlert } from '@components/Alerts';
-import { colors, spacing } from '@styles/theme';
-import { PickerState } from '../../types';
-import { useNestedSetter } from '../../useNestedSetter';
-import { MaterialIcons } from '@expo/vector-icons';
-import AddNewItemModal from '../AddNewItemModal';
-import { StorageService } from '@utils/storage';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  getLocalFamilies, getLocalSpecies,
-  insertLocalFamily, insertLocalSpecie, insertLocalCommonName, insertLocalSite,
-} from '../../data/localSelectService';
-import { createSite } from '../../data/selectService';
-import { useScreenDimensions } from '../../../../hooks/useScreenDimensions';
-import { createSelectModalStyles, getIconSizes } from './SelectModal.styles';
-import MultiSelectModal from './MultiSelectModal';
+  Animated,
+  FlatList,
+  Keyboard,
+  LayoutChangeEvent,
+  Modal,
+  PanResponder,
+  Platform,
+  SectionList,
+  TouchableOpacity,
+  View,
+  Text,
+  TextInput,
+  ActivityIndicator,
+} from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { showAlert } from '@components/Alerts'
+import { colors, spacing } from '@styles/theme'
+import { PickerState } from '../../types'
+import { useNestedSetter } from '../../useNestedSetter'
+import { MaterialIcons } from '@expo/vector-icons'
+import { StorageService } from '@utils/storage'
 import {
-  ADD_NEW_VALUE,
+  getLocalFamilies,
+  getLocalSpecies,
+  insertLocalFamily,
+  insertLocalSpecie,
+  insertLocalCommonName,
+  insertLocalSite,
+  deleteUnusedPendingLocalSite,
+  getRecentLocalSiteNames,
+  getRecentLocalSiteTypeNames,
+} from '../../data/localSelectService'
+import { useScreenDimensions } from '../../../../hooks/useScreenDimensions'
+import { createSelectModalStyles, getIconSizes } from './SelectModal.styles'
+import MultiSelectModal from './MultiSelectModal'
+import {
   MAX_VISIBLE_OPTIONS,
   buildOptionSections,
-  canShowAddNew,
-  getAddNewLabel,
   getVisibleOptions,
+  normalizeText,
   optionKey,
   shouldUseTwoColumnOptions,
-} from './SelectModal.helpers';
-import type { SelectOption } from './SelectModal.helpers';
+} from './SelectModal.helpers'
+import type { SelectOption } from './SelectModal.helpers'
 
-const TAXONOMY_FIELDS = ['familia', 'especie', 'nombreComun'];
-const TAXONOMY_COLUMN_COUNT = 3;
+const TAXONOMY_FIELDS = ['familia', 'especie', 'nombreComun']
+const TAXONOMY_COLUMN_COUNT = 3
 
 const chunkOptions = (options: SelectOption[], columnCount: number) => {
-  const rows: SelectOption[][] = [];
+  const rows: SelectOption[][] = []
   for (let index = 0; index < options.length; index += columnCount) {
-    rows.push(options.slice(index, index + columnCount));
+    rows.push(options.slice(index, index + columnCount))
   }
-  return rows;
-};
+  return rows
+}
+
+const siteDeleteKey = (option: SelectOption) => `${String(option.value)}-${option.label}`
+
+const getMatchingRecentOptions = (
+  recentLabels: string[],
+  options: SelectOption[],
+  limit: number,
+) => {
+  if (recentLabels.length === 0) return []
+
+  const usedOptionKeys = new Set<string>()
+  const matchedOptions: SelectOption[] = []
+  for (const label of recentLabels) {
+    const normalizedLabel = normalizeText(label)
+    if (!normalizedLabel || usedOptionKeys.has(normalizedLabel)) continue
+
+    const option = options.find(candidate => normalizeText(candidate.label) === normalizedLabel)
+    if (!option) continue
+
+    usedOptionKeys.add(normalizedLabel)
+    matchedOptions.push(option)
+    if (matchedOptions.length >= limit) break
+  }
+
+  return matchedOptions
+}
+
+const getValueByPath = (source: any, path?: string) => {
+  if (!source || !path) return undefined
+  return path.split('.').reduce((current, key) => (current == null ? undefined : current[key]), source)
+}
 
 export default function SelectModal({
   picker,
@@ -46,459 +94,808 @@ export default function SelectModal({
   form,
   lookupFamilyBySpecie,
   lookupSpecieByCommonName,
+  onCatalogMutation,
 }: {
-  picker: PickerState;
-  setPicker: (p: PickerState) => void;
-  setForm: React.Dispatch<any>;
-  form?: any;
-  lookupFamilyBySpecie?: (specieId?: number) => any;
-  lookupSpecieByCommonName?: (commonNameId?: number) => any;
+  picker: PickerState
+  setPicker: (p: PickerState) => void
+  setForm: React.Dispatch<any>
+  form?: any
+  lookupFamilyBySpecie?: (specieId?: number) => any
+  lookupSpecieByCommonName?: (commonNameId?: number) => any
+  /** Notifica al provider de catálogos tras persistir un ítem nuevo offline, para refrescar selects. */
+  onCatalogMutation?: () => void | Promise<void>
 }) {
-  const { isTablet, isLandscape, height } = useScreenDimensions();
-  const iconSizes = getIconSizes(isTablet);
-  const insets = useSafeAreaInsets();
+  const { isTablet, isLandscape, height } = useScreenDimensions()
+  const iconSizes = getIconSizes(isTablet)
+  const insets = useSafeAreaInsets()
 
-  const setField = useNestedSetter(setForm);
-  const [query, setQuery] = useState('');
-  const [showAddNew, setShowAddNew] = useState(false);
-  const [isCreating, setIsCreating] = useState(false);
-  const [keyboardOffset, setKeyboardOffset] = useState(0);
-  const [modalVisible, setModalVisible] = useState(false);
-  // Altura real del chrome (handle+header y buscador) medida con onLayout.
+  const setField = useNestedSetter(setForm)
+  const [query, setQuery] = useState('')
+  const [isCreating, setIsCreating] = useState(false)
+  const [deletingSiteKey, setDeletingSiteKey] = useState<string | null>(null)
+  const [recentSiteNames, setRecentSiteNames] = useState<string[]>([])
+  const [recentSiteTypeNames, setRecentSiteTypeNames] = useState<string[]>([])
+  const [keyboardOffset, setKeyboardOffset] = useState(0)
+  const [modalVisible, setModalVisible] = useState(false)
+  // Altura real del chrome superior (handle+header y buscador fijo) medida con onLayout.
   // 0 = aún sin medir → se usa un fallback conservador hasta el primer layout.
-  const [topChromeH, setTopChromeH] = useState(0);
-  const [bottomChromeH, setBottomChromeH] = useState(0);
-  const fadeAnim = useRef(new Animated.Value(0)).current;
+  const [topChromeH, setTopChromeH] = useState(0)
+  const fadeAnim = useRef(new Animated.Value(0)).current
 
   const handleTopChromeLayout = (event: LayoutChangeEvent) => {
-    const next = Math.round(event.nativeEvent.layout.height);
-    setTopChromeH(prev => (prev === next ? prev : next));
-  };
-  const handleBottomChromeLayout = (event: LayoutChangeEvent) => {
-    const next = Math.round(event.nativeEvent.layout.height);
-    setBottomChromeH(prev => (prev === next ? prev : next));
-  };
+    const next = Math.round(event.nativeEvent.layout.height)
+    setTopChromeH(prev => (prev === next ? prev : next))
+  }
 
   useEffect(() => {
     if (picker.open) {
-      dragY.setValue(0);
-      setModalVisible(true);
-      Animated.timing(fadeAnim, { toValue: 1, duration: 150, useNativeDriver: true }).start();
+      dragY.setValue(0)
+      setModalVisible(true)
+      Animated.timing(fadeAnim, {
+        toValue: 1,
+        duration: 150,
+        useNativeDriver: true,
+      }).start()
     } else {
-      Animated.timing(fadeAnim, { toValue: 0, duration: 120, useNativeDriver: true }).start(
-        () => setModalVisible(false),
-      );
+      Animated.timing(fadeAnim, {
+        toValue: 0,
+        duration: 120,
+        useNativeDriver: true,
+      }).start(() => setModalVisible(false))
     }
-  }, [picker.open]);
+  }, [picker.open])
 
   useEffect(() => {
     const handleKeyboardShow = (event: any) => {
-      const keyboardTop = event?.endCoordinates?.screenY;
-      const keyboardHeight = event?.endCoordinates?.height ?? 0;
-      const measuredOffset = typeof keyboardTop === 'number'
-        ? Math.max(0, height - keyboardTop)
-        : keyboardHeight;
+      const keyboardTop = event?.endCoordinates?.screenY
+      const keyboardHeight = event?.endCoordinates?.height ?? 0
+      const measuredOffset =
+        typeof keyboardTop === 'number'
+          ? Math.max(0, height - keyboardTop)
+          : keyboardHeight
 
-      setKeyboardOffset(Math.max(0, measuredOffset - insets.bottom));
-    };
+      setKeyboardOffset(Math.max(0, measuredOffset - insets.bottom))
+    }
 
-    const handleKeyboardHide = () => setKeyboardOffset(0);
-    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
-    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-    const showSubscription = Keyboard.addListener(showEvent, handleKeyboardShow);
-    const hideSubscription = Keyboard.addListener(hideEvent, handleKeyboardHide);
+    const handleKeyboardHide = () => setKeyboardOffset(0)
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow'
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide'
+    const showSubscription = Keyboard.addListener(showEvent, handleKeyboardShow)
+    const hideSubscription = Keyboard.addListener(hideEvent, handleKeyboardHide)
 
     return () => {
-      showSubscription.remove();
-      hideSubscription.remove();
-    };
-  }, [height, insets.bottom]);
+      showSubscription.remove()
+      hideSubscription.remove()
+    }
+  }, [height, insets.bottom])
+
+  useEffect(() => {
+    let active = true
+
+    if (!picker.open || picker.field !== 'sitio') {
+      setRecentSiteNames([])
+      return () => {
+        active = false
+      }
+    }
+
+    getRecentLocalSiteNames(undefined, 3)
+      .then(names => {
+        if (active) setRecentSiteNames(names)
+      })
+      .catch(error => {
+        console.error('Error loading recent sites for selector:', error)
+        if (active) setRecentSiteNames([])
+      })
+
+    return () => {
+      active = false
+    }
+  }, [picker.open, picker.field])
+
+  useEffect(() => {
+    let active = true
+
+    if (!picker.open || picker.field !== 'emplazamiento') {
+      setRecentSiteTypeNames([])
+      return () => {
+        active = false
+      }
+    }
+
+    getRecentLocalSiteTypeNames(undefined, 2)
+      .then(names => {
+        if (active) setRecentSiteTypeNames(names)
+      })
+      .catch(error => {
+        console.error('Error loading recent site types for selector:', error)
+        if (active) setRecentSiteTypeNames([])
+      })
+
+    return () => {
+      active = false
+    }
+  }, [picker.open, picker.field])
 
   const filteredOptions = useMemo(() => {
-    const baseOptions = query && picker.allOptions ? picker.allOptions : picker.options;
-    return getVisibleOptions(baseOptions, query);
-  }, [picker.options, picker.allOptions, query]);
+    const baseOptions = query && picker.allOptions ? picker.allOptions : picker.options
+    return getVisibleOptions(baseOptions, query)
+  }, [picker.options, picker.allOptions, query])
 
-  const isTaxonomyField = TAXONOMY_FIELDS.includes(picker.field || '');
+  const queryValue = query.trim()
+  const isTaxonomyField = TAXONOMY_FIELDS.includes(picker.field || '')
+  // Grid de 3 columnas: taxonomía (familia/especie/nombre) o campos que lo piden con icono
+  // (ej. Estado de Copa con optionLayout 'grid3'). Comparten el mismo renderer de filas.
+  const isColumnGrid =
+    isTaxonomyField || picker.optionLayout === 'grid3' || picker.optionLayout === 'grid4'
+  const gridColumnCount = picker.optionLayout === 'grid4' ? 4 : TAXONOMY_COLUMN_COUNT
+  const gridCellMaxWidth = gridColumnCount === 4 ? '23.5%' : '32%'
+  const currentFieldValue = useMemo(() => {
+    const directValue = getValueByPath(form, picker.field)
+    return picker.field === 'sitio' ? (form?.sitioLabel || directValue) : directValue
+  }, [form, picker.field])
+  const isSelectedOption = useCallback(
+    (option: SelectOption) => {
+      const currentValue = String(currentFieldValue ?? '').trim()
+      if (!currentValue) return false
+
+      const optionLabel = String(option.label ?? '').trim()
+      const optionValue = String(option.value ?? '').trim()
+
+      return (
+        normalizeText(currentValue) === normalizeText(optionLabel) ||
+        currentValue === optionValue
+      )
+    },
+    [currentFieldValue],
+  )
+  const shouldShowRecentSites = picker.field === 'sitio' && queryValue.length === 0
+  const shouldShowRecentSiteTypes =
+    picker.field === 'emplazamiento' && queryValue.length === 0
+  const shouldShowRecentOptions = shouldShowRecentSites || shouldShowRecentSiteTypes
+  const recentSiteOptions = useMemo(() => {
+    if (!shouldShowRecentSites || recentSiteNames.length === 0) return []
+
+    return getMatchingRecentOptions(recentSiteNames, filteredOptions, 3)
+  }, [filteredOptions, recentSiteNames, shouldShowRecentSites])
+  const recentSiteTypeOptions = useMemo(() => {
+    if (!shouldShowRecentSiteTypes || recentSiteTypeNames.length === 0) return []
+
+    return getMatchingRecentOptions(recentSiteTypeNames, filteredOptions, 2)
+  }, [filteredOptions, recentSiteTypeNames, shouldShowRecentSiteTypes])
+  const recentOptions = shouldShowRecentSites ? recentSiteOptions : recentSiteTypeOptions
+  const recentOptionKeys = useMemo(
+    () => new Set(recentOptions.map(option => normalizeText(option.label))),
+    [recentOptions],
+  )
+  const groupedOptions = useMemo(
+    () =>
+      recentOptionKeys.size > 0
+        ? filteredOptions.filter(option => !recentOptionKeys.has(normalizeText(option.label)))
+        : filteredOptions,
+    [filteredOptions, recentOptionKeys],
+  )
   const optionSections = useMemo(
-    () => buildOptionSections(filteredOptions, isTaxonomyField ? 0 : undefined),
-    [filteredOptions, isTaxonomyField],
-  );
+    () => {
+      const alphabetSections = buildOptionSections(
+        groupedOptions,
+        isTaxonomyField || shouldShowRecentOptions ? 0 : undefined,
+      )
+
+      return recentOptions.length > 0
+        ? [
+            { title: 'Recientes', data: recentOptions, showHeader: true },
+            ...alphabetSections,
+          ]
+        : alphabetSections
+    },
+    [groupedOptions, isTaxonomyField, recentOptions, shouldShowRecentOptions],
+  )
   const taxonomyGridSections = useMemo(
-    () => optionSections.map(section => ({
-      ...section,
-      data: chunkOptions(section.data, TAXONOMY_COLUMN_COUNT),
-    })),
-    [optionSections],
-  );
-  const showAddNewButton = canShowAddNew(picker);
-  const addNewButtonLabel = getAddNewLabel(picker);
-  const useTwoColumnOptions = !isTaxonomyField && shouldUseTwoColumnOptions(picker, filteredOptions.length);
+    () =>
+      optionSections.map(section => ({
+        ...section,
+        data: chunkOptions(section.data, gridColumnCount),
+      })),
+    [optionSections, gridColumnCount],
+  )
+  const normalizedQueryValue = normalizeText(queryValue)
+  const currentSiteValue = normalizeText(String(form?.sitioLabel || form?.sitio || ''))
+  const canCreateFromSearch = Boolean(picker.allowAddNew || picker.isAdminField)
+  const searchPlaceholder = canCreateFromSearch ? 'Buscar o crear nuevo...' : 'Buscar...'
+  const hasExactOptionMatch =
+    normalizedQueryValue.length > 0 &&
+    [...(picker.options ?? []), ...(picker.allOptions ?? [])].some(
+      option =>
+        option?.label &&
+        option.value !== undefined &&
+        normalizeText(option.label) === normalizedQueryValue,
+    )
+  const showInlineAddNew =
+    !picker.hideSearch &&
+    canCreateFromSearch &&
+    queryValue.length > 0 &&
+    !hasExactOptionMatch
+  const useTwoColumnOptions =
+    !isColumnGrid &&
+    !shouldShowRecentOptions &&
+    shouldUseTwoColumnOptions(picker, filteredOptions.length)
+  // Celdas con icono (grid3 + icono) apilan icono sobre texto → fila más alta que un option simple.
+  const hasOptionIcons = filteredOptions.some(option => Boolean(option.icon))
   // Derivado de los tokens reales del optionItem (minHeight + paddingVertical escalado + lineHeight).
   // Sigue siendo una estimación de la altura *natural*; la garantía de scroll viene del criterio
   // compuesto (cuenta de opciones), no de este valor.
-  const optionRowHeight = Math.max(
-    isTablet ? 48 : 40,
-    (isTablet ? 20 : 18) + 2 * (isTablet ? spacing.md : spacing.sm),
-  );
-  const sectionHeaderHeight = isTablet ? 24 : 20;
-  const visibleOptionCount = Math.min(filteredOptions.length, MAX_VISIBLE_OPTIONS);
-  const visibleRowCount = isTaxonomyField
-    ? optionSections.reduce((sum, section) => sum + Math.ceil(section.data.length / TAXONOMY_COLUMN_COUNT), 0)
-    : useTwoColumnOptions
-    ? Math.ceil(visibleOptionCount / 2)
-    : visibleOptionCount;
-  const estimatedHeaderHeight = (filteredOptions.length > MAX_VISIBLE_OPTIONS || isTaxonomyField) && !useTwoColumnOptions
-    ? optionSections.filter(s => s.showHeader).length * sectionHeaderHeight
-    : 0;
-  const rawOptionListHeight = filteredOptions.length === 0
-    ? (isTablet ? 104 : 80)
+  const optionRowHeight = hasOptionIcons
+    ? (isTablet ? 108 : 92)
     : Math.max(
-      optionRowHeight,
-      visibleRowCount * optionRowHeight +
-        Math.max(visibleRowCount - 1, 0) * spacing.sm +
-        estimatedHeaderHeight,
-    ) + spacing.md;
-  const baseModalMaxHeight = height * (isTablet ? 0.82 : isLandscape ? 0.78 : 0.65);
-  const modalMaxHeight = Math.max(
-    isTablet ? 320 : 220,
-    Math.min(baseModalMaxHeight, height - keyboardOffset - spacing.md),
-  );
+        isTablet ? 48 : 40,
+        (isTablet ? 20 : 18) + 2 * (isTablet ? spacing.md : spacing.sm),
+      )
+  const sectionHeaderHeight = isTablet ? 24 : 20
+  const visibleOptionCount = filteredOptions.length
+  const visibleRowCount = isColumnGrid
+    ? optionSections.reduce(
+        (sum, section) => sum + Math.ceil(section.data.length / gridColumnCount),
+        0,
+      )
+    : useTwoColumnOptions
+      ? Math.ceil(visibleOptionCount / 2)
+      : visibleOptionCount
+  const estimatedHeaderHeight =
+    (filteredOptions.length > MAX_VISIBLE_OPTIONS || isTaxonomyField || shouldShowRecentOptions) &&
+    !useTwoColumnOptions
+      ? optionSections.filter(s => s.showHeader).length * sectionHeaderHeight
+      : 0
+  const rawOptionListHeight =
+    filteredOptions.length === 0
+      ? isTablet
+        ? 104
+        : 80
+      : Math.max(
+          optionRowHeight,
+          visibleRowCount * optionRowHeight +
+            Math.max(visibleRowCount - 1, 0) * spacing.sm +
+            estimatedHeaderHeight,
+        ) + (isTablet ? spacing.xl : spacing.lg)
+  const keyboardOpen = keyboardOffset > 0
+  // Los grids con icono usan filas altas; se sube el tope de altura (solo el cap, no fuerza altura)
+  // para que campos con 2 filas (ej. 4 opciones) se vean completos sin scroll.
+  const noKeyboardRatio = hasOptionIcons
+    ? (isTablet ? 0.62 : isLandscape ? 0.85 : 0.55)
+    : (isTablet ? 0.5 : isLandscape ? 0.78 : 0.35)
+  const showSearchField = !picker.hideSearch
+  const spaceAboveKeyboard = height - keyboardOffset
+  const modalMaxHeight = keyboardOpen
+    ? Math.max(0, spaceAboveKeyboard)
+    : Math.max(
+        isTablet ? 320 : 220,
+        Math.min(height * noKeyboardRatio, spaceAboveKeyboard),
+      )
+  // Gap inferior estándar de los slices: safe-area + colchón cómodo para el pulgar, así las
+  // opciones nunca quedan pegadas al borde del dispositivo. Mismo criterio en MultiSelectModal.
+  const listBottomGap = insets.bottom + (isTablet ? spacing.xl : spacing.lg)
   // Chrome no-lista medido con onLayout. Padding vertical del contentWrapper se toma de los tokens
-  // reales (escalan). Fallback conservador (sobreestima) hasta el primer layout para que el buscador
-  // nunca aparezca recortado en el primer frame.
-  const contentPadV = (isTablet ? spacing.lg : spacing.md) + spacing.xs;
-  const fallbackTopChrome = isTablet ? 132 : 100;
-  const fallbackBottomChrome = isTablet ? 120 : 96;
-  const effectiveTop = topChromeH > 0 ? topChromeH : fallbackTopChrome;
-  const effectiveBottom = picker.hideSearch
-    ? 0
-    : bottomChromeH > 0
-    ? bottomChromeH
-    : fallbackBottomChrome;
-  const availableListHeight = modalMaxHeight - effectiveTop - effectiveBottom - contentPadV;
+  // reales (escalan). Fallback conservador (sobreestima) hasta el primer layout.
+  const contentPadV = (isTablet ? spacing.lg : spacing.md) + listBottomGap
+  const fallbackTopChrome = isTablet
+    ? showSearchField
+      ? showInlineAddNew
+        ? 244
+        : 196
+      : 132
+    : showSearchField
+      ? showInlineAddNew
+        ? 196
+        : 156
+      : 100
+  const effectiveTop = topChromeH > 0 ? topChromeH : fallbackTopChrome
+  const availableListHeight = modalMaxHeight - effectiveTop - contentPadV
   // Clamp a >= 0: si ni una fila cabe (teclado + landscape + safe area), se prioriza mantener el
   // buscador visible y la lista hace scroll, en vez de forzar una fila que desborde el maxHeight.
-  const optionListHeight = Math.min(rawOptionListHeight, Math.max(0, availableListHeight));
+  const optionListHeight = Math.min(rawOptionListHeight, Math.max(0, availableListHeight))
   const shouldScrollOptions =
     isTaxonomyField ||
     filteredOptions.length > MAX_VISIBLE_OPTIONS ||
-    rawOptionListHeight > optionListHeight;
-  const styles = createSelectModalStyles(isTablet, modalMaxHeight, optionListHeight);
-  const keyboardPanelOffset = keyboardOffset > 0
-    ? keyboardOffset + (isTablet ? spacing['5xl'] : spacing['4xl'])
-    : 0;
+    rawOptionListHeight > optionListHeight
+  const styles = createSelectModalStyles(isTablet, modalMaxHeight, optionListHeight)
+  const keyboardPanelOffset = keyboardOpen ? keyboardOffset : 0
 
-  const handleSelect = (option: { label: string; value: any }) => {
-    if (!picker.field) return;
+  const handleSelect = (option: SelectOption) => {
+    if (!picker.field) return
 
-    if (option.value === ADD_NEW_VALUE) {
-      setShowAddNew(true);
-      return;
-    }
-
-    setField(picker.field, option.label);
+    setField(picker.field, option.label)
 
     if (picker.field === 'familia') {
-      setField('familiaId', option.value);
-      setField('especie', '');
-      setField('especieId', undefined);
-      setField('nombreComun', '');
-      setField('nombreComunId', undefined);
+      setField('familiaId', option.value)
+      setField('especie', '')
+      setField('especieId', undefined)
+      setField('nombreComun', '')
+      setField('nombreComunId', undefined)
     } else if (picker.field === 'especie' && lookupFamilyBySpecie) {
-      setField('especieId', option.value);
-      const fam = lookupFamilyBySpecie(option.value);
+      setField('especieId', option.value)
+      const fam = lookupFamilyBySpecie(option.value)
       if (fam) {
-        setField('familia', fam.name);
-        setField('familiaId', fam.id);
+        setField('familia', fam.name)
+        setField('familiaId', fam.id)
       }
-      setField('nombreComun', '');
-      setField('nombreComunId', undefined);
-    } else if (picker.field === 'nombreComun' && lookupSpecieByCommonName && lookupFamilyBySpecie) {
-      setField('nombreComunId', option.value);
-      const specie = lookupSpecieByCommonName(option.value);
+      setField('nombreComun', '')
+      setField('nombreComunId', undefined)
+    } else if (
+      picker.field === 'nombreComun' &&
+      lookupSpecieByCommonName &&
+      lookupFamilyBySpecie
+    ) {
+      setField('nombreComunId', option.value)
+      const specie = lookupSpecieByCommonName(option.value)
       if (specie) {
-        setField('especie', specie.scientificName);
-        setField('especieId', specie.id);
-        const fam = lookupFamilyBySpecie(specie.id);
+        setField('especie', specie.scientificName)
+        setField('especieId', specie.id)
+        const fam = lookupFamilyBySpecie(specie.id)
         if (fam) {
-          setField('familia', fam.name);
-          setField('familiaId', fam.id);
+          setField('familia', fam.name)
+          setField('familiaId', fam.id)
         }
       }
     } else {
       switch (picker.field) {
         case 'familia':
-          setField('familiaId', option.value);
+          setField('familiaId', option.value)
           if (picker.relatedFields) {
             picker.relatedFields.forEach((field: string) => {
-              setField(field, '');
-              if (field === 'especie') setField('especieId', undefined);
-              if (field === 'nombreComun') setField('nombreComunId', undefined);
-            });
+              setField(field, '')
+              if (field === 'especie') setField('especieId', undefined)
+              if (field === 'nombreComun') setField('nombreComunId', undefined)
+            })
           }
-          break;
+          break
         case 'especie':
-          setField('especieId', option.value);
+          setField('especieId', option.value)
           if (picker.relatedFields) {
             picker.relatedFields.forEach((field: string) => {
-              setField(field, '');
-              if (field === 'nombreComun') setField('nombreComunId', undefined);
-            });
+              setField(field, '')
+              if (field === 'nombreComun') setField('nombreComunId', undefined)
+            })
           }
-          break;
+          break
         case 'nombreComun':
-          setField('nombreComunId', option.value);
-          break;
+          setField('nombreComunId', option.value)
+          break
         case 'parroquia':
-          setField('parroquiaId', option.value);
+          setField('parroquiaId', option.value)
           if (picker.relatedFields) {
-            picker.relatedFields.forEach((field: string) => setField(field, ''));
+            picker.relatedFields.forEach((field: string) => setField(field, ''))
           }
-          break;
+          break
         case 'sitio':
-          setField('sitio', option.label);
-          setField('sitioLabel', option.label);
-          break;
+          setField('sitio', option.label)
+          setField('sitioLabel', option.label)
+          setField('sitioEstadoValidacion', option.estadoValidacion ?? 'verificado')
+          break
         case 'ejeVerde':
-          setField('ejeVerde', option.label);
-          setField('ejeVerdeId', option.value);
-          break;
+          setField('ejeVerde', option.label)
+          setField('ejeVerdeId', option.value)
+          break
         case 'emplazamiento':
-          setField('emplazamiento', option.label);
-          setField('emplazamientoId', option.value);
-          break;
+          setField('emplazamiento', option.label)
+          setField('emplazamientoId', option.value)
+          break
         default:
-          setField(picker.field, option.value);
-          break;
+          setField(picker.field, option.value)
+          break
       }
     }
 
-    handleClose();
-  };
+    handleClose()
+  }
 
   const handleAddNew = async (value: string) => {
-    if (!picker.field) return;
+    if (!picker.field) return
 
     if (picker.allowAddNew || picker.isAdminField) {
-      setIsCreating(true);
+      setIsCreating(true)
       try {
-        const token = await StorageService.getToken();
-        if (!token) {
-          showAlert({ title: 'Error', message: 'No se encontró el token de autenticación', variant: 'error' });
-          setIsCreating(false);
-          return;
-        }
+        const estadoValidacion: 'pendiente' | 'verificado' = picker.isAdminField
+          ? 'verificado'
+          : 'pendiente'
 
-        const estadoValidacion: 'pendiente' | 'verificado' = picker.isAdminField ? 'verificado' : 'pendiente';
+        // Se refresca el catálogo del provider SOLO tras persistir en SQLite (no fire-and-forget),
+        // para que la opción nueva ya exista cuando refrescamos los selects compartidos.
+        let didPersistCatalog = false
 
         switch (picker.field) {
           case 'familia':
-            setField('familia', value);
-            setField('familiaId', undefined);
+            setField('familia', value)
+            setField('familiaId', undefined)
             if (picker.relatedFields) {
               picker.relatedFields.forEach((field: string) => {
-                setField(field, '');
-                if (field === 'especie') setField('especieId', undefined);
-                if (field === 'nombreComun') setField('nombreComunId', undefined);
-              });
+                setField(field, '')
+                if (field === 'especie') setField('especieId', undefined)
+                if (field === 'nombreComun') setField('nombreComunId', undefined)
+              })
             }
-            await insertLocalFamily(value, estadoValidacion).catch(() => {});
-            break;
+            try {
+              await insertLocalFamily(value, estadoValidacion)
+              didPersistCatalog = true
+            } catch (e) {
+              console.warn('insertLocalFamily error:', e)
+            }
+            break
 
           case 'especie':
-            setField('especie', value);
-            setField('especieId', undefined);
+            setField('especie', value)
+            setField('especieId', undefined)
             if (picker.relatedFields) {
               picker.relatedFields.forEach((field: string) => {
-                setField(field, '');
-                if (field === 'nombreComun') setField('nombreComunId', undefined);
-              });
+                setField(field, '')
+                if (field === 'nombreComun') setField('nombreComunId', undefined)
+              })
             }
             if (form?.familia) {
-              getLocalFamilies().then(families => {
-                const fam = families.find(f => f.name.trim().toLowerCase() === String(form.familia).trim().toLowerCase());
-                if (fam) insertLocalSpecie(value, fam.id, estadoValidacion).catch(() => {});
-              }).catch(() => {});
+              try {
+                const families = await getLocalFamilies()
+                const fam = families.find(
+                  f =>
+                    f.name.trim().toLowerCase() ===
+                    String(form.familia).trim().toLowerCase(),
+                )
+                if (fam) {
+                  await insertLocalSpecie(value, fam.id, estadoValidacion)
+                  didPersistCatalog = true
+                }
+              } catch (e) {
+                console.warn('insertLocalSpecie error:', e)
+              }
             }
-            break;
+            break
 
           case 'nombreComun':
-            setField('nombreComun', value);
-            setField('nombreComunId', undefined);
+            setField('nombreComun', value)
+            setField('nombreComunId', undefined)
             if (form?.especie) {
-              getLocalSpecies().then(species => {
-                const sp = species.find(s => s.scientificName.trim().toLowerCase() === String(form.especie).trim().toLowerCase());
-                if (sp) insertLocalCommonName(value, sp.id, estadoValidacion).catch(() => {});
-              }).catch(() => {});
+              try {
+                const species = await getLocalSpecies()
+                const sp = species.find(
+                  s =>
+                    s.scientificName.trim().toLowerCase() ===
+                    String(form.especie).trim().toLowerCase(),
+                )
+                if (sp) {
+                  await insertLocalCommonName(value, sp.id, estadoValidacion)
+                  didPersistCatalog = true
+                }
+              } catch (e) {
+                console.warn('insertLocalCommonName error:', e)
+              }
             }
-            break;
+            break
 
           case 'parroquia':
-            setField('parroquia', value);
-            setField('parroquiaId', undefined);
+            setField('parroquia', value)
+            setField('parroquiaId', undefined)
             if (picker.relatedFields) {
               picker.relatedFields.forEach((field: string) => {
-                setField(field, '');
-              });
+                setField(field, '')
+              })
             }
-            break;
+            break
 
           case 'sitio': {
-            const selectedTenantId = await StorageService.getSelectedTenantId();
+            const selectedTenantId = await StorageService.getSelectedTenantId()
             // Sin tenant activo no se crea el sitio: evita relaciones huerfanas en backend/local.
             if (selectedTenantId == null) {
               showAlert({
                 title: 'Tenant requerido',
                 message: 'Selecciona un tenant activo antes de crear un sitio.',
                 variant: 'error',
-              });
-              setIsCreating(false);
-              return;
+              })
+              setIsCreating(false)
+              return
             }
 
-            let remoteSiteId: number | undefined;
+            setField('sitioId', undefined)
+            setField('sitio', value)
+            setField('sitioLabel', value)
+            setField('sitioEstadoValidacion', estadoValidacion)
             try {
-              const siteResult = await createSite(value, 'GPS', 'S1', token, selectedTenantId);
-              if (siteResult.success && siteResult.id) {
-                remoteSiteId = siteResult.id;
-                setField('sitioId', siteResult.id);
-              } else {
-                setField('sitioId', undefined);
-              }
-            } catch {
-              setField('sitioId', undefined);
+              await insertLocalSite(value, selectedTenantId, {
+                estadoValidacion,
+              })
+              didPersistCatalog = true
+            } catch (e) {
+              console.warn('insertLocalSite error:', e)
             }
-            setField('sitio', value);
-            setField('sitioLabel', value);
-            insertLocalSite(value, selectedTenantId, { remoteSiteId }).catch(() => {});
-            break;
+            break
           }
 
           case 'seccion':
-            setField('seccion', value);
-            break;
+            setField('seccion', value)
+            break
 
           default:
-            setField(picker.field, value);
-            break;
+            setField(picker.field, value)
+            break
         }
 
-        setIsCreating(false);
-        handleClose();
+        // Refresco del catálogo compartido tras persistir (la opción nueva ya está en SQLite).
+        if (didPersistCatalog) {
+          try {
+            await onCatalogMutation?.()
+          } catch (e) {
+            console.warn('onCatalogMutation error:', e)
+          }
+        }
+
+        setIsCreating(false)
+        handleClose()
       } catch (error) {
-        console.error('Error creating new item:', error);
-        showAlert({ title: 'Error', message: 'Ocurrió un error al crear el elemento', variant: 'error' });
-        setIsCreating(false);
+        console.error('Error creating new item:', error)
+        showAlert({
+          title: 'Error',
+          message: 'Ocurrió un error al crear el elemento',
+          variant: 'error',
+        })
+        setIsCreating(false)
       }
-      return;
+      return
     }
 
-    setField(picker.field, value);
+    setField(picker.field, value)
     if (picker.field === 'nombreComun') {
-      setField('nombreComunId', undefined);
+      setField('nombreComunId', undefined)
     }
-    handleClose();
-  };
+    handleClose()
+  }
+
+  const handleInlineAddNew = () => {
+    if (!queryValue || isCreating) return
+    Keyboard.dismiss()
+    void handleAddNew(queryValue)
+  }
+
+  const canDeleteNewSiteOption = (option: SelectOption) =>
+    picker.field === 'sitio' &&
+    option.estadoValidacion === 'pendiente' &&
+    normalizeText(option.label) !== currentSiteValue
+
+  const handleDeleteNewSite = async (option: SelectOption) => {
+    if (!canDeleteNewSiteOption(option) || deletingSiteKey) return
+
+    const key = siteDeleteKey(option)
+    setDeletingSiteKey(key)
+    try {
+      const selectedTenantId = await StorageService.getSelectedTenantId()
+      const siteId = typeof option.value === 'number' ? option.value : undefined
+      const result = await deleteUnusedPendingLocalSite({
+        siteId,
+        name: option.label,
+        tenantId: selectedTenantId,
+      })
+
+      if (result.deleted) {
+        if (normalizeText(query) === normalizeText(option.label)) setQuery('')
+        const isDeletedOption = (candidate: SelectOption) =>
+          normalizeText(candidate.label) === normalizeText(option.label) &&
+          String(candidate.value) === String(option.value)
+        setPicker({
+          ...picker,
+          options: picker.options?.filter(candidate => !isDeletedOption(candidate)),
+          allOptions: picker.allOptions?.filter(candidate => !isDeletedOption(candidate)),
+        })
+        await onCatalogMutation?.()
+        showAlert({
+          title: 'Sitio eliminado',
+          message: `"${option.label}" se eliminó del catálogo local.`,
+          variant: 'success',
+        })
+        return
+      }
+
+      const message =
+        result.reason === 'in_use'
+          ? 'Este sitio ya está usado por un registro local pendiente o borrador.'
+          : result.reason === 'not_pending'
+            ? 'Sólo se pueden eliminar sitios marcados como Nuevo.'
+            : 'No se encontró este sitio en el catálogo local.'
+
+      showAlert({
+        title: 'No se puede eliminar',
+        message,
+        variant: 'warning',
+      })
+    } catch (error) {
+      console.warn('handleDeleteNewSite error:', error)
+      showAlert({
+        title: 'No se puede eliminar',
+        message: 'Ocurrió un error al eliminar el sitio local.',
+        variant: 'error',
+      })
+    } finally {
+      setDeletingSiteKey(null)
+    }
+  }
 
   const handleClose = () => {
-    Keyboard.dismiss();
-    setKeyboardOffset(0);
-    setQuery('');
-    setShowAddNew(false);
-    setPicker({ open: false });
-  };
+    Keyboard.dismiss()
+    setKeyboardOffset(0)
+    setQuery('')
+    setPicker({ open: false })
+  }
 
-  const handleCloseRef = useRef(handleClose);
-  handleCloseRef.current = handleClose;
+  const handleCloseRef = useRef(handleClose)
+  handleCloseRef.current = handleClose
 
-  const dragY = useRef(new Animated.Value(0)).current;
+  const dragY = useRef(new Animated.Value(0)).current
 
   const dragSnapBack = useRef(() => {
-    Animated.spring(dragY, { toValue: 0, useNativeDriver: true, bounciness: 4 }).start();
-  });
+    Animated.spring(dragY, { toValue: 0, useNativeDriver: true, bounciness: 4 }).start()
+  })
 
   const dragClose = useRef(() => {
-    Animated.timing(dragY, { toValue: 600, duration: 200, useNativeDriver: true }).start(() => {
-      handleCloseRef.current();
-    });
-  });
+    Animated.timing(dragY, { toValue: 600, duration: 200, useNativeDriver: true }).start(
+      () => {
+        handleCloseRef.current()
+      },
+    )
+  })
 
   // HandleBar: reclama el responder desde el inicio (sin botones hijos que interferir)
   const handleBarPan = useRef(
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
-      onPanResponderMove: (_, { dy }) => { if (dy > 0) dragY.setValue(dy); },
-      onPanResponderRelease: (_, { dy, vy }) => {
-        const goingUp = vy < 0;
-        if (!goingUp && (vy > 0.5 || dy > 80)) dragClose.current();
-        else dragSnapBack.current();
+      onPanResponderMove: (_, { dy }) => {
+        if (dy > 0) dragY.setValue(dy)
       },
-    })
-  ).current;
+      onPanResponderRelease: (_, { dy, vy }) => {
+        const goingUp = vy < 0
+        if (!goingUp && (vy > 0.5 || dy > 80)) dragClose.current()
+        else dragSnapBack.current()
+      },
+    }),
+  ).current
 
   // Header: solo activa en movimiento hacia abajo para no bloquear botones
   const headerSwipePan = useRef(
     PanResponder.create({
       onStartShouldSetPanResponder: () => false,
       onMoveShouldSetPanResponder: (_, { dy, dx }) => dy > 10 && dy > Math.abs(dx),
-      onPanResponderMove: (_, { dy }) => { if (dy > 0) dragY.setValue(dy); },
-      onPanResponderRelease: (_, { dy, vy }) => {
-        const goingUp = vy < 0;
-        if (!goingUp && (vy > 0.5 || dy > 80)) dragClose.current();
-        else dragSnapBack.current();
+      onMoveShouldSetPanResponderCapture: (_, { dy, dx }) =>
+        dy > 10 && dy > Math.abs(dx),
+      onPanResponderMove: (_, { dy }) => {
+        if (dy > 0) dragY.setValue(dy)
       },
-    })
-  ).current;
+      onPanResponderRelease: (_, { dy, vy }) => {
+        const goingUp = vy < 0
+        if (!goingUp && (vy > 0.5 || dy > 80)) dragClose.current()
+        else dragSnapBack.current()
+      },
+    }),
+  ).current
 
   const renderOption = ({ item }: { item: SelectOption }) => {
-    const isPending = item.estadoValidacion === 'pendiente';
+    const isPending = item.estadoValidacion === 'pendiente'
+    const canDeleteNewSite = canDeleteNewSiteOption(item)
+    const isDeletingSite = deletingSiteKey === siteDeleteKey(item)
+    const isRecommended = item.guidanceTone === 'recommended'
+    const isUsual = item.guidanceTone === 'usual'
+    const isUnusual = item.guidanceTone === 'unusual'
+    const isSelected = isSelectedOption(item)
 
     return (
       <TouchableOpacity
         onPress={() => handleSelect(item)}
-        style={[styles.optionItem, useTwoColumnOptions && styles.optionItemGrid]}
-        activeOpacity={0.7}
-      >
-        <Text style={styles.optionText} numberOfLines={2}>{item.label}</Text>
+        style={[
+          styles.optionItem,
+          isRecommended && styles.optionItemRecommended,
+          isUsual && styles.optionItemUsual,
+          isUnusual && styles.optionItemUnusual,
+          useTwoColumnOptions && styles.optionItemGrid,
+          isSelected && styles.optionItemSelected,
+        ]}
+        activeOpacity={0.7}>
+        <Text
+          style={[
+            styles.optionText,
+            isUnusual && !isSelected && styles.optionTextUnusual,
+            isSelected && styles.optionTextSelected,
+          ]}
+          numberOfLines={2}>
+          {item.label}
+        </Text>
         {isPending && (
           <View style={styles.pendingBadge}>
-            <Text style={styles.pendingBadgeText}>pendiente</Text>
+            <Text style={styles.pendingBadgeText}>Nuevo</Text>
           </View>
         )}
+        {canDeleteNewSite && (
+          <TouchableOpacity
+            onPress={event => {
+              event.stopPropagation()
+              void handleDeleteNewSite(item)
+            }}
+            disabled={isDeletingSite}
+            style={[
+              styles.deleteNewSiteButton,
+              isDeletingSite && styles.deleteNewSiteButtonDisabled,
+            ]}
+            activeOpacity={0.75}
+            accessibilityRole="button"
+            accessibilityLabel={`Eliminar sitio ${item.label}`}>
+            {isDeletingSite ? (
+              <ActivityIndicator size="small" color={colors.status.error} />
+            ) : (
+              <MaterialIcons
+                name="delete-outline"
+                size={iconSizes.searchIcon}
+                color={colors.status.error}
+              />
+            )}
+          </TouchableOpacity>
+        )}
       </TouchableOpacity>
-    );
-  };
+    )
+  }
 
   const renderTaxonomyRow = ({ item: row }: { item: SelectOption[] }) => (
     <View style={styles.taxonomyGridRow}>
       {row.map((option, index) => {
-        const isPending = option.estadoValidacion === 'pendiente';
+        const isPending = option.estadoValidacion === 'pendiente'
+        const optionIcon = option.icon
+        const isRecommended = option.guidanceTone === 'recommended'
+        const isUsual = option.guidanceTone === 'usual'
+        const isUnusual = option.guidanceTone === 'unusual'
+        const isSelected = isSelectedOption(option)
 
         return (
           <TouchableOpacity
             key={optionKey(option, index)}
             onPress={() => handleSelect(option)}
-            style={[styles.optionItem, styles.taxonomyOptionItem]}
-            activeOpacity={0.7}
-          >
-            <Text style={[styles.optionText, styles.taxonomyOptionText]} numberOfLines={3}>
+            style={[
+              styles.optionItem,
+              styles.taxonomyOptionItem,
+              { maxWidth: gridCellMaxWidth },
+              optionIcon ? styles.iconOptionItem : null,
+              isRecommended && styles.optionItemRecommended,
+              isUsual && styles.optionItemUsual,
+              isUnusual && styles.optionItemUnusual,
+              isSelected && styles.optionItemSelected,
+            ]}
+            activeOpacity={0.7}>
+            {optionIcon ? (
+              <View
+                style={[
+                  styles.iconOptionIconWrap,
+                  isUnusual && !isSelected && styles.iconOptionIconMuted,
+                ]}>
+                {optionIcon}
+              </View>
+            ) : null}
+            <Text
+              style={[
+                styles.optionText,
+                styles.taxonomyOptionText,
+                isUnusual && !isSelected && styles.optionTextUnusual,
+                isSelected && styles.optionTextSelected,
+              ]}
+              numberOfLines={optionIcon ? 2 : 3}>
               {option.label}
             </Text>
             {isPending && (
               <View style={styles.pendingBadge}>
-                <Text style={styles.pendingBadgeText}>pendiente</Text>
+                <Text style={styles.pendingBadgeText}>Nuevo</Text>
               </View>
             )}
           </TouchableOpacity>
-        );
+        )
       })}
-      {row.length < TAXONOMY_COLUMN_COUNT &&
-        Array.from({ length: TAXONOMY_COLUMN_COUNT - row.length }).map((_, index) => (
-          <View key={`empty-${index}`} style={styles.taxonomyOptionPlaceholder} />
+      {row.length < gridColumnCount &&
+        Array.from({ length: gridColumnCount - row.length }).map((_, index) => (
+          <View
+            key={`empty-${index}`}
+            style={[styles.taxonomyOptionPlaceholder, { maxWidth: gridCellMaxWidth }]}
+          />
         ))}
     </View>
-  );
+  )
 
   if (picker.multiSelect) {
     return (
@@ -508,7 +905,7 @@ export default function SelectModal({
         setForm={setForm}
         form={form}
       />
-    );
+    )
   }
 
   return (
@@ -516,178 +913,209 @@ export default function SelectModal({
       visible={modalVisible}
       transparent
       animationType="none"
-      onRequestClose={handleClose}
-    >
+      onRequestClose={handleClose}>
       <Animated.View style={{ flex: 1, opacity: fadeAnim }}>
         <View style={styles.overlayContainer}>
-        <View style={styles.keyboardAvoidContainer}>
-          <Animated.View style={{ transform: [{ translateY: dragY }] }}>
-          <View
-            style={[styles.modalContainer, { marginBottom: keyboardPanelOffset }]}
-            onTouchStart={(event) => event.stopPropagation()}
-          >
-            {/* Chrome superior (handle + header) medido para reservar espacio real al buscador */}
-            <View onLayout={handleTopChromeLayout}>
-            {/* Handle bar — área ampliada para arrastrar hacia abajo y cerrar */}
-            <View
-              style={{ paddingVertical: 10, width: '100%', alignItems: 'center' }}
-              {...handleBarPan.panHandlers}
-            >
-              <View style={styles.handleBar} />
-            </View>
-
-            {/* Header — deslizar hacia abajo cierra sin bloquear botones */}
-            <View style={styles.headerContainer} {...headerSwipePan.panHandlers}>
-              <View style={styles.headerTitleGroup}>
-                <Text style={styles.headerTitle} numberOfLines={1} ellipsizeMode="tail">
-                  {showAddNew ? 'Agregar nuevo' : `${picker.displayName || picker.field}`}
-                </Text>
-                {!showAddNew && showAddNewButton && (
-                  <TouchableOpacity
-                    onPress={() => setShowAddNew(true)}
-                    style={styles.headerIconButton}
-                    activeOpacity={0.75}
-                    accessibilityRole="button"
-                    accessibilityLabel={addNewButtonLabel}
-                  >
-                    <MaterialIcons
-                      name="add-circle-outline"
-                      size={iconSizes.addNewIcon + 6}
-                      color={colors.primary.green}
-                    />
-                  </TouchableOpacity>
-                )}
-              </View>
-              <TouchableOpacity onPress={handleClose} style={styles.closeButton}>
-                <MaterialIcons name="close" size={iconSizes.closeIcon} color={colors.text.white} />
-              </TouchableOpacity>
-            </View>
-            </View>
-
-            <View style={[styles.contentWrapper, showAddNew && { paddingBottom: Math.max(insets.bottom, spacing.md) }]}>
-              {showAddNew ? (
-                isCreating ? (
-                  <View style={styles.loadingContainer}>
-                    <ActivityIndicator size="large" color={colors.primary.green} />
-                    <Text style={styles.loadingText}>Guardando...</Text>
-                  </View>
-                ) : (
-                  <AddNewItemModal
-                    fieldName={picker.field || ''}
-                    onAdd={handleAddNew}
-                    onCancel={() => setShowAddNew(false)}
-                  />
-                )
-              ) : (
-                isTaxonomyField ? (
-                  <SectionList
-                    sections={taxonomyGridSections}
-                    keyExtractor={(row, index) => `${row.map(option => String(option.value)).join('-')}-${index}`}
-                    renderItem={renderTaxonomyRow}
-                    renderSectionHeader={({ section }) =>
-                      section.showHeader ? (
-                        <View style={styles.sectionHeader}>
-                          <Text style={styles.sectionHeaderText}>{section.title}</Text>
-                        </View>
-                      ) : null
-                    }
-                    ItemSeparatorComponent={() => <View style={styles.optionSeparator} />}
-                    ListEmptyComponent={
-                      <View style={styles.emptyContainer}>
-                        <Text style={styles.emptyText}>No hay opciones disponibles</Text>
-                      </View>
-                    }
-                    style={styles.optionsList}
-                    contentContainerStyle={styles.optionsListContent}
-                    scrollEnabled={shouldScrollOptions}
-                    showsVerticalScrollIndicator={shouldScrollOptions}
-                    keyboardShouldPersistTaps="handled"
-                    stickySectionHeadersEnabled={false}
-                    initialNumToRender={Math.ceil(MAX_VISIBLE_OPTIONS / TAXONOMY_COLUMN_COUNT)}
-                    maxToRenderPerBatch={Math.ceil(MAX_VISIBLE_OPTIONS / TAXONOMY_COLUMN_COUNT) + 3}
-                    windowSize={5}
-                    removeClippedSubviews={Platform.OS === 'android'}
-                  />
-                ) : useTwoColumnOptions ? (
-                  <FlatList
-                    data={filteredOptions}
-                    keyExtractor={optionKey}
-                    renderItem={renderOption}
-                    numColumns={2}
-                    columnWrapperStyle={styles.gridRow}
-                    ItemSeparatorComponent={() => <View style={styles.optionSeparator} />}
-                    ListEmptyComponent={
-                      <View style={styles.emptyContainer}>
-                        <Text style={styles.emptyText}>No hay opciones disponibles</Text>
-                      </View>
-                    }
-                    style={styles.optionsGrid}
-                    contentContainerStyle={styles.optionsListContent}
-                    scrollEnabled={shouldScrollOptions}
-                    showsVerticalScrollIndicator={shouldScrollOptions}
-                    keyboardShouldPersistTaps="handled"
-                    removeClippedSubviews={Platform.OS === 'android'}
-                  />
-                ) : (
-                  <SectionList
-                    sections={optionSections}
-                    keyExtractor={optionKey}
-                    renderItem={renderOption}
-                    renderSectionHeader={({ section }) =>
-                      section.showHeader ? (
-                        <View style={styles.sectionHeader}>
-                          <Text style={styles.sectionHeaderText}>{section.title}</Text>
-                        </View>
-                      ) : null
-                    }
-                    ItemSeparatorComponent={() => <View style={styles.optionSeparator} />}
-                    ListEmptyComponent={
-                      <View style={styles.emptyContainer}>
-                        <Text style={styles.emptyText}>No hay opciones disponibles</Text>
-                      </View>
-                    }
-                    style={styles.optionsList}
-                    contentContainerStyle={styles.optionsListContent}
-                    scrollEnabled={shouldScrollOptions}
-                    showsVerticalScrollIndicator={shouldScrollOptions}
-                    keyboardShouldPersistTaps="handled"
-                    stickySectionHeadersEnabled={false}
-                    initialNumToRender={MAX_VISIBLE_OPTIONS}
-                    maxToRenderPerBatch={MAX_VISIBLE_OPTIONS + 2}
-                    windowSize={5}
-                    removeClippedSubviews={Platform.OS === 'android'}
-                  />
-                )
-              )}
-            </View>
-
-            {!showAddNew && !picker.hideSearch && (
+          <View style={styles.keyboardAvoidContainer}>
+            <Animated.View style={{ transform: [{ translateY: dragY }] }}>
               <View
-                style={[styles.bottomControls, { paddingBottom: Math.max(insets.bottom, spacing.md) }]}
-                onLayout={handleBottomChromeLayout}
-              >
-                <View style={styles.searchContainer}>
-                  <MaterialIcons
-                    name="search"
-                    size={iconSizes.searchIcon}
-                    color={colors.text.secondary}
-                    style={styles.searchIconContainer}
-                  />
-                  <TextInput
-                    placeholder="Buscar..."
-                    placeholderTextColor="rgba(255, 255, 255, 0.4)"
-                    value={query}
-                    onChangeText={setQuery}
-                    style={styles.searchInput}
-                  />
+                style={[styles.modalContainer, { marginBottom: keyboardPanelOffset }]}
+                onTouchStart={event => event.stopPropagation()}>
+                {/* Chrome superior (handle + header) medido para reservar espacio real al buscador */}
+                <View onLayout={handleTopChromeLayout}>
+                  {/* Handle bar — área ampliada para arrastrar hacia abajo y cerrar */}
+                  <View
+                    style={{ paddingVertical: 10, width: '100%', alignItems: 'center' }}
+                    {...handleBarPan.panHandlers}>
+                    <View style={styles.handleBar} />
+                  </View>
+
+                  {/* Header — deslizar hacia abajo cierra sin bloquear botones */}
+                  <View style={styles.headerContainer} {...headerSwipePan.panHandlers}>
+                    <View style={styles.headerTitleGroup}>
+                      <Text
+                        style={styles.headerTitle}
+                        numberOfLines={1}
+                        ellipsizeMode="tail">
+                        {`${picker.displayName || picker.field}`}
+                      </Text>
+                    </View>
+                    <View style={styles.headerActions}>
+                      <TouchableOpacity onPress={handleClose} style={styles.closeButton}>
+                        <MaterialIcons
+                          name="close"
+                          size={iconSizes.closeIcon}
+                          color={colors.text.white}
+                        />
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                  {showSearchField && (
+                    <View style={styles.topSearchWrapper}>
+                      <View style={styles.searchContainer}>
+                        <MaterialIcons
+                          name="search"
+                          size={iconSizes.searchIcon}
+                          color={colors.text.secondary}
+                          style={styles.searchIconContainer}
+                        />
+                        <TextInput
+                          placeholder={searchPlaceholder}
+                          placeholderTextColor="rgba(255, 255, 255, 0.4)"
+                          value={query}
+                          onChangeText={setQuery}
+                          style={styles.searchInput}
+                          returnKeyType="search"
+                        />
+                        {query.length > 0 && (
+                          <TouchableOpacity
+                            onPress={() => setQuery('')}
+                            style={styles.searchCloseButton}
+                            activeOpacity={0.75}
+                            accessibilityRole="button"
+                            accessibilityLabel="Limpiar búsqueda">
+                            <MaterialIcons
+                              name="close"
+                              size={iconSizes.searchIcon}
+                              color={colors.text.secondary}
+                            />
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                      {showInlineAddNew && (
+                        <TouchableOpacity
+                          onPress={handleInlineAddNew}
+                          style={[
+                            styles.inlineAddNewButton,
+                            isCreating && styles.inlineAddNewButtonDisabled,
+                          ]}
+                          activeOpacity={0.75}
+                          disabled={isCreating}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Agregar ${queryValue}`}>
+                          {isCreating ? (
+                            <ActivityIndicator size="small" color={colors.primary.green} />
+                          ) : (
+                            <MaterialIcons
+                              name="add-circle-outline"
+                              size={iconSizes.addNewIcon + 4}
+                              color={colors.primary.green}
+                              style={styles.addNewIconContainer}
+                            />
+                          )}
+                          <Text style={styles.inlineAddNewText}>
+                            {isCreating ? 'Guardando...' : `Agregar "${queryValue}"`}
+                          </Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  )}
+                </View>
+
+                <View style={[styles.contentWrapper, { paddingBottom: listBottomGap }]}>
+                  {isColumnGrid ? (
+                    <SectionList
+                      sections={taxonomyGridSections}
+                      keyExtractor={(row, index) =>
+                        `${row.map(option => String(option.value)).join('-')}-${index}`
+                      }
+                      renderItem={renderTaxonomyRow}
+                      renderSectionHeader={({ section }) =>
+                        section.showHeader ? (
+                          <View style={styles.sectionHeader}>
+                            <Text style={styles.sectionHeaderText}>{section.title}</Text>
+                          </View>
+                        ) : null
+                      }
+                      ItemSeparatorComponent={() => (
+                        <View style={styles.optionSeparator} />
+                      )}
+                      ListEmptyComponent={
+                        <View style={styles.emptyContainer}>
+                          <Text style={styles.emptyText}>
+                            No hay opciones disponibles
+                          </Text>
+                        </View>
+                      }
+                      style={styles.optionsList}
+                      contentContainerStyle={styles.optionsListContent}
+                      scrollEnabled={shouldScrollOptions}
+                      showsVerticalScrollIndicator={shouldScrollOptions}
+                      keyboardShouldPersistTaps="handled"
+                      stickySectionHeadersEnabled={false}
+                      initialNumToRender={Math.ceil(
+                        MAX_VISIBLE_OPTIONS / gridColumnCount,
+                      )}
+                      maxToRenderPerBatch={
+                        Math.ceil(MAX_VISIBLE_OPTIONS / gridColumnCount) + 3
+                      }
+                      windowSize={5}
+                      removeClippedSubviews={Platform.OS === 'android'}
+                    />
+                  ) : useTwoColumnOptions ? (
+                    <FlatList
+                      data={filteredOptions}
+                      keyExtractor={optionKey}
+                      renderItem={renderOption}
+                      numColumns={2}
+                      columnWrapperStyle={styles.gridRow}
+                      ItemSeparatorComponent={() => (
+                        <View style={styles.optionSeparator} />
+                      )}
+                      ListEmptyComponent={
+                        <View style={styles.emptyContainer}>
+                          <Text style={styles.emptyText}>
+                            No hay opciones disponibles
+                          </Text>
+                        </View>
+                      }
+                      style={styles.optionsGrid}
+                      contentContainerStyle={styles.optionsListContent}
+                      scrollEnabled={shouldScrollOptions}
+                      showsVerticalScrollIndicator={shouldScrollOptions}
+                      keyboardShouldPersistTaps="handled"
+                      removeClippedSubviews={Platform.OS === 'android'}
+                    />
+                  ) : (
+                    <SectionList
+                      sections={optionSections}
+                      keyExtractor={optionKey}
+                      renderItem={renderOption}
+                      renderSectionHeader={({ section }) =>
+                        section.showHeader ? (
+                          <View style={styles.sectionHeader}>
+                            <Text style={styles.sectionHeaderText}>{section.title}</Text>
+                          </View>
+                        ) : null
+                      }
+                      ItemSeparatorComponent={() => (
+                        <View style={styles.optionSeparator} />
+                      )}
+                      ListEmptyComponent={
+                        <View style={styles.emptyContainer}>
+                          <Text style={styles.emptyText}>
+                            No hay opciones disponibles
+                          </Text>
+                        </View>
+                      }
+                      style={styles.optionsList}
+                      contentContainerStyle={styles.optionsListContent}
+                      scrollEnabled={shouldScrollOptions}
+                      showsVerticalScrollIndicator={shouldScrollOptions}
+                      keyboardShouldPersistTaps="handled"
+                      stickySectionHeadersEnabled={false}
+                      initialNumToRender={MAX_VISIBLE_OPTIONS}
+                      maxToRenderPerBatch={MAX_VISIBLE_OPTIONS + 2}
+                      windowSize={5}
+                      removeClippedSubviews={Platform.OS === 'android'}
+                    />
+                  )}
                 </View>
               </View>
-            )}
+            </Animated.View>
           </View>
-          </Animated.View>
         </View>
-      </View>
       </Animated.View>
     </Modal>
-  );
+  )
 }

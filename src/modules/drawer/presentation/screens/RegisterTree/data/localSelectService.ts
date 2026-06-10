@@ -11,8 +11,10 @@ import {
   tb_meta_caracteristica,
   tb_tipo_zona,
   tb_tipo_sitio,
+  tb_sitio_local,
+  tb_arbol_local,
 } from '../../../../../../db/schema';
-import { eq, and, isNotNull } from 'drizzle-orm';
+import { eq, and, isNotNull, desc } from 'drizzle-orm';
 import { StorageService } from '@utils/storage';
 import { Family, Specie, Parish, CommonName, Site, MetaFeature, Category, CategoryType, SelectData } from './selectService';
 
@@ -20,6 +22,17 @@ import { Family, Specie, Parish, CommonName, Site, MetaFeature, Category, Catego
 const DEFAULT_SITE_ACRONYM = 'GPS';
 const DEFAULT_SITE_ZONE_TYPE = 1;
 const DEFAULT_SITE_PLACE_TYPE = 5;
+
+// --- DB health probe ---
+
+/**
+ * Lectura mínima que NO traga el error (a diferencia de los getLocalX, que devuelven []).
+ * Permite distinguir un fallo real de SQLite/schema de un simple "sin datos / sin preparar".
+ * Lanza si la base local no es legible.
+ */
+export const probeLocalDb = async (): Promise<void> => {
+  await getDb().select({ id: tb_familia.id_f }).from(tb_familia).limit(1);
+};
 
 // --- Local Fetchers ---
 
@@ -77,15 +90,20 @@ export const getLocalParishes = async (): Promise<Parish[]> => {
   }
 };
 
-export const getLocalSites = async (): Promise<Site[]> => {
+export const getLocalSites = async (explicitTenantId?: number | null): Promise<Site[]> => {
   try {
-    const tenantId = await StorageService.getSelectedTenantId();
+    // Tenant explícito (provider) o fallback al storage para retrocompatibilidad.
+    const tenantId = explicitTenantId ?? await StorageService.getSelectedTenantId();
     // Sin tenant activo no se opera con sitios: evita fuga de otros tenants.
     if (tenantId == null) return [];
 
     // Solo sitios vinculados al tenant activo via tb_sitio_tenant.
     const rows = await getDb()
-      .select({ id_s: tb_sitio.id_s, nombre: tb_sitio.nombre })
+      .select({
+        id_s: tb_sitio.id_s,
+        nombre: tb_sitio.nombre,
+        estado_validacion: tb_sitio.estado_validacion,
+      })
       .from(tb_sitio)
       .innerJoin(tb_sitio_tenant, eq(tb_sitio_tenant.idSitio, tb_sitio.id_s))
       .where(and(
@@ -97,12 +115,18 @@ export const getLocalSites = async (): Promise<Site[]> => {
     // Deduplicar por nombre normalizado: el JOIN puede repetir un sitio con varios
     // acronimos, y pueden coexistir id_s local/remoto con el mismo nombre. El formulario
     // usa el sitio por nombre, asi que se conserva la fila estable (menor id_s).
-    const byName = new Map<string, { id: number; name: string }>();
+    const byName = new Map<string, { id: number; name: string; estadoValidacion?: string | null }>();
     for (const r of rows) {
       const key = r.nombre.trim().toLowerCase();
       const existing = byName.get(key);
-      if (!existing || r.id_s < existing.id) {
-        byName.set(key, { id: r.id_s, name: r.nombre });
+      const isPending = r.estado_validacion === 'pendiente';
+      const existingIsPending = existing?.estadoValidacion === 'pendiente';
+      if (!existing || (isPending && !existingIsPending) || (!existingIsPending && r.id_s < existing.id)) {
+        byName.set(key, {
+          id: r.id_s,
+          name: r.nombre,
+          estadoValidacion: r.estado_validacion ?? 'verificado',
+        });
       }
     }
 
@@ -113,9 +137,103 @@ export const getLocalSites = async (): Promise<Site[]> => {
       acronym: '',
       section: '',
       parishId: 0,
+      estadoValidacion: r.estadoValidacion ?? 'verificado',
     }));
   } catch (e) {
     console.error('Error fetching local sites:', e);
+    return [];
+  }
+};
+
+export const getRecentLocalSiteNames = async (
+  explicitTenantId?: number | null,
+  limit = 3,
+): Promise<string[]> => {
+  try {
+    const tenantId = explicitTenantId ?? await StorageService.getSelectedTenantId();
+    if (tenantId == null) return [];
+
+    const rows = await getDb()
+      .select({
+        name: tb_sitio_local.nombre,
+        date: tb_arbol_local.fechaRegistro,
+        id: tb_arbol_local.idInterno,
+      })
+      .from(tb_arbol_local)
+      .innerJoin(tb_sitio_local, eq(tb_arbol_local.idSitio, tb_sitio_local.id_s))
+      .where(and(
+        eq(tb_arbol_local.habilitado, true),
+        eq(tb_sitio_local.habilitado, true),
+        eq(tb_arbol_local.tenantId, tenantId),
+      ))
+      .orderBy(desc(tb_arbol_local.fechaRegistro), desc(tb_arbol_local.idInterno))
+      .limit(30);
+
+    const recent: string[] = [];
+    const seen = new Set<string>();
+    for (const row of rows) {
+      const name = row.name?.trim();
+      if (!name) continue;
+
+      const key = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+      if (seen.has(key)) continue;
+
+      seen.add(key);
+      recent.push(name);
+      if (recent.length >= limit) break;
+    }
+
+    return recent;
+  } catch (e) {
+    console.error('Error fetching recent local sites:', e);
+    return [];
+  }
+};
+
+export const getRecentLocalSiteTypeNames = async (
+  explicitTenantId?: number | null,
+  limit = 2,
+): Promise<string[]> => {
+  try {
+    const tenantId = explicitTenantId ?? await StorageService.getSelectedTenantId();
+    if (tenantId == null) return [];
+
+    const rows = await getDb()
+      .select({
+        name: tb_tipo_sitio.nombre,
+        date: tb_arbol_local.fechaRegistro,
+        id: tb_arbol_local.idInterno,
+      })
+      .from(tb_arbol_local)
+      .innerJoin(tb_sitio_local, eq(tb_arbol_local.idSitio, tb_sitio_local.id_s))
+      .innerJoin(tb_tipo_sitio, eq(tb_sitio_local.idTipoSitio, tb_tipo_sitio.id_ts))
+      .where(and(
+        eq(tb_arbol_local.habilitado, true),
+        eq(tb_sitio_local.habilitado, true),
+        eq(tb_tipo_sitio.habilitado, true),
+        eq(tb_arbol_local.tenantId, tenantId),
+        isNotNull(tb_sitio_local.idTipoSitio),
+      ))
+      .orderBy(desc(tb_arbol_local.fechaRegistro), desc(tb_arbol_local.idInterno))
+      .limit(30);
+
+    const recent: string[] = [];
+    const seen = new Set<string>();
+    for (const row of rows) {
+      const name = row.name?.trim();
+      if (!name) continue;
+
+      const key = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+      if (seen.has(key)) continue;
+
+      seen.add(key);
+      recent.push(name);
+      if (recent.length >= limit) break;
+    }
+
+    return recent;
+  } catch (e) {
+    console.error('Error fetching recent local site types:', e);
     return [];
   }
 };
@@ -265,10 +383,11 @@ export const getLocalSiteTypes = async (): Promise<{ id: number; nombre: string 
 export const insertLocalSite = async (
   name: string,
   tenantId: number,
-  opts?: { remoteSiteId?: number; acronimoSitio?: string },
+  opts?: { remoteSiteId?: number; acronimoSitio?: string; estadoValidacion?: 'pendiente' | 'verificado' },
 ): Promise<number | undefined> => {
   const trimmed = name.trim();
   const acronimoSitio = opts?.acronimoSitio ?? DEFAULT_SITE_ACRONYM;
+  const estadoValidacion = opts?.estadoValidacion ?? 'pendiente';
   try {
     return await getDb().transaction(async (tx) => {
       let siteId: number;
@@ -277,10 +396,10 @@ export const insertLocalSite = async (
         // Sembrar tb_sitio con el id remoto (fuente de verdad).
         siteId = opts.remoteSiteId;
         await tx.insert(tb_sitio)
-          .values({ id_s: siteId, nombre: trimmed, habilitado: true })
+          .values({ id_s: siteId, nombre: trimmed, habilitado: true, estado_validacion: estadoValidacion })
           .onConflictDoUpdate({
             target: tb_sitio.id_s,
-            set: { nombre: trimmed, habilitado: true },
+            set: { nombre: trimmed, habilitado: true, estado_validacion: estadoValidacion },
           });
 
         // Si existia una fila local previa con el mismo nombre y otro id, repuntar su
@@ -302,8 +421,15 @@ export const insertLocalSite = async (
           .where(eq(tb_sitio.nombre, trimmed));
         if (existing.length > 0) {
           siteId = existing[0].id;
+          await tx.update(tb_sitio)
+            .set({ estado_validacion: estadoValidacion })
+            .where(eq(tb_sitio.id_s, siteId));
         } else {
-          const result = await tx.insert(tb_sitio).values({ nombre: trimmed, habilitado: true });
+          const result = await tx.insert(tb_sitio).values({
+            nombre: trimmed,
+            habilitado: true,
+            estado_validacion: estadoValidacion,
+          });
           siteId = result.lastInsertRowId as number;
         }
       }
@@ -335,14 +461,99 @@ export const insertLocalSite = async (
   }
 };
 
-export const getLocalAllSelectData = async (): Promise<SelectData> => {
+export const markLocalSiteVerifiedByName = async (name: string): Promise<void> => {
+  const trimmed = name.trim();
+  if (!trimmed) return;
+
+  try {
+    await getDb()
+      .update(tb_sitio)
+      .set({ estado_validacion: 'verificado' })
+      .where(eq(tb_sitio.nombre, trimmed));
+  } catch (e) {
+    console.warn('markLocalSiteVerifiedByName error:', e);
+  }
+};
+
+export type DeleteUnusedPendingSiteResult = {
+  deleted: boolean;
+  reason?: 'not_found' | 'not_pending' | 'in_use';
+};
+
+export const deleteUnusedPendingLocalSite = async ({
+  siteId,
+  name,
+  tenantId,
+}: {
+  siteId?: number;
+  name: string;
+  tenantId?: number | null;
+}): Promise<DeleteUnusedPendingSiteResult> => {
+  const trimmed = name.trim();
+  if (!trimmed) return { deleted: false, reason: 'not_found' };
+
+  try {
+    return await getDb().transaction(async (tx) => {
+      const siteRows = await tx
+        .select({
+          id: tb_sitio.id_s,
+          name: tb_sitio.nombre,
+          estadoValidacion: tb_sitio.estado_validacion,
+        })
+        .from(tb_sitio)
+        .where(siteId != null ? eq(tb_sitio.id_s, siteId) : eq(tb_sitio.nombre, trimmed))
+        .limit(1);
+
+      const site = siteRows[0];
+      if (!site) return { deleted: false, reason: 'not_found' as const };
+      if (site.estadoValidacion !== 'pendiente') {
+        return { deleted: false, reason: 'not_pending' as const };
+      }
+
+      const usedRows = await tx
+        .select({ id: tb_sitio_local.id_s })
+        .from(tb_sitio_local)
+        .where(eq(tb_sitio_local.nombre, site.name))
+        .limit(1);
+
+      if (usedRows.length > 0) {
+        return { deleted: false, reason: 'in_use' as const };
+      }
+
+      await tx
+        .delete(tb_sitio_tenant)
+        .where(
+          tenantId != null
+            ? and(eq(tb_sitio_tenant.idSitio, site.id), eq(tb_sitio_tenant.tenantId, tenantId))
+            : eq(tb_sitio_tenant.idSitio, site.id),
+        );
+
+      const remainingLinks = await tx
+        .select({ id: tb_sitio_tenant.id_st })
+        .from(tb_sitio_tenant)
+        .where(eq(tb_sitio_tenant.idSitio, site.id))
+        .limit(1);
+
+      if (remainingLinks.length === 0) {
+        await tx.delete(tb_sitio).where(eq(tb_sitio.id_s, site.id));
+      }
+
+      return { deleted: true };
+    });
+  } catch (e) {
+    console.warn('deleteUnusedPendingLocalSite error:', e);
+    return { deleted: false, reason: 'not_found' };
+  }
+};
+
+export const getLocalAllSelectData = async (explicitTenantId?: number | null): Promise<SelectData> => {
   try {
     const [families, species, parishes, commonNames, sites, categories, metaFeatures] = await Promise.all([
       getLocalFamilies(),
       getLocalSpecies(),
       getLocalParishes(),
       getLocalCommonNames(),
-      getLocalSites(),
+      getLocalSites(explicitTenantId),
       getLocalCategories(),
       getLocalMetaFeatures(),
     ]);

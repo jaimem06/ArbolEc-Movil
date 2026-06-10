@@ -1,5 +1,5 @@
 import React, { useMemo, useEffect, useState, useRef, useCallback } from 'react'
-import { View, Text, TouchableOpacity, StyleSheet, LayoutChangeEvent, InteractionManager, ActivityIndicator } from 'react-native'
+import { View, Text, TouchableOpacity, StyleSheet, LayoutChangeEvent, InteractionManager, ActivityIndicator, Platform } from 'react-native'
 import { useFocusEffect } from '@react-navigation/native'
 import { useMapStore } from '@store/index'
 import { MaterialIcons } from '@expo/vector-icons'
@@ -17,6 +17,7 @@ import {
   getUnresolvedTenantMapConfig,
   syncTenantBoundaryFromApi,
 } from '@utils/tenantMapConfig'
+import { isPointInsideBoundary, isValidLngLat } from '@utils/geoBoundaryUtils'
 import { RegisterTreeForm } from '../../types'
 import SliderInput from '../../components/SliderInput'
 import { useStepLocationSelects } from '../../hooks/useStepLocationSelects'
@@ -33,7 +34,6 @@ interface StepLocationProps {
   setMapVisible: (visible: boolean) => void
   mapVisible?: boolean
   getCurrentLocation: () => void
-  useOnlineCatalogs?: boolean
   isEditMode?: boolean
   onFieldLayout?: (fieldKey: string, y: number) => void
   isResolvingCode?: boolean
@@ -57,7 +57,6 @@ export default function StepLocation({
   setMapVisible,
   mapVisible = false,
   getCurrentLocation,
-  useOnlineCatalogs = false,
   isEditMode = false,
   onFieldLayout,
   isResolvingCode = false,
@@ -72,7 +71,28 @@ export default function StepLocation({
     siteOptions,
     zoneTypeOptions,
     siteTypeOptions,
-  } = useStepLocationSelects(useOnlineCatalogs)
+  } = useStepLocationSelects()
+  const selectedSiteEstadoValidacion = useMemo(() => {
+    if (form.sitioEstadoValidacion) return form.sitioEstadoValidacion
+
+    const siteValue = (form.sitioLabel || form.sitio || '').trim().toLowerCase()
+    if (!siteValue) return undefined
+
+    return siteOptions.find(option => option.label.trim().toLowerCase() === siteValue)
+      ?.estadoValidacion
+  }, [form.sitio, form.sitioEstadoValidacion, form.sitioLabel, siteOptions])
+
+  const normalizeCoordinateText = (text: string) => {
+    const compact = text.replace(/\s+/g, '').replace(/,/g, '.')
+    const sign = compact.startsWith('-') ? '-' : ''
+    const unsigned = compact.replace(/-/g, '').replace(/[^0-9.]/g, '')
+    const [integerPart, ...decimalParts] = unsigned.split('.')
+
+    if (decimalParts.length === 0) return `${sign}${integerPart}`
+    return `${sign}${integerPart}.${decimalParts.join('')}`
+  }
+
+  const coordinateKeyboardType = Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'numeric'
 
   // Ref para cancelar operaciones async cuando el componente se desmonta
   const isMountedRef = useRef(true)
@@ -161,6 +181,23 @@ export default function StepLocation({
     if (!isNaN(lat) && !isNaN(lng) && lat !== 0 && lng !== 0) return [lng, lat]
     return undefined
   }, [debouncedLat, debouncedLng])
+
+  const currentCoordinate = useMemo((): [number, number] | null => {
+    const latRaw = String(form.lat ?? '').trim()
+    const lngRaw = String(form.lng ?? '').trim()
+    if (!latRaw || !lngRaw) return null
+
+    const lat = Number(latRaw)
+    const lng = Number(lngRaw)
+    const coordinate: [number, number] = [lng, lat]
+
+    return isValidLngLat(coordinate) ? coordinate : null
+  }, [form.lat, form.lng])
+
+  const isOutsideTenantBoundary = useMemo(() => {
+    if (!currentCoordinate || !tenantMapConfig.boundaryGeoJson) return false
+    return !isPointInsideBoundary(currentCoordinate, tenantMapConfig.boundaryGeoJson)
+  }, [currentCoordinate, tenantMapConfig.boundaryGeoJson])
 
   const miniMapHeight = isTablet ? 250 : 200
 
@@ -360,21 +397,29 @@ export default function StepLocation({
             <Label text="Latitud" required={true} />
             <Input
               value={form.lat}
-              onChangeText={(t: string) => setF('lat', t)}
+              onChangeText={(t: string) => setF('lat', normalizeCoordinateText(t))}
               placeholder="Ingresa la latitud"
-              keyboardType="numeric"
+              keyboardType={coordinateKeyboardType}
             />
           </Col>
           <Col onLayout={handleFieldLayout('lng')}>
             <Label text="Longitud" required={true} />
             <Input
               value={form.lng}
-              onChangeText={(t: string) => setF('lng', t)}
+              onChangeText={(t: string) => setF('lng', normalizeCoordinateText(t))}
               placeholder="Ingresa la longitud"
-              keyboardType="numeric"
+              keyboardType={coordinateKeyboardType}
             />
           </Col>
         </Row>
+        {isOutsideTenantBoundary ? (
+          <View style={styles.coordinateBoundaryAlert}>
+            <MaterialIcons name="warning" size={16} color={colors.status.warning || '#e67e22'} />
+            <Text style={styles.coordinateBoundaryAlertText}>
+              Fuera de límites permitidos.
+            </Text>
+          </View>
+        ) : null}
         <Row>
           <Col>
             <Label text="Altitud (m s.n.m.)" />
@@ -396,6 +441,7 @@ export default function StepLocation({
             <Select
               value={form.sitioLabel || ''}
               placeholder="Seleccionar sitio"
+              badgeLabel={selectedSiteEstadoValidacion === 'pendiente' ? 'Nuevo' : undefined}
               onPress={() =>
                 setPicker({
                   open: true,
@@ -442,6 +488,7 @@ export default function StepLocation({
                   field: 'ejeVerde',
                   displayName: 'Eje Verde',
                   options: zoneTypeOptions,
+                  hideSearch: true,
                 })
               }
             />

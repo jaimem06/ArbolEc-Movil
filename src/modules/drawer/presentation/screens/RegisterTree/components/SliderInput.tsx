@@ -1,5 +1,5 @@
-import React, { useState, useCallback, useEffect } from 'react';
-import { View, TextInput, TouchableOpacity, StyleSheet, LayoutChangeEvent, Keyboard } from 'react-native';
+import React, { useState, useCallback, useEffect, useMemo } from 'react';
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, LayoutChangeEvent, Keyboard } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -20,12 +20,16 @@ interface SliderInputProps {
   max: number;
   step?: number;
   sensitivity?: number;
+  showPercentageScale?: boolean;
+  enableTrackGesture?: boolean;
 }
 
 const TRACK_HEIGHT = 36;
 const THUMB_HIT_SLOP = 12;
 const DEAD_ZONE = 6;
 const TEXT_PADDING = 14;
+const SCALE_MAJOR_STEP = 10;
+const SCALE_MINOR_STEP = 5;
 
 const springConfig = { damping: 20, stiffness: 200, mass: 0.6 };
 
@@ -37,6 +41,8 @@ export default function SliderInput({
   max,
   step = 1,
   sensitivity = 1,
+  showPercentageScale = false,
+  enableTrackGesture = false,
 }: SliderInputProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [measuredTrackWidth, setMeasuredTrackWidth] = useState(0);
@@ -89,20 +95,22 @@ export default function SliderInput({
 
   const effectiveTrack = () => {
     'worklet';
-    return trackWidth.value - thumbSize;
+    return Math.max(0, trackWidth.value - thumbSize);
   };
 
   const valueToPos = (val: number) => {
     'worklet';
-    if (trackWidth.value === 0) return 0;
+    const availableTrack = effectiveTrack();
+    if (availableTrack === 0 || max === min) return 0;
     const clamped = Math.max(min, Math.min(max, val));
-    return ((clamped - min) / (max - min)) * effectiveTrack();
+    return ((clamped - min) / (max - min)) * availableTrack;
   };
 
   const posToValue = (pos: number) => {
     'worklet';
-    if (trackWidth.value === 0) return min;
-    const pct = Math.max(0, Math.min(1, pos / effectiveTrack()));
+    const availableTrack = effectiveTrack();
+    if (availableTrack === 0) return min;
+    const pct = Math.max(0, Math.min(1, pos / availableTrack));
     const raw = min + pct * (max - min);
     const stepped = Math.round(raw / step) * step;
     const clamped = Math.max(min, Math.min(max, stepped));
@@ -113,6 +121,24 @@ export default function SliderInput({
   const triggerHaptic = useCallback(() => {
     Haptics.selectionAsync();
   }, []);
+
+  const scaleTicks = useMemo(
+    () =>
+      Array.from(
+        { length: Math.floor((max - min) / SCALE_MINOR_STEP) + 1 },
+        (_, index) => min + index * SCALE_MINOR_STEP,
+      ),
+    [min, max],
+  );
+
+  const scaleLabels = useMemo(
+    () =>
+      Array.from(
+        { length: Math.floor((max - min) / SCALE_MAJOR_STEP) + 1 },
+        (_, index) => min + index * SCALE_MAJOR_STEP,
+      ),
+    [min, max],
+  );
 
   useEffect(() => {
     if (measuredTrackWidth <= 0 || isActive.value) return;
@@ -139,8 +165,8 @@ export default function SliderInput({
         0,
         Math.min(effectiveTrack(), startX.value + e.translationX * sensitivity),
       );
-      position.value = newPos;
       const current = posToValue(newPos);
+      position.value = valueToPos(current);
       if (current !== lastStep.value) {
         lastStep.value = current;
         runOnJS(triggerHaptic)();
@@ -153,6 +179,59 @@ export default function SliderInput({
       runOnJS(onChange)(String(final));
       isActive.value = false;
     });
+
+  const setPositionFromTrackX = (trackX: number, animated = false) => {
+    'worklet';
+    const nextPosition = Math.max(
+      0,
+      Math.min(effectiveTrack(), trackX - thumbSize / 2),
+    );
+    const current = posToValue(nextPosition);
+    const snappedPosition = valueToPos(current);
+    position.value = animated ? withSpring(snappedPosition, springConfig) : snappedPosition;
+
+    if (current !== lastStep.value) {
+      lastStep.value = current;
+      runOnJS(triggerHaptic)();
+      runOnJS(onChange)(String(current));
+    }
+  };
+
+  const trackPanGesture = Gesture.Pan()
+    .maxPointers(1)
+    .activeOffsetX([-2, 2])
+    .failOffsetY([-14, 14])
+    .onStart((e) => {
+      'worklet';
+      isActive.value = true;
+      lastStep.value = posToValue(position.value);
+      setPositionFromTrackX(e.x);
+    })
+    .onUpdate((e) => {
+      'worklet';
+      setPositionFromTrackX(e.x);
+    })
+    .onEnd(() => {
+      'worklet';
+      const final = posToValue(position.value);
+      runOnJS(onChange)(String(final));
+      isActive.value = false;
+    })
+    .onFinalize(() => {
+      'worklet';
+      isActive.value = false;
+    });
+
+  const trackTapGesture = Gesture.Tap()
+    .maxDistance(8)
+    .onEnd((e) => {
+      'worklet';
+      isActive.value = true;
+      setPositionFromTrackX(e.x, true);
+      isActive.value = false;
+    });
+
+  const trackGesture = Gesture.Exclusive(trackPanGesture, trackTapGesture);
 
   const thumbStyle = useAnimatedStyle(() => ({
     transform: [
@@ -192,35 +271,41 @@ export default function SliderInput({
     [value, parseNumericValue, valueToPosition],
   );
 
-  return (
-    <View style={styles.wrapper}>
-      {isEditing ? (
-        <TextInput
-          style={[styles.input, isTablet && styles.inputTablet, { height: sliderHeight }]}
-          value={value}
-          onChangeText={onChange}
-          placeholder={placeholder}
-          placeholderTextColor={colors.text.secondary}
-          keyboardType="numeric"
-          autoFocus
-          onBlur={() => setIsEditing(false)}
-          returnKeyType="done"
-          onSubmitEditing={() => setIsEditing(false)}
+  const sliderControl = (
+    <View style={styles.sliderColumn}>
+      <View style={[styles.sliderContainer, { height: sliderHeight }]} onLayout={handleLayout}>
+        <View style={[styles.track, { height: sliderHeight, borderRadius: sliderHeight / 2 }]} />
+
+        <Animated.View
+          style={[
+            styles.trackFill,
+            fillStyle,
+            { height: sliderHeight, borderRadius: sliderHeight / 2 },
+          ]}
         />
-      ) : (
-        <View style={styles.sliderContainer} onLayout={handleLayout}>
-          <View style={[styles.track, { height: sliderHeight, borderRadius: sliderHeight / 2 }]} />
 
-          <Animated.View style={[styles.trackFill, fillStyle, { height: sliderHeight, borderRadius: sliderHeight / 2 }]} />
+        <Animated.Text
+          style={[styles.valueText, isTablet && styles.valueTextTablet, valueTextStyle]}
+          numberOfLines={1}
+          pointerEvents="none"
+        >
+          {value || String(min)}
+        </Animated.Text>
 
-          <Animated.Text
-            style={[styles.valueText, isTablet && styles.valueTextTablet, valueTextStyle]}
-            numberOfLines={1}
+        {enableTrackGesture ? (
+          <Animated.View
+            style={[
+              styles.thumb,
+              {
+                width: thumbSize,
+                height: thumbSize,
+                borderRadius: thumbSize / 2,
+              },
+              thumbStyle,
+            ]}
             pointerEvents="none"
-          >
-            {value || String(min)}
-          </Animated.Text>
-
+          />
+        ) : (
           <GestureDetector gesture={panGesture}>
             <Animated.View
               style={[
@@ -240,12 +325,80 @@ export default function SliderInput({
               }}
             />
           </GestureDetector>
+        )}
+      </View>
+
+      {showPercentageScale ? (
+        <View style={styles.scaleContainer} pointerEvents="none">
+          <View style={[styles.scaleTrackArea, { marginHorizontal: thumbSize / 2 }]}>
+            {scaleTicks.map((tick) => {
+              const isMajor = tick % SCALE_MAJOR_STEP === 0;
+              const left = max === min ? 0 : ((tick - min) / (max - min)) * 100;
+              return (
+                <View
+                  key={`tick-${tick}`}
+                  style={[
+                    styles.tick,
+                    isMajor && styles.tickMajor,
+                    {
+                      left: `${left}%`,
+                      marginLeft: isMajor ? -0.75 : -0.5,
+                    },
+                  ]}
+                />
+              );
+            })}
+          </View>
+          <View style={[styles.labelLayer, { marginHorizontal: thumbSize / 2 }]}>
+            {scaleLabels.map((label) => (
+              <Text
+                key={`label-${label}`}
+                style={[
+                  styles.scaleLabel,
+                  {
+                    left: `${max === min ? 0 : ((label - min) / (max - min)) * 100}%`,
+                  },
+                ]}
+              >
+                {label}
+              </Text>
+            ))}
+          </View>
         </View>
+      ) : null}
+    </View>
+  );
+
+  return (
+    <View style={[styles.wrapper, showPercentageScale && styles.wrapperWithScale]}>
+      {isEditing ? (
+        <TextInput
+          style={[styles.input, isTablet && styles.inputTablet, { height: sliderHeight }]}
+          value={value}
+          onChangeText={onChange}
+          placeholder={placeholder}
+          placeholderTextColor={colors.text.secondary}
+          keyboardType="numeric"
+          autoFocus
+          onBlur={() => setIsEditing(false)}
+          returnKeyType="done"
+          onSubmitEditing={() => setIsEditing(false)}
+        />
+      ) : (
+        enableTrackGesture ? (
+          <GestureDetector gesture={trackGesture}>{sliderControl}</GestureDetector>
+        ) : (
+          sliderControl
+        )
       )}
 
       <TouchableOpacity
         onPress={() => setIsEditing((v) => !v)}
-        style={[styles.iconButton, isTablet && styles.iconButtonTablet]}
+        style={[
+          styles.iconButton,
+          isTablet && styles.iconButtonTablet,
+          showPercentageScale && styles.iconButtonWithScale,
+        ]}
         hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
       >
         <MaterialIcons
@@ -265,8 +418,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
   },
-  sliderContainer: {
+  wrapperWithScale: {
+    alignItems: 'flex-start',
+  },
+  sliderColumn: {
     flex: 1,
+  },
+  sliderContainer: {
     height: TRACK_HEIGHT,
     justifyContent: 'center',
   },
@@ -302,6 +460,44 @@ const styles = StyleSheet.create({
     elevation: 4,
     zIndex: 3,
   },
+  scaleContainer: {
+    marginTop: spacing.xs,
+    overflow: 'visible',
+  },
+  scaleTrackArea: {
+    height: 10,
+    position: 'relative',
+  },
+  tick: {
+    position: 'absolute',
+    bottom: 0,
+    width: 1,
+    height: 5,
+    borderRadius: 1,
+    backgroundColor: colors.text.medium,
+    opacity: 0.75,
+  },
+  tickMajor: {
+    height: 9,
+    width: 1.5,
+    backgroundColor: colors.primary.green,
+    opacity: 0.95,
+  },
+  labelLayer: {
+    height: 14,
+    marginTop: 2,
+    position: 'relative',
+  },
+  scaleLabel: {
+    ...globalTextStyles.caption,
+    position: 'absolute',
+    width: 32,
+    marginLeft: -16,
+    color: colors.text.secondary,
+    fontSize: 9,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
   input: {
     ...globalTextStyles.bodyMedium,
     flex: 1,
@@ -328,6 +524,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     width: 36,
     height: 36,
+  },
+  iconButtonWithScale: {
+    marginTop: 0,
   },
   iconButtonTablet: {
     width: 48,

@@ -178,6 +178,16 @@ export const cardStyles = StyleSheet.create({
   infoValueTablet: {
     fontSize: 15,
   },
+  editReadinessRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: spacing.sm,
+  },
+  editReadinessText: {
+    fontSize: 12,
+    color: colors.text.secondary,
+  },
   actionBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',

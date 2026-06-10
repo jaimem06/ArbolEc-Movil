@@ -144,7 +144,8 @@ export const ensureOfflinePreparationSchema = (database: SQLiteDatabase = expoDb
       CREATE TABLE IF NOT EXISTS tb_sitio (
         id_s INTEGER PRIMARY KEY AUTOINCREMENT,
         nombre TEXT NOT NULL,
-        habilitado INTEGER DEFAULT 1
+        habilitado INTEGER DEFAULT 1,
+        estado_validacion TEXT DEFAULT 'verificado'
       );
 
       CREATE TABLE IF NOT EXISTS tb_tipo_sitio (
@@ -335,6 +336,18 @@ export const ensureOfflinePreparationSchema = (database: SQLiteDatabase = expoDb
         ON tb_user_tenant_local (userId, tenantId);
       CREATE INDEX IF NOT EXISTS idx_user_tenant_local_user ON tb_user_tenant_local (userId);
       CREATE INDEX IF NOT EXISTS idx_user_tenant_local_canton ON tb_user_tenant_local (cantonSlug);
+
+      CREATE TABLE IF NOT EXISTS tb_arbol_detalle_local (
+        id_a TEXT PRIMARY KEY,
+        tenantId INTEGER,
+        detalleForm TEXT NOT NULL,
+        photoUris TEXT,
+        photosLoaded INTEGER DEFAULT 0,
+        detailUpdatedAt INTEGER,
+        fetchedAt INTEGER
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_arbol_detalle_local_tenant ON tb_arbol_detalle_local (tenantId);
     `;
 
   let failedStatements = 0;
@@ -438,8 +451,9 @@ export const initializeDatabase = async () => {
       ensureColumns('tb_familia', validationStateColumn);
       ensureColumns('tb_especie', validationStateColumn);
       ensureColumns('tb_pseudonimo', validationStateColumn);
+      ensureColumns('tb_sitio', validationStateColumn);
     } catch (error) {
-      console.warn('No se pudo alinear columnas de catálogos taxonómicos:', error);
+      console.warn('No se pudo alinear columnas de estado de validación:', error);
     }
 
     // Asegura columnas necesarias para el contrato offline-first de árboles.
@@ -572,9 +586,26 @@ export const initializeDatabase = async () => {
         acronimoSitio TEXT NOT NULL,
         seccion TEXT,
         idParroquia INTEGER,
+        idTipoZona INTEGER,
+        idTipoSitio INTEGER,
         habilitado INTEGER DEFAULT 1
       );
     `);
+
+    try {
+      const sitioLocalCols = new Set(
+        (expoDb.getAllSync('PRAGMA table_info(tb_sitio_local)') as any[]).map(c => c.name)
+      );
+      const missingSitioLocalColumns = [
+        { name: 'idTipoZona', def: 'INTEGER' },
+        { name: 'idTipoSitio', def: 'INTEGER' },
+      ];
+      for (const col of missingSitioLocalColumns) {
+        if (!sitioLocalCols.has(col.name)) {
+          expoDb.execSync(`ALTER TABLE tb_sitio_local ADD COLUMN ${col.name} ${col.def};`);
+        }
+      }
+    } catch (_e) { }
 
     // 2. tb_arbol_local
     expoDb.execSync(`
@@ -608,6 +639,14 @@ export const initializeDatabase = async () => {
         tenantId INTEGER,
         remoteTreeId TEXT,
         syncStatus TEXT DEFAULT 'pending_full',
+        codigoAnterior TEXT,
+        duracionRegistroSeg INTEGER,
+        syncedPhotoUris TEXT,
+        photoOnlyUpdate INTEGER DEFAULT 0,
+        fromCorrection INTEGER DEFAULT 0,
+        adoptedForEdit INTEGER DEFAULT 0,
+        correccionGuardadaAt TEXT,
+        correccionObsSnapshot TEXT,
 
         FOREIGN KEY (idSitio) REFERENCES tb_sitio_local (id_s)
       );
@@ -637,6 +676,12 @@ export const initializeDatabase = async () => {
         { name: 'syncStatus', def: `TEXT DEFAULT 'pending_full'` },
         { name: 'codigoAnterior', def: 'TEXT' },
         { name: 'duracionRegistroSeg', def: 'INTEGER' },
+        { name: 'syncedPhotoUris', def: 'TEXT' },
+        { name: 'photoOnlyUpdate', def: 'INTEGER DEFAULT 0' },
+        { name: 'fromCorrection', def: 'INTEGER DEFAULT 0' },
+        { name: 'adoptedForEdit', def: 'INTEGER DEFAULT 0' },
+        { name: 'correccionGuardadaAt', def: 'TEXT' },
+        { name: 'correccionObsSnapshot', def: 'TEXT' },
       ];
       for (const col of missingColumns) {
         if (!existingCols.has(col.name)) {
@@ -652,6 +697,7 @@ export const initializeDatabase = async () => {
       CREATE INDEX IF NOT EXISTS idx_arbol_local_idEspecie ON tb_arbol_local (idEspecie);
       CREATE INDEX IF NOT EXISTS idx_arbol_local_idSitio ON tb_arbol_local (idSitio);
       CREATE INDEX IF NOT EXISTS idx_arbol_local_idUsuarioHabilito ON tb_arbol_local (idUsuarioHabilito);
+      CREATE INDEX IF NOT EXISTS idx_arbol_local_tenant_status ON tb_arbol_local (tenantId, syncStatus);
     `);
 
     // 3. tb_caracteristica_local (JSON Storage)

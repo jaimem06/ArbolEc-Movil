@@ -1,60 +1,27 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import {
-  fetchAllSelectData,
-  Family, Specie, Parish, CommonName, Site,
   getSpeciesByFamily, getCommonNamesBySpecie,
-  uniqueSiteTypes, uniqueSiteNames, uniqueSectionsBySites, uniqueAcronymsBySites,
+  uniqueSiteTypes, uniqueSectionsBySites, uniqueAcronymsBySites,
   getFamilyBySpecie, getSpecieByCommonName
 } from '../data/selectService';
-import { getLocalAllSelectData } from '../data/localSelectService';
+import { useRegisterCatalogs } from '../context/RegisterCatalogsContext';
 
 type Option = { label: string; value: number | string; estadoValidacion?: string };
 
 export function useStep1Selects(selected: {
   familyId?: number; specieId?: number; parishId?: number; siteName?: string; siteType?: string;
-}, preferOnlineCatalogs: boolean = false) {
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | undefined>();
-  const [families, setFamilies] = useState<Family[]>([]);
-  const [species, setSpecies] = useState<Specie[]>([]);
-  const [parishes, setParishes] = useState<Parish[]>([]);
-  const [commons, setCommons] = useState<CommonName[]>([]);
-  const [sites, setSites] = useState<Site[]>([]);
-
-  useEffect(() => {
-    let mounted = true;
-    (async () => {
-      try {
-        setLoading(true);
-        const data = preferOnlineCatalogs
-          ? await fetchAllSelectData()
-          : await getLocalAllSelectData();
-
-        if (!mounted) return;
-        setFamilies(data.families ?? []);
-        setSpecies(data.species ?? []);
-        setParishes(data.parishes ?? []);
-        setCommons(data.commonNames ?? []);
-        setSites(data.sites ?? []);
-        setError(undefined);
-      } catch (e: any) {
-        try {
-          const fallback = await getLocalAllSelectData();
-          if (!mounted) return;
-          setFamilies(fallback.families ?? []);
-          setSpecies(fallback.species ?? []);
-          setParishes(fallback.parishes ?? []);
-          setCommons(fallback.commonNames ?? []);
-          setSites(fallback.sites ?? []);
-          setError(undefined);
-        } catch (fallbackError: any) {
-          if (!mounted) return;
-          setError(fallbackError?.message || e?.message || 'Error al cargar catálogos');
-        }
-      } finally { setLoading(false); }
-    })();
-    return () => { mounted = false; };
-  }, [preferOnlineCatalogs]);
+}) {
+  // Catálogos precargados local-first desde el provider (sin fetch online ni spinner por step).
+  const { selectData, status, errorDetail } = useRegisterCatalogs();
+  const loading = status === 'loading';
+  const error = status === 'error'
+    ? (errorDetail === 'db' ? 'Error de base de datos local' : 'Catálogos incompletos')
+    : undefined;
+  const families = selectData.families;
+  const species = selectData.species;
+  const parishes = selectData.parishes;
+  const commons = selectData.commonNames;
+  const sites = selectData.sites;
 
   // util para desduplicar por value y filtrar indefinidos
   const dedupe = (opts: Option[]) => {
@@ -139,9 +106,13 @@ export function useStep1Selects(selected: {
 
   const siteOptions: Option[] = useMemo(() =>
     dedupe(
-      uniqueSiteNames(sites)
-        .filter(Boolean)
-        .map(n => ({ label: String(n), value: String(n) }))
+      sites
+        .filter(site => site?.name)
+        .map(site => ({
+          label: String(site.name),
+          value: String(site.name),
+          estadoValidacion: site.estadoValidacion ?? 'verificado',
+        }))
     ),
     [sites]
   );

@@ -5,6 +5,7 @@ export const tb_sitio = sqliteTable("tb_sitio", {
   id_s: integer("id_s").primaryKey({ autoIncrement: true }),
   nombre: text("nombre", { length: 60 }).notNull(),
   habilitado: integer("habilitado", { mode: "boolean" }).default(true),
+  estado_validacion: text("estado_validacion").default("verificado"),
 });
 
 // Catálogo de tipos de emplazamiento (acera, parque, parterre, etc.)

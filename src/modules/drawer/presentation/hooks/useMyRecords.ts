@@ -11,6 +11,13 @@ import {
   getMyServerTrees,
   getTenantTreeCount,
 } from '../screens/RegisterTree/data/serverTreeService';
+import {
+  getDetailReadinessMap,
+  getMirrorUpdatedAtMap,
+  isDetailReady,
+  prepareTreeDetail,
+  resolveDetailCacheId,
+} from '../screens/RegisterTree/data/treeDetailService';
 import { StorageService } from '@utils/storage';
 import { useSyncContext } from '../../../../services/SyncProvider';
 import {
@@ -37,23 +44,53 @@ export function useMyRecords(initialTab: TabKey = 'synced') {
   const [confirmDelete, setConfirmDelete] = useState<{ id: number } | null>(null);
   const [errorAlert, setErrorAlert] = useState<string | null>(null);
   const [manualSyncingId, setManualSyncingId] = useState<number | null>(null);
+  // Árboles synced con detalle completo+fresco en cache local → editables.
+  const [readyTreeIds, setReadyTreeIds] = useState<Set<string>>(new Set());
+  // id_a del árbol cuyo detalle se está descargando (spinner por card, no global).
+  const [preparingTreeId, setPreparingTreeId] = useState<string | null>(null);
 
   const { autoSync, isSyncing, syncingId, toggleAutoSync } = useSyncContext();
   const prevSyncingRef = useRef(isSyncing);
 
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
+
   const loadRecords = useCallback(async () => {
     setLoading(true);
     try {
-      const [localData, userId, tenantId] = await Promise.all([
+      const [localData, userId, tenantContext] = await Promise.all([
         getLocalTrees(),
         getCurrentUserId(),
-        StorageService.getSelectedTenantId(),
+        // Mismo resolver unificado que getLocalTrees y el mapa de Inicio (evita divergencia de tenant).
+        StorageService.getSelectedTenantContext(),
       ]);
+      const tenantId = tenantContext.tenantId;
       setRecords(localData);
       const serverData = await getMyServerTrees(userId, tenantId);
       setServerTrees(serverData);
       const tenantCount = await getTenantTreeCount(tenantId);
       setTotalServerCount(tenantCount);
+
+      // Readiness por árbol: la fuente única es tb_arbol_detalle_local, comparada contra
+      // la fecha_actualizo del espejo (no contra fechaActualizacion local, que es reloj del equipo).
+      try {
+        const [readinessMap, mirrorMap] = await Promise.all([
+          getDetailReadinessMap(tenantId),
+          getMirrorUpdatedAtMap(tenantId),
+        ]);
+        const ready = new Set<string>();
+        for (const [idA, readiness] of readinessMap) {
+          if (isDetailReady(readiness, mirrorMap.get(idA) ?? null)) ready.add(idA);
+        }
+        setReadyTreeIds(ready);
+      } catch (readinessError) {
+        console.warn('[useMyRecords] No se pudo calcular readiness de edición:', readinessError);
+        setReadyTreeIds(new Set());
+      }
+    } catch (error: any) {
+      console.error('[useMyRecords] No se pudieron cargar los registros:', error);
+      setErrorAlert(`No se pudieron cargar tus registros.${error?.message ? ` ${error.message}` : ''}`);
     } finally {
       setLoading(false);
     }
@@ -192,6 +229,47 @@ export function useMyRecords(initialTab: TabKey = 'synced') {
     }
   }, [loadRecords]);
 
+  // ¿La card synced tiene su detalle completo y fresco en local (editable)?
+  const isTreeReady = useCallback(
+    (item: any): boolean => {
+      const idA = resolveDetailCacheId(item);
+      return idA ? readyTreeIds.has(idA) : false;
+    },
+    [readyTreeIds]
+  );
+
+  // Descarga el detalle completo + fotos de un árbol synced para habilitar su edición.
+  // Requiere conexión. No adopta: solo llena la cache de lectura.
+  const handlePrepareTreeDetail = useCallback(
+    async (item: any): Promise<boolean> => {
+      const idA = resolveDetailCacheId(item);
+      if (!idA) {
+        setErrorAlert('El árbol no tiene identificador remoto; no se puede preparar para edición.');
+        return false;
+      }
+      setPreparingTreeId(idA);
+      try {
+        const result = await prepareTreeDetail(idA);
+        if (!result.success) {
+          setErrorAlert(
+            result.error === 'NO_CONNECTION'
+              ? 'Conéctate a internet para descargar los datos completos de este árbol.'
+              : result.message || 'No se pudo descargar el detalle del árbol. Intenta nuevamente.'
+          );
+          return false;
+        }
+        await loadRecords();
+        return true;
+      } catch (error: any) {
+        setErrorAlert(`No se pudo descargar el detalle del árbol.${error?.message ? ` ${error.message}` : ''}`);
+        return false;
+      } finally {
+        setPreparingTreeId(null);
+      }
+    },
+    [loadRecords]
+  );
+
   return {
     records,
     serverTrees,
@@ -215,6 +293,9 @@ export function useMyRecords(initialTab: TabKey = 'synced') {
     errorAlert,
     setErrorAlert,
     manualSyncingId,
+    isTreeReady,
+    preparingTreeId,
+    handlePrepareTreeDetail,
     handleDelete,
     handleSync,
     handleMarkReviewed,

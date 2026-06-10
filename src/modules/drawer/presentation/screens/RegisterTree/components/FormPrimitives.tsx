@@ -48,7 +48,7 @@ export const Input = (props: any) => {
   );
 };
 
-export const Select = ({ value, placeholder, onPress, disabled, onClear }: any) => {
+export const Select = ({ value, placeholder, onPress, disabled, onClear, badgeLabel }: any) => {
   const { isTablet } = useScreenDimensions();
 
   const handlePress = () => {
@@ -83,6 +83,28 @@ export const Select = ({ value, placeholder, onPress, disabled, onClear }: any) 
         ]}>
         {value || placeholder}
       </Text>
+      {value && badgeLabel ? (
+        <View
+          style={{
+            marginLeft: spacing.xs,
+            marginRight: spacing.xs,
+            paddingHorizontal: spacing.sm + 2,
+            paddingVertical: 1,
+            borderRadius: borderRadius.sm,
+            backgroundColor: 'rgba(230, 126, 0, 0.14)',
+            borderWidth: 1,
+            borderColor: 'rgba(230, 126, 0, 0.45)',
+          }}>
+          <Text
+            style={{
+              fontSize: isTablet ? 12 : 10,
+              color: '#e67e00',
+              fontWeight: '700',
+            }}>
+            {badgeLabel}
+          </Text>
+        </View>
+      ) : null}
       <View style={{ flexDirection: 'row', alignItems: 'center' }}>
         {value && onClear && !disabled ? (
           <TouchableOpacity

@@ -114,12 +114,15 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
 
   const loadData = useCallback(async (showLoader: boolean = true, forceRefresh: boolean = false) => {
     try {
-      const [selectedTenant, publicMode] = await Promise.all([
+      const [selectedTenant, tenantContext, publicMode] = await Promise.all([
         StorageService.getSelectedTenant(),
+        StorageService.getSelectedTenantContext(),
         StorageService.getPublicMode(),
       ]);
       setTenantName(selectedTenant?.tenantName ?? null);
-      const tenantId = selectedTenant?.tenantId ?? null;
+      // Resolver unificado: el mapa de Inicio y "Mis Registros" deben usar el MISMO tenantId
+      // para no divergir (mapa muestra borradores que la lista no encuentra).
+      const tenantId = tenantContext.tenantId;
       const localTenantReady = tenantId ? await isTenantDashboardLocalReady(tenantId) : false;
       const cachedDashboardData = forceRefresh || publicMode || (tenantId && !localTenantReady)
         ? null

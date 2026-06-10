@@ -60,7 +60,7 @@ export default function MultiSelectModal({
   const [customInputBaseOption, setCustomInputBaseOption] = useState<string | null>(null);
   const [keyboardOffset, setKeyboardOffset] = useState(0);
   const [modalVisible, setModalVisible] = useState(false);
-  // Altura real del chrome (handle+header y barra inferior buscador+confirmar) medida con onLayout.
+  // Altura real del chrome superior (handle+header y buscador fijo) medida con onLayout.
   const [topChromeH, setTopChromeH] = useState(0);
   const [bottomChromeH, setBottomChromeH] = useState(0);
   const fadeAnim = useRef(new Animated.Value(0)).current;
@@ -144,7 +144,7 @@ export default function MultiSelectModal({
     (isTablet ? 20 : 18) + 2 * (isTablet ? spacing.md : spacing.sm),
   );
   const sectionHeaderHeight = isTablet ? 24 : 20;
-  const visibleOptionCount = Math.min(combinedOptions.length, MAX_VISIBLE_OPTIONS);
+  const visibleOptionCount = combinedOptions.length;
   const visibleRowCount = useTwoColumnOptions
     ? Math.ceil(visibleOptionCount / 2)
     : visibleOptionCount;
@@ -159,17 +159,27 @@ export default function MultiSelectModal({
         Math.max(visibleRowCount - 1, 0) * spacing.sm +
         estimatedHeaderHeight,
     ) + spacing.md;
-  const baseModalMaxHeight = height * (isTablet ? 0.82 : isLandscape ? 0.78 : 0.65);
-  const modalMaxHeight = Math.max(
-    isTablet ? 320 : 220,
-    Math.min(baseModalMaxHeight, height - keyboardOffset - spacing.md),
-  );
-  // Chrome no-lista medido con onLayout. El bottomControls (buscador opcional + botón "CONFIRMAR")
-  // siempre se renderiza en modo selección, así que su medida cubre ambos sin separar casos.
+  const keyboardOpen = keyboardOffset > 0;
+  const noKeyboardRatio = isTablet ? 0.5 : isLandscape ? 0.78 : 0.35;
+  const showSearchField = !picker.hideSearch && !showAddNew;
+  const spaceAboveKeyboard = height - keyboardOffset;
+  const modalMaxHeight = keyboardOpen
+    ? Math.max(0, spaceAboveKeyboard)
+    : Math.max(
+      isTablet ? 320 : 220,
+      Math.min(height * noKeyboardRatio, spaceAboveKeyboard),
+    );
+  // Chrome no-lista medido con onLayout. El bottomControls ahora mide sólo "CONFIRMAR".
   // Fallback conservador (sobreestima) hasta el primer layout.
   const contentPadV = (isTablet ? spacing.lg : spacing.md) + spacing.xs;
-  const fallbackTopChrome = isTablet ? 132 : 100;
-  const fallbackBottomChrome = isTablet ? 180 : 150;
+  const fallbackTopChrome = isTablet
+    ? showSearchField
+      ? 196
+      : 132
+    : showSearchField
+      ? 156
+      : 100;
+  const fallbackBottomChrome = isTablet ? 104 : 80;
   const effectiveTop = topChromeH > 0 ? topChromeH : fallbackTopChrome;
   const effectiveBottom = bottomChromeH > 0 ? bottomChromeH : fallbackBottomChrome;
   const availableListHeight = modalMaxHeight - effectiveTop - effectiveBottom - contentPadV;
@@ -178,14 +188,21 @@ export default function MultiSelectModal({
   const shouldScrollOptions =
     combinedOptions.length > MAX_VISIBLE_OPTIONS || rawOptionListHeight > optionListHeight;
   const styles = createSelectModalStyles(isTablet, modalMaxHeight, optionListHeight);
-  const keyboardPanelOffset = keyboardOffset > 0
-    ? keyboardOffset + (isTablet ? spacing['5xl'] : spacing['4xl'])
-    : 0;
+  const keyboardPanelOffset = keyboardOpen ? keyboardOffset : 0;
+  // Gap inferior estándar de los slices: safe-area + colchón cómodo para el pulgar. Mismo criterio
+  // en SelectModal para que single-select y multi-select rematen igual sobre el borde inferior.
+  const listBottomGap = insets.bottom + (isTablet ? spacing.xl : spacing.lg);
+
+  const handleStartAddNew = (baseOption: string | null = null) => {
+    Keyboard.dismiss();
+    setQuery('');
+    setCustomInputBaseOption(baseOption);
+    setShowAddNew(true);
+  };
 
   const handleSelect = (option: { label: string; value: any }) => {
     if (isCustomInputOption(option.label)) {
-      setCustomInputBaseOption(option.label);
-      setShowAddNew(true);
+      handleStartAddNew(option.label);
       return;
     }
 
@@ -253,6 +270,8 @@ export default function MultiSelectModal({
     PanResponder.create({
       onStartShouldSetPanResponder: () => false,
       onMoveShouldSetPanResponder: (_, { dy, dx }) => dy > 10 && dy > Math.abs(dx),
+      onMoveShouldSetPanResponderCapture: (_, { dy, dx }) =>
+        dy > 10 && dy > Math.abs(dx),
       onPanResponderMove: (_, { dy }) => { if (dy > 0) dragY.setValue(dy); },
       onPanResponderRelease: (_, { dy, vy }) => {
         const goingUp = vy < 0;
@@ -324,20 +343,63 @@ export default function MultiSelectModal({
 
             {/* Header */}
             <View style={styles.headerContainer} {...headerSwipePan.panHandlers}>
-              <Text style={styles.headerTitle} numberOfLines={1} ellipsizeMode="tail">
-                {showAddNew
-                  ? customInputBaseOption
-                    ? `Especificar: ${customInputBaseOption}`
-                    : 'Agregar nuevo'
-                  : `${picker.displayName || picker.field}`}
-              </Text>
-              <TouchableOpacity onPress={handleClose} style={styles.closeButton}>
-                <MaterialIcons name="close" size={iconSizes.closeIcon} color={colors.text.white} />
-              </TouchableOpacity>
+              <View style={styles.headerTitleGroup}>
+                <Text style={styles.headerTitle} numberOfLines={1} ellipsizeMode="tail">
+                  {showAddNew
+                    ? customInputBaseOption
+                      ? `Especificar: ${customInputBaseOption}`
+                      : 'Agregar nuevo'
+                    : `${picker.displayName || picker.field}`}
+                </Text>
+              </View>
+              <View style={styles.headerActions}>
+                <TouchableOpacity onPress={handleClose} style={styles.closeButton}>
+                  <MaterialIcons
+                    name="close"
+                    size={iconSizes.closeIcon}
+                    color={colors.text.white}
+                  />
+                </TouchableOpacity>
+              </View>
             </View>
+            {showSearchField && (
+              <View style={styles.topSearchWrapper}>
+                <View style={styles.searchContainer}>
+                  <MaterialIcons
+                    name="search"
+                    size={iconSizes.searchIcon}
+                    color={colors.text.secondary}
+                    style={styles.searchIconContainer}
+                  />
+                  <TextInput
+                    placeholder="Buscar..."
+                    placeholderTextColor="rgba(255, 255, 255, 0.4)"
+                    value={query}
+                    onChangeText={setQuery}
+                    style={styles.searchInput}
+                    returnKeyType="search"
+                  />
+                  {query.length > 0 && (
+                    <TouchableOpacity
+                      onPress={() => setQuery('')}
+                      style={styles.searchCloseButton}
+                      activeOpacity={0.75}
+                      accessibilityRole="button"
+                      accessibilityLabel="Limpiar búsqueda"
+                    >
+                      <MaterialIcons
+                        name="close"
+                        size={iconSizes.searchIcon}
+                        color={colors.text.secondary}
+                      />
+                    </TouchableOpacity>
+                  )}
+                </View>
+              </View>
+            )}
             </View>
 
-            <View style={[styles.contentWrapper, showAddNew && { paddingBottom: Math.max(insets.bottom, spacing.md) }]}>
+            <View style={[styles.contentWrapper, showAddNew && { paddingBottom: listBottomGap }]}>
               {showAddNew ? (
                 <AddNewItemModal
                   fieldName={customInputBaseOption || picker.field || ''}
@@ -403,27 +465,9 @@ export default function MultiSelectModal({
 
             {!showAddNew && (
               <View
-                style={[styles.bottomControls, { paddingBottom: Math.max(insets.bottom, spacing.md) }]}
+                style={[styles.bottomControls, { paddingBottom: listBottomGap }]}
                 onLayout={handleBottomChromeLayout}
               >
-                {!picker.hideSearch && (
-                  <View style={styles.searchContainer}>
-                    <MaterialIcons
-                      name="search"
-                      size={iconSizes.searchIcon}
-                      color={colors.text.secondary}
-                      style={styles.searchIconContainer}
-                    />
-                    <TextInput
-                      placeholder="Buscar..."
-                      placeholderTextColor="rgba(255, 255, 255, 0.4)"
-                      value={query}
-                      onChangeText={setQuery}
-                      style={styles.searchInput}
-                    />
-                  </View>
-                )}
-
                 <View style={styles.confirmWrapper}>
                   <TouchableOpacity
                     onPress={handleConfirm}

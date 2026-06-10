@@ -1,10 +1,10 @@
-import React, { useEffect, useState } from 'react';
-import { View, Text, ActivityIndicator, TouchableOpacity, LayoutChangeEvent } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { View, Text, TouchableOpacity, LayoutChangeEvent } from 'react-native';
 import SectionCard from '../components/SectionCard';
 import { Row, Col, Label, Select } from '../components/FormPrimitives';
-import { globalTextStyles, spacing, colors } from '@styles/theme';
-import { fetchCategoryTypes, groupCategoryTypesByKey, getCategoryOptionsFromDescriptions, hasMultipleFields } from '../data/selectService';
-import { getLocalCategoryTypes } from '../data/localSelectService';
+import { spacing, colors } from '@styles/theme';
+import { buildCategoryData, CategoryData } from '../data/selectService';
+import { useRegisterCatalogs } from '../context/RegisterCatalogsContext';
 import { MultiSelectModal } from '../components/SelectModal';
 import TrafficLightSelector from '../components/TrafficLightSelector';
 import { PickerState } from '../types';
@@ -66,65 +66,33 @@ const PHYTOSANITARY_LAYOUT = [
   ['cima'],
 ] as const;
 
-export default function StepPhytosanitary({ form, setF, setPicker, setForm, useOnlineCatalogs = false, onFieldLayout }: any) {
-  const [categoryData, setCategoryData] = useState<Record<number, { isMultiField: boolean; data: any }>>({});
-  const [loading, setLoading] = useState(true);
+export default function StepPhytosanitary({ form, setF, setPicker, setForm, onFieldLayout }: any) {
+  const { categoryTypesById } = useRegisterCatalogs();
+  // Catálogos ya precargados por el provider (los steps solo renderizan en status 'ready').
+  const categoryData = useMemo(
+    () =>
+      CATEGORIES.reduce((acc, cat) => {
+        acc[cat.id] = buildCategoryData(categoryTypesById[cat.id] ?? []);
+        return acc;
+      }, {} as Record<number, CategoryData>),
+    [categoryTypesById],
+  );
   const [multiPicker, setMultiPicker] = useState<PickerState>({ open: false });
 
   const handleFieldLayout = (fieldKey: string) => (event: LayoutChangeEvent) => {
     onFieldLayout?.(fieldKey, event.nativeEvent.layout.y);
   };
 
-  useEffect(() => {
-    const loadCategoryTypes = async () => {
-      setLoading(true);
-      try {
-        const results = await Promise.all(
-          CATEGORIES.map(async (cat) => {
-            if (useOnlineCatalogs) {
-              try {
-                return await fetchCategoryTypes(cat.id);
-              } catch {
-                return await getLocalCategoryTypes(cat.id);
-              }
-            }
-
-            return await getLocalCategoryTypes(cat.id);
-          })
-        );
-
-        const data = results.reduce((acc, result, index) => {
-          const categoryId = CATEGORIES[index].id;
-          const isMulti = hasMultipleFields(result);
-
-          acc[categoryId] = {
-            isMultiField: isMulti,
-            data: isMulti
-              ? groupCategoryTypesByKey(result)
-              : getCategoryOptionsFromDescriptions(result)
-          };
-          return acc;
-        }, {} as Record<number, { isMultiField: boolean; data: any }>);
-
-        setCategoryData(data);
-      } catch (error) {
-        setCategoryData({});
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    loadCategoryTypes();
-  }, [useOnlineCatalogs]);
-
   const createOptions = (options: string[]) =>
     (options || []).map(opt => ({ label: opt, value: opt }));
 
-  const getSimpleOptions = (categoryId: number) =>
-    !categoryData[categoryId]?.isMultiField ? categoryData[categoryId]?.data || [] : [];
+  const getSimpleOptions = (categoryId: number): string[] =>
+    !categoryData[categoryId]?.isMultiField ? (categoryData[categoryId]?.data as string[]) || [] : [];
 
-  const getMultiFieldData = (categoryId: number) =>
-    categoryData[categoryId]?.isMultiField ? categoryData[categoryId].data : {};
+  const getMultiFieldData = (categoryId: number): Record<string, { description: string; options: string[] }> =>
+    categoryData[categoryId]?.isMultiField
+      ? (categoryData[categoryId].data as Record<string, { description: string; options: string[] }>)
+      : {};
 
   const markAllAsGood = () => {
     const goodValues = PHYTOSANITARY_FIELDS.reduce((acc, field) => {
@@ -167,17 +135,6 @@ export default function StepPhytosanitary({ form, setF, setPicker, setForm, useO
       </Row>
     ));
   };
-
-  if (loading) {
-    return (
-      <SectionCard title="Estado Fitosanitario" icon="healing" subtitle="Cargando información...">
-        <View style={{ padding: spacing.xl, alignItems: 'center' }}>
-          <ActivityIndicator size="large" color={colors.primary.green} />
-          <Text style={[globalTextStyles.bodyMedium, { marginTop: spacing.md, color: colors.text.primary }]}>Cargando datos...</Text>
-        </View>
-      </SectionCard>
-    );
-  }
 
   const fitosanitario = getMultiFieldData(1);
 

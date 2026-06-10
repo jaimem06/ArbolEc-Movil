@@ -12,7 +12,7 @@ export type SelectOptionSection = {
 export const MAX_VISIBLE_OPTIONS = 12;
 export const TWO_COLUMN_OPTION_LIMIT = 6;
 
-const normalizeText = (value: string) =>
+export const normalizeText = (value: string) =>
   value
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')

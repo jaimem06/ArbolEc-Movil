@@ -1,0 +1,215 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { StorageService } from '@utils/storage';
+import {
+  SelectData,
+  CategoryType,
+  Family,
+  Specie,
+  MetaFeature,
+  getFamilyBySpecie,
+  getSpecieByCommonName,
+} from '../data/selectService';
+import {
+  getLocalAllSelectData,
+  getLocalCategoryTypes,
+  getLocalZoneTypes,
+  getLocalSiteTypes,
+  probeLocalDb,
+} from '../data/localSelectService';
+
+/**
+ * RegisterCatalogsProvider — fuente única de catálogos del formulario de registro/edición.
+ *
+ * Offline-first estricto: lee SQLite y SOLO SQLite (sin fetch online de catálogos), una vez
+ * al entrar al formulario, y comparte el resultado a todos los steps. Evita el spinner por
+ * step y el refetch por flicker de NetInfo (no depende de la conectividad).
+ *
+ * Estados:
+ * - loading: carga inicial.
+ * - error:   DB local ilegible ('db') o catálogos globales incompletos ('catalogs').
+ * - empty:   sin tenant activo o sin sitios usables → gate "Preparar tenant para campo".
+ * - ready:   todo disponible; navegación entre steps instantánea.
+ */
+
+export type CatalogStatus = 'loading' | 'ready' | 'empty' | 'error';
+export type CatalogErrorDetail = 'db' | 'catalogs';
+
+// IDs de categorías que consumen StepAdvanceMeasurement (1), StepPhytosanitary (1-5) y StepRisks (6-8).
+export const REGISTER_CATEGORY_IDS = [1, 2, 3, 4, 5, 6, 7, 8] as const;
+
+type CatalogOption = { id: number; nombre: string };
+
+interface RegisterCatalogsValue {
+  status: CatalogStatus;
+  errorDetail?: CatalogErrorDetail;
+  tenantId: number | null;
+  selectData: SelectData;
+  metaFeatures: MetaFeature[];
+  categoryTypesById: Record<number, CategoryType[]>;
+  zoneTypes: CatalogOption[];
+  siteTypes: CatalogOption[];
+  lookupFamilyBySpecie: (specieId?: number) => Family | undefined;
+  lookupSpecieByCommonName: (commonNameId?: number) => Specie | undefined;
+  /** Recarga local (p. ej. tras crear un ítem offline). */
+  refreshCatalogs: () => Promise<void>;
+}
+
+const EMPTY_SELECT_DATA: SelectData = {
+  families: [],
+  species: [],
+  parishes: [],
+  commonNames: [],
+  sites: [],
+  categories: [],
+  metaFeatures: [],
+};
+
+const RegisterCatalogsContext = createContext<RegisterCatalogsValue | null>(null);
+
+export function useRegisterCatalogs(): RegisterCatalogsValue {
+  const ctx = useContext(RegisterCatalogsContext);
+  if (!ctx) throw new Error('useRegisterCatalogs debe usarse dentro de <RegisterCatalogsProvider>');
+  return ctx;
+}
+
+const buildCategoryTypesById = (lists: CategoryType[][]): Record<number, CategoryType[]> => {
+  const map: Record<number, CategoryType[]> = {};
+  REGISTER_CATEGORY_IDS.forEach((id, index) => {
+    map[id] = lists[index] ?? [];
+  });
+  return map;
+};
+
+// Completitud de catálogos globales (no tenant-scoped): el seed solo corre si tb_arbol está vacía
+// y meta_features no entra en la preparación de tenant, así que pueden faltar y dejar selects vacíos.
+const areGlobalCatalogsComplete = (
+  categoryTypesById: Record<number, CategoryType[]>,
+  zoneTypes: CatalogOption[],
+  siteTypes: CatalogOption[],
+  metaFeatures: MetaFeature[],
+): boolean => {
+  const everyCategoryHasRows = REGISTER_CATEGORY_IDS.every(
+    id => (categoryTypesById[id]?.length ?? 0) > 0,
+  );
+  return everyCategoryHasRows && zoneTypes.length > 0 && siteTypes.length > 0 && metaFeatures.length > 0;
+};
+
+export function RegisterCatalogsProvider({ children }: { children: React.ReactNode }) {
+  const [status, setStatus] = useState<CatalogStatus>('loading');
+  const [errorDetail, setErrorDetail] = useState<CatalogErrorDetail | undefined>();
+  const [tenantId, setTenantId] = useState<number | null>(null);
+  const [selectData, setSelectData] = useState<SelectData>(EMPTY_SELECT_DATA);
+  const [categoryTypesById, setCategoryTypesById] = useState<Record<number, CategoryType[]>>({});
+  const [zoneTypes, setZoneTypes] = useState<CatalogOption[]>([]);
+  const [siteTypes, setSiteTypes] = useState<CatalogOption[]>([]);
+
+  const load = useCallback(async () => {
+    setStatus('loading');
+    setErrorDetail(undefined);
+
+    // Tenant activo explícito (no lo resuelven los getLocalX por su cuenta).
+    const { tenantId: activeTenantId } = await StorageService.getSelectedTenantContext();
+    setTenantId(activeTenantId);
+
+    // Probe de salud de DB: distingue fallo de SQLite/schema de "sin datos".
+    try {
+      await probeLocalDb();
+    } catch (e) {
+      console.error('[RegisterCatalogs] DB local ilegible', e);
+      setStatus('error');
+      setErrorDetail('db');
+      return;
+    }
+
+    // Gate de tenant: sin tenant no se opera offline.
+    if (activeTenantId == null) {
+      setStatus('empty');
+      return;
+    }
+
+    try {
+      const [data, categoryLists, zones, places] = await Promise.all([
+        getLocalAllSelectData(activeTenantId),
+        Promise.all(REGISTER_CATEGORY_IDS.map(id => getLocalCategoryTypes(id))),
+        getLocalZoneTypes(),
+        getLocalSiteTypes(),
+      ]);
+
+      const byId = buildCategoryTypesById(categoryLists);
+
+      // Readiness duro: sitios realmente usables (getLocalSites ya hace el join a tb_sitio habilitado).
+      if (data.sites.length === 0) {
+        setStatus('empty');
+        return;
+      }
+
+      // Completitud de globales: si faltan, los steps mostrarían selects vacíos.
+      if (!areGlobalCatalogsComplete(byId, zones, places, data.metaFeatures)) {
+        console.warn('[RegisterCatalogs] catálogos globales incompletos');
+        setSelectData(data);
+        setCategoryTypesById(byId);
+        setZoneTypes(zones);
+        setSiteTypes(places);
+        setStatus('error');
+        setErrorDetail('catalogs');
+        return;
+      }
+
+      setSelectData(data);
+      setCategoryTypesById(byId);
+      setZoneTypes(zones);
+      setSiteTypes(places);
+      setStatus('ready');
+    } catch (e) {
+      console.error('[RegisterCatalogs] error cargando catálogos locales', e);
+      setStatus('error');
+      setErrorDetail('db');
+    }
+  }, []);
+
+  // Carga única al montar el provider (al entrar al formulario). No depende de NetInfo:
+  // el flicker de señal no debe re-disparar la carga de catálogos ya en memoria.
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const lookupFamilyBySpecie = useCallback(
+    (specieId?: number) => getFamilyBySpecie(selectData.families, selectData.species, specieId),
+    [selectData.families, selectData.species],
+  );
+
+  const lookupSpecieByCommonName = useCallback(
+    (commonNameId?: number) => getSpecieByCommonName(selectData.species, selectData.commonNames, commonNameId),
+    [selectData.species, selectData.commonNames],
+  );
+
+  const value = useMemo<RegisterCatalogsValue>(
+    () => ({
+      status,
+      errorDetail,
+      tenantId,
+      selectData,
+      metaFeatures: selectData.metaFeatures,
+      categoryTypesById,
+      zoneTypes,
+      siteTypes,
+      lookupFamilyBySpecie,
+      lookupSpecieByCommonName,
+      refreshCatalogs: load,
+    }),
+    [
+      status,
+      errorDetail,
+      tenantId,
+      selectData,
+      categoryTypesById,
+      zoneTypes,
+      siteTypes,
+      lookupFamilyBySpecie,
+      lookupSpecieByCommonName,
+      load,
+    ],
+  );
+
+  return <RegisterCatalogsContext.Provider value={value}>{children}</RegisterCatalogsContext.Provider>;
+}

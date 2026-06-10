@@ -48,7 +48,6 @@ export const createSelectModalStyles = (
       paddingTop: isTablet ? spacing.md : spacing.sm,
       paddingBottom: isTablet ? spacing.lg : spacing.md,
       flexDirection: 'row',
-      justifyContent: 'space-between',
       alignItems: 'center',
       borderBottomWidth: 1,
       borderBottomColor: 'rgba(255, 255, 255, 0.1)',
@@ -58,7 +57,12 @@ export const createSelectModalStyles = (
       minWidth: 0,
       flexDirection: 'row',
       alignItems: 'center',
-      marginRight: isTablet ? spacing.xl : spacing.lg,
+      marginRight: spacing.md,
+    },
+    headerActions: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
     },
     headerTitle: {
       flexShrink: 1,
@@ -68,20 +72,28 @@ export const createSelectModalStyles = (
       letterSpacing: 0.5,
     },
     headerIconButton: {
+      width: isTablet ? 42 : 36,
+      height: isTablet ? 42 : 36,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.background.transparent,
+      borderWidth: 0,
+    },
+    closeButton: {
       width: isTablet ? 44 : 36,
       height: isTablet ? 44 : 36,
-      marginLeft: spacing.md,
+      backgroundColor: colors.status.error,
       borderRadius: borderRadius.full,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: 'rgba(160, 230, 126, 0.1)',
-      borderWidth: 1,
-      borderColor: 'rgba(160, 230, 126, 0.28)',
     },
-    closeButton: {
-      padding: spacing.xs,
-      backgroundColor: colors.status.error,
-      borderRadius: borderRadius.full,
+    topSearchWrapper: {
+      paddingHorizontal: isTablet ? spacing.xl : spacing.lg,
+      paddingTop: spacing.sm,
+      paddingBottom: spacing.md,
+      backgroundColor: colors.primary.dark,
+      borderBottomWidth: 1,
+      borderBottomColor: 'rgba(255, 255, 255, 0.08)',
     },
 
     contentWrapper: {
@@ -121,6 +133,34 @@ export const createSelectModalStyles = (
       fontSize: isTablet ? 18 : 14,
       color: colors.text.white,
       fontWeight: '500',
+    },
+    searchCloseButton: {
+      padding: spacing.xs,
+      marginLeft: spacing.xs,
+      borderRadius: borderRadius.full,
+      backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    },
+    inlineAddNewButton: {
+      marginTop: spacing.sm,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingVertical: isTablet ? spacing.sm : spacing.xs,
+      paddingHorizontal: spacing.md,
+      backgroundColor: 'rgba(160, 230, 126, 0.08)',
+      borderRadius: borderRadius.base,
+      borderWidth: 1,
+      borderColor: 'rgba(160, 230, 126, 0.32)',
+    },
+    inlineAddNewButtonDisabled: {
+      opacity: 0.65,
+    },
+    inlineAddNewText: {
+      flexShrink: 1,
+      fontSize: isTablet ? 16 : 14,
+      color: colors.primary.green,
+      fontWeight: '700',
+      textAlign: 'center',
     },
 
     addNewButton: {
@@ -201,7 +241,7 @@ export const createSelectModalStyles = (
       flexGrow: 0,
     },
     optionsListContent: {
-      paddingBottom: spacing.md,
+      paddingBottom: isTablet ? spacing.xl : spacing.lg,
     },
     optionsGrid: {
       height: optionListHeight,
@@ -240,6 +280,18 @@ export const createSelectModalStyles = (
       borderColor: 'rgba(160, 230, 126, 0.35)',
       minHeight: isTablet ? 48 : 40,
     },
+    optionItemRecommended: {
+      backgroundColor: 'rgba(160, 230, 126, 0.18)',
+      borderColor: colors.primary.green,
+    },
+    optionItemUsual: {
+      borderColor: 'rgba(160, 230, 126, 0.78)',
+    },
+    optionItemUnusual: {
+      opacity: 0.48,
+      backgroundColor: 'rgba(255, 255, 255, 0.72)',
+      borderColor: 'rgba(255, 255, 255, 0.16)',
+    },
     optionItemGrid: {
       flex: 1,
       maxWidth: '49%',
@@ -257,9 +309,26 @@ export const createSelectModalStyles = (
       maxWidth: '32%',
       minWidth: 0,
     },
+    // Celda de grid3 con icono: icono arriba y texto centrado debajo.
+    iconOptionItem: {
+      flexDirection: 'column',
+      justifyContent: 'center',
+      paddingVertical: isTablet ? spacing.md : spacing.sm,
+      minHeight: isTablet ? 100 : 84,
+    },
+    iconOptionIconWrap: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginBottom: isTablet ? spacing.sm : spacing.xs,
+    },
+    iconOptionIconMuted: {
+      opacity: 0.68,
+    },
     optionItemSelected: {
-      backgroundColor: colors.primary.green,
+      opacity: 1,
+      backgroundColor: colors.primary.white,
       borderColor: colors.primary.green,
+      borderWidth: 3,
     },
     twoColumnOptionsContainer: {
       flexDirection: 'row',
@@ -283,8 +352,12 @@ export const createSelectModalStyles = (
       textAlignVertical: 'center',
       includeFontPadding: false,
     },
+    optionTextUnusual: {
+      color: colors.text.white,
+      fontWeight: '700',
+    },
     optionTextSelected: {
-      color: colors.primary.dark,
+      color: colors.text.dark,
       fontWeight: '700',
     },
     taxonomyOptionText: {
@@ -336,6 +409,20 @@ export const createSelectModalStyles = (
       fontSize: 10,
       color: '#e67e00',
       fontWeight: '600',
+    },
+    deleteNewSiteButton: {
+      marginLeft: spacing.xs,
+      width: isTablet ? 34 : 28,
+      height: isTablet ? 34 : 28,
+      borderRadius: borderRadius.full,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: 'rgba(244, 67, 54, 0.08)',
+      borderWidth: 1,
+      borderColor: 'rgba(244, 67, 54, 0.22)',
+    },
+    deleteNewSiteButtonDisabled: {
+      opacity: 0.55,
     },
   })
 

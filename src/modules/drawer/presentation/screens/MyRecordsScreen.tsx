@@ -27,7 +27,7 @@ import { colors, spacing } from '@styles/theme'
 import * as ImagePicker from 'expo-image-picker'
 import { adoptRemoteTreeForEdit, updateLocalTreePhotos } from './RegisterTree/data/localTreeService'
 import { resolvePrincipalIndex } from './RegisterTree/data/photoPrincipal'
-import { getTreeDetailCache } from './RegisterTree/data/treeDetailService'
+import { getTreeDetailCache, resolveDetailCacheId, resolveServerTreeId } from './RegisterTree/data/treeDetailService'
 import { RegisterTreeForm } from './RegisterTree/types'
 import { useScreenDimensions } from '../hooks/useScreenDimensions'
 import { useMyRecords, TabKey, DateFilter } from '../hooks/useMyRecords'
@@ -1822,15 +1822,19 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
       // Cards synced: el espejo local es parcial. Solo se edita desde el detalle COMPLETO
       // cacheado en tb_arbol_detalle_local (descargado por "Descargar datos"). El botón de
       // editar solo aparece cuando isTreeReady(item) es true; validamos defensivamente.
-      const serverTreeId: string | undefined = item.remoteTreeId || item.id_a
-      if (!serverTreeId) {
+      // detailCacheId = misma clave con que la descarga escribió la cache (id_a primero);
+      // serverTreeId = id remoto para adoptar/sincronizar (remoteTreeId primero). En cards
+      // locales sincronizadas difieren; usar el mismo id para ambos rompía la lectura.
+      const detailCacheId = resolveDetailCacheId(item)
+      const serverTreeId = resolveServerTreeId(item)
+      if (!serverTreeId || !detailCacheId) {
         setErrorAlert('El árbol no tiene identificador remoto; no se puede editar.')
         return
       }
 
       setIsPreparingEdit(true)
       try {
-        const cache = await getTreeDetailCache(serverTreeId)
+        const cache = await getTreeDetailCache(detailCacheId)
         if (!cache) {
           Alert.alert(
             'Datos no preparados',
@@ -1987,7 +1991,7 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
                 onPrepare={handlePrepareTreeDetail}
                 isSyncing={syncingId === item.id || manualSyncingId === item.id}
                 isReady={isTreeReady(item)}
-                isPreparing={preparingTreeId != null && preparingTreeId === (item.id_a || item.remoteTreeId)}
+                isPreparing={preparingTreeId != null && preparingTreeId === resolveDetailCacheId(item)}
               />
             )}
             ListHeaderComponent={renderHeader()}
