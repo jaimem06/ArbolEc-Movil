@@ -93,7 +93,10 @@ const getVisibleLocalRecordIdentities = async (tenantId: number) =>
     .from(tb_arbol_local)
     .where(and(
       eq(tb_arbol_local.tenantId, tenantId),
-      sql`((${adoptionFlagsOffSql()}) OR ${tb_arbol_local.correccionGuardadaAt} IS NOT NULL)`,
+      // Mismo criterio de visibilidad que getLocalTrees (incluye filas synced adoptadas para edición).
+      sql`((${adoptionFlagsOffSql()}) OR ${tb_arbol_local.correccionGuardadaAt} IS NOT NULL OR ${tb_arbol_local.syncStatus} = 'synced')`,
+      // Excluir sincronizadas-deshabilitadas: cuentan en "Deshabilitados", no en el total. CAST por afinidad.
+      sql`CAST(COALESCE(${tb_arbol_local.habilitado}, 1) AS INTEGER) = 1`,
     ));
 
 const getVisibleServerRecordIdentities = async (tenantId: number, userId: string | null) => {

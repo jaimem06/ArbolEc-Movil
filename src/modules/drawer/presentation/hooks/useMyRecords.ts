@@ -17,23 +17,33 @@ import {
   isDetailReady,
   prepareTreeDetail,
   resolveDetailCacheId,
+  resolveServerTreeId,
 } from '../screens/RegisterTree/data/treeDetailService';
+import { resolvePrincipalIndex } from '../screens/RegisterTree/data/photoPrincipal';
+import {
+  disableServerTree,
+  enableServerTree,
+  getQueuedTreeStatusChanges,
+} from '../screens/RegisterTree/data/treeStatusService';
 import { StorageService } from '@utils/storage';
 import { useSyncContext } from '../../../../services/SyncProvider';
+import { SyncEventBus } from '../../../../sync/SyncEventBus';
 import { compareRecordDatesDesc } from '../utils/dateFilterUtils';
 import { getMyRecordsCounts, PENDING_STATUSES } from '../utils/myRecordsCount';
 import { recordMatchesCodeQuery } from '../utils/treeCodeSearch';
 
-export type TabKey = 'synced' | 'pending' | 'draft';
+export type TabKey = 'synced' | 'pending' | 'draft' | 'disabled';
 
 export function useMyRecords(initialTab: TabKey = 'synced') {
   const [records, setRecords] = useState<any[]>([]);       // local drafts (tb_arbol_local)
-  const [serverTrees, setServerTrees] = useState<any[]>([]); // server trees by user (tb_arbol)
+  const [serverTrees, setServerTrees] = useState<any[]>([]); // server trees by user (tb_arbol, habilitado)
+  const [disabledTrees, setDisabledTrees] = useState<any[]>([]); // server trees deshabilitados (tb_arbol)
+  const [queuedStatusChanges, setQueuedStatusChanges] = useState<any[]>([]);
   const [totalServerCount, setTotalServerCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<TabKey>(initialTab);
   const [codeQuery, setCodeQuery] = useState('');
-  const [confirmDelete, setConfirmDelete] = useState<{ id: number } | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<{ item: any } | null>(null);
   const [errorAlert, setErrorAlert] = useState<string | null>(null);
   const [manualSyncingId, setManualSyncingId] = useState<number | null>(null);
   // Árboles synced con detalle completo+fresco en cache local → editables.
@@ -59,8 +69,14 @@ export function useMyRecords(initialTab: TabKey = 'synced') {
       ]);
       const tenantId = tenantContext.tenantId;
       setRecords(localData);
-      const serverData = await getMyServerTrees(userId, tenantId);
+      const [serverData, disabledData, queuedStatusData] = await Promise.all([
+        getMyServerTrees(userId, tenantId),
+        getMyServerTrees(userId, tenantId, { enabled: false }),
+        getQueuedTreeStatusChanges(tenantId),
+      ]);
       setServerTrees(serverData);
+      setDisabledTrees(disabledData);
+      setQueuedStatusChanges(queuedStatusData);
       const tenantCount = await getTenantTreeCount(tenantId);
       setTotalServerCount(tenantCount);
 
@@ -102,6 +118,15 @@ export function useMyRecords(initialTab: TabKey = 'synced') {
     prevSyncingRef.current = isSyncing;
   }, [isSyncing, loadRecords]);
 
+  useEffect(() => {
+    const unsubscribe = SyncEventBus.subscribe('sync:item-done', payload => {
+      if ('resource' in payload && payload.resource === 'tree-status-change') {
+        void loadRecords();
+      }
+    });
+    return unsubscribe;
+  }, [loadRecords]);
+
   // Local trees already marked as synced (audit row from a successful online register
   // or a manual sync). They live in tb_arbol_local until the next catalog sync brings
   // them into tb_arbol via TenantTreeRepository.
@@ -110,30 +135,98 @@ export function useMyRecords(initialTab: TabKey = 'synced') {
     [records]
   );
 
+  const queuedStatusByTreeId = useMemo(() => {
+    const map = new Map<string, any>();
+    for (const change of queuedStatusChanges) {
+      if (change.treeId) map.set(String(change.treeId), change);
+    }
+    return map;
+  }, [queuedStatusChanges]);
+
   const allSyncedRecords = useMemo(() => {
     const byId = new Map<string, any>();
+    // recordSource marca el ORIGEN para decidir la fuente de datos al editar: 'local' = la card es
+    // la fila local completa; 'server' = espejo parcial (editar requiere descarga o el localDraft adjunto).
     for (const r of serverTrees) {
-      if (r.id_a) byId.set(r.id_a, r);
+      if (r.id_a && queuedStatusByTreeId.has(String(r.id_a))) continue;
+      if (r.id_a) byId.set(r.id_a, { ...r, recordSource: 'server' });
     }
     for (const r of localSyncedRecords) {
+      // Sincronizado pero deshabilitado en el servidor (aún sin espejo): va a "Deshabilitados".
+      if (r.habilitado === false) continue;
+      const queuedKey = r.remoteTreeId || r.id_a;
+      if (queuedKey && queuedStatusByTreeId.has(String(queuedKey))) continue;
       // Correcciones "mine": el árbol remoto ya está en serverTrees (id_a = remoteTreeId del local).
-      // Saltar la fila local en ese caso para no duplicar la card (server gana).
+      // El server gana para mostrar, pero adjuntamos la fila local COMPLETA (localDraft) para editar
+      // sin pérdida desde el draft local en vez del round-trip parcial al servidor.
       if (r.remoteTreeId && byId.has(r.remoteTreeId)) {
         // La cache de servidor (tb_arbol.foto) no incluye las fotos subidas a /tree-photos.
         // Si el server no trae fotos, reusar las del registro local (tb_arbol_local.foto)
         // para que la card siga mostrando la imagen tras el sync de catálogo.
         const serverRecord = byId.get(r.remoteTreeId);
-        if (!serverRecord.photoUris?.length && r.photoUris?.length) {
-          byId.set(r.remoteTreeId, { ...serverRecord, photoUris: r.photoUris });
-        }
+        const photoUris = (!serverRecord.photoUris?.length && r.photoUris?.length)
+          ? r.photoUris
+          : serverRecord.photoUris;
+        const principalPhotoUri = r.principalPhotoUri ?? serverRecord.principalPhotoUri;
+        byId.set(r.remoteTreeId, {
+          ...serverRecord,
+          photoUris,
+          principalPhotoUri,
+          principalPhotoIndex: photoUris?.length
+            ? resolvePrincipalIndex(photoUris, principalPhotoUri, r.principalPhotoIndex ?? serverRecord.principalPhotoIndex ?? 0)
+            : undefined,
+          localDraft: r,
+        });
         continue;
       }
-      if (r.id_a && !byId.has(r.id_a)) byId.set(r.id_a, r);
+      if (r.id_a && !byId.has(r.id_a)) byId.set(r.id_a, { ...r, recordSource: 'local' });
     }
     return Array.from(byId.values()).sort((a, b) =>
       compareRecordDatesDesc(a.fechaRegistro, b.fechaRegistro)
     );
-  }, [serverTrees, localSyncedRecords]);
+  }, [serverTrees, localSyncedRecords, queuedStatusByTreeId]);
+
+  const pendingStatusRecords = useMemo(() => {
+    if (queuedStatusByTreeId.size === 0) return [];
+
+    const activeSourceByRemoteId = new Map<string, any>();
+    const disabledSourceByRemoteId = new Map<string, any>();
+    for (const r of serverTrees) {
+      if (r.id_a) activeSourceByRemoteId.set(String(r.id_a), { ...r, recordSource: 'server' });
+    }
+    for (const r of disabledTrees) {
+      if (r.id_a) disabledSourceByRemoteId.set(String(r.id_a), { ...r, recordSource: 'server' });
+    }
+    for (const r of localSyncedRecords) {
+      const remoteId = r.remoteTreeId || r.id_a;
+      if (remoteId && !activeSourceByRemoteId.has(String(remoteId))) {
+        activeSourceByRemoteId.set(String(remoteId), { ...r, recordSource: r.recordSource ?? 'local' });
+      }
+    }
+
+    return Array.from(queuedStatusByTreeId.values())
+      .map(change => {
+        const remoteId = String(change.treeId);
+        const isEnable = change.action === 'enable';
+        const source = isEnable
+          ? disabledSourceByRemoteId.get(remoteId) ?? activeSourceByRemoteId.get(remoteId)
+          : activeSourceByRemoteId.get(remoteId) ?? disabledSourceByRemoteId.get(remoteId);
+        if (!source) return null;
+        return {
+          ...source,
+          id: `pending-${change.action}:${remoteId}`,
+          remoteTreeId: remoteId,
+          syncStatus: isEnable ? 'pending_enable' : 'pending_disable',
+          sincronizado: false,
+          habilitado: true,
+          pendingStatusAction: change.action,
+          pendingDeleteReason: isEnable ? undefined : change.reason,
+          pendingStatusCreatedAt: change.createdAt,
+          recordSource: source.recordSource ?? 'server',
+        };
+      })
+      .filter(Boolean);
+  }, [disabledTrees, localSyncedRecords, queuedStatusByTreeId, serverTrees]);
 
   // Tab 1: union of server cache (tb_arbol) + local synced audit (tb_arbol_local),
   // deduped by id_a. serverTrees wins when present (catalog post-sync is authoritative).
@@ -149,10 +242,10 @@ export function useMyRecords(initialTab: TabKey = 'synced') {
   }, [allSyncedRecords, codeQuery]);
 
   // Tab 2: local trees awaiting sync
-  const pendingRecords = useMemo(
-    () => records.filter(r => PENDING_STATUSES.includes(r.syncStatus)),
-    [records]
-  );
+  const pendingRecords = useMemo(() => {
+    const localPending = records.filter(r => PENDING_STATUSES.includes(r.syncStatus));
+    return [...pendingStatusRecords, ...localPending];
+  }, [pendingStatusRecords, records]);
 
   // Tab 3: incomplete local drafts
   const draftRecords = useMemo(
@@ -160,33 +253,117 @@ export function useMyRecords(initialTab: TabKey = 'synced') {
     [records]
   );
 
+  // Tab 4: árboles deshabilitados (eliminado lógico). Solo lectura + rehabilitar. No aplica el buscador.
+  // Dos fuentes: el espejo (tb_arbol, habilitado=false) y las filas locales sincronizadas aún sin
+  // espejo marcadas deshabilitadas. El espejo gana en el dedup; se excluye lo que esté en cola.
+  const disabledRecords = useMemo(() => {
+    const fromMirror = disabledTrees.filter(record =>
+      !record.id_a || !queuedStatusByTreeId.has(String(record.id_a))
+    );
+    const mirrorIds = new Set(
+      fromMirror.map(r => (r.id_a ? String(r.id_a) : null)).filter(Boolean) as string[]
+    );
+    const fromLocal = localSyncedRecords.filter(r => {
+      if (r.habilitado !== false) return false;
+      const key = r.remoteTreeId || r.id_a;
+      if (key && queuedStatusByTreeId.has(String(key))) return false;
+      if (key && mirrorIds.has(String(key))) return false;
+      return true;
+    }).map(r => ({ ...r, recordSource: 'local' as const }));
+    return [...fromMirror, ...fromLocal];
+  }, [disabledTrees, localSyncedRecords, queuedStatusByTreeId]);
+
   // Badge counts
-  const counts = useMemo(
-    () => getMyRecordsCounts(records, serverTrees),
-    [records, serverTrees]
-  );
+  const counts = useMemo(() => {
+    const countableRecords = records.filter(record => {
+      // Las sincronizadas-deshabilitadas se cuentan en `disabled`, no en `synced`.
+      if (record.habilitado === false) return false;
+      const remoteId = record.remoteTreeId || record.id_a;
+      return !remoteId || !queuedStatusByTreeId.has(String(remoteId));
+    });
+    const countableServerTrees = serverTrees.filter(record =>
+      !record.id_a || !queuedStatusByTreeId.has(String(record.id_a))
+    );
+    const baseCounts = getMyRecordsCounts(countableRecords, countableServerTrees);
+    const pending = baseCounts.pending + pendingStatusRecords.length;
+    return {
+      ...baseCounts,
+      pending,
+      total: baseCounts.synced + pending + baseCounts.draft,
+      disabled: disabledRecords.length,
+    };
+  }, [disabledRecords.length, pendingStatusRecords.length, queuedStatusByTreeId, records, serverTrees]);
 
   const activeRecords = useMemo(() => {
     if (activeTab === 'synced') return syncedRecords;
     if (activeTab === 'pending') return pendingRecords;
+    if (activeTab === 'disabled') return disabledRecords;
     return draftRecords;
-  }, [activeTab, syncedRecords, pendingRecords, draftRecords]);
+  }, [activeTab, syncedRecords, pendingRecords, disabledRecords, draftRecords]);
 
-  const handleDelete = useCallback((id: number) => {
-    setConfirmDelete({ id });
+  const handleDelete = useCallback((item: any) => {
+    setConfirmDelete({ item });
   }, []);
 
-  const confirmDeleteAction = useCallback(async () => {
+  // Eliminar: en cards sincronizadas (árbol del servidor) = eliminado lógico (deshabilitar);
+  // en cards locales (pendientes/borradores) = borrar la copia local. Offline-first: si no se
+  // confirma en el servidor, queda en cola y se muestra en Pendientes.
+  const confirmDeleteAction = useCallback(async (reason?: string | null) => {
     if (!confirmDelete) return;
+    const item = confirmDelete.item;
+    const isServerTree = item?.recordSource === 'server' || (item?.syncStatus === 'synced' && item?.remoteTreeId);
     try {
-      await deleteLocalTree(confirmDelete.id);
+      if (isServerTree) {
+        const serverTreeId = resolveServerTreeId(item);
+        if (!serverTreeId) throw new Error('Sin id de servidor');
+        const res = await disableServerTree(serverTreeId, reason);
+        // Quitar la fila local asociada (audit local o draft adjunto) para que el árbol no
+        // reaparezca en "Sincronizados" una vez que el servidor ya confirmó el deshabilitado.
+        const localRowId = item.recordSource === 'local' ? item.id : item.localDraft?.id;
+        if (res.queued) {
+          setActiveTab('pending');
+          setErrorAlert(res.online
+            ? `No se pudo deshabilitar ahora${res.message ? `: ${res.message}` : ''}. Se reintentará al sincronizar.`
+            : 'Sin conexión: el árbol se deshabilitará al sincronizar.');
+        } else {
+          if (typeof localRowId === 'number') await deleteLocalTree(localRowId);
+          setActiveTab('disabled');
+        }
+      } else {
+        await deleteLocalTree(item.id);
+      }
       void loadRecords();
-    } catch {
-      setErrorAlert('No se pudo eliminar el registro.');
+    } catch (error: any) {
+      console.error('[useMyRecords] Error al deshabilitar/eliminar el árbol:', error);
+      const detail = error?.message ? ` (${error.message})` : '';
+      setErrorAlert((isServerTree ? 'No se pudo deshabilitar el árbol.' : 'No se pudo eliminar el registro.') + detail);
     } finally {
       setConfirmDelete(null);
     }
   }, [confirmDelete, loadRecords]);
+
+  // Rehabilitar un árbol deshabilitado (tab Deshabilitados).
+  const handleEnable = useCallback(async (item: any) => {
+    const serverTreeId = resolveServerTreeId(item);
+    if (!serverTreeId) {
+      setErrorAlert('El árbol no tiene identificador remoto; no se puede rehabilitar.');
+      return;
+    }
+    try {
+      const res = await enableServerTree(serverTreeId);
+      if (res.queued) {
+        setActiveTab('pending');
+        setErrorAlert(res.online
+          ? `No se pudo rehabilitar ahora${res.message ? `: ${res.message}` : ''}. Se reintentará al sincronizar.`
+          : 'Sin conexión: el árbol se rehabilitará al sincronizar.');
+      } else {
+        setActiveTab('synced');
+      }
+      void loadRecords();
+    } catch {
+      setErrorAlert('No se pudo rehabilitar el árbol.');
+    }
+  }, [loadRecords]);
 
   const handleSync = useCallback(async (id: number) => {
     setManualSyncingId(id);
@@ -213,6 +390,9 @@ export function useMyRecords(initialTab: TabKey = 'synced') {
   // ¿La card synced tiene su detalle completo y fresco en local (editable)?
   const isTreeReady = useCallback(
     (item: any): boolean => {
+      // Editable directo desde la copia local completa (sin descarga): la card ES la fila local,
+      // o trae el draft local adjunto. Solo las cards puras de servidor dependen de la cache descargada.
+      if (item?.recordSource === 'local' || item?.localDraft) return true;
       const idA = resolveDetailCacheId(item);
       return idA ? readyTreeIds.has(idA) : false;
     },
@@ -235,7 +415,9 @@ export function useMyRecords(initialTab: TabKey = 'synced') {
           setErrorAlert(
             result.error === 'NO_CONNECTION'
               ? 'Conéctate a internet para descargar los datos completos de este árbol.'
-              : result.message || 'No se pudo descargar el detalle del árbol. Intenta nuevamente.'
+              : result.error === 'DETAIL_INCOMPLETE'
+                ? 'El servidor no devolvió todos los datos del árbol. Reintenta con buena conexión.'
+                : result.message || 'No se pudo descargar el detalle del árbol. Intenta nuevamente.'
           );
           return false;
         }
@@ -275,6 +457,7 @@ export function useMyRecords(initialTab: TabKey = 'synced') {
     preparingTreeId,
     handlePrepareTreeDetail,
     handleDelete,
+    handleEnable,
     handleSync,
     handleMarkReviewed,
     loadRecords,

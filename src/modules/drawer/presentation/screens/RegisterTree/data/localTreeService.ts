@@ -23,6 +23,7 @@ import {
 } from './registerService';
 import { resolvePrincipalIndex } from './photoPrincipal';
 import { updateTree } from '../../TreeList/data/TreeApiService';
+import { markServerTreeDisabledLocally } from './treeStatusService';
 import { getLocalZoneTypes, getLocalSiteTypes, markLocalSiteVerifiedByName } from './localSelectService';
 import { desc, eq, sql, lt, and, ne, or, isNull, isNotNull } from 'drizzle-orm';
 import * as FileSystem from 'expo-file-system';
@@ -595,11 +596,22 @@ export const savePhotoUploadPendingTree = async (
   pendingPhotoUris?: string[] | null,
   codePayload?: Partial<TreeCodePayload> | null,
 ): Promise<void> => {
+  const originalPrincipalPhotoUri = computePrincipalPhotoUri(form.photoUris || [], form.principalPhotoIndex);
   const formWithPendingPhotos = {
     ...form,
     photoUris: pendingPhotoUris?.length ? pendingPhotoUris : form.photoUris,
   };
-  await saveLocalTreeWithSyncStatus(formWithPendingPhotos, SYNC_STATUS_PENDING_PHOTOS, remoteTreeId, codePayload);
+  const newId = await saveLocalTreeWithSyncStatus(formWithPendingPhotos, SYNC_STATUS_PENDING_PHOTOS, remoteTreeId, codePayload);
+  const pendingHasOriginalPrincipal = Boolean(
+    originalPrincipalPhotoUri &&
+    (formWithPendingPhotos.photoUris || []).map(uri => String(uri || '').trim()).includes(originalPrincipalPhotoUri),
+  );
+  if (originalPrincipalPhotoUri && !pendingHasOriginalPrincipal) {
+    await getDb()
+      .update(tb_arbol_local)
+      .set({ principalPhotoUri: originalPrincipalPhotoUri })
+      .where(eq(tb_arbol_local.idInterno, newId));
+  }
   const googleCode = (codePayload as any)?.googleCode ?? form.googleCode;
   const tenantId = await getActiveTenantId();
   if (googleCode && typeof tenantId === 'number') {
@@ -678,6 +690,8 @@ export const getLocalTrees = async (tenantId?: number | null) => {
       familiaNombreLocal: tb_arbol_local.familia_nombre,
       especieNombreLocal: tb_arbol_local.especie_nombre,
       sincronizado: tb_arbol_local.sincronizado,
+      // CAST por la afinidad TEXT/INTEGER de columnas creadas en runtime; 1 = habilitado por defecto.
+      habilitadoRaw: sql<number>`CAST(COALESCE(${tb_arbol_local.habilitado}, 1) AS INTEGER)`,
       fechaSincronizacion: tb_arbol_local.fechaSincronizacion,
       fechaActualizacion: tb_arbol_local.fechaActualizacion,
       totalSincronizaciones: tb_arbol_local.totalSincronizaciones,
@@ -705,9 +719,12 @@ export const getLocalTrees = async (tenantId?: number | null) => {
       .where(and(
         eq(tb_arbol_local.tenantId, resolvedTenantId),
         // Mostrar registros normales y las adopciones ya enviadas (Registrar presionado).
-        // Las adopciones (corrección o edición desde "Árboles") abiertas y no guardadas siguen
-        // ocultas. Ver adoptionFlagsOffSql: usa CAST por afinidad TEXT/INTEGER de los flags.
-        sql`((${adoptionFlagsOffSql()}) OR ${tb_arbol_local.correccionGuardadaAt} IS NOT NULL)`,
+        // También mostrar SIEMPRE las filas ya sincronizadas: una fila `synced` adoptada para edición
+        // (adoptedForEdit=1) NO debe ocultarse — antes desaparecía de Mis Registros con solo abrir el
+        // editor desde "Árboles" sin guardar. Las adopciones que crean fila nueva son `pending_update`
+        // (no `synced`), así que siguen ocultas hasta Registrar.
+        // Ver adoptionFlagsOffSql: usa CAST por afinidad TEXT/INTEGER de los flags.
+        sql`((${adoptionFlagsOffSql()}) OR ${tb_arbol_local.correccionGuardadaAt} IS NOT NULL OR ${tb_arbol_local.syncStatus} = 'synced')`,
       ))
       .orderBy(desc(tb_arbol_local.fechaRegistro));
 
@@ -749,6 +766,7 @@ export const getLocalTrees = async (tenantId?: number | null) => {
         plagas: inconveniences.plagas,
         ubicPlagas: inconveniences.ubicPlagas,
         problemasFisicos: inconveniences.problemasFisicos,
+        nivelRiesgoGeneral: inconveniences.nivelRiesgoGeneral,
         acciones: inconveniences.acciones,
         fitoRaiz: inconveniences.calidadRaiz,
         fitoFuste: inconveniences.calidadFuste,
@@ -792,6 +810,8 @@ export const getLocalTrees = async (tenantId?: number | null) => {
         remoteTreeId: t.remoteTreeId || undefined,
         syncStatus,
         sincronizado: syncStatus === SYNC_STATUS_SYNCED,
+        // Árbol sincronizado sin espejo aún: deshabilitado se refleja aquí (→ tab "Deshabilitados").
+        habilitado: (t as any).habilitadoRaw !== 0,
         especie: t.especie || t.especieNombreLocal || undefined,
         familia: t.familia || t.familiaNombreLocal || undefined,
         nombreComun: t.nombreComunLocal || 'Sin nombre común',
@@ -830,7 +850,8 @@ export const getLocalTreeCount = async (tenantId?: number | null): Promise<numbe
       .from(tb_arbol_local)
       .where(and(
         eq(tb_arbol_local.tenantId, resolvedTenantId),
-        adoptionFlagsOffSql(),
+        // Mismo criterio de visibilidad que getLocalTrees (incluye filas synced adoptadas).
+        sql`((${adoptionFlagsOffSql()}) OR ${tb_arbol_local.correccionGuardadaAt} IS NOT NULL OR ${tb_arbol_local.syncStatus} = 'synced')`,
       ));
     return result[0]?.count || 0;
   } catch (error) {
@@ -885,6 +906,7 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       photoUploadState: tb_arbol_local.photoUploadState,
       fromCorrection: tb_arbol_local.fromCorrection,
       adoptedForEdit: tb_arbol_local.adoptedForEdit,
+      correccionObsSnapshot: tb_arbol_local.correccionObsSnapshot,
       sitioNombre: tb_sitio_local.nombre,
       especieNombre: tb_especie.nombre_cientifico,
       familiaNombre: tb_familia.nombre,
@@ -1017,8 +1039,23 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       const updateResult = await updateTree(tree.remoteTreeId, updateFormData, undefined, false, {
         // Correcciones: no enviar campos de verificación para preservar 'en_revision' en backend.
         preserveRegistrationStatus: tree.fromCorrection === true,
+        // Solo "Por Corregir": confirma al backend la corrección aplicada, con el snapshot de las
+        // observaciones contra las que se corrigió (validación anti-stale en el servidor).
+        markCorrectionApplied: tree.fromCorrection === true,
+        correctionObservationSnapshot: tree.correccionObsSnapshot ?? null,
       });
       if (!updateResult.success) {
+        // El servidor responde "no encontrado o sin cambios" cuando el árbol fue deshabilitado
+        // (eliminado lógico) en el backend. Reflejarlo en el espejo local (pasa a "Deshabilitados")
+        // y dar un mensaje claro en vez del error genérico de sync.
+        if (/no encontrad|sin cambios/i.test(updateResult.message || '')) {
+          await markServerTreeDisabledLocally(tree.remoteTreeId, 'Deshabilitado en el servidor');
+          // La fila adoptada (pending_update) queda huérfana: el árbol ya no es editable en el
+          // servidor. Se elimina para no dejarla atascada en "Pendientes"; el árbol queda visible
+          // en "Deshabilitados" vía el espejo.
+          await deleteLocalTree(tree.idInterno);
+          throw new Error('Este árbol fue deshabilitado en el servidor; no se puede actualizar la edición.');
+        }
         throw new Error(updateResult.message || 'Error al actualizar el árbol en el servidor.');
       }
       await markLocalSiteVerifiedByName(updateFormData.sitio);
