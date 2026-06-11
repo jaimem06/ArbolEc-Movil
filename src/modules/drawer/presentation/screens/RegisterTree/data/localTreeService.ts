@@ -56,6 +56,21 @@ export class MissingActiveTenantError extends Error {
 export const isMissingActiveTenantError = (error: unknown): error is MissingActiveTenantError =>
   error instanceof MissingActiveTenantError;
 
+/**
+ * Se lanza al intentar adoptar/editar o sincronizar un árbol cuyo dueño es OTRO tenant. Evita crear
+ * filas locales cruzadas (tenantId=activo pero remoteTreeId de otro tenant) que el backend rechaza
+ * con 403 al sincronizar y que ensucian "Mis Registros".
+ */
+export class CrossTenantTreeError extends Error {
+  constructor() {
+    super('Este árbol pertenece a otro tenant. Activa el tenant correcto para editarlo o sincronizarlo.');
+    this.name = 'CrossTenantTreeError';
+  }
+}
+
+export const isCrossTenantTreeError = (error: unknown): error is CrossTenantTreeError =>
+  error instanceof CrossTenantTreeError;
+
 type TreeCodePayload = Pick<
   SubmitFullRegistrationResult,
   'codigoTemporal' | 'codigoFinal' | 'codigo' | 'googleCode' | 'googleCodeSuffix' | 'codeMode'
@@ -505,10 +520,28 @@ export const adoptRemoteTreeForEdit = async (
 ): Promise<number> => {
   const isCorrection = (options?.mode ?? 'correction') === 'correction';
 
+  const activeTenantId = await getActiveTenantId();
+  if (typeof activeTenantId !== 'number' || !Number.isFinite(activeTenantId) || activeTenantId <= 0) {
+    throw new MissingActiveTenantError();
+  }
+  // Ownership: si el árbol existe en el espejo (tb_arbol) bajo OTRO tenant, no adoptar (evita fila
+  // cruzada + 403 al sincronizar). Si no está en el espejo (recién registrado, pull pendiente) no se
+  // puede determinar dueño localmente → se permite. CAST por afinidad TEXT/INTEGER del tenantId.
+  const [owner] = await getDb()
+    .select({ tenantId: sql<number | null>`CAST(${tb_arbol.tenantId} AS INTEGER)` })
+    .from(tb_arbol)
+    .where(eq(tb_arbol.id_a, remoteTreeId));
+  if (owner && owner.tenantId != null && owner.tenantId !== activeTenantId) {
+    throw new CrossTenantTreeError();
+  }
+
   const [existing] = await getDb()
     .select({ idInterno: tb_arbol_local.idInterno })
     .from(tb_arbol_local)
-    .where(eq(tb_arbol_local.remoteTreeId, remoteTreeId));
+    .where(and(
+      eq(tb_arbol_local.remoteTreeId, remoteTreeId),
+      eq(tb_arbol_local.tenantId, activeTenantId),
+    ));
 
   if (existing?.idInterno) {
     // No degradar una corrección previa: si ya era corrección y ahora se reabre como edición,
@@ -718,6 +751,9 @@ export const getLocalTrees = async (tenantId?: number | null) => {
       .leftJoin(tb_inconveniente_local, eq(tb_arbol_local.id_a, tb_inconveniente_local.idArbol))
       .where(and(
         eq(tb_arbol_local.tenantId, resolvedTenantId),
+        // Ocultar adopciones cruzadas: árbol cuyo remoto pertenece a otro tenant en el espejo. Así no
+        // aparecen en Mis Registros ni se intentan sincronizar (el backend las rechaza con 403).
+        sql`NOT EXISTS (SELECT 1 FROM tb_arbol a WHERE a.id_a = ${tb_arbol_local.remoteTreeId} AND CAST(a.tenantId AS INTEGER) <> ${resolvedTenantId})`,
         // Mostrar registros normales y las adopciones ya enviadas (Registrar presionado).
         // También mostrar SIEMPRE las filas ya sincronizadas: una fila `synced` adoptada para edición
         // (adoptedForEdit=1) NO debe ocultarse — antes desaparecía de Mis Registros con solo abrir el
@@ -925,6 +961,23 @@ export const syncLocalTree = async (id: number): Promise<void> => {
 
     const tree = trees[0];
     if (!tree) throw new Error("Tree not found");
+
+    // Ownership pre-check: si el árbol ya existe en el espejo bajo OTRO tenant, no sincronizar (el
+    // backend lo rechaza con 403). Cubre el caso común tras cambiar de tenant; si el espejo no lo
+    // tiene, el 403 de subida se reconvierte abajo. No aplica a registros nuevos (sin remoteTreeId).
+    if (tree.remoteTreeId) {
+      const activeTenantId = await getActiveTenantId();
+      const [owner] = await getDb()
+        .select({ tenantId: sql<number | null>`CAST(${tb_arbol.tenantId} AS INTEGER)` })
+        .from(tb_arbol)
+        .where(eq(tb_arbol.id_a, tree.remoteTreeId));
+      if (
+        typeof activeTenantId === 'number' &&
+        owner && owner.tenantId != null && owner.tenantId !== activeTenantId
+      ) {
+        throw new CrossTenantTreeError();
+      }
+    }
 
     const photoUris = (await resolveSyncPhotoUris(tree.foto)).slice(0, MAX_LOCAL_PHOTOS);
     const syncStatus = normalizeSyncStatus(tree.syncStatus, tree.sincronizado);

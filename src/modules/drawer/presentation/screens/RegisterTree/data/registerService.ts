@@ -257,6 +257,8 @@ type PendingPhotoUploadErrorArgs = {
   confirmedPhotoCount: number;
   pendingPhotoUris: string[];
   message?: string;
+  /** HTTP status del fallo de subida, para distinguir reintentable (red/5xx) de definitivo (403 tenant). */
+  status?: number;
   cause?: unknown;
 };
 
@@ -271,6 +273,7 @@ export class PendingPhotoUploadError extends Error {
   expectedPhotoCount: number;
   confirmedPhotoCount: number;
   pendingPhotoUris: string[];
+  status?: number;
   cause?: unknown;
 
   constructor({
@@ -285,6 +288,7 @@ export class PendingPhotoUploadError extends Error {
     confirmedPhotoCount,
     pendingPhotoUris,
     message,
+    status,
     cause,
   }: PendingPhotoUploadErrorArgs) {
     super(
@@ -302,6 +306,7 @@ export class PendingPhotoUploadError extends Error {
     this.expectedPhotoCount = expectedPhotoCount;
     this.confirmedPhotoCount = confirmedPhotoCount;
     this.pendingPhotoUris = pendingPhotoUris;
+    this.status = status;
     this.cause = cause;
   }
 }
@@ -560,6 +565,7 @@ export const registerTreePhotos = async (
       confirmedPhotoCount: 0,
       pendingPhotoUris: photosToUpload,
       message: `Error de API (${response.status}) al subir fotos: ${errorBody || response.statusText}`,
+      status: response.status,
     });
   }
 

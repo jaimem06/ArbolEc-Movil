@@ -34,6 +34,8 @@ interface RemoteTree {
   googleCode: string | null
   googleCodeSuffix: string | null
   codeMode: string | null
+  correccionAplicadaAt: string | null
+  correccionAplicadaPor: string | null
 }
 
 // Serializa observacionesRevision (array/objeto del backend) a JSON string para SQLite, o null.
@@ -186,6 +188,11 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
     if (records.length === 0 && !(options.isFullSync && selectedTenantId)) return
 
     await getDb().transaction(async (tx) => {
+      // Árboles que el servidor SÍ devolvió pero se omiten por FK ausente. NO deben tratarse como
+      // "ausentes del sync" en el reconcile (no fueron eliminados; solo no se pudieron insertar),
+      // de lo contrario se marcan disabled y ensucian "Deshabilitados" con cientos de cards.
+      const skippedOrphanIds = new Set<string>()
+
       // ── GUARDIA FK: validar prereqs antes de cualquier modificación ──
       // Solo sobre activeRecords: los inactivos hacen UPDATE habilitado=false, no INSERT.
       // inArray con lista vacía genera IN () → SQL inválido en SQLite, evitar.
@@ -236,6 +243,7 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
             (missingSectionSet.has(r.idSitioSeccion) || missingSpeciesSet.has(r.idEspecie))
 
           const skipped = records.filter(isOrphan)
+          skipped.forEach(r => skippedOrphanIds.add(r.id_a))
           console.warn(
             `[TenantTreeRepository] Omitiendo ${skipped.length} árbol(es) con FK ausente y continuando el sync. ` +
             `Secciones faltantes: [${missingSections.join(', ')}]; especies faltantes: [${missingSpecies.join(', ')}]. ` +
@@ -259,9 +267,11 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
             )
           )
 
+        // Stale = activo localmente y ausente del full sync, PERO no si solo se omitió por FK ausente
+        // (sigue siendo del tenant; deshabilitarlo sería un falso positivo del reconcile).
         const staleTreeIds = existingActiveRows
           .map(row => row.id_a)
-          .filter(id => !syncedTreeIds.has(id))
+          .filter(id => !syncedTreeIds.has(id) && !skippedOrphanIds.has(id))
 
         for (let i = 0; i < staleTreeIds.length; i += RECONCILE_CHUNK) {
           await tx
@@ -323,6 +333,8 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
                 googleCode: r.googleCode ?? null,
                 googleCodeSuffix: r.googleCodeSuffix ?? null,
                 codeMode: r.codeMode ?? 'PLUS_CODE',
+                correccionAplicadaAt: toDate(r.correccionAplicadaAt),
+                correccionAplicadaPor: r.correccionAplicadaPor ?? null,
               })
               .where(eq(tb_arbol.id_a, r.id_a))
           }
@@ -362,6 +374,8 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
                     googleCode: r.googleCode ?? null,
                     googleCodeSuffix: r.googleCodeSuffix ?? null,
                     codeMode: r.codeMode ?? 'PLUS_CODE',
+                    correccionAplicadaAt: toDate(r.correccionAplicadaAt),
+                    correccionAplicadaPor: r.correccionAplicadaPor ?? null,
                   }
                 })
               )
@@ -388,6 +402,8 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
                   googleCode: sql`excluded.googleCode`,
                   googleCodeSuffix: sql`excluded.googleCodeSuffix`,
                   codeMode: sql`excluded.codeMode`,
+                  correccionAplicadaAt: sql`excluded.correccionAplicadaAt`,
+                  correccionAplicadaPor: sql`excluded.correccionAplicadaPor`,
                 },
               })
           }

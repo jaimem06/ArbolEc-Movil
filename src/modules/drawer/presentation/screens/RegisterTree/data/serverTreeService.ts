@@ -7,6 +7,12 @@ import { tb_sitio_seccion } from '../../../../../../db/schema/sitio';
 import { StorageService } from '@utils/storage';
 import { decodeJWT } from '../../../../../auth/data/authService';
 
+// Debe coincidir con el reason que escribe el reconcile del full sync (TenantTreeRepository).
+// Esos árboles los auto-deshabilita el sync porque no vinieron en el full sync del tenant, NO los
+// eliminó el usuario. El tab "Deshabilitados" es solo para eliminados lógicos del usuario, así que
+// se excluyen de su listado/conteo (evita ver cientos de cards que no pertenecen ahí).
+const RECONCILE_DISABLED_REASON = 'No incluido en la sincronización completa del tenant.';
+
 const safeParsePhotoUris = (foto: string | null | undefined): string[] => {
   try {
     if (!foto) return [];
@@ -82,13 +88,17 @@ export const getCurrentUserId = async (): Promise<string | null> => {
 export const getMyServerTrees = async (
   userId: string | null,
   tenantId: number | null,
+  options?: { enabled?: boolean },
 ): Promise<any[]> => {
   if (!userId || !tenantId) return [];
+  const enabled = options?.enabled ?? true;
   try {
     const trees = await getDb()
       .select({
         id: tb_arbol.idInterno,
         id_a: tb_arbol.id_a,
+        reason_deleted: tb_arbol.reason_deleted,
+        deleted_at: tb_arbol.deleted_at,
         codigo: tb_arbol.codigo,
         acronimo: tb_arbol.codigo,
         // Usar sql<number> para evitar que Drizzle haga new Date(value*1000) internamente.
@@ -118,7 +128,10 @@ export const getMyServerTrees = async (
         and(
           eq(tb_arbol.idUsuarioHabilito, userId),
           eq(tb_arbol.tenantId, tenantId),
-          eq(tb_arbol.habilitado, true),
+          eq(tb_arbol.habilitado, enabled),
+          // En "Deshabilitados" solo eliminados lógicos del usuario: excluir los auto-deshabilitados
+          // por el reconcile del full sync (no son eliminados del usuario y serían cientos de cards).
+          ...(enabled ? [] : [sql`COALESCE(${tb_arbol.reason_deleted}, '') <> ${RECONCILE_DISABLED_REASON}`]),
         ),
       )
       .orderBy(desc(tb_arbol.fechaRegistro));
@@ -153,6 +166,10 @@ export const getMyServerTrees = async (
         syncStatus: 'synced' as const,
         sincronizado: true,
         remoteTreeId: t.id_a,
+        recordSource: 'server' as const,
+        habilitado: enabled,
+        reasonDeleted: t.reason_deleted,
+        deletedAt: t.deleted_at,
         // Measurements not available without tb_caracteristica join
         lat: null,
         lng: null,

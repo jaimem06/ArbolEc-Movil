@@ -6,7 +6,7 @@ import {
   prepareTreeDetail,
 } from '../screens/RegisterTree/data/treeDetailService';
 import { getServerTreeCodePayloadById } from '../screens/RegisterTree/data/serverTreeService';
-import { adoptRemoteTreeForEdit } from '../screens/RegisterTree/data/localTreeService';
+import { adoptRemoteTreeForEdit, isCrossTenantTreeError } from '../screens/RegisterTree/data/localTreeService';
 import { RegisterTreeForm } from '../screens/RegisterTree/types';
 
 export type TreeEditState = 'hidden' | 'checking' | 'download' | 'preparing' | 'ready';
@@ -148,7 +148,11 @@ export function useMapTreeEdit(
         });
       } catch (error: any) {
         console.error('[useMapTreeEdit] No se pudo abrir el editor del árbol:', error);
-        setErrorAlert('No se pudo preparar la edición del árbol. Intenta nuevamente.');
+        setErrorAlert(
+          isCrossTenantTreeError(error)
+            ? 'Este árbol pertenece a otro tenant. Activa el tenant correcto para editarlo.'
+            : 'No se pudo preparar la edición del árbol. Intenta nuevamente.',
+        );
       }
     },
     [isEditable, markChecked, navigation, onBeforeEditNavigate],

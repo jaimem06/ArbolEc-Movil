@@ -97,6 +97,8 @@ const getVisibleLocalRecordIdentities = async (tenantId: number) =>
       sql`((${adoptionFlagsOffSql()}) OR ${tb_arbol_local.correccionGuardadaAt} IS NOT NULL OR ${tb_arbol_local.syncStatus} = 'synced')`,
       // Excluir sincronizadas-deshabilitadas: cuentan en "Deshabilitados", no en el total. CAST por afinidad.
       sql`CAST(COALESCE(${tb_arbol_local.habilitado}, 1) AS INTEGER) = 1`,
+      // Excluir adopciones cruzadas (remoto de otro tenant), igual que getLocalTrees.
+      sql`NOT EXISTS (SELECT 1 FROM tb_arbol a WHERE a.id_a = ${tb_arbol_local.remoteTreeId} AND CAST(a.tenantId AS INTEGER) <> ${tenantId})`,
     ));
 
 const getVisibleServerRecordIdentities = async (tenantId: number, userId: string | null) => {
