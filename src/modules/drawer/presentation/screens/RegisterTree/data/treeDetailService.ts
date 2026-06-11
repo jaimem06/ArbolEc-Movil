@@ -32,12 +32,13 @@ const toEpochMs = (value: number | null | undefined): number | null => {
 
 export interface PrepareTreeDetailResult {
   success: boolean;
-  error?: 'NO_REMOTE_ID' | 'NO_CONNECTION' | 'DETAIL_UNAVAILABLE' | 'PHOTOS_UNAVAILABLE';
+  error?: 'NO_REMOTE_ID' | 'NO_CONNECTION' | 'DETAIL_UNAVAILABLE' | 'PHOTOS_UNAVAILABLE' | 'DETAIL_INCOMPLETE';
   message?: string;
 }
 
 export interface TreeDetailReadiness {
   photosLoaded: boolean;
+  detailComplete: boolean;
   detailUpdatedAt: number | null;
 }
 
@@ -110,6 +111,7 @@ export const getDetailReadinessMap = async (
       .select({
         id_a: tb_arbol_detalle_local.id_a,
         photosLoaded: tb_arbol_detalle_local.photosLoaded,
+        detailComplete: tb_arbol_detalle_local.detailComplete,
         detailUpdatedAt: tb_arbol_detalle_local.detailUpdatedAt,
       })
       .from(tb_arbol_detalle_local);
@@ -119,6 +121,7 @@ export const getDetailReadinessMap = async (
     for (const r of rows) {
       map.set(r.id_a, {
         photosLoaded: Boolean(r.photosLoaded),
+        detailComplete: Boolean(r.detailComplete),
         detailUpdatedAt: r.detailUpdatedAt ?? null,
       });
     }
@@ -130,7 +133,7 @@ export const getDetailReadinessMap = async (
 
 /**
  * Decide si un árbol está "listo para editar".
- * - Requiere cache con fotos cargadas con éxito.
+ * - Requiere cache con fotos cargadas con éxito Y detalle estructuralmente completo.
  * - Si el espejo no tiene versión (mirror null), la cache es autoritativa.
  * - Si el espejo tiene versión, la cache debe ser igual o más nueva.
  */
@@ -139,6 +142,9 @@ export const isDetailReady = (
   mirrorUpdatedAtMs: number | null,
 ): boolean => {
   if (!cache || !cache.photosLoaded) return false;
+  // Solo se persisten descargas completas, pero filas viejas (pre-detailComplete) podrían
+  // tener detailComplete=false: no marcarlas listas hasta re-descargar.
+  if (!cache.detailComplete) return false;
   if (mirrorUpdatedAtMs == null) return true;
   if (cache.detailUpdatedAt == null) return false;
   return cache.detailUpdatedAt >= mirrorUpdatedAtMs;
@@ -160,6 +166,7 @@ export const getTreeDetailCache = async (
       detalleForm: { ...detalleForm, photoUris },
       photoUris,
       photosLoaded: Boolean(row.photosLoaded),
+      detailComplete: Boolean(row.detailComplete),
       detailUpdatedAt: row.detailUpdatedAt ?? null,
     };
   } catch (error) {
@@ -187,6 +194,16 @@ export const prepareTreeDetail = async (
       success: false,
       error: detailResult.error === 'NO_CONNECTION' ? 'NO_CONNECTION' : 'DETAIL_UNAVAILABLE',
       message: detailResult.message,
+    };
+  }
+
+  // Completitud estructural: si /feature no devolvió la forma completa, NO persistir ni marcar
+  // listo → la card queda en "descargar" y el usuario puede reintentar (evita editor con huecos).
+  if (!detailResult.complete) {
+    return {
+      success: false,
+      error: 'DETAIL_INCOMPLETE',
+      message: 'El servidor no devolvió todos los datos del árbol. Reintenta con buena conexión.',
     };
   }
 
@@ -222,6 +239,7 @@ export const prepareTreeDetail = async (
     detalleForm: detalleFormJson,
     photoUris: photoUrisJson,
     photosLoaded: true,
+    detailComplete: true,
     detailUpdatedAt,
     fetchedAt: now,
   };

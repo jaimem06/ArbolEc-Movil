@@ -13,6 +13,8 @@ export interface TreeApiResponse {
   data?: any;
   message?: string;
   error?: string;
+  /** Solo en getTreeById: true si /feature devolvió la forma COMPLETA (attributes + inconveniences + especie/sitio). */
+  complete?: boolean;
 }
 
 export interface TreeServerData {
@@ -135,6 +137,52 @@ const buildHeaders = async (): Promise<HeadersInit> => {
   }
 
   return headers;
+};
+
+export interface TreeStatusChangeResult {
+  success: boolean;
+  status?: number;
+  message?: string;
+}
+
+/** Eliminado lógico (deshabilitar) de un árbol del servidor: PUT /tree/delete/:id. */
+export const apiDisableTree = async (
+  treeId: string,
+  reason?: string | null,
+): Promise<TreeStatusChangeResult> => {
+  try {
+    const headers = await buildHeaders();
+    const response = await fetch(API_CONFIG.TREE.DISABLE(treeId), {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ reason: reason ?? null }),
+    });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      return { success: false, status: response.status, message: data?.message };
+    }
+    return { success: true, status: response.status };
+  } catch {
+    return { success: false, message: 'Error de conexión' };
+  }
+};
+
+/** Rehabilitar un árbol del servidor: PUT /tree/enable/:id. */
+export const apiEnableTree = async (treeId: string): Promise<TreeStatusChangeResult> => {
+  try {
+    const headers = await buildHeaders();
+    const response = await fetch(API_CONFIG.TREE.ENABLE(treeId), {
+      method: 'PUT',
+      headers,
+    });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      return { success: false, status: response.status, message: data?.message };
+    }
+    return { success: true, status: response.status };
+  } catch {
+    return { success: false, message: 'Error de conexión' };
+  }
 };
 
 const toOptionalNumber = (value: unknown): number | undefined => {
@@ -1105,9 +1153,21 @@ export const getTreeById = async (treeId: string): Promise<TreeApiResponse> => {
       transformFeatureResponseToServerData(responseData)
     );
 
+    // Completitud estructural: /feature/:id (getFeatureByID) responde _dataType:'full' con arrays
+    // de attributes/inconveniences; el popup trae attributes:null. Sin la forma completa NO se debe
+    // marcar el árbol como "listo para editar" (abriría el formulario con bloques vacíos).
+    const props = (responseData as any).properties ?? {};
+    const complete =
+      props._dataType === 'full' &&
+      Array.isArray(props.attributes) &&
+      Array.isArray(props.inconveniences) &&
+      (serverData.especie?.id ?? 0) > 0 &&
+      (serverData.sitio?.id ?? 0) > 0;
+
     return {
       success: true,
       data: serverData,
+      complete,
     };
   } catch (error) {
     console.error('Error fetching tree:', error);

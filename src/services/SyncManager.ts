@@ -4,6 +4,7 @@ import {
   getPendingLocalTreeIdsByTenant,
   getPendingOtherTenantCount,
 } from '../modules/drawer/presentation/screens/RegisterTree/data/localTreeService';
+import { processTreeStatusChangeQueue } from '../modules/drawer/presentation/screens/RegisterTree/data/treeStatusService';
 import { hasInternetConnection } from '@utils/networkService';
 import { getTenantIdFromToken } from '../modules/auth/data/authService';
 import { StorageService } from '@utils/storage';
@@ -162,6 +163,10 @@ class SyncManagerClass {
    * on foreground connectivity changes.
    */
   async runFullSyncCycle(): Promise<number> {
+    // Push-then-pull: enviar primero los cambios de estado (deshabilitar/rehabilitar) encolados.
+    // Independiente de autoSync: son acciones explícitas del usuario que deben propagarse.
+    await processTreeStatusChangeQueue();
+
     if (!this._autoSync) return 0;
 
     return this.syncPendingTrees();

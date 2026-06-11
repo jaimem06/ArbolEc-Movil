@@ -22,12 +22,14 @@ import PhotoActionsSheet from '@components/photoEditing/PhotoActionsSheet'
 import PhotoViewerModal from '@components/photoEditing/PhotoViewerModal'
 import CustomToggle from '@components/CustomToggle'
 import { ErrorAlert, ConfirmationAlert } from '@components/Alerts'
+import { styles as alertStyles } from '@components/Alerts/CustomAlerts.styles'
 import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons'
 import { colors, spacing } from '@styles/theme'
 import * as ImagePicker from 'expo-image-picker'
 import { adoptRemoteTreeForEdit, updateLocalTreePhotos } from './RegisterTree/data/localTreeService'
 import { resolvePrincipalIndex } from './RegisterTree/data/photoPrincipal'
 import { getTreeDetailCache, resolveDetailCacheId, resolveServerTreeId } from './RegisterTree/data/treeDetailService'
+import { DEFAULT_DISABLE_REASON } from './RegisterTree/data/treeStatusService'
 import { RegisterTreeForm } from './RegisterTree/types'
 import { useScreenDimensions } from '../hooks/useScreenDimensions'
 import { useMyRecords, TabKey } from '../hooks/useMyRecords'
@@ -368,6 +370,12 @@ const TAB_EMPTY_CONFIG: Record<TabKey, { icon: any; title: string; subtitle: str
     subtitle:
       'No tienes borradores guardados. Usa "Guardar como borrador" para completar registros más tarde.',
   },
+  disabled: {
+    icon: 'block',
+    title: 'Sin Árboles Deshabilitados',
+    subtitle:
+      'No tienes árboles deshabilitados (eliminados lógicos). Al eliminar un árbol sincronizado aparecerá aquí y podrás rehabilitarlo.',
+  },
 }
 
 const EmptyState = ({
@@ -485,7 +493,7 @@ const EmptyState = ({
 
 interface TabBarProps {
   activeTab: TabKey
-  counts: { synced: number; pending: number; draft: number }
+  counts: { synced: number; pending: number; draft: number; disabled: number }
   onSelect: (tab: TabKey) => void
   isTablet: boolean
 }
@@ -494,6 +502,7 @@ const TABS: { key: TabKey; label: string; icon: any }[] = [
   { key: 'synced', label: 'Sincronizados', icon: 'cloud-done' },
   { key: 'pending', label: 'Pendientes', icon: 'schedule' },
   { key: 'draft', label: 'Borradores', icon: 'edit-note' },
+  { key: 'disabled', label: 'Deshabilitados', icon: 'block' },
 ]
 
 const TabBar = ({ activeTab, counts, onSelect, isTablet }: TabBarProps) => (
@@ -643,6 +652,7 @@ const RecordItem = React.memo(
   ({
     item,
     onDelete,
+    onEnable,
     onSync,
     onEdit,
     onManagePhotos,
@@ -652,7 +662,8 @@ const RecordItem = React.memo(
     isPreparing,
   }: {
     item: any
-    onDelete: (id: number) => void
+    onDelete: (item: any) => void
+    onEnable: (item: any) => void
     onSync: (id: number) => void
     onEdit: (item: any) => void
     onManagePhotos: (item: any) => void
@@ -672,7 +683,27 @@ const RecordItem = React.memo(
     const isPendingPhotos = item.syncStatus === 'pending_photos'
     const isPendingDraft = item.syncStatus === 'pending_draft'
     const isPendingUpdate = item.syncStatus === 'pending_update'
-    const isSynced = item.syncStatus === 'synced' || item.sincronizado
+    const isPendingDisable = item.syncStatus === 'pending_disable' || item.pendingStatusAction === 'disable'
+    const isPendingEnable = item.syncStatus === 'pending_enable' || item.pendingStatusAction === 'enable'
+    const isPendingStatusChange = isPendingDisable || isPendingEnable
+    const isSynced = !isPendingStatusChange && (item.syncStatus === 'synced' || item.sincronizado)
+    // Árbol del servidor con eliminado lógico (tab Deshabilitados): solo lectura + rehabilitar.
+    const isDisabledTree = !isPendingStatusChange && item.habilitado === false
+    const pendingActionLabel = isPendingDisable
+      ? 'Eliminación pendiente'
+      : isPendingEnable
+        ? 'Rehabilitación pendiente'
+        : 'Actualización pendiente'
+    const pendingActionIcon = isPendingDisable
+      ? 'delete-outline'
+      : isPendingEnable
+        ? 'restore-from-trash'
+        : 'update'
+    const pendingActionColor = isPendingDisable
+      ? colors.status.errorDark
+      : isPendingEnable
+        ? colors.status.successDark
+        : colors.status.infoDark
     const badgeStyle = isSynced
       ? cardStyles.badgeSincronizado
       : isPendingPhotos
@@ -688,24 +719,34 @@ const RecordItem = React.memo(
       : isPendingPhotos
         ? 'add-photo-alternate'
         : isPendingDraft
-          ? 'edit-note'
-          : isPendingUpdate
-            ? 'update'
-            : 'schedule'
+        ? 'edit-note'
+        : isPendingDisable
+          ? 'delete-outline'
+          : isPendingEnable
+            ? 'restore-from-trash'
+            : isPendingUpdate
+              ? 'update'
+              : 'schedule'
     const badgeColor = isSynced
       ? colors.status.successDark
       : isPendingPhotos
         ? colors.status.infoDark
-        : colors.status.warningDark
+        : isPendingEnable
+          ? colors.status.successDark
+          : colors.status.warningDark
     const badgeLabel = isSynced
       ? 'Sincronizado'
       : isPendingPhotos
         ? 'Fotos pendientes'
         : isPendingDraft
           ? 'Borrador'
-          : isPendingUpdate
-            ? 'Actualización pendiente'
-            : 'Pendiente'
+          : isPendingDisable
+            ? 'Eliminación pendiente'
+            : isPendingEnable
+              ? 'Rehabilitación pendiente'
+              : isPendingUpdate
+                ? 'Actualización pendiente'
+                : 'Pendiente'
     const displayTreeCode =
       item.codigoFinal || item.codigoTemporal || item.acronimo || '—'
     const treeCodeLabel = item.codigoFinal ? 'CÓDIGO FINAL' : 'CÓDIGO TEMPORAL'
@@ -730,15 +771,15 @@ const RecordItem = React.memo(
             ]}>
             <PhotoCarousel uris={item.photoUris} previewHeight={isTablet ? 240 : 170} />
             <View pointerEvents="none" style={[cardStyles.badgeContainer, badgeStyle]}>
-              <MaterialIcons name={badgeIcon} size={12} color={badgeColor} />
-              <Text style={badgeTextStyle}>{badgeLabel}</Text>
+              <MaterialIcons name={isDisabledTree ? 'block' : badgeIcon} size={12} color={isDisabledTree ? colors.status.errorDark : badgeColor} />
+              <Text style={badgeTextStyle}>{isDisabledTree ? 'Deshabilitado' : badgeLabel}</Text>
             </View>
           </View>
         ) : (
           <View style={cardStyles.noImageBadgeRow}>
             <View style={[cardStyles.badgeInline, badgeStyle]}>
-              <MaterialIcons name={badgeIcon} size={12} color={badgeColor} />
-              <Text style={badgeTextStyle}>{badgeLabel}</Text>
+              <MaterialIcons name={isDisabledTree ? 'block' : badgeIcon} size={12} color={isDisabledTree ? colors.status.errorDark : badgeColor} />
+              <Text style={badgeTextStyle}>{isDisabledTree ? 'Deshabilitado' : badgeLabel}</Text>
             </View>
           </View>
         )}
@@ -862,8 +903,72 @@ const RecordItem = React.memo(
               </View>
             </View>
 
-            {/* Estado de preparación para edición (solo árboles sincronizados) */}
-            {isSynced && (
+            {(isPendingUpdate || isPendingStatusChange) && (
+              <View style={cardStyles.pendingActionChipRow}>
+                <View
+                  style={[
+                    cardStyles.pendingActionChip,
+                    isPendingDisable
+                      ? cardStyles.pendingActionChipDelete
+                      : isPendingEnable
+                        ? cardStyles.pendingActionChipEnable
+                      : cardStyles.pendingActionChipUpdate,
+                  ]}>
+                  <MaterialIcons
+                    name={pendingActionIcon}
+                    size={13}
+                    color={pendingActionColor}
+                  />
+                  <Text
+                    style={[
+                      cardStyles.pendingActionChipText,
+                      isPendingDisable
+                        ? cardStyles.pendingActionChipTextDelete
+                        : isPendingEnable
+                          ? cardStyles.pendingActionChipTextEnable
+                        : cardStyles.pendingActionChipTextUpdate,
+                    ]}
+                    numberOfLines={1}>
+                    {pendingActionLabel}
+                  </Text>
+                </View>
+              </View>
+            )}
+
+            {/* Motivo del eliminado lógico (tab Deshabilitados) */}
+            {isDisabledTree && item.reasonDeleted ? (
+              <View style={cardStyles.editReadinessRow}>
+                <MaterialIcons name="info-outline" size={13} color={colors.status.errorDark} />
+                <Text style={cardStyles.editReadinessText} numberOfLines={2}>
+                  {`Motivo: ${item.reasonDeleted}`}
+                </Text>
+              </View>
+            ) : null}
+
+            {/* Eliminación lógica en cola: aún no está confirmada por el servidor. */}
+            {isPendingDisable ? (
+              <View style={cardStyles.editReadinessRow}>
+                <MaterialIcons name="schedule" size={13} color={colors.status.warningDark} />
+                <Text style={cardStyles.editReadinessText} numberOfLines={2}>
+                  {item.pendingDeleteReason
+                    ? `Pendiente de sincronizar. Motivo: ${item.pendingDeleteReason}`
+                    : 'Pendiente de sincronizar la deshabilitación.'}
+                </Text>
+              </View>
+            ) : null}
+
+            {/* Rehabilitación en cola: aún no está confirmada por el servidor. */}
+            {isPendingEnable ? (
+              <View style={cardStyles.editReadinessRow}>
+                <MaterialIcons name="schedule" size={13} color={colors.status.warningDark} />
+                <Text style={cardStyles.editReadinessText} numberOfLines={2}>
+                  Pendiente de sincronizar la rehabilitación.
+                </Text>
+              </View>
+            ) : null}
+
+            {/* Estado de preparación para edición (solo árboles sincronizados activos) */}
+            {isSynced && !isDisabledTree && (
               <View style={cardStyles.editReadinessRow}>
                 <MaterialIcons
                   name={isReady ? 'edit' : 'cloud-download'}
@@ -882,9 +987,27 @@ const RecordItem = React.memo(
 
             {/* ACTION BAR */}
             <View style={cardStyles.actionBar}>
+              {isPendingStatusChange ? (
+                <View style={cardStyles.actionsLeft}>
+                  <View style={[cardStyles.actionIconBtn, cardStyles.actionSync]}>
+                    <MaterialIcons name="cloud-sync" size={18} color={colors.status.warningDark} />
+                  </View>
+                  <Text style={[cardStyles.editReadinessText, { marginLeft: spacing.xs }]}>Se enviará al sincronizar</Text>
+                </View>
+              ) : isDisabledTree ? (
+                // Deshabilitado: solo lectura + rehabilitar.
+                <View style={cardStyles.actionsLeft}>
+                  <TouchableOpacity
+                    onPress={() => onEnable(item)}
+                    style={[cardStyles.actionIconBtn, cardStyles.actionEdit]}>
+                    <MaterialIcons name="restore-from-trash" size={18} color={colors.status.successDark} />
+                  </TouchableOpacity>
+                  <Text style={[cardStyles.editReadinessText, { marginLeft: spacing.xs }]}>Rehabilitar</Text>
+                </View>
+              ) : (
               <View style={cardStyles.actionsLeft}>
                 <TouchableOpacity
-                  onPress={() => onDelete(item.id)}
+                  onPress={() => onDelete(item)}
                   style={[cardStyles.actionIconBtn, cardStyles.actionDelete]}>
                   <MaterialIcons
                     name="delete-outline"
@@ -959,6 +1082,7 @@ const RecordItem = React.memo(
                   </TouchableOpacity>
                 )}
               </View>
+              )}
               <TouchableOpacity
                 onPress={toggleExpand}
                 activeOpacity={0.7}
@@ -1325,6 +1449,7 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
   const initialTab: TabKey =
     route?.params?.initialTab === 'draft' ||
     route?.params?.initialTab === 'pending' ||
+    route?.params?.initialTab === 'disabled' ||
     route?.params?.initialTab === 'synced'
       ? route.params.initialTab
       : 'synced'
@@ -1350,6 +1475,7 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
     preparingTreeId,
     handlePrepareTreeDetail,
     handleDelete,
+    handleEnable,
     handleSync,
     handleMarkReviewed,
     loadRecords,
@@ -1368,15 +1494,22 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
   const [photoEdit, setPhotoEdit] = useState<{ index: number; mode: 'pin' | 'crop' } | null>(null)
   const [photoViewer, setPhotoViewer] = useState<number | null>(null)
   const [isPreparingEdit, setIsPreparingEdit] = useState(false)
+  const [deleteReason, setDeleteReason] = useState(DEFAULT_DISABLE_REASON)
 
   useEffect(() => {
     const uris = photoManagerItem?.photoUris || []
     setManagedPhotos(uris)
     // Inicializar desde la principal cargada del árbol (no asumir 0 si ya hay otra principal).
-    setManagedPrincipalIndex(uris.length ? resolvePrincipalIndex(uris, photoManagerItem?.principalPhotoUri, 0) : null)
+    setManagedPrincipalIndex(uris.length
+      ? resolvePrincipalIndex(uris, photoManagerItem?.principalPhotoUri, photoManagerItem?.principalPhotoIndex ?? 0)
+      : null)
     setPhotoEdit(null)
     setPhotoViewer(null)
   }, [photoManagerItem])
+
+  useEffect(() => {
+    setDeleteReason(DEFAULT_DISABLE_REASON)
+  }, [confirmDelete])
 
   const replaceManagedPhoto = useCallback((uri: string) => {
     setPhotoEdit(prev => {
@@ -1422,6 +1555,11 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
     colector: item.colector || '',
     comentario: item.comentario || '',
     photoUris: item.photoUris || [],
+    principalPhotoIndex: resolvePrincipalIndex(
+      item.photoUris || [],
+      item.principalPhotoUri,
+      item.principalPhotoIndex ?? 0,
+    ),
     referencia_ubicacion: item.referencia_ubicacion || '',
     prioridadAtencion: item.prioridadAtencion || '',
     codigoTemporal: item.codigoTemporal || '',
@@ -1465,6 +1603,7 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
     plagas: item.plagas || '',
     ubicPlagas: item.ubicPlagas || '',
     problemasFisicos: item.problemasFisicos || '',
+    nivelRiesgoGeneral: item.nivelRiesgoGeneral || '',
     riesgos: {
       caida: item.riesgoCaida || '',
       construcciones: item.riesgoConstrucciones || '',
@@ -1492,48 +1631,57 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
         return
       }
 
-      // Cards synced: el espejo local es parcial. Solo se edita desde el detalle COMPLETO
-      // cacheado en tb_arbol_detalle_local (descargado por "Descargar datos"). El botón de
-      // editar solo aparece cuando isTreeReady(item) es true; validamos defensivamente.
-      // detailCacheId = misma clave con que la descarga escribió la cache (id_a primero);
-      // serverTreeId = id remoto para adoptar/sincronizar (remoteTreeId primero). En cards
-      // locales sincronizadas difieren; usar el mismo id para ambos rompía la lectura.
-      const detailCacheId = resolveDetailCacheId(item)
+      // Cards synced: preferir la copia LOCAL completa cuando exista (offline, sin pérdida de
+      // mediciones/fitosanitario/riesgos). Solo las cards PURAS de servidor (sin draft local)
+      // se editan desde el detalle descargado, que además debe estar estructuralmente completo.
+      // serverTreeId (remoteTreeId primero) es el id para adoptar/sincronizar y reusar la fila local.
       const serverTreeId = resolveServerTreeId(item)
-      if (!serverTreeId || !detailCacheId) {
+      if (!serverTreeId) {
         setErrorAlert('El árbol no tiene identificador remoto; no se puede editar.')
         return
       }
 
+      // Fuente local editable: la card local misma, o el draft local adjuntado en el dedupe.
+      const localSource = item.recordSource === 'local' ? item : (item.localDraft ?? null)
+
       setIsPreparingEdit(true)
       try {
-        const cache = await getTreeDetailCache(detailCacheId)
-        if (!cache) {
-          Alert.alert(
-            'Datos no preparados',
-            'Descarga primero los datos completos de este árbol para poder editarlo sin perder información.',
-          )
-          return
+        let initialData: RegisterTreeForm
+        if (localSource) {
+          // Datos completos desde el draft local (lo que el usuario registró, sin round-trip).
+          initialData = mapToForm(localSource)
+        } else {
+          // Card pura de servidor: requiere detalle descargado Y estructuralmente completo.
+          // detailCacheId = misma clave con que la descarga escribió la cache (id_a primero).
+          const detailCacheId = resolveDetailCacheId(item)
+          const cache = detailCacheId ? await getTreeDetailCache(detailCacheId) : null
+          if (!cache || !cache.detailComplete) {
+            Alert.alert(
+              'Datos no preparados',
+              'Descarga primero los datos completos de este árbol para poder editarlo sin perder información.',
+            )
+            return
+          }
+          // /feature no garantiza códigos (googleCode/suffix/codeMode); se preservan los de la
+          // card sobre el detalle cacheado para no romper el flujo preserveCode.
+          const cardForm = mapToForm(item)
+          initialData = {
+            ...cache.detalleForm,
+            codigoTemporal: cardForm.codigoTemporal,
+            codigoFinal: cardForm.codigoFinal,
+            googleCode: cardForm.googleCode,
+            googleCodeSuffix: cardForm.googleCodeSuffix,
+            codeMode: cardForm.codeMode,
+          }
         }
 
-        // /feature no garantiza códigos (googleCode/suffix/codeMode); se preservan los de la
-        // card sobre el detalle cacheado para no romper el flujo preserveCode.
-        const cardForm = mapToForm(item)
-        const initialData: RegisterTreeForm = {
-          ...cache.detalleForm,
-          codigoTemporal: cardForm.codigoTemporal,
-          codigoFinal: cardForm.codigoFinal,
-          googleCode: cardForm.googleCode,
-          googleCodeSuffix: cardForm.googleCodeSuffix,
-          codeMode: cardForm.codeMode,
-        }
         const codePayload = {
-          codigoTemporal: cardForm.codigoTemporal,
-          codigoFinal: cardForm.codigoFinal,
-          codigo: cardForm.codigoFinal || cardForm.codigoTemporal,
-          googleCode: cardForm.googleCode,
-          googleCodeSuffix: cardForm.googleCodeSuffix,
-          codeMode: cardForm.codeMode,
+          codigoTemporal: initialData.codigoTemporal,
+          codigoFinal: initialData.codigoFinal,
+          codigo: initialData.codigoFinal || initialData.codigoTemporal,
+          googleCode: initialData.googleCode,
+          googleCodeSuffix: initialData.googleCodeSuffix,
+          codeMode: initialData.codeMode,
         }
         const localTreeId = await adoptRemoteTreeForEdit(
           serverTreeId,
@@ -1648,6 +1796,7 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
               <RecordItem
                 item={item}
                 onDelete={handleDelete}
+                onEnable={handleEnable}
                 onSync={handleSync}
                 onEdit={handleEditLocal}
                 onManagePhotos={handleManagePhotos}
@@ -1693,18 +1842,54 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
         </View>
       </ImageBackground>
 
-      {confirmDelete && (
-        <ConfirmationAlert
-          visible={!!confirmDelete}
-          title="Eliminar registro"
-          message="¿Estás seguro de que deseas eliminar este árbol de tu base de datos local?"
-          onCancel={() => setConfirmDelete(null)}
-          onConfirm={confirmDeleteAction}
-          cancelText="Cancelar"
-          confirmText="Eliminar"
-          variant="error"
-        />
-      )}
+      {confirmDelete && (() => {
+        const di = confirmDelete.item
+        const isServerDelete = di?.recordSource === 'server' || (di?.syncStatus === 'synced' && di?.remoteTreeId)
+        const isDeleteReasonEmpty = deleteReason.trim().length === 0
+        return (
+          <ConfirmationAlert
+            visible={!!confirmDelete}
+            title={isServerDelete ? 'Deshabilitar árbol' : 'Eliminar registro'}
+            message={isServerDelete
+              ? '¿Deseas deshabilitar este árbol? Es un eliminado lógico: pasará a "Deshabilitados" y podrás rehabilitarlo. No se borra físicamente.'
+              : '¿Estás seguro de que deseas eliminar este árbol de tu base de datos local?'}
+            onCancel={() => setConfirmDelete(null)}
+            onConfirm={() => confirmDeleteAction(isServerDelete ? deleteReason : undefined)}
+            cancelText="Cancelar"
+            confirmText={isServerDelete ? 'Deshabilitar' : 'Eliminar'}
+            confirmDisabled={isServerDelete && isDeleteReasonEmpty}
+            variant="error"
+          >
+            {isServerDelete && (
+              <>
+                <Text style={alertStyles.inputLabel}>Motivo de eliminación</Text>
+                <TextInput
+                  style={[
+                    alertStyles.textAreaInput,
+                    isTablet && alertStyles.tabletTextAreaInput,
+                  ]}
+                  value={deleteReason}
+                  onChangeText={setDeleteReason}
+                  placeholder={DEFAULT_DISABLE_REASON}
+                  placeholderTextColor={colors.text.medium}
+                  multiline
+                  numberOfLines={4}
+                  maxLength={300}
+                  autoCapitalize="sentences"
+                  autoCorrect
+                  returnKeyType="done"
+                  underlineColorAndroid="transparent"
+                />
+                {isDeleteReasonEmpty && (
+                  <Text style={alertStyles.inputHelpText}>
+                    El motivo es obligatorio.
+                  </Text>
+                )}
+              </>
+            )}
+          </ConfirmationAlert>
+        )
+      })()}
       {errorAlert && (
         <ErrorAlert
           visible={!!errorAlert}
@@ -1883,7 +2068,12 @@ function PhotoManagerModal({
   const handleSave = async () => {
     setIsSaving(true)
     try {
-      await updateLocalTreePhotos(item.id, photos, principalIndex ?? 0)
+      const localTreeId = item.recordSource === 'server' ? item.localDraft?.id : item.id
+      if (typeof localTreeId !== 'number') {
+        onError('No se encontró la copia local para guardar las fotos de este árbol.')
+        return
+      }
+      await updateLocalTreePhotos(localTreeId, photos, principalIndex ?? 0)
       onSaved()
     } catch {
       onError('No se pudieron guardar los cambios en las fotos.')

@@ -188,6 +188,52 @@ export const cardStyles = StyleSheet.create({
     fontSize: 12,
     color: colors.text.secondary,
   },
+  pendingActionChipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    marginTop: spacing.sm,
+    gap: spacing.sm,
+  },
+  pendingActionChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 4,
+    gap: 4,
+    maxWidth: '100%',
+  },
+  pendingActionChipUpdate: {
+    backgroundColor: 'rgba(33, 150, 243, 0.12)',
+    borderColor: 'rgba(33, 150, 243, 0.28)',
+  },
+  pendingActionChipDelete: {
+    backgroundColor: 'rgba(244, 67, 54, 0.10)',
+    borderColor: 'rgba(244, 67, 54, 0.25)',
+  },
+  pendingActionChipEnable: {
+    backgroundColor: 'rgba(76, 175, 80, 0.12)',
+    borderColor: 'rgba(76, 175, 80, 0.28)',
+  },
+  pendingActionChipText: {
+    fontSize: 11,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.3,
+    flexShrink: 1,
+  },
+  pendingActionChipTextUpdate: {
+    color: colors.status.infoDark,
+  },
+  pendingActionChipTextDelete: {
+    color: colors.status.errorDark,
+  },
+  pendingActionChipTextEnable: {
+    color: colors.status.successDark,
+  },
   actionBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',

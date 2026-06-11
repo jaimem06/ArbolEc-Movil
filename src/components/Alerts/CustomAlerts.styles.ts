@@ -49,6 +49,38 @@ export const styles = StyleSheet.create({
     fontSize: theme.typography.fontSize.base,
     paddingHorizontal: theme.spacing.xs,
   },
+  contentSlot: {
+    width: '100%',
+    marginBottom: theme.spacing.md,
+  },
+  inputLabel: {
+    color: theme.colors.text.dark,
+    fontSize: theme.typography.fontSize.sm,
+    fontWeight: '700',
+    marginBottom: theme.spacing.sm,
+    paddingHorizontal: theme.spacing.xs,
+  },
+  textAreaInput: {
+    width: '100%',
+    minHeight: 86,
+    borderWidth: 1,
+    borderColor: 'rgba(0,0,0,0.12)',
+    borderRadius: theme.borderRadius.base,
+    backgroundColor: '#F8F9FA',
+    color: theme.colors.text.dark,
+    fontSize: theme.typography.fontSize.base,
+    lineHeight: theme.typography.fontSize.base * 1.35,
+    paddingHorizontal: theme.spacing.md,
+    paddingVertical: theme.spacing.sm,
+    textAlignVertical: 'top',
+  },
+  inputHelpText: {
+    color: theme.colors.status.errorDark,
+    fontSize: theme.typography.fontSize.xs,
+    fontWeight: '600',
+    marginTop: theme.spacing.sm,
+    paddingHorizontal: theme.spacing.xs,
+  },
   buttonContainer: {
     width: '100%',
     alignItems: 'flex-end',
@@ -100,6 +132,9 @@ export const styles = StyleSheet.create({
   confirmButtonPrimary: {
     ...theme.shadows.md,
   },
+  confirmButtonDisabled: {
+    opacity: 0.45,
+  },
   // Tablet Styles
   tabletContainer: {
     maxWidth: 500,
@@ -119,6 +154,11 @@ export const styles = StyleSheet.create({
   tabletMessage: {
     fontSize: 20,
     marginBottom: theme.spacing.md,
+  },
+  tabletTextAreaInput: {
+    minHeight: 104,
+    fontSize: 18,
+    lineHeight: 24,
   },
   tabletButton: {
     paddingVertical: theme.spacing.sm,

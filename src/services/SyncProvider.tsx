@@ -5,6 +5,7 @@ import { SyncManager, SyncEvent } from './SyncManager';
 import { registerBackgroundSync, unregisterBackgroundSync } from './backgroundSyncTask';
 import { navigationRef } from '../navigation/navigationRef';
 import { flushFeedbackQueue } from '../utils/feedbackQueue';
+import { processTreeStatusChangeQueue } from '../modules/drawer/presentation/screens/RegisterTree/data/treeStatusService';
 
 interface SyncContextValue {
   /** Whether auto-sync is enabled */
@@ -149,6 +150,8 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       if (state.isConnected && state.isInternetReachable !== false) {
         // Conexión restaurada → intentar enviar feedback pendiente
         flushFeedbackIfNeeded(state);
+        // Flush de la cola de deshabilitar/rehabilitar (independiente de autoSync).
+        void processTreeStatusChangeQueue();
         if (autoSyncRef.current && !SyncManager.isSyncing) {
           SyncManager.runFullSyncCycle();
         }
@@ -164,6 +167,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       if (nextState === 'active') {
         // App vuelve al primer plano → intentar enviar feedback pendiente
         await flushFeedbackIfNeeded();
+        void processTreeStatusChangeQueue();
         if (autoSyncRef.current && !SyncManager.isSyncing) {
           SyncManager.runFullSyncCycle();
         }

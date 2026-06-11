@@ -345,11 +345,22 @@ export const ensureOfflinePreparationSchema = (database: SQLiteDatabase = expoDb
         detalleForm TEXT NOT NULL,
         photoUris TEXT,
         photosLoaded INTEGER DEFAULT 0,
+        detailComplete INTEGER DEFAULT 0,
         detailUpdatedAt INTEGER,
         fetchedAt INTEGER
       );
 
       CREATE INDEX IF NOT EXISTS idx_arbol_detalle_local_tenant ON tb_arbol_detalle_local (tenantId);
+
+      CREATE TABLE IF NOT EXISTS tb_tree_status_change_local (
+        treeId TEXT PRIMARY KEY,
+        tenantId INTEGER,
+        action TEXT NOT NULL,
+        reason TEXT,
+        createdAt INTEGER
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_tree_status_change_tenant ON tb_tree_status_change_local (tenantId);
     `;
 
   let failedStatements = 0;

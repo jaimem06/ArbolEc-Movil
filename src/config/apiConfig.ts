@@ -99,6 +99,9 @@ export const API_CONFIG = {
     REGISTER: `${API_BASE_URL}/tree/register-tree`,
     UPDATE: (id: string) => `${API_BASE_URL}/tree/update-tree/${id}`,
     IS_VALID: (id: string) => `${API_BASE_URL}/tree/is-valid/${id}`,
+    // Eliminado lógico (deshabilitar) y rehabilitar un árbol del servidor.
+    DISABLE: (id: string) => `${API_BASE_URL}/tree/delete/${id}`,
+    ENABLE: (id: string) => `${API_BASE_URL}/tree/enable/${id}`,
 
     // Feature endpoints (legacy/web compat)
     FEATURE_GET: (id: string) => `${API_BASE_URL}/feature/${id}`,

@@ -93,6 +93,10 @@ export const tb_arbol_detalle_local = sqliteTable("tb_arbol_detalle_local", {
   // falló, NO se persiste la fila → el árbol no queda "listo" (evita que el sync borre
   // fotos remotas vía reconcileTreePhotos con una lista no autoritativa).
   photosLoaded: integer("photosLoaded", { mode: 'boolean' }).default(false),
+  // true solo si /feature devolvió la forma COMPLETA (attributes + inconveniences + especie/sitio).
+  // Distingue una descarga estructuralmente completa de una respuesta parcial; sin esto el árbol
+  // no queda "listo" para editar (evita abrir el formulario con datos incompletos).
+  detailComplete: integer("detailComplete", { mode: 'boolean' }).default(false),
   detailUpdatedAt: integer("detailUpdatedAt"),     // epoch ms: snapshot de tb_arbol.fecha_actualizo al descargar
   fetchedAt: integer("fetchedAt"),                 // epoch ms: cuándo se descargó
 });
@@ -111,4 +115,16 @@ export const tb_inconveniente_local = sqliteTable("tb_inconveniente_local", {
   contenido: text("contenido").notNull(), // JSON string
   fecha_registro: text("fecha_registro").default(sql`(datetime('now', 'localtime'))`),
   habilitado: integer("habilitado", { mode: 'boolean' }).default(true),
+});
+
+// Cola durable de cambios de estado (deshabilitar/rehabilitar) de árboles del servidor.
+// Offline-first: la UI encola la acción aquí; el sync la envía al backend
+// (PUT /tree/delete | /tree/enable), actualiza el espejo (tb_arbol) y borra la entrada al confirmar.
+// PK por treeId (id_a del servidor): una sola acción pendiente por árbol (last-wins).
+export const tb_tree_status_change_local = sqliteTable("tb_tree_status_change_local", {
+  treeId: text("treeId").primaryKey(),             // id_a del servidor
+  tenantId: integer("tenantId"),
+  action: text("action").notNull(),                // 'disable' | 'enable'
+  reason: text("reason"),                          // motivo del eliminado lógico (nullable)
+  createdAt: integer("createdAt"),                 // epoch ms
 });

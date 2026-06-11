@@ -19,6 +19,7 @@ import {
   tb_arbol_detalle_local,
   tb_caracteristica_local,
   tb_inconveniente_local,
+  tb_tree_status_change_local,
 } from './schema/local_drafts';
 
 // Types
@@ -53,6 +54,7 @@ const LOCAL_TABLES = [
   tb_arbol_detalle_local,
   tb_caracteristica_local,
   tb_inconveniente_local,
+  tb_tree_status_change_local,
 ];
 
 /**
