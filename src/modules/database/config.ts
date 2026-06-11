@@ -244,6 +244,8 @@ export const ensureOfflinePreparationSchema = (database: SQLiteDatabase = expoDb
         arbolVerificado INTEGER DEFAULT 0,
         estadoRegistro TEXT DEFAULT 'no_verificado',
         observacionesRevision TEXT,
+        correccionAplicadaAt INTEGER,
+        correccionAplicadaPor TEXT,
         fecha_actualizo INTEGER,
         reason_deleted TEXT,
         deleted_at TEXT,
@@ -476,6 +478,9 @@ export const initializeDatabase = async () => {
         { name: 'prioridadAtencion', def: 'TEXT' },
         { name: 'estadoRegistro', def: "TEXT DEFAULT 'no_verificado'" },
         { name: 'observacionesRevision', def: 'TEXT' },
+        // INTEGER explícito por afinidad: correccionAplicadaAt es timestamp (no dejar caer a TEXT).
+        { name: 'correccionAplicadaAt', def: 'INTEGER' },
+        { name: 'correccionAplicadaPor', def: 'TEXT' },
       ];
 
       for (const col of missingArbolCols) {

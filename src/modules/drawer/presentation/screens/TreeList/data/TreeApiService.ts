@@ -643,6 +643,15 @@ const updateTreeTable = async (
     const result = await response.json();
 
     if (response.status === 409) {
+      // El backend rechaza la confirmación de corrección cuando las observaciones cambiaron
+      // (otro revisor las editó) o el árbol ya no está en revisión → se distingue del conflicto de versión.
+      if (result?.error === 'correctionStale') {
+        return {
+          success: false,
+          error: 'CORRECTION_STALE',
+          message: result.message || 'El revisor cambió las observaciones; vuelve a corregir el árbol.',
+        };
+      }
       return { success: false, error: 'CONFLICT', data: result.data, message: 'Conflicto de versión' };
     }
 
@@ -893,7 +902,13 @@ export const updateTree = async (
   form: RegisterTreeForm,
   originalVersion?: number,
   reconcilePhotos = false,
-  options?: { preserveRegistrationStatus?: boolean }
+  options?: {
+    preserveRegistrationStatus?: boolean;
+    // Solo correcciones desde "Por Corregir": confirma al backend que la corrección fue aplicada.
+    markCorrectionApplied?: boolean;
+    // Snapshot de las observaciones contra las que se corrigió (anti-stale en backend).
+    correctionObservationSnapshot?: string | null;
+  }
 ): Promise<TreeApiResponse> => {
   try {
     const isOnline = await hasInternetConnection();
@@ -930,6 +945,14 @@ export const updateTree = async (
     const treeData = {
       ...transformFormToTreeTable(form, options),
       version: originalVersion,
+      // Confirmación de corrección aplicada (solo "Por Corregir"): el snapshot deja que el backend
+      // valide que la corrección corresponde a las observaciones vigentes.
+      ...(options?.markCorrectionApplied
+        ? {
+            correctionApplied: true,
+            correctionObservationSnapshot: options.correctionObservationSnapshot ?? null,
+          }
+        : {}),
     };
     const treeResult = await updateTreeTable(treeId, treeData, headers);
     results.push(treeResult);
@@ -941,6 +964,16 @@ export const updateTree = async (
         error: 'CONFLICT',
         data: treeResult.data,
         message: 'Los datos han sido modificados por otro usuario.',
+      };
+    }
+
+    // La corrección quedó desactualizada (el revisor cambió las observaciones): no continuar el resto
+    // de endpoints; el árbol seguirá pendiente y reaparecerá en "Por Corregir" con las observaciones nuevas.
+    if (treeResult.error === 'CORRECTION_STALE') {
+      return {
+        success: false,
+        error: 'CORRECTION_STALE',
+        message: treeResult.message || 'El revisor cambió las observaciones; vuelve a corregir el árbol.',
       };
     }
 

@@ -14,11 +14,14 @@ export const REGISTRATION_STATUS_EN_REVISION = 'en_revision';
  * se compara el CONTENIDO actual con el snapshot guardado al corregir, no el conteo, para
  * detectar también un borrar+agregar (mismo número de observaciones, texto distinto).
  */
-const correccionPendienteFilter = sql`NOT EXISTS (
-  SELECT 1 FROM ${tb_arbol_local} l
-  WHERE l.remoteTreeId = ${tb_arbol.id_a}
-    AND l.correccionGuardadaAt IS NOT NULL
-    AND COALESCE(${tb_arbol.observacionesRevision}, '') = COALESCE(l.correccionObsSnapshot, '')
+const correccionPendienteFilter = sql`(
+  ${tb_arbol.correccionAplicadaAt} IS NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM ${tb_arbol_local} l
+    WHERE l.remoteTreeId = ${tb_arbol.id_a}
+      AND l.correccionGuardadaAt IS NOT NULL
+      AND COALESCE(${tb_arbol.observacionesRevision}, '') = COALESCE(l.correccionObsSnapshot, '')
+  )
 )`;
 
 export interface CorrectionObservation {
