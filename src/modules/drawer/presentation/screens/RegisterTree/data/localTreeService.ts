@@ -1182,7 +1182,14 @@ export const updateLocalTree = async (
 
   await getDb().transaction(async (tx) => {
     await tx.update(tb_sitio_local)
-      .set({ nombre: form.sitio })
+      .set({
+        nombre: form.sitio,
+        // Clasificación de sitio (eje verde / emplazamiento): persistirla aquí mantiene
+        // tb_sitio_local —fuente de la lista de "Mis Registros" y del re-llenado del editor—
+        // consistente con featuresJson. Sin esto la card y la reedición mostraban el valor previo.
+        idTipoZona: form.ejeVerdeId ?? null,
+        idTipoSitio: form.emplazamientoId ?? null,
+      })
       .where(eq(tb_sitio_local.id_s, tree.idSitio));
 
     await tx.update(tb_arbol_local)
