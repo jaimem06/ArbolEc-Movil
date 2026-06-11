@@ -131,6 +131,58 @@ export const getDetailReadinessMap = async (
   return map;
 };
 
+export interface DetailPhotos {
+  photoUris: string[];
+  principalPhotoIndex: number;
+}
+
+/**
+ * Mapa id_a -> fotos descargadas (tb_arbol_detalle_local), scope por tenant. Para PINTAR la card
+ * y el visor en Mis Registros: el espejo (tb_arbol.foto) no incluye las fotos de /tree-photos, así
+ * que tras "descargar datos" la card/visor deben leer las fotos completas desde esta cache.
+ * Solo incluye filas con al menos una foto. La frescura se aplica fuera (gate por readiness).
+ */
+export const getDetailPhotosMap = async (
+  tenantId: number | null,
+): Promise<Map<string, DetailPhotos>> => {
+  const map = new Map<string, DetailPhotos>();
+  try {
+    const base = getDb()
+      .select({
+        id_a: tb_arbol_detalle_local.id_a,
+        photoUris: tb_arbol_detalle_local.photoUris,
+        detalleForm: tb_arbol_detalle_local.detalleForm,
+      })
+      .from(tb_arbol_detalle_local);
+    const rows = typeof tenantId === 'number'
+      ? await base.where(eq(tb_arbol_detalle_local.tenantId, tenantId))
+      : await base;
+    for (const r of rows) {
+      if (!r.photoUris) continue;
+      let photoUris: string[];
+      try {
+        photoUris = JSON.parse(r.photoUris) as string[];
+      } catch {
+        continue;
+      }
+      if (!Array.isArray(photoUris) || photoUris.length === 0) continue;
+      // El índice de la principal vive dentro de detalleForm; está alineado al orden de photoUris
+      // (mismo orden de servidor con el que prepareTreeDetail lo calculó).
+      let principalPhotoIndex = 0;
+      try {
+        const parsed = JSON.parse(r.detalleForm) as { principalPhotoIndex?: number };
+        if (typeof parsed?.principalPhotoIndex === 'number') principalPhotoIndex = parsed.principalPhotoIndex;
+      } catch {
+        // default 0
+      }
+      map.set(r.id_a, { photoUris, principalPhotoIndex });
+    }
+  } catch (error) {
+    console.warn('[treeDetailService] getDetailPhotosMap error:', error);
+  }
+  return map;
+};
+
 /**
  * Decide si un árbol está "listo para editar".
  * - Requiere cache con fotos cargadas con éxito Y detalle estructuralmente completo.

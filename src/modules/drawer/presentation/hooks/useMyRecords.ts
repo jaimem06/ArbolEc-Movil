@@ -12,6 +12,8 @@ import {
   getTenantTreeCount,
 } from '../screens/RegisterTree/data/serverTreeService';
 import {
+  DetailPhotos,
+  getDetailPhotosMap,
   getDetailReadinessMap,
   getMirrorUpdatedAtMap,
   isDetailReady,
@@ -48,6 +50,8 @@ export function useMyRecords(initialTab: TabKey = 'synced') {
   const [manualSyncingId, setManualSyncingId] = useState<number | null>(null);
   // Árboles synced con detalle completo+fresco en cache local → editables.
   const [readyTreeIds, setReadyTreeIds] = useState<Set<string>>(new Set());
+  // Fotos descargadas por árbol (tb_arbol_detalle_local) para pintar card/visor de árboles synced.
+  const [detailPhotosById, setDetailPhotosById] = useState<Map<string, DetailPhotos>>(new Map());
   // id_a del árbol cuyo detalle se está descargando (spinner por card, no global).
   const [preparingTreeId, setPreparingTreeId] = useState<string | null>(null);
 
@@ -83,18 +87,21 @@ export function useMyRecords(initialTab: TabKey = 'synced') {
       // Readiness por árbol: la fuente única es tb_arbol_detalle_local, comparada contra
       // la fecha_actualizo del espejo (no contra fechaActualizacion local, que es reloj del equipo).
       try {
-        const [readinessMap, mirrorMap] = await Promise.all([
+        const [readinessMap, mirrorMap, photosMap] = await Promise.all([
           getDetailReadinessMap(tenantId),
           getMirrorUpdatedAtMap(tenantId),
+          getDetailPhotosMap(tenantId),
         ]);
         const ready = new Set<string>();
         for (const [idA, readiness] of readinessMap) {
           if (isDetailReady(readiness, mirrorMap.get(idA) ?? null)) ready.add(idA);
         }
         setReadyTreeIds(ready);
+        setDetailPhotosById(photosMap);
       } catch (readinessError) {
         console.warn('[useMyRecords] No se pudo calcular readiness de edición:', readinessError);
         setReadyTreeIds(new Set());
+        setDetailPhotosById(new Map());
       }
     } catch (error: any) {
       console.error('[useMyRecords] No se pudieron cargar los registros:', error);
@@ -149,7 +156,13 @@ export function useMyRecords(initialTab: TabKey = 'synced') {
     // la fila local completa; 'server' = espejo parcial (editar requiere descarga o el localDraft adjunto).
     for (const r of serverTrees) {
       if (r.id_a && queuedStatusByTreeId.has(String(r.id_a))) continue;
-      if (r.id_a) byId.set(r.id_a, { ...r, recordSource: 'server' });
+      if (!r.id_a) continue;
+      // El espejo (tb_arbol.foto) no trae las fotos de /tree-photos: si el árbol ya se descargó y
+      // su detalle está fresco, pintar las fotos completas desde la cache (card + visor de fotos).
+      const cachedPhotos = readyTreeIds.has(r.id_a) ? detailPhotosById.get(r.id_a) : undefined;
+      byId.set(r.id_a, cachedPhotos
+        ? { ...r, recordSource: 'server', photoUris: cachedPhotos.photoUris, principalPhotoIndex: cachedPhotos.principalPhotoIndex }
+        : { ...r, recordSource: 'server' });
     }
     for (const r of localSyncedRecords) {
       // Sincronizado pero deshabilitado en el servidor (aún sin espejo): va a "Deshabilitados".
@@ -184,7 +197,7 @@ export function useMyRecords(initialTab: TabKey = 'synced') {
     return Array.from(byId.values()).sort((a, b) =>
       compareRecordDatesDesc(a.fechaRegistro, b.fechaRegistro)
     );
-  }, [serverTrees, localSyncedRecords, queuedStatusByTreeId]);
+  }, [serverTrees, localSyncedRecords, queuedStatusByTreeId, readyTreeIds, detailPhotosById]);
 
   const pendingStatusRecords = useMemo(() => {
     if (queuedStatusByTreeId.size === 0) return [];
