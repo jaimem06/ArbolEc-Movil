@@ -28,6 +28,8 @@ import {
 import { StorageService } from '@utils/storage';
 import MapComponent from '@components/MapComponent/MapComponent';
 import Loader from '@components/Loader/Loader';
+import { ErrorAlert } from '@components/Alerts';
+import { useMapTreeEdit } from '../../hooks/useMapTreeEdit';
 import { OFFLINE_MAP_CONFIG } from '@utils/offlineMapService';
 import { createStyles, lightStyles } from './InicioScreen.styles';
 import { useMapStore, CameraState } from '@store/index';
@@ -93,17 +95,21 @@ function AccordionItem({
   );
 }
 
-export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
+export default function InicioScreen({ navigation, onToggleDrawer }: InicioScreenProps) {
   const { isTablet } = useScreenDimensions();
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [tenantName, setTenantName] = useState<string | null>(null);
-
+  const [publicMode, setPublicMode] = useState(false);
   const [localDraftLocations, setLocalDraftLocations] = useState<TreeLocation[]>([]);
   const [localDraftStats, setLocalDraftStats] = useState<LocalDraftStats | null>(null);
   const [currentMapStyle, setCurrentMapStyle] = useState(MAP_STYLES[0].url);
   const [mapInteractive, setMapInteractive] = useState(false);
+
+  // Edición offline-first del árbol seleccionado en el mapa (botón nube → lápiz del detalle).
+  const { getEditState, checkReadiness, prepare, edit, errorAlert, setErrorAlert } =
+    useMapTreeEdit(navigation, publicMode, () => setMapInteractive(false));
 
   const { inventoryCameraState, setInventoryCameraState } = useMapStore();
   const modalInitialCameraRef = useRef<CameraState | null>(null);
@@ -120,6 +126,7 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
         StorageService.getPublicMode(),
       ]);
       setTenantName(selectedTenant?.tenantName ?? null);
+      setPublicMode(publicMode);
       // Resolver unificado: el mapa de Inicio y "Mis Registros" deben usar el MISMO tenantId
       // para no divergir (mapa muestra borradores que la lista no encuentra).
       const tenantId = tenantContext.tenantId;
@@ -402,12 +409,23 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
                 zoomEnabled={true}
                 rotateEnabled={true}
                 pitchEnabled={true}
+                getTreeEditState={getEditState}
+                onTreeDetailOpened={checkReadiness}
+                onPrepareTreeEdit={prepare}
+                onEditTree={edit}
               />
             </View>
 
             <SafeAreaView edges={['top']} style={lightStyles.mapFullscreenTopBar} pointerEvents="box-none">
               {renderMapStyleSelector(true)}
             </SafeAreaView>
+
+            <ErrorAlert
+              visible={!!errorAlert}
+              title="Atención"
+              message={errorAlert ?? ''}
+              onClose={() => setErrorAlert(null)}
+            />
           </View>
         </Modal>
       </View>

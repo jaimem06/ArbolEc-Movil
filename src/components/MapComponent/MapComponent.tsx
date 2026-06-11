@@ -3,6 +3,7 @@ import { View, Text } from 'react-native';
 import MapboxGL from '@rnmapbox/maps';
 import { fetchTrees, fetchTreeDetailById } from '@utils/mapService';
 import TreeDetailBottomSheet from '@components/TreeDetailBottomSheet/TreeDetailBottomSheet';
+import type { TreeEditControl, TreeEditControlState } from '@components/TreeDetailBottomSheet/TreeDetailBottomSheet';
 import type { FeatureCollection, Point } from 'geojson';
 import { colors } from '@styles/theme';
 import Loader from '@components/Loader/Loader';
@@ -70,6 +71,12 @@ interface MapComponentProps {
   rotateEnabled?: boolean;
   minZoomLevel?: number;
   maxZoomLevel?: number;
+  // Edición desde el detalle (opcional): habilita el botón nube/lápiz del header. Si no se pasan,
+  // el panel de detalle es solo lectura (comportamiento actual).
+  getTreeEditState?: (treeId: string) => 'hidden' | TreeEditControlState;
+  onPrepareTreeEdit?: (treeId: string) => void;
+  onEditTree?: (treeId: string) => void;
+  onTreeDetailOpened?: (treeId: string) => void;
 }
 
 // ---- estilos memoizados para layers (evita objetos nuevos cada render)
@@ -150,6 +157,10 @@ export default function MapComponent({
   rotateEnabled = true,
   minZoomLevel,
   maxZoomLevel,
+  getTreeEditState,
+  onPrepareTreeEdit,
+  onEditTree,
+  onTreeDetailOpened,
 }: MapComponentProps) {
   const [trees, setTrees] = useState<TreeLocation[]>([]);
   const [loading, setLoading] = useState(true);
@@ -241,6 +252,7 @@ export default function MapComponent({
             setDetailVisible(true);
             const detail = await fetchTreeDetailById(treeId);
             setTreeDetail(detail);
+            if (detail) onTreeDetailOpened?.(treeId);
           } catch (err) {
             console.error('Error al cargar detalles del árbol:', err);
           } finally {
@@ -249,7 +261,7 @@ export default function MapComponent({
         }
       }
     },
-    [onTreePress, showTreeDetails]
+    [onTreePress, showTreeDetails, onTreeDetailOpened]
   );
 
   useEffect(() => {
@@ -442,6 +454,20 @@ export default function MapComponent({
     }
   }, [maxZoomLevel, minZoomLevel, onCameraIdle]);
 
+  // Construye el control de edición del header para el árbol seleccionado. Devuelve undefined
+  // (panel solo lectura) si no se proveen handlers o el estado es 'hidden' (borrador/modo público).
+  const buildTreeEditControl = (): TreeEditControl | undefined => {
+    const treeId = treeDetail?.properties?.id;
+    if (!treeId || !getTreeEditState) return undefined;
+    const state = getTreeEditState(treeId);
+    if (state === 'hidden') return undefined;
+    return {
+      state,
+      onPrepare: () => onPrepareTreeEdit?.(treeId),
+      onEdit: () => onEditTree?.(treeId),
+    };
+  };
+
   return (
     <View style={[styles.container, containerStyle]} onLayout={() => setLayoutReady(true)}>
       {loadingEnabled && (error || (loading && trees.length === 0)) && (
@@ -606,6 +632,7 @@ export default function MapComponent({
           }}
           data={treeDetail}
           loadingDetail={loadingDetail}
+          editControl={buildTreeEditControl()}
         />
       )}
     </View>

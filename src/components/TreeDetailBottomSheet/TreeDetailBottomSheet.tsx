@@ -1,5 +1,5 @@
 import React, { useRef, useEffect, useState, useCallback } from 'react';
-import { Modal, View, Text, TouchableOpacity, ScrollView, Animated, Dimensions, PanResponder, Platform } from 'react-native';
+import { Modal, View, Text, TouchableOpacity, ScrollView, Animated, Dimensions, PanResponder, Platform, ActivityIndicator } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { treeDetailBottomSheetStyles as styles } from './TreeDetailBottomSheetStyles';
 import { colors } from '@styles/theme';
@@ -18,11 +18,21 @@ export interface TreeDetailData {
   };
 }
 
+export type TreeEditControlState = 'checking' | 'download' | 'preparing' | 'ready';
+
+export interface TreeEditControl {
+  state: TreeEditControlState;
+  onPrepare: () => void;
+  onEdit: () => void;
+}
+
 interface TreeDetailProps {
   visible: boolean;
   onClose: () => void;
   data: TreeDetailData | null;
   loadingDetail: boolean;
+  // Botón opcional de descarga/edición en el header. Si no se pasa, el panel es solo lectura.
+  editControl?: TreeEditControl;
 }
 
 const DRAG_HANDLE_HEIGHT = scale(40);
@@ -33,7 +43,8 @@ const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({
   visible,
   onClose,
   data,
-  loadingDetail
+  loadingDetail,
+  editControl,
 }) => {
   const { height: screenHeight } = Dimensions.get('window');
   const translateY = useRef(new Animated.Value(0)).current;
@@ -240,13 +251,46 @@ const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({
                       </Text>
                     </View>
                   </View>
-                  <View style={[styles.healthStatusBadge, { backgroundColor: getHealthColor() }]}>
-                    <MaterialIcons
-                      name="health-and-safety"
-                      size={getSecondaryIconSize()}
-                      color="white"
-                    />
-                    <Text style={styles.healthStatusText}>{getHealthStatus()}</Text>
+                  <View style={styles.statusRow}>
+                    <View style={[styles.healthStatusBadge, { backgroundColor: getHealthColor() }]}>
+                      <MaterialIcons
+                        name="health-and-safety"
+                        size={getSecondaryIconSize()}
+                        color="white"
+                      />
+                      <Text style={styles.healthStatusText}>{getHealthStatus()}</Text>
+                    </View>
+                    {editControl && (
+                      <TouchableOpacity
+                        style={[
+                          styles.editControlButton,
+                          editControl.state === 'ready' && styles.editControlButtonReady,
+                        ]}
+                        activeOpacity={0.8}
+                        disabled={editControl.state === 'checking' || editControl.state === 'preparing'}
+                        onPress={editControl.state === 'ready' ? editControl.onEdit : editControl.onPrepare}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        accessibilityRole="button"
+                        accessibilityLabel={
+                          editControl.state === 'ready' ? 'Editar árbol' : 'Descargar datos para editar'
+                        }
+                      >
+                        {editControl.state === 'checking' || editControl.state === 'preparing' ? (
+                          <ActivityIndicator size="small" color={colors.primary.green} />
+                        ) : (
+                          <>
+                            <MaterialIcons
+                              name={editControl.state === 'ready' ? 'edit' : 'cloud-download'}
+                              size={getSecondaryIconSize()}
+                              color="white"
+                            />
+                            <Text style={styles.editControlText}>
+                              {editControl.state === 'ready' ? 'Editar' : 'Descargar'}
+                            </Text>
+                          </>
+                        )}
+                      </TouchableOpacity>
+                    )}
                   </View>
                 </View>
 

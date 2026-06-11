@@ -88,6 +88,40 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
     flex: 1,
   },
 
+  // Fila con el chip de estado (izq) y el botón de descarga/edición (der)
+  statusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+
+  // Botón de descarga/edición en el header (nube → spinner → lápiz)
+  editControlButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+    minWidth: 44,
+    minHeight: 36,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: borderRadius.full,
+    backgroundColor: colors.status.info,
+  },
+
+  // Estado "listo para editar": verde (acción de editar)
+  editControlButtonReady: {
+    backgroundColor: colors.primary.green,
+  },
+
+  editControlText: {
+    color: 'white',
+    fontSize: typography.fontSize.sm,
+    fontWeight: typography.fontWeight.bold,
+    fontFamily: typography.fontFamily.primary,
+  },
+
   commonName: {
     fontSize: typography.fontSize.base,
     fontWeight: typography.fontWeight.bold,
