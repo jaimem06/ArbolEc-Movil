@@ -1,7 +1,7 @@
 import { getDb } from '@modules/database/config'
 import { tb_tipo_sitio } from '@db/schema/sitio'
-import { sql } from 'drizzle-orm'
-import { SyncableRepository } from '../SyncableRepository'
+import { sql, notInArray } from 'drizzle-orm'
+import { SyncableRepository, SyncRepositoryOptions } from '../SyncableRepository'
 import { API_CONFIG } from '@config/apiConfig'
 
 interface RemoteSiteType {
@@ -27,8 +27,13 @@ export class SiteTypeRepository extends SyncableRepository<RemoteSiteType, typeo
     return Array.isArray(data) ? data : []
   }
 
-  protected async upsertAll(records: RemoteSiteType[]): Promise<void> {
+  protected async upsertAll(
+    records: RemoteSiteType[],
+    options: SyncRepositoryOptions = {},
+  ): Promise<void> {
+    // No vaciar el catálogo si el fetch vino vacío (transitorio / sin cambios).
     if (records.length === 0) return
+
     const values = records.map(r => ({
       id_ts: r.id,
       nombre: r.nombre,
@@ -39,21 +44,35 @@ export class SiteTypeRepository extends SyncableRepository<RemoteSiteType, typeo
       habilitado: Boolean(r.habilitado),
       por_defecto: Boolean(r.porDefecto),
     }))
+    const syncedIds = records.map(r => r.id)
 
-    await getDb()
-      .insert(tb_tipo_sitio)
-      .values(values)
-      .onConflictDoUpdate({
-        target: tb_tipo_sitio.id_ts,
-        set: {
-          nombre: sql`excluded.nombre`,
-          slug: sql`excluded.slug`,
-          prefijo: sql`excluded.prefijo`,
-          descripcion: sql`excluded.descripcion`,
-          icono: sql`excluded.icono`,
-          habilitado: sql`excluded.habilitado`,
-          por_defecto: sql`excluded.por_defecto`,
-        },
-      })
+    await getDb().transaction(async (tx) => {
+      // Reconciliación full sync: deshabilitar los tipos que el servidor ya no devuelve.
+      // El catálogo se baja completo (fetchRemote ignora `since`), así que syncedIds es el set
+      // total y `notInArray` no deshabilita de más. Se deshabilita (no se borra) para no romper
+      // FKs locales si tb_sitio_local referencia un tipo; el picker filtra habilitado=true.
+      if (options.isFullSync && syncedIds.length > 0) {
+        await tx
+          .update(tb_tipo_sitio)
+          .set({ habilitado: false })
+          .where(notInArray(tb_tipo_sitio.id_ts, syncedIds))
+      }
+
+      await tx
+        .insert(tb_tipo_sitio)
+        .values(values)
+        .onConflictDoUpdate({
+          target: tb_tipo_sitio.id_ts,
+          set: {
+            nombre: sql`excluded.nombre`,
+            slug: sql`excluded.slug`,
+            prefijo: sql`excluded.prefijo`,
+            descripcion: sql`excluded.descripcion`,
+            icono: sql`excluded.icono`,
+            habilitado: sql`excluded.habilitado`,
+            por_defecto: sql`excluded.por_defecto`,
+          },
+        })
+    })
   }
 }
