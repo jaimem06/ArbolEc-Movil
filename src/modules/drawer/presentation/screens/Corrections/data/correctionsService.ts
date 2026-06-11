@@ -7,6 +7,22 @@ import { tb_sitio_seccion } from '@db/schema/sitio';
 
 export const REGISTRATION_STATUS_EN_REVISION = 'en_revision';
 
+/**
+ * Oculta de "Por Corregir" los árboles cuya corrección ya fue enviada localmente
+ * (correccionGuardadaAt). Reaparece si el revisor del servidor cambió las observaciones:
+ * se compara el CONTENIDO actual con el snapshot guardado al corregir, no el conteo, para
+ * detectar también un borrar+agregar (mismo número de observaciones, texto distinto).
+ */
+const correccionPendienteFilter = sql`(
+  ${tb_arbol.correccionAplicadaAt} IS NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM ${tb_arbol_local} l
+    WHERE l.remoteTreeId = ${tb_arbol.id_a}
+      AND l.correccionGuardadaAt IS NOT NULL
+      AND COALESCE(${tb_arbol.observacionesRevision}, '') = COALESCE(l.correccionObsSnapshot, '')
+  )
+)`;
+
 export interface CorrectionObservation {
   id?: string;
   texto: string;
@@ -143,6 +159,7 @@ export const getCorrectionTrees = async (
           eq(tb_arbol.estadoRegistro, REGISTRATION_STATUS_EN_REVISION),
           eq(tb_arbol.habilitado, true),
           isNull(tb_arbol.deleted_at),
+          correccionPendienteFilter,
         ),
       )
       .orderBy(desc(tb_arbol.fecha_actualizo));
@@ -203,6 +220,7 @@ export const getCorrectionCount = async (tenantId: number | null): Promise<numbe
           eq(tb_arbol.estadoRegistro, REGISTRATION_STATUS_EN_REVISION),
           eq(tb_arbol.habilitado, true),
           isNull(tb_arbol.deleted_at),
+          correccionPendienteFilter,
         ),
       );
     return Number(result[0]?.value ?? 0);

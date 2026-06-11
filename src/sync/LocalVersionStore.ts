@@ -2,7 +2,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 
 const STORAGE_KEY = '@arbolec:sync_versions'
 const TREE_CONTRACT_KEY = '@arbolec:sync_contract:trees'
-const TREE_CONTRACT_VERSION = 'tenant_locations_v8'
+// v9: agrega correccionAplicadaAt/correccionAplicadaPor al payload de /tree/tenant-locations.
+// Desplegar el backend ANTES de liberar la app con v9 (incremental no re-baja si el contrato ya subió).
+const TREE_CONTRACT_VERSION = 'tenant_locations_v9'
 const FK_CHAIN_CONTRACT_KEY = '@arbolec:sync_contract:fk_chain'
 const FK_CHAIN_CONTRACT_VERSION = 'v1'
 const FK_CHAIN_RESOURCES = ['families', 'species', 'sites', 'site_tenants', 'site_sections', 'trees']

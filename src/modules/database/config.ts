@@ -125,6 +125,9 @@ export const initializeDatabase = async () => {
         { name: 'prioridadAtencion', def: 'TEXT' },
         { name: 'estadoRegistro', def: "TEXT DEFAULT 'no_verificado'" },
         { name: 'observacionesRevision', def: 'TEXT' },
+        // INTEGER explícito por afinidad: correccionAplicadaAt es timestamp (no dejar caer a TEXT).
+        { name: 'correccionAplicadaAt', def: 'INTEGER' },
+        { name: 'correccionAplicadaPor', def: 'TEXT' },
       ];
 
       for (const col of missingArbolCols) {
