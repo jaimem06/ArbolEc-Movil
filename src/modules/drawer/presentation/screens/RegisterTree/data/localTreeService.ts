@@ -41,6 +41,18 @@ const SYNC_STATUS_PENDING_UPDATE: LocalTreeSyncStatus = 'pending_update';
 const SYNC_STATUS_SYNCED: LocalTreeSyncStatus = 'synced';
 
 /**
+ * Un árbol está "respaldado por servidor" cuando su fila local tiene remoteTreeId,
+ * es decir ya existe en el backend. Hoy eso corresponde exactamente a estos tres
+ * estados de sync: synced (subido), pending_update (editado pendiente de re-sync) y
+ * pending_photos (creado en servidor con fotos pendientes). Para esos casos no aplica
+ * "guardar borrador": se edita el remoto directamente y se confirma con "Registrar".
+ */
+export const isServerBackedSyncStatus = (status?: string | null): boolean =>
+  status === SYNC_STATUS_SYNCED ||
+  status === SYNC_STATUS_PENDING_UPDATE ||
+  status === SYNC_STATUS_PENDING_PHOTOS;
+
+/**
  * Se lanza cuando se intenta persistir un árbol local sin un tenant activo.
  * Evita crear filas huérfanas con tenantId=null que luego quedan invisibles en
  * "Mis Registros" (getLocalTrees filtra por tenant). La UI debe mapearlo a un

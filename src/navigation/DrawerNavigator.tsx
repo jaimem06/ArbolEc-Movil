@@ -8,12 +8,13 @@ import CorrectionsScreen from '@modules/drawer/presentation/screens/Corrections/
 import SettingsScreen from '@modules/drawer/presentation/screens/SettingsScreen';
 import CustomDrawer from '@modules/drawer/presentation/components/Drawer';
 import { RegisterTreeForm } from '@modules/drawer/presentation/screens/RegisterTree/types';
+import type { LocalTreeSyncStatus } from '@modules/drawer/presentation/screens/RegisterTree/data/localTreeService';
 
 export type DrawerParamList = {
   Inicio: undefined;
   MyRecords: { initialTab?: 'synced' | 'pending' | 'draft' } | undefined;
   Corrections: undefined;
-  RegisterTree: { localTreeId?: number; initialData?: RegisterTreeForm; formSessionKey?: string; preserveCode?: boolean; editSyncStatus?: string; fromCorrection?: boolean } | undefined;
+  RegisterTree: { localTreeId?: number; initialData?: RegisterTreeForm; formSessionKey?: string; preserveCode?: boolean; editSyncStatus?: LocalTreeSyncStatus; fromCorrection?: boolean } | undefined;
   TreeList: undefined;
   Map3D: undefined;
   Settings: { requiredTenantSetup?: boolean } | undefined;

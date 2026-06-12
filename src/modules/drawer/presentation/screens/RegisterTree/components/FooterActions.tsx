@@ -12,6 +12,7 @@ interface FooterActionsProps {
   onSaveDraft: () => void;
   onSubmit: () => void;
   disabled?: boolean;
+  showSaveDraft?: boolean;
 }
 
 export default function FooterActions({
@@ -22,6 +23,7 @@ export default function FooterActions({
   onSaveDraft,
   onSubmit,
   disabled = false,
+  showSaveDraft = true,
 }: FooterActionsProps) {
   const isLastStep = step >= totalSteps - 1;
   const { isTablet } = useScreenDimensions();
@@ -51,24 +53,26 @@ export default function FooterActions({
         flexWrap: 'wrap',
         justifyContent: 'space-between'
       }}>
-        <TouchableOpacity
-          onPress={onSaveDraft}
-          disabled={disabled}
-          style={[
-            globalComponentStyles.primaryButton,
-            {
-              flex: step > 0 ? 0 : 1,
-              minWidth: step > 0 ? 100 : undefined,
-              backgroundColor: colors.background.primary,
-              opacity: disabled ? 0.6 : 1,
-            },
-            buttonStyleOverride
-          ]}
-        >
-          <Text style={[globalComponentStyles.primaryButtonText, { fontSize: buttonTextSize }]}>
-            {step > 0 ? 'Guardar' : 'Guardar borrador'}
-          </Text>
-        </TouchableOpacity>
+        {showSaveDraft && (
+          <TouchableOpacity
+            onPress={onSaveDraft}
+            disabled={disabled}
+            style={[
+              globalComponentStyles.primaryButton,
+              {
+                flex: step > 0 ? 0 : 1,
+                minWidth: step > 0 ? 100 : undefined,
+                backgroundColor: colors.background.primary,
+                opacity: disabled ? 0.6 : 1,
+              },
+              buttonStyleOverride
+            ]}
+          >
+            <Text style={[globalComponentStyles.primaryButtonText, { fontSize: buttonTextSize }]}>
+              {step > 0 ? 'Guardar' : 'Guardar borrador'}
+            </Text>
+          </TouchableOpacity>
+        )}
 
         {step > 0 && (
           <TouchableOpacity

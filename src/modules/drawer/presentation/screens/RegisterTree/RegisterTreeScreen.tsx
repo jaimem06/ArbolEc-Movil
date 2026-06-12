@@ -30,6 +30,7 @@ import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
 import {
   isMissingActiveTenantError,
+  isServerBackedSyncStatus,
   markCorrectionSubmitted,
   saveLocalTree,
   savePhotoUploadPendingTree,
@@ -130,6 +131,11 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
   const fromCorrection: boolean = route?.params?.fromCorrection ?? false;
   const [activeDraftId, setActiveDraftId] = useState<number | undefined>(localTreeId);
   const isEditMode = !!activeDraftId;
+  // Edición de un árbol que ya existe en el servidor: no aplica "Guardar borrador"
+  // (se edita el remoto y se confirma con "Registrar"). preserveCode es un belt
+  // defensivo por si una ruta futura adopta un remoto sin propagar editSyncStatus.
+  const isServerBackedEdit =
+    isEditMode && (isServerBackedSyncStatus(editSyncStatus) || preserveCode);
 
   // Catálogos precargados local-first (fuente única para steps, lookups del modal y gate).
   const {
@@ -855,6 +861,9 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
   };
 
   const handleSaveDraft = async () => {
+    // Árbol respaldado por servidor: no se guarda borrador (botón oculto). Guard
+    // defensivo antes del lock para no dejar el formulario bloqueado.
+    if (isServerBackedEdit) return;
     if (submitLockRef.current) return;
     submitLockRef.current = true;
     setIsSubmitting(true);
@@ -1208,6 +1217,7 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
             onSaveDraft={handleSaveDraft}
             onSubmit={handleSubmit}
             disabled={isSubmitting}
+            showSaveDraft={!isServerBackedEdit}
           />
         </>
       )}
