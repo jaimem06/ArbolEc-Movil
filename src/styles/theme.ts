@@ -16,6 +16,8 @@ export const colors = {
     unverified: '#d63384',   // Magenta para puntos sincronizados no verificados
     verified: '#0dcaf0',     // Cyan para puntos sincronizados verificados
     localDraft: '#FFC107',   // Amber para borradores locales de días anteriores
+    registerDraft: '#9E9E9E', // Gris para borradores en el mapa de registro (borde blanco)
+    recentRegistration: '#7C4DFF', // Violeta para otros registros nuevos de hoy (el último va en naranja)
     circleStroke: '#052c65', // Color del borde de los círculos en el mapa
   },
 

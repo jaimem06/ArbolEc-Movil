@@ -2,7 +2,7 @@ import { API_CONFIG } from '../config/apiConfig';
 import { getDb, expoDb } from '../modules/database/config';
 import { tb_arbol, tb_especie, tb_sitio, tb_sitio_seccion, tb_sitio_tenant, tb_caracteristica, tb_inconveniente, tb_tipo_categoria, tb_familia, tb_pseudonimo } from '../db/schema';
 import { tb_arbol_local, tb_caracteristica_local, tb_sitio_local, tb_inconveniente_local } from '../db/schema/local_drafts';
-import { eq, and, inArray, sql } from 'drizzle-orm';
+import { eq, and, inArray, sql, desc } from 'drizzle-orm';
 import NetInfo from '@react-native-community/netinfo';
 import { StorageService } from './storage';
 import { SyncCoordinator, SyncCoordinatorProgress } from '@sync/SyncCoordinator';
@@ -52,6 +52,11 @@ export type TreeLocation = {
   lng: number;
   isNewRegistration?: boolean;
   isLocalDraft?: boolean;
+  // Mapa de registro: borrador con coords (gris + borde blanco), último registro nuevo finalizado
+  // (naranja grande con halo blanco) y otros registros nuevos de hoy (violeta).
+  isRegisterDraft?: boolean;
+  isLastFinished?: boolean;
+  isRecentRegistration?: boolean;
 };
 
 // Interface para la metadata del dashboard
@@ -991,6 +996,115 @@ export async function fetchLocalDraftLocations(tenantId: number | null): Promise
       }
       return acc;
     }, []);
+  } catch {
+    return [];
+  }
+}
+
+const DRAFT_SYNC_STATUS = 'pending_draft';
+
+// Estados que representan un REGISTRO NUEVO finalizado (no edición/adopción). `null` cubre filas
+// legacy sin syncStatus (mismo criterio que normalizeSyncStatus en myRecordsCount.ts).
+const NEW_FINALIZED_STATUSES = new Set<string>(['pending_full', 'pending_photos', 'synced']);
+
+const isNewFinalizedRegistration = (
+  syncStatus: string | null,
+  adoptionOff: number,
+): boolean =>
+  (syncStatus == null || NEW_FINALIZED_STATUSES.has(syncStatus)) && adoptionOff === 1;
+
+/**
+ * Filas locales del tenant para el mapa del REGISTRO con clasificación de color:
+ * - Borradores (syncStatus = pending_draft) con coords → gris + borde blanco (isRegisterDraft).
+ * - El ÚLTIMO registro nuevo finalizado (pending_full/pending_photos/synced o legacy null, sin
+ *   adopción), por fechaRegistro más reciente → naranja grande con halo blanco (isLastFinished).
+ * - Otros registros nuevos finalizados de HOY → violeta (isRecentRegistration).
+ * - El resto (ediciones/adopciones/pending_update y nuevos de días previos) → amber (isLocalDraft).
+ * Excluye explícitamente ediciones y adopciones de "último" y de "otros de hoy" (no son árboles
+ * nuevos): una edición de árbol remoto conserva fromCorrection/adoptedForEdit incluso tras sincronizar.
+ */
+export async function fetchRegisterLocalTreeLocations(
+  tenantId: number | null,
+): Promise<TreeLocation[]> {
+  if (!tenantId) return [];
+
+  try {
+    const todayKey = new Date().toLocaleDateString('en-CA');
+
+    const rows = await getDb()
+      .select({
+        id_a: tb_arbol_local.id_a,
+        codigo: tb_arbol_local.codigo,
+        arbolVerificado: tb_arbol_local.arbolVerificado,
+        fechaRegistro: tb_arbol_local.fechaRegistro,
+        syncStatus: tb_arbol_local.syncStatus,
+        // CAST por afinidad TEXT/INTEGER de columnas creadas en runtime (igual que adoptionFlagsOffSql).
+        adoptionOff: sql<number>`CASE WHEN CAST(COALESCE(${tb_arbol_local.fromCorrection}, 0) AS INTEGER) = 0 AND CAST(COALESCE(${tb_arbol_local.adoptedForEdit}, 0) AS INTEGER) = 0 THEN 1 ELSE 0 END`,
+        featuresJson: tb_caracteristica_local.contenido,
+      })
+      .from(tb_arbol_local)
+      .leftJoin(
+        tb_caracteristica_local,
+        eq(tb_arbol_local.id_a, tb_caracteristica_local.idArbol)
+      )
+      .where(
+        and(
+          eq(tb_arbol_local.tenantId, tenantId),
+          // CAST por afinidad TEXT/INTEGER de columnas creadas en runtime.
+          sql`CAST(COALESCE(${tb_arbol_local.habilitado}, 1) AS INTEGER) = 1`,
+        )
+      )
+      // Orden determinista: la primera fila nueva-finalizada en este orden es la "más reciente".
+      .orderBy(desc(tb_arbol_local.fechaRegistro), desc(tb_arbol_local.idInterno));
+
+    const locations: TreeLocation[] = [];
+    const seen = new Set<string>();
+    let lastFinishedAssigned = false;
+
+    for (const row of rows) {
+      try {
+        const features = row.featuresJson
+          ? (JSON.parse(row.featuresJson) as { lat?: string; lng?: string })
+          : null;
+        const lat = Number(features?.lat);
+        const lng = Number(features?.lng);
+        if (!isValidCoordinate(lat, lng)) continue;
+
+        // Dedupe DESPUÉS de validar coords: una fila duplicada con JSON malo no bloquea una válida.
+        if (seen.has(row.id_a)) continue;
+        seen.add(row.id_a);
+
+        const location: TreeLocation = {
+          id: `local:${row.id_a}`,
+          code: row.codigo || '',
+          treeVerified: isEnabledBool(row.arbolVerificado),
+          lat,
+          lng,
+        };
+
+        if (row.syncStatus === DRAFT_SYNC_STATUS) {
+          location.isRegisterDraft = true;
+        } else if (isNewFinalizedRegistration(row.syncStatus, row.adoptionOff)) {
+          if (!lastFinishedAssigned) {
+            location.isLastFinished = true;
+            lastFinishedAssigned = true;
+          } else if (String(row.fechaRegistro ?? '').slice(0, 10) === todayKey) {
+            location.isRecentRegistration = true;
+          } else {
+            location.isLocalDraft = true;
+          }
+        } else {
+          // Ediciones, adopciones, pending_update o nuevos de días previos: color actual (amber).
+          location.isLocalDraft = true;
+        }
+
+        locations.push(location);
+      } catch {
+        // fila con JSON malformado, se ignora
+      }
+    }
+
+    return locations;
   } catch {
     return [];
   }

@@ -37,6 +37,11 @@ type TreeLocation = {
   lng: number;
   isNewRegistration?: boolean;
   isLocalDraft?: boolean;
+  // Mapa de registro: borrador con coords (gris + borde blanco), último registro nuevo finalizado
+  // (naranja grande con halo blanco) y otros registros nuevos de hoy (violeta).
+  isRegisterDraft?: boolean;
+  isLastFinished?: boolean;
+  isRecentRegistration?: boolean;
 };
 
 type CameraState = {
@@ -85,6 +90,12 @@ const useTreePointStyle = () =>
     () => ({
       circleColor: [
         'case',
+        ['==', ['get', 'isLastFinished'], true],
+        colors.status.warning,
+        ['==', ['get', 'isRegisterDraft'], true],
+        colors.pointsMap.registerDraft,
+        ['==', ['get', 'isRecentRegistration'], true],
+        colors.pointsMap.recentRegistration,
         ['==', ['get', 'isNewRegistration'], true],
         colors.status.warning,
         ['==', ['get', 'isLocalDraft'], true],
@@ -95,6 +106,12 @@ const useTreePointStyle = () =>
       ] as any,
       circleRadius: [
         'case',
+        ['==', ['get', 'isLastFinished'], true],
+        7,
+        ['==', ['get', 'isRegisterDraft'], true],
+        6,
+        ['==', ['get', 'isRecentRegistration'], true],
+        6,
         ['==', ['get', 'isNewRegistration'], true],
         6,
         ['==', ['get', 'isLocalDraft'], true],
@@ -103,6 +120,12 @@ const useTreePointStyle = () =>
       ] as any,
       circleStrokeWidth: [
         'case',
+        ['==', ['get', 'isLastFinished'], true],
+        3,
+        ['==', ['get', 'isRegisterDraft'], true],
+        2.5,
+        ['==', ['get', 'isRecentRegistration'], true],
+        2.5,
         ['==', ['get', 'isNewRegistration'], true],
         2,
         ['==', ['get', 'isLocalDraft'], true],
@@ -111,6 +134,12 @@ const useTreePointStyle = () =>
       ] as any,
       circleStrokeColor: [
         'case',
+        ['==', ['get', 'isLastFinished'], true],
+        colors.primary.white,
+        ['==', ['get', 'isRegisterDraft'], true],
+        colors.primary.white,
+        ['==', ['get', 'isRecentRegistration'], true],
+        colors.primary.dark,
         ['==', ['get', 'isNewRegistration'], true],
         colors.primary.dark,
         ['==', ['get', 'isLocalDraft'], true],
@@ -228,6 +257,9 @@ export default function MapComponent({
           lng,
           isNewRegistration: !!t.isNewRegistration,
           isLocalDraft: !!t.isLocalDraft,
+          isRegisterDraft: !!t.isRegisterDraft,
+          isLastFinished: !!t.isLastFinished,
+          isRecentRegistration: !!t.isRecentRegistration,
         });
       }
     });
@@ -356,6 +388,9 @@ export default function MapComponent({
             treeVerified: tree.treeVerified,
             isNewRegistration: !!tree.isNewRegistration,
             isLocalDraft: !!tree.isLocalDraft,
+            isRegisterDraft: !!tree.isRegisterDraft,
+            isLastFinished: !!tree.isLastFinished,
+            isRecentRegistration: !!tree.isRecentRegistration,
           },
           geometry: {
             type: 'Point',
