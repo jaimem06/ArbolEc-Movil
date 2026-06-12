@@ -903,6 +903,23 @@ const RecordItem = React.memo(
               </View>
             </View>
 
+            {/* Observaciones visibles en borradores (sin desplegar "Más info") */}
+            {isPendingDraft && item.comentario ? (
+              <View style={cardStyles.draftObservationsBox}>
+                <View style={cardStyles.draftObservationsHeader}>
+                  <MaterialIcons
+                    name="sticky-note-2"
+                    size={13}
+                    color={colors.status.warningDark}
+                  />
+                  <Text style={cardStyles.draftObservationsLabel}>OBSERVACIONES</Text>
+                </View>
+                <Text style={cardStyles.draftObservationsText} numberOfLines={4}>
+                  {item.comentario}
+                </Text>
+              </View>
+            ) : null}
+
             {(isPendingUpdate || isPendingStatusChange) && (
               <View style={cardStyles.pendingActionChipRow}>
                 <View

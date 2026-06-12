@@ -188,6 +188,32 @@ export const cardStyles = StyleSheet.create({
     fontSize: 12,
     color: colors.text.secondary,
   },
+  draftObservationsBox: {
+    marginTop: spacing.sm,
+    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    borderRadius: borderRadius.sm,
+    backgroundColor: 'rgba(245, 124, 0, 0.08)',
+    borderLeftWidth: 3,
+    borderLeftColor: colors.status.warningDark,
+  },
+  draftObservationsHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginBottom: 2,
+  },
+  draftObservationsLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+    color: colors.status.warningDark,
+  },
+  draftObservationsText: {
+    fontSize: 13,
+    color: colors.text.dark,
+    lineHeight: 18,
+  },
   pendingActionChipRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
