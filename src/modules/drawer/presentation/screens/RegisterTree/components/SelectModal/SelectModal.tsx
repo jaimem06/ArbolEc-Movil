@@ -361,8 +361,8 @@ export default function SelectModal({
   // Los grids con icono usan filas altas; se sube el tope de altura (solo el cap, no fuerza altura)
   // para que campos con 2 filas (ej. 4 opciones) se vean completos sin scroll.
   const noKeyboardRatio = hasOptionIcons
-    ? (isTablet ? 0.62 : isLandscape ? 0.85 : 0.55)
-    : (isTablet ? 0.5 : isLandscape ? 0.78 : 0.35)
+    ? (isTablet ? 0.62 : isLandscape ? 0.85 : 0.65)
+    : (isTablet ? 0.5 : isLandscape ? 0.78 : 0.6)
   const showSearchField = !picker.hideSearch
   const spaceAboveKeyboard = height - keyboardOffset
   const modalMaxHeight = keyboardOpen

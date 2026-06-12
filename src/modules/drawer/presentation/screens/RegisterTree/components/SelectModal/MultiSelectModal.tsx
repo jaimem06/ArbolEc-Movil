@@ -160,7 +160,7 @@ export default function MultiSelectModal({
         estimatedHeaderHeight,
     ) + spacing.md;
   const keyboardOpen = keyboardOffset > 0;
-  const noKeyboardRatio = isTablet ? 0.5 : isLandscape ? 0.78 : 0.35;
+  const noKeyboardRatio = isTablet ? 0.5 : isLandscape ? 0.78 : 0.6;
   const showSearchField = !picker.hideSearch && !showAddNew;
   const spaceAboveKeyboard = height - keyboardOffset;
   const modalMaxHeight = keyboardOpen
