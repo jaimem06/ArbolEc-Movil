@@ -11,13 +11,14 @@ import { RegisterTreeForm } from '../types';
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
 import AddNewItemModal from '../components/AddNewItemModal';
 import { getLocalSpecies, insertLocalCommonName } from '../data/localSelectService';
+import CustomToggle from '@components/CustomToggle';
 
 interface StepGeneralProps {
   form: RegisterTreeForm;
   setPicker: (config: any) => void;
   setF: (field: string, value: any) => void;
-  onTakePhoto: () => void;
-  onPickImage?: () => void;
+  onTakePhoto: (askForMarker?: boolean) => void;
+  onPickImage?: (askForMarker?: boolean) => void;
   onDeletePhoto: (uri: string) => void;
   onMarkPhoto?: (uri: string) => void;
   useOnlineCatalogs?: boolean;
@@ -50,6 +51,7 @@ export default function StepGeneral({
 
   const [nombreComunQuery, setNombreComunQuery] = useState('');
   const [isAddingCommonName, setIsAddingCommonName] = useState(false);
+  const [askForMarker, setAskForMarker] = useState(false);
 
   const displayedCommonNames = useMemo(() => {
     if (!nombreComunQuery.trim()) {
@@ -142,6 +144,18 @@ export default function StepGeneral({
 
   const renderPhotoSection = () => (
     <SectionCard section="step-1" title="Fotografías del Árbol" icon="photo-camera" subtitle={`${(form.photoUris || []).length} foto(s) agregada(s)`}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: spacing.sm, paddingHorizontal: spacing.xs }}>
+        <Text style={[globalTextStyles.bodySmall, { color: colors.text.medium }]}>Preguntar para marcar fotos</Text>
+        <CustomToggle
+          value={askForMarker}
+          onValueChange={setAskForMarker}
+          activeColor={colors.primary.green}
+          inactiveColor={colors.background.dark}
+          activeIcon="pin"
+          inactiveIcon="pin-off"
+          iconFamily="MaterialCommunityIcons"
+        />
+      </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.md, alignItems: 'center', paddingVertical: spacing.xs }}>
         {(form.photoUris || []).map((uri: string, index: number) => (
           <View key={uri} style={{ position: 'relative' }}>
@@ -198,7 +212,7 @@ export default function StepGeneral({
           </View>
         ))}
         <TouchableOpacity
-          onPress={onTakePhoto}
+          onPress={() => onTakePhoto(askForMarker)}
           activeOpacity={0.7}
           style={{
             width: 100,
@@ -226,7 +240,7 @@ export default function StepGeneral({
         </TouchableOpacity>
         {onPickImage && (
           <TouchableOpacity
-            onPress={onPickImage}
+            onPress={() => onPickImage(askForMarker)}
             activeOpacity={0.7}
             style={{
               width: 100,

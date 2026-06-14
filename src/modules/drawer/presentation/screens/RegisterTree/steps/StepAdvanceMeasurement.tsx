@@ -3,6 +3,7 @@ import { Text, View, StyleSheet, ActivityIndicator, LayoutChangeEvent } from 're
 import { MaterialIcons } from '@expo/vector-icons';
 import SectionCard from '../components/SectionCard';
 import { Row, Col, Label, Input, Select } from '../components/FormPrimitives';
+import BifurcacionesField from '../components/BifurcacionesField';
 import SliderInput from '../components/SliderInput';
 import { useStep3Selects } from '../hooks/useStep3Selects';
 import { globalTextStyles, spacing, colors } from '@styles/theme';
@@ -56,33 +57,10 @@ export default function StepAdvanceMeasurement({
     }
   };
 
-  const normalizeDecimalText = (text: string) => {
-    const normalized = text.replace(',', '.').replace(/[^0-9.]/g, '');
-    const [integerPart, ...decimalParts] = normalized.split('.');
-    if (decimalParts.length === 0) return integerPart;
-    return `${integerPart}.${decimalParts.join('')}`;
-  };
-
-  const handleChangeBifurcaciones = (text: string) => {
-    if (text === '') {
-      setF('bifurcaciones', '');
-      return;
-    }
-    if (!/^\d+$/.test(text)) return;
-    const clamped = Math.min(10, Math.max(1, parseInt(text, 10)));
-    setF('bifurcaciones', String(clamped));
-  };
-
-  const handleBlurBifurcaciones = () => {
-    if (!String(form.bifurcaciones || '').trim()) {
-      setF('bifurcaciones', '1');
-    }
-  };
-
   // ... (keep loading/error checks)
   if (loading) {
     return (
-      <SectionCard section="step-2" title="Mediciones Avanzadas" icon="straighten" subtitle="Cargando información...">
+      <SectionCard title="Mediciones Avanzadas" icon="straighten" subtitle="Cargando información...">
         <View style={{ alignItems: 'center' }}>
           <ActivityIndicator size="large" color={colors.primary.green} />
           <Text style={[globalTextStyles.bodyMedium, { marginTop: spacing.md, color: colors.text.primary }]}>Cargando datos...</Text>
@@ -93,7 +71,7 @@ export default function StepAdvanceMeasurement({
 
   if (error) {
     return (
-      <SectionCard section="step-2" title="Mediciones Avanzadas" icon="error" subtitle="Error al cargar">
+      <SectionCard title="Mediciones Avanzadas" icon="error" subtitle="Error al cargar">
         <View style={{ alignItems: 'center' }}>
           <MaterialIcons name="error-outline" size={48} color={colors.status.error} />
           <Text style={[globalTextStyles.bodyMedium, { color: colors.status.error, marginTop: spacing.md, textAlign: 'center' }]}>Error: {error}</Text>
@@ -103,32 +81,12 @@ export default function StepAdvanceMeasurement({
   }
 
   return (
-    <SectionCard section="step-2" title="Mediciones Avanzadas" icon="straighten" subtitle="Dimensiones y características del árbol">
+    <SectionCard title="Mediciones Avanzadas" icon="straighten" subtitle="Dimensiones y características del árbol">
       <View style={styles.formWrapper}>
 
         {/* Tablet: 4 columns for first few metrics */}
         {isTablet ? (
           <>
-            <Row style={styles.row}>
-              <Col style={styles.col} onLayout={handleFieldLayout('alturaTotal')}>
-                <Label text="Altura total (m)" required={true} />
-                <Input
-                  value={form.alturaTotal}
-                  onChangeText={(t: string) => setF('alturaTotal', t)}
-                  placeholder="Ingresar Altura Total"
-                  keyboardType="numeric"
-                />
-              </Col>
-              <Col style={styles.col} onLayout={handleFieldLayout('alturaComercial')}>
-                <Label text="Alt. comercial (m)" required={true} />
-                <Input
-                  value={form.alturaComercial}
-                  onChangeText={(t: string) => setF('alturaComercial', t)}
-                  placeholder="Ingresar Altura Comercial"
-                  keyboardType="numeric"
-                />
-              </Col>
-            </Row>
             <Row style={styles.row}>
               <Col style={styles.col} onLayout={handleFieldLayout('circunferencia')}>
                 <Label text="Circ. fuste (cm)" required={true} />
@@ -150,41 +108,36 @@ export default function StepAdvanceMeasurement({
               </Col>
             </Row>
             <Row style={styles.row}>
-              <Col style={styles.colFull} onLayout={handleFieldLayout('bifurcaciones')}>
-                <Label text="Bifurcaciones en raíz (nro)" required={true} />
+              <Col style={styles.col} onLayout={handleFieldLayout('alturaTotal')}>
+                <Label text="Altura total (m)" required={true} />
                 <Input
-                  value={form.bifurcaciones}
-                  onChangeText={handleChangeBifurcaciones}
-                  onBlur={handleBlurBifurcaciones}
-                  placeholder="1 a 10"
-                  keyboardType="number-pad"
-                  maxLength={2}
+                  value={form.alturaTotal}
+                  onChangeText={(t: string) => setF('alturaTotal', t)}
+                  placeholder="Ingresar Altura Total"
+                  keyboardType="numeric"
+                />
+              </Col>
+              <Col style={styles.col} onLayout={handleFieldLayout('alturaComercial')}>
+                <Label text="Alt. comercial (m)" required={true} />
+                <Input
+                  value={form.alturaComercial}
+                  onChangeText={(t: string) => setF('alturaComercial', t)}
+                  placeholder="Ingresar Altura Comercial"
+                  keyboardType="numeric"
                 />
               </Col>
             </Row>
-            <View onLayout={handleFieldLayout('inclArbol')}>
-              <Label text="Inclinación de Fuste (principal)" required={true} />
-              <Row style={styles.row}>
-                <Col style={styles.col}>
-                  <Label text="Grados" required={true} />
-                  <Input
-                    value={form.inclArbol}
-                    onChangeText={(t: string) => setF('inclArbol', normalizeDecimalText(t))}
-                    placeholder="Grados decimales"
-                    keyboardType="decimal-pad"
-                  />
-                </Col>
-                <Col style={styles.col} onLayout={handleFieldLayout('compInclArbol')}>
-                  <Label text="Compensación (m)" required={true} />
-                  <Input
-                    value={form.compInclArbol}
-                    onChangeText={(t: string) => setF('compInclArbol', normalizeDecimalText(t))}
-                    placeholder="Metros"
-                    keyboardType="decimal-pad"
-                  />
-                </Col>
-              </Row>
-            </View>
+
+            <Row style={styles.row}>
+              <Col style={styles.colFull} onLayout={handleFieldLayout('bifurcaciones')}>
+                <BifurcacionesField
+                  label="Bifurcaciones de fuste"
+                  required={true}
+                  value={form.bifurcaciones}
+                  onChange={(v: string) => setF('bifurcaciones', v)}
+                />
+              </Col>
+            </Row>
 
             <Row style={styles.row}>
               <Col style={styles.col} onLayout={handleFieldLayout('copaNS')}>
@@ -216,6 +169,8 @@ export default function StepAdvanceMeasurement({
                   min={0}
                   max={100}
                   step={5}
+                  showPercentageScale
+                  enableTrackGesture
                 />
               </Col>
             </Row>
@@ -230,8 +185,7 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'fitosanitario.copa',
                     displayName: 'Estado de Copa',
-                    options: estadoCopaOptions,
-                    hideSearch: true,
+                    options: estadoCopaOptions
                   })}
                 />
               </Col>
@@ -244,8 +198,7 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'rectitud',
                     displayName: 'Rectitud de Fuste',
-                    options: rectitudOptions,
-                    hideSearch: true,
+                    options: rectitudOptions
                   })}
                 />
               </Col>
@@ -261,8 +214,7 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'madurez',
                     displayName: 'Madurez',
-                    options: madurezOptions,
-                    hideSearch: true,
+                    options: madurezOptions
                   })}
                 />
               </Col>
@@ -275,8 +227,7 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'floracion',
                     displayName: 'Floración',
-                    options: floracionOptions,
-                    hideSearch: true,
+                    options: floracionOptions
                   })}
                 />
               </Col>
@@ -292,8 +243,7 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'fructificacion',
                     displayName: 'Fructificación',
-                    options: fructificacionOptions,
-                    hideSearch: true,
+                    options: fructificacionOptions
                   })}
                 />
               </Col>
@@ -306,8 +256,7 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'espacioCrec',
                     displayName: 'Espacio de Crecimiento',
-                    options: espacioCrecOptions,
-                    hideSearch: true,
+                    options: espacioCrecOptions
                   })}
                 />
               </Col>
@@ -316,26 +265,6 @@ export default function StepAdvanceMeasurement({
         ) : (
           // Mobile Layout (Existing)
           <>
-            <Row style={styles.row}>
-              <Col style={styles.col} onLayout={handleFieldLayout('alturaTotal')}>
-                <Label text="Altura total (m)" required={true} />
-                <Input
-                  value={form.alturaTotal}
-                  onChangeText={(t: string) => setF('alturaTotal', t)}
-                  placeholder="Ingresar en metros"
-                  keyboardType="numeric"
-                />
-              </Col>
-              <Col style={styles.col} onLayout={handleFieldLayout('alturaComercial')}>
-                <Label text="Alt. comercial (m)" required={true} />
-                <Input
-                  value={form.alturaComercial}
-                  onChangeText={(t: string) => setF('alturaComercial', t)}
-                  placeholder="Ingresar en metros"
-                  keyboardType="numeric"
-                />
-              </Col>
-            </Row>
             <Row style={styles.row}>
               <Col style={styles.col} onLayout={handleFieldLayout('circunferencia')}>
                 <Label text="Circ. fuste (cm)" required={true} />
@@ -357,41 +286,35 @@ export default function StepAdvanceMeasurement({
               </Col>
             </Row>
             <Row style={styles.row}>
-              <Col style={styles.colFull} onLayout={handleFieldLayout('bifurcaciones')}>
-                <Label text="Bifurcaciones en raíz (nro)" required={true} />
+              <Col style={styles.col} onLayout={handleFieldLayout('alturaTotal')}>
+                <Label text="Altura total (m)" required={true} />
                 <Input
-                  value={form.bifurcaciones}
-                  onChangeText={handleChangeBifurcaciones}
-                  onBlur={handleBlurBifurcaciones}
-                  placeholder="1 a 10"
-                  keyboardType="number-pad"
-                  maxLength={2}
+                  value={form.alturaTotal}
+                  onChangeText={(t: string) => setF('alturaTotal', t)}
+                  placeholder="Ingresar en metros"
+                  keyboardType="numeric"
+                />
+              </Col>
+              <Col style={styles.col} onLayout={handleFieldLayout('alturaComercial')}>
+                <Label text="Alt. comercial (m)" required={true} />
+                <Input
+                  value={form.alturaComercial}
+                  onChangeText={(t: string) => setF('alturaComercial', t)}
+                  placeholder="Ingresar en metros"
+                  keyboardType="numeric"
                 />
               </Col>
             </Row>
-            <View onLayout={handleFieldLayout('inclArbol')}>
-              <Label text="Inclinación de Fuste (principal)" required={true} />
-              <Row style={styles.row}>
-                <Col style={styles.col}>
-                  <Label text="Grados" required={true} />
-                  <Input
-                    value={form.inclArbol}
-                    onChangeText={(t: string) => setF('inclArbol', normalizeDecimalText(t))}
-                    placeholder="Grados decimales"
-                    keyboardType="decimal-pad"
-                  />
-                </Col>
-                <Col style={styles.col} onLayout={handleFieldLayout('compInclArbol')}>
-                  <Label text="Compensación (m)" required={true} />
-                  <Input
-                    value={form.compInclArbol}
-                    onChangeText={(t: string) => setF('compInclArbol', normalizeDecimalText(t))}
-                    placeholder="Metros"
-                    keyboardType="decimal-pad"
-                  />
-                </Col>
-              </Row>
-            </View>
+            <Row style={styles.row}>
+              <Col style={styles.colFull} onLayout={handleFieldLayout('bifurcaciones')}>
+                <BifurcacionesField
+                  label="Bifurcaciones de fuste"
+                  required={true}
+                  value={form.bifurcaciones}
+                  onChange={(v: string) => setF('bifurcaciones', v)}
+                />
+              </Col>
+            </Row>
             <Row style={styles.row}>
               <Col style={styles.col} onLayout={handleFieldLayout('copaNS')}>
                 <Label text="Copa N-S (m)" required={true} />
@@ -423,6 +346,8 @@ export default function StepAdvanceMeasurement({
                   min={0}
                   max={100}
                   step={5}
+                  showPercentageScale
+                  enableTrackGesture
                 />
               </Col>
             </Row>
@@ -437,8 +362,7 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'fitosanitario.copa',
                     displayName: 'Estado de Copa',
-                    options: estadoCopaOptions,
-                    hideSearch: true,
+                    options: estadoCopaOptions
                   })}
                 />
               </Col>
@@ -451,8 +375,7 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'rectitud',
                     displayName: 'Rectitud de Fuste',
-                    options: rectitudOptions,
-                    hideSearch: true,
+                    options: rectitudOptions
                   })}
                 />
               </Col>
@@ -468,8 +391,7 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'madurez',
                     displayName: 'Madurez',
-                    options: madurezOptions,
-                    hideSearch: true,
+                    options: madurezOptions
                   })}
                 />
               </Col>
@@ -482,8 +404,7 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'floracion',
                     displayName: 'Floración',
-                    options: floracionOptions,
-                    hideSearch: true,
+                    options: floracionOptions
                   })}
                 />
               </Col>
@@ -499,8 +420,7 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'fructificacion',
                     displayName: 'Fructificación',
-                    options: fructificacionOptions,
-                    hideSearch: true,
+                    options: fructificacionOptions
                   })}
                 />
               </Col>
@@ -513,8 +433,7 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'espacioCrec',
                     displayName: 'Espacio de Crecimiento',
-                    options: espacioCrecOptions,
-                    hideSearch: true,
+                    options: espacioCrecOptions
                   })}
                 />
               </Col>

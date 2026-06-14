@@ -1,6 +1,6 @@
 import AppNavigator from './src/navigation/AppNavigator';
 import { useEffect, useState } from 'react';
-import { initializeDatabase, expoDb } from './src/modules/database/config';
+import { initializeDatabase, expoDb, refreshDatabaseConnection } from './src/modules/database/config';
 import { View, ActivityIndicator } from 'react-native';
 import { useDrizzleStudio } from 'expo-drizzle-studio-plugin';
 import { runRuntimeMigrations } from './src/db';
@@ -25,6 +25,7 @@ export default function App() {
     const init = async () => {
       await initializeDatabase();
       runRuntimeMigrations(expoDb); // Sync schema with Drizzle definitions
+      refreshDatabaseConnection(); // Flush prepared statement cache after schema modifications
       setIsDbReady(true);
     };
     init();

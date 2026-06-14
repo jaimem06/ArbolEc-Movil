@@ -178,6 +178,88 @@ export const cardStyles = StyleSheet.create({
   infoValueTablet: {
     fontSize: 15,
   },
+  editReadinessRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: spacing.sm,
+  },
+  editReadinessText: {
+    fontSize: 12,
+    color: colors.text.secondary,
+  },
+  draftObservationsBox: {
+    marginTop: spacing.sm,
+    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    borderRadius: borderRadius.sm,
+    backgroundColor: 'rgba(245, 124, 0, 0.08)',
+    borderLeftWidth: 3,
+    borderLeftColor: colors.status.warningDark,
+  },
+  draftObservationsHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginBottom: 2,
+  },
+  draftObservationsLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+    color: colors.status.warningDark,
+  },
+  draftObservationsText: {
+    fontSize: 13,
+    color: colors.text.dark,
+    lineHeight: 18,
+  },
+  pendingActionChipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    marginTop: spacing.sm,
+    gap: spacing.sm,
+  },
+  pendingActionChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 4,
+    gap: 4,
+    maxWidth: '100%',
+  },
+  pendingActionChipUpdate: {
+    backgroundColor: 'rgba(33, 150, 243, 0.12)',
+    borderColor: 'rgba(33, 150, 243, 0.28)',
+  },
+  pendingActionChipDelete: {
+    backgroundColor: 'rgba(244, 67, 54, 0.10)',
+    borderColor: 'rgba(244, 67, 54, 0.25)',
+  },
+  pendingActionChipEnable: {
+    backgroundColor: 'rgba(76, 175, 80, 0.12)',
+    borderColor: 'rgba(76, 175, 80, 0.28)',
+  },
+  pendingActionChipText: {
+    fontSize: 11,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.3,
+    flexShrink: 1,
+  },
+  pendingActionChipTextUpdate: {
+    color: colors.status.infoDark,
+  },
+  pendingActionChipTextDelete: {
+    color: colors.status.errorDark,
+  },
+  pendingActionChipTextEnable: {
+    color: colors.status.successDark,
+  },
   actionBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -191,6 +273,11 @@ export const cardStyles = StyleSheet.create({
     flexDirection: 'row',
     gap: spacing.sm,
   },
+  actionsScroll: {
+    gap: spacing.sm,
+    paddingRight: spacing.sm,
+    alignItems: 'center',
+  },
   actionIconBtn: {
     width: 36,
     height: 36,
@@ -198,15 +285,41 @@ export const cardStyles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
+  actionPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 20,
+    gap: 6,
+  },
+  actionText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
   actionDelete: {
-    backgroundColor: colors.status.errorLight,
-    marginRight: spacing.base,
+    backgroundColor: 'rgba(244, 67, 54, 0.1)',
+  },
+  actionDeleteText: {
+    color: colors.status.errorDark,
   },
   actionSync: {
-    backgroundColor: 'rgba(160, 230, 126, 0.25)',
+    backgroundColor: 'rgba(160, 230, 126, 0.2)',
+  },
+  actionSyncText: {
+    color: colors.status.successDark,
   },
   actionEdit: {
-    backgroundColor: 'rgba(33, 150, 243, 0.15)',
+    backgroundColor: 'rgba(33, 150, 243, 0.1)',
+  },
+  actionEditText: {
+    color: colors.status.infoDark,
+  },
+  actionPhotos: {
+    backgroundColor: 'rgba(56, 142, 60, 0.12)',
+  },
+  actionPhotosText: {
+    color: colors.primary.dark,
   },
   actionExpand: {
     flexDirection: 'row',
@@ -769,184 +882,6 @@ export const codeSearchStyles = StyleSheet.create({
   },
 })
 
-export const dateFilterStyles = StyleSheet.create({
-  container: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.85)',
-    marginHorizontal: spacing.sm,
-    marginTop: spacing.sm,
-    marginBottom: spacing.md,
-    borderRadius: borderRadius.md,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.base,
-    minHeight: 52,
-    gap: spacing.sm,
-    ...shadows.sm,
-  },
-  containerTablet: {
-    marginHorizontal: spacing.xl,
-    maxWidth: '95%',
-    alignSelf: 'center',
-    width: '100%',
-  },
-  icon: {
-    marginRight: 2,
-  },
-  label: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: colors.text.medium,
-    textTransform: 'uppercase',
-    letterSpacing: 0.3,
-  },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.primary.white,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: 'rgba(0,0,0,0.12)',
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 4,
-    minHeight: 28,
-    gap: 4,
-  },
-  chipActive: {
-    borderColor: colors.primary.dark,
-    backgroundColor: 'rgba(30,59,79,0.06)',
-  },
-  chipText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.text.dark,
-  },
-  chipPlaceholder: {
-    color: colors.text.medium,
-    fontWeight: '400',
-  },
-  separator: {
-    fontSize: 14,
-    color: colors.text.medium,
-    fontWeight: '300',
-  },
-  clearBtn: {
-    marginLeft: 'auto' as any,
-    padding: 4,
-  },
-  feedbackRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(230,126,34,0.1)',
-    borderColor: 'rgba(230,126,34,0.35)',
-    borderWidth: 1,
-    borderRadius: 8,
-    marginHorizontal: spacing.sm,
-    marginTop: -spacing.sm,
-    marginBottom: spacing.md,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    gap: spacing.xs,
-  },
-  feedbackRowTablet: {
-    marginHorizontal: spacing.xl,
-    maxWidth: '95%',
-    alignSelf: 'center',
-    width: '100%',
-  },
-  feedbackText: {
-    flex: 1,
-    color: colors.status.warning,
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  // Date picker modal
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  modalCard: {
-    backgroundColor: colors.primary.white,
-    borderRadius: borderRadius.lg,
-    padding: spacing.lg,
-    width: '85%',
-    maxWidth: 340,
-    ...shadows.sm,
-  },
-  modalTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: colors.primary.dark,
-    textAlign: 'center',
-    marginBottom: spacing.lg,
-  },
-  spinnerRow: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: spacing.md,
-    marginBottom: spacing.lg,
-  },
-  spinnerCol: {
-    alignItems: 'center',
-    gap: spacing.sm,
-    minWidth: 68,
-  },
-  spinnerLabel: {
-    fontSize: 9,
-    fontWeight: '700',
-    color: colors.text.medium,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginBottom: 2,
-  },
-  spinnerValue: {
-    fontSize: 22,
-    fontWeight: '700',
-    color: colors.primary.dark,
-    minWidth: 50,
-    textAlign: 'center',
-  },
-  spinnerBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(30,59,79,0.07)',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  modalActions: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    marginTop: spacing.sm,
-  },
-  modalBtnSecondary: {
-    flex: 1,
-    paddingVertical: spacing.md,
-    borderRadius: borderRadius.md,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(0,0,0,0.12)',
-  },
-  modalBtnPrimary: {
-    flex: 1,
-    paddingVertical: spacing.md,
-    borderRadius: borderRadius.md,
-    alignItems: 'center',
-    backgroundColor: colors.primary.dark,
-  },
-  modalBtnSecondaryText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: colors.text.medium,
-  },
-  modalBtnPrimaryText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: colors.primary.white,
-  },
-})
 
 export const syncSettingsStyles = StyleSheet.create({
   container: {
@@ -986,3 +921,34 @@ export const syncSettingsStyles = StyleSheet.create({
     fontSize: typography.fontSize.sm,
   },
 })
+
+
+
+export const dateFilterStyles = StyleSheet.create({
+  container: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.85)', marginHorizontal: 8, marginTop: 8, marginBottom: 16, borderRadius: 8, paddingHorizontal: 16, paddingVertical: 12, minHeight: 52, gap: 8 },
+  containerTablet: { marginHorizontal: 24, maxWidth: '95%', alignSelf: 'center', width: '100%' },
+  icon: { marginRight: 2 },
+  label: { fontSize: 11, fontWeight: '600', color: '#666', textTransform: 'uppercase', letterSpacing: 0.3 },
+  chip: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', borderRadius: 8, borderWidth: 1, borderColor: 'rgba(0,0,0,0.12)', paddingHorizontal: 8, paddingVertical: 4, minHeight: 28, gap: 4 },
+  chipActive: { borderColor: '#1e3b4d', backgroundColor: 'rgba(30,59,79,0.06)' },
+  chipText: { fontSize: 12, fontWeight: '600', color: '#333' },
+  chipPlaceholder: { color: '#666', fontWeight: '400' },
+  separator: { fontSize: 14, color: '#666', fontWeight: '300' },
+  clearBtn: { marginLeft: 'auto', padding: 4 },
+  feedbackRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(230,126,34,0.1)', borderColor: 'rgba(230,126,34,0.35)', borderWidth: 1, borderRadius: 8, marginHorizontal: 8, marginTop: -8, marginBottom: 16, paddingHorizontal: 16, paddingVertical: 8, gap: 4 },
+  feedbackRowTablet: { marginHorizontal: 24, maxWidth: '95%', alignSelf: 'center', width: '100%' },
+  feedbackText: { flex: 1, color: '#e67e22', fontSize: 12, fontWeight: '600' },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', alignItems: 'center' },
+  modalCard: { backgroundColor: '#fff', borderRadius: 12, padding: 24, width: '85%', maxWidth: 340 },
+  modalTitle: { fontSize: 16, fontWeight: '700', color: '#1e3b4d', textAlign: 'center', marginBottom: 24 },
+  spinnerRow: { flexDirection: 'row', justifyContent: 'center', gap: 16, marginBottom: 24 },
+  spinnerCol: { alignItems: 'center', gap: 8, minWidth: 68 },
+  spinnerLabel: { fontSize: 9, fontWeight: '700', color: '#666', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 2 },
+  spinnerValue: { fontSize: 22, fontWeight: '700', color: '#1e3b4d', minWidth: 50, textAlign: 'center' },
+  spinnerBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(30,59,79,0.07)', justifyContent: 'center', alignItems: 'center' },
+  modalActions: { flexDirection: 'row', gap: 8, marginTop: 8 },
+  modalBtnSecondary: { flex: 1, paddingVertical: 12, borderRadius: 8, alignItems: 'center', borderWidth: 1, borderColor: 'rgba(0,0,0,0.12)' },
+  modalBtnPrimary: { flex: 1, paddingVertical: 12, borderRadius: 8, alignItems: 'center', backgroundColor: '#1e3b4d' },
+  modalBtnSecondaryText: { fontSize: 14, fontWeight: '600', color: '#666' },
+  modalBtnPrimaryText: { fontSize: 14, fontWeight: '700', color: '#fff' }
+});

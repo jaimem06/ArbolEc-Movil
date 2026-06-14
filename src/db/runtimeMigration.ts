@@ -16,13 +16,21 @@ import { getTableConfig } from 'drizzle-orm/sqlite-core';
 import {
   tb_sitio_local,
   tb_arbol_local,
+  tb_arbol_detalle_local,
   tb_caracteristica_local,
   tb_inconveniente_local,
+  tb_tree_status_change_local,
 } from './schema/local_drafts';
-import { tb_familia } from './schema/familia';
-import { tb_especie } from './schema/especie';
-import { tb_pseudonimo } from './schema/extras';
-import { tb_public_tree_location_cache } from './schema/publicCache';
+import {
+  tb_sitio,
+  tb_tipo_sitio,
+  tb_tipo_zona,
+  tb_sitio_tenant,
+  tb_sitio_seccion,
+} from './schema/sitio';
+import { tb_arbol } from './schema/arbol';
+import { tb_caracteristica } from './schema/caracteristica';
+import { tb_inconveniente } from './schema/extras';
 
 // Types
 interface ColumnInfo {
@@ -37,24 +45,36 @@ interface ColumnInfo {
 interface ExpectedColumn {
   name: string;
   sqlType: string;
+  isPrimary?: boolean;
+  notNull?: boolean;
 }
 
 interface SchemaDiff {
   tableName: string;
   missingColumns: ExpectedColumn[];
-  shouldCreate?: boolean;
+}
+
+interface ApplyResult {
+  columnsAdded: number;
+  failures: number;
 }
 
 // All local tables that should be synchronized
 const LOCAL_TABLES = [
   tb_sitio_local,
   tb_arbol_local,
+  tb_arbol_detalle_local,
   tb_caracteristica_local,
   tb_inconveniente_local,
-  tb_familia,
-  tb_especie,
-  tb_pseudonimo,
-  tb_public_tree_location_cache,
+  tb_tree_status_change_local,
+  tb_sitio,
+  tb_tipo_sitio,
+  tb_tipo_zona,
+  tb_sitio_tenant,
+  tb_sitio_seccion,
+  tb_arbol,
+  tb_caracteristica,
+  tb_inconveniente,
 ];
 
 /**
@@ -64,18 +84,18 @@ const mapDrizzleTypeToSQLite = (drizzleType: string): string => {
   const typeMap: Record<string, string> = {
     'SQLiteText': 'TEXT',
     'SQLiteInteger': 'INTEGER',
+    // boolean y timestamp se respaldan en INTEGER. Sin esta entrada caían al fallback TEXT y se
+    // creaban columnas con afinidad TEXT: el booleano (0/1) se guardaba como texto '0'/'1' y
+    // COALESCE(col,0)=0 (TEXT vs INTEGER) nunca daba true, dejando "Mis Registros" vacío.
+    'SQLiteBoolean': 'INTEGER',
+    'SQLiteTimestamp': 'INTEGER',
     'SQLiteReal': 'REAL',
     'SQLiteBlob': 'BLOB',
-    'real': 'REAL',
-    'text': 'TEXT',
-    'integer': 'INTEGER',
-    'boolean': 'INTEGER',
   };
 
-  // Buscar coincidencia parcial (case insensitive)
-  const normalized = drizzleType.toLowerCase();
+  // Buscar coincidencia parcial
   for (const [key, value] of Object.entries(typeMap)) {
-    if (normalized.includes(key.toLowerCase())) {
+    if (drizzleType.includes(key)) {
       return value;
     }
   }
@@ -94,6 +114,8 @@ const getExpectedColumns = (table: any): ExpectedColumn[] => {
     columns.push({
       name: column.name,
       sqlType: mapDrizzleTypeToSQLite(column.columnType),
+      isPrimary: !!column.primary,
+      notNull: !!column.notNull,
     });
   }
 
@@ -128,13 +150,23 @@ const calculateSchemaDiff = (
     const expectedColumns = getExpectedColumns(table);
     const actualColumnNames = getActualColumns(db, tableName);
 
-    // Si la tabla no existe, marcamos para creación
+    // Si la tabla no existe, la creamos automáticamente en base al esquema Drizzle
     if (actualColumnNames.length === 0) {
-      diffs.push({
-        tableName,
-        missingColumns: expectedColumns,
-        shouldCreate: true,
-      });
+      console.log(`[Schema Sync] Table ${tableName} not found, creating it...`);
+      try {
+        const createCols = expectedColumns.map(c => {
+          let def = `${c.name} ${c.sqlType}`;
+          if (c.isPrimary) def += ' PRIMARY KEY';
+          if (c.notNull) def += ' NOT NULL';
+          return def;
+        }).join(', ');
+        const sql = `CREATE TABLE IF NOT EXISTS ${tableName} (${createCols})`;
+        console.log(`[Schema Sync] Executing: ${sql}`);
+        db.execSync(sql);
+        console.log(`[Schema Sync] ✓ Created table ${tableName}`);
+      } catch (e) {
+        console.error(`[Schema Sync] ✗ Failed to create table ${tableName}`, e);
+      }
       continue;
     }
 
@@ -147,7 +179,6 @@ const calculateSchemaDiff = (
       diffs.push({
         tableName,
         missingColumns,
-        shouldCreate: false,
       });
     }
   }
@@ -156,48 +187,36 @@ const calculateSchemaDiff = (
 };
 
 /**
- * Aplica las columnas faltantes o crea tablas a la base de datos
+ * Aplica las columnas faltantes a la base de datos
  */
 const applyMissingColumns = (
   db: SQLite.SQLiteDatabase,
   diffs: SchemaDiff[]
-): number => {
-  let actionsPerformed = 0;
+): ApplyResult => {
+  let columnsAdded = 0;
+  let failures = 0;
 
   for (const diff of diffs) {
-    if (diff.shouldCreate) {
+    for (const column of diff.missingColumns) {
       try {
-        const columnsSql = diff.missingColumns
-          .map(c => `${c.name} ${c.sqlType}${c.name.includes('Key') || c.name === 'id_f' || c.name === 'id_e' || c.name === 'id_ps' ? ' PRIMARY KEY' : ''}`)
-          .join(', ');
-        const sql = `CREATE TABLE IF NOT EXISTS ${diff.tableName} (${columnsSql})`;
-        console.log(`[Schema Sync] Creating table: ${sql}`);
+        const sql = `ALTER TABLE ${diff.tableName} ADD COLUMN ${column.name} ${column.sqlType}`;
+        console.log(`[Schema Sync] Executing: ${sql}`);
         db.execSync(sql);
-        actionsPerformed++;
-        console.log(`[Schema Sync] ✓ Created table ${diff.tableName}`);
-      } catch (error) {
-        console.error(`[Schema Sync] ✗ Failed to create table ${diff.tableName}:`, error);
-      }
-    } else {
-      for (const column of diff.missingColumns) {
-        try {
-          const sql = `ALTER TABLE ${diff.tableName} ADD COLUMN ${column.name} ${column.sqlType}`;
-          console.log(`[Schema Sync] Executing: ${sql}`);
-          db.execSync(sql);
-          actionsPerformed++;
-          console.log(`[Schema Sync] ✓ Added column ${column.name} to ${diff.tableName}`);
-        } catch (error: any) {
-          if (error.message?.includes('duplicate column name')) {
-            console.log(`[Schema Sync] Column ${column.name} already exists in ${diff.tableName}`);
-          } else {
-            console.error(`[Schema Sync] ✗ Failed to add column ${column.name} to ${diff.tableName}:`, error);
-          }
+        columnsAdded++;
+        console.log(`[Schema Sync] ✓ Added column ${column.name} to ${diff.tableName}`);
+      } catch (error: any) {
+        // Si la columna ya existe (race condition), ignorar
+        if (error.message?.includes('duplicate column name')) {
+          console.log(`[Schema Sync] Column ${column.name} already exists in ${diff.tableName}`);
+        } else {
+          failures++;
+          console.error(`[Schema Sync] ✗ Failed to add column ${column.name} to ${diff.tableName}:`, error);
         }
       }
     }
   }
 
-  return actionsPerformed;
+  return { columnsAdded, failures };
 };
 
 /**
@@ -275,29 +294,35 @@ export const runSchemaSyncMigrations = (db: SQLite.SQLiteDatabase): void => {
     console.log(`[Schema Sync] Current schema hash: ${currentHash}`);
     console.log(`[Schema Sync] Stored schema hash: ${storedHash || 'none'}`);
 
+    const diffs = calculateSchemaDiff(db);
+
+    // Aunque el hash coincida, verificamos columnas faltantes. En instalaciones previas
+    // el hash pudo quedar guardado después de una migración parcial y eso ocultaba tablas
+    // locales completas en pantallas como "Mis Registros".
     // Si el hash no cambió, no hay nada que hacer
     if (storedHash === currentHash) {
-      console.log('[Schema Sync] Schema is up to date, no migrations needed');
-      return;
+      console.log('[Schema Sync] Hash matches, but forcing sync check to ensure all tables exist...');
+      // return; // COMMENTED OUT FORCESYNC
     }
 
-    console.log('[Schema Sync] Schema change detected, checking for missing columns...');
-
-    // Calcular diferencias
-    const diffs = calculateSchemaDiff(db);
+    console.log('[Schema Sync] Checking for missing columns...');
 
     if (diffs.length === 0) {
       console.log('[Schema Sync] No missing columns found');
+      storeSchemaHash(db, currentHash);
     } else {
       console.log(`[Schema Sync] Found ${diffs.reduce((acc, d) => acc + d.missingColumns.length, 0)} missing columns in ${diffs.length} tables`);
 
       // Aplicar migraciones
-      const columnsAdded = applyMissingColumns(db, diffs);
+      const { columnsAdded, failures } = applyMissingColumns(db, diffs);
       console.log(`[Schema Sync] Added ${columnsAdded} columns successfully`);
+      if (failures === 0) {
+        storeSchemaHash(db, currentHash);
+      } else {
+        console.warn(`[Schema Sync] ${failures} column migration(s) failed; schema hash not updated so the next startup can retry.`);
+      }
     }
 
-    // Guardar nuevo hash
-    storeSchemaHash(db, currentHash);
     console.log('[Schema Sync] Schema synchronization completed');
 
   } catch (error) {

@@ -5,6 +5,11 @@
     "name": "Árbol Ec",
     "orientation": "default",
     "icon": "./assets/logo-arbol-ec.png",
+    "splash": {
+      "image": "./assets/backgrounds/screen_splash.png",
+      "resizeMode": "cover",
+      "backgroundColor": "#ffffff"
+    },
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
@@ -56,7 +61,8 @@
           "defaultChannel": "catalog-updates"
         }
       ],
-      "expo-background-task"
+      "expo-background-task",
+      "expo-sharing"
     ],
     "extra": {
       "eas": {

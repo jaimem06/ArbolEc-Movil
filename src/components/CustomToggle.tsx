@@ -1,14 +1,19 @@
 import React, { useRef, useEffect } from 'react';
 import { View, TouchableOpacity, Animated, StyleSheet } from 'react-native';
-import { MaterialIcons } from '@expo/vector-icons';
+import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { colors } from '@styles/theme';
 
 interface Props {
   value: boolean;
   onValueChange: (value: boolean) => void;
+  activeIcon?: string;
+  inactiveIcon?: string;
+  activeColor?: string;
+  inactiveColor?: string;
+  iconFamily?: 'MaterialIcons' | 'MaterialCommunityIcons';
 }
 
-const CustomToggle = React.memo(({ value, onValueChange }: Props) => {
+const CustomToggle = React.memo(({ value, onValueChange, activeIcon, inactiveIcon, activeColor, inactiveColor, iconFamily }: Props) => {
   const slideAnim = useRef(new Animated.Value(value ? 1 : 0)).current;
 
   useEffect(() => {
@@ -25,18 +30,20 @@ const CustomToggle = React.memo(({ value, onValueChange }: Props) => {
     outputRange: [2, 26]
   });
 
+  const IconComp: any = iconFamily === 'MaterialCommunityIcons' ? MaterialCommunityIcons : MaterialIcons;
+
   return (
     <TouchableOpacity activeOpacity={0.8} onPress={() => onValueChange(!value)}>
-      <View style={[s.track, { backgroundColor: value ? 'rgba(76, 175, 80, 0.25)' : 'rgba(200, 200, 200, 0.3)' }]}>
+      <View style={[s.track, { backgroundColor: value ? (activeColor ? activeColor + '40' : 'rgba(76, 175, 80, 0.25)') : (inactiveColor ? inactiveColor + '40' : 'rgba(200, 200, 200, 0.3)') }]}>
         <Animated.View style={[
           s.thumb,
           {
             transform: [{ translateX: thumbX }],
-            backgroundColor: value ? colors.status.success : '#999'
+            backgroundColor: value ? (activeColor || colors.status.success) : (inactiveColor || '#999')
           }
         ]}>
-          <MaterialIcons
-            name={value ? 'sync' : 'sync-disabled'}
+          <IconComp
+            name={value ? (activeIcon || 'sync') : (inactiveIcon || 'sync-disabled')}
             size={14}
             color="#fff"
           />

@@ -15,6 +15,13 @@ export function getDb() {
   return db;
 }
 
+export const refreshDatabaseConnection = () => {
+  try { expoDb.closeSync(); } catch (_) {}
+  expoDb = openDatabaseSync(DATABASE_NAME);
+  expoDb.execSync("PRAGMA foreign_keys = ON;");
+  db = drizzle(expoDb, { schema });
+};
+
 export const initializeDatabase = async () => {
   const dbDir = FileSystem.documentDirectory + 'SQLite';
   if (!(await FileSystem.getInfoAsync(dbDir)).exists) {

@@ -141,7 +141,7 @@ export default function SettingsScreen({ navigation, route, onToggleDrawer }: Se
         label: 'Preparación incompleta',
         detail: error?.message || 'No se pudo preparar el tenant para campo.',
       });
-      Alert.alert('Preparación incompleta', error?.message || 'No se pudo preparar el tenant para campo.');
+      console.error('Preparación incompleta', error?.message || 'No se pudo preparar el tenant para campo.');
     } finally {
       setPreparing(null);
     }

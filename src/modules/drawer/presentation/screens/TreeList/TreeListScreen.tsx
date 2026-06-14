@@ -18,6 +18,9 @@ import FilterModal from './components/FilterModal';
 import ScreenHeader from '@components/ScreenHeader';
 import { StorageService } from '@utils/storage';
 import { decodeJWT } from '@modules/auth/data/authService';
+import { Alert } from 'react-native';
+import { getTreeDetailCache, prepareTreeDetail } from '../RegisterTree/data/treeDetailService';
+import { adoptRemoteTreeForEdit } from '../RegisterTree/data/localTreeService';
 
 
 
@@ -150,8 +153,81 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
 
   const hasActiveFilters = Object.keys(filters).length > 0;
 
-  const handleEditTree = useCallback((item: TreeDataItem) => {
-    navigation.navigate('EditTree', { treeData: item, treeId: item.code });
+  const [isPreparingEdit, setIsPreparingEdit] = useState(false);
+
+  const handleEditTree = useCallback(async (item: TreeDataItem) => {
+    // Para árboles locales es item.id; para sincronizados desde la DB local es id_a; 
+    // y si vienen del endpoint public-reports/data, no traen id sino únicamente code.
+    const treeId = item.id || (item as any).id_a || item.code;
+
+    if (!treeId) {
+      Alert.alert('Error', 'El árbol no tiene un identificador válido.');
+      return;
+    }
+
+    if (item.isLocal) {
+      // It's a local draft, just open RegisterTree with localTreeId
+      navigation.navigate('RegisterTree', { localTreeId: Number(treeId) });
+      return;
+    }
+
+    // It's a synced tree. We need to prepare it and adopt it locally.
+    setIsPreparingEdit(true);
+    try {
+      let cache = await getTreeDetailCache(treeId);
+      
+      // If it's not cached or incomplete, try downloading it on the fly
+      if (!cache || !cache.detailComplete) {
+        const result = await prepareTreeDetail(treeId);
+        if (!result.success) {
+          Alert.alert(
+            'Error al preparar edición',
+            result.message || 'Necesitas conexión para descargar los datos completos de este árbol.'
+          );
+          return;
+        }
+        cache = await getTreeDetailCache(treeId);
+        if (!cache || !cache.detailComplete) {
+           Alert.alert('Error', 'No se pudieron descargar los datos completos.');
+           return;
+        }
+      }
+
+      // Adopt remote tree for editing
+      const initialData = {
+        ...cache.detalleForm,
+        codigoTemporal: item.code,
+        codigoFinal: item.code,
+      };
+
+      const codePayload = {
+        codigoTemporal: item.code,
+        codigoFinal: item.code,
+        codigo: item.code,
+        googleCode: cache.detalleForm.googleCode,
+        googleCodeSuffix: cache.detalleForm.googleCodeSuffix,
+        codeMode: cache.detalleForm.codeMode,
+      };
+
+      const localTreeId = await adoptRemoteTreeForEdit(
+        treeId,
+        initialData,
+        codePayload
+        // @ts-ignore
+      );
+
+      navigation.navigate('RegisterTree', {
+        localTreeId,
+        initialData,
+        preserveCode: true,
+        editSyncStatus: 'synced',
+      });
+    } catch (error) {
+      console.error('[TreeList] Error preparando edición:', error);
+      Alert.alert('Error', 'Ocurrió un error inesperado al preparar la edición.');
+    } finally {
+      setIsPreparingEdit(false);
+    }
   }, [navigation]);
 
   const renderHeader = () => (

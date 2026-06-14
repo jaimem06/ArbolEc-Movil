@@ -5,6 +5,7 @@ export const tb_sitio = sqliteTable("tb_sitio", {
   id_s: integer("id_s").primaryKey({ autoIncrement: true }),
   nombre: text("nombre", { length: 60 }).notNull(),
   habilitado: integer("habilitado", { mode: "boolean" }).default(true),
+  estado_validacion: text("estado_validacion").default("verificado"),
 });
 
 // Catálogo de tipos de emplazamiento (acera, parque, parterre, etc.)
@@ -42,12 +43,10 @@ export const tb_sitio_tenant = sqliteTable("tb_sitio_tenant", {
   idTipoSitio: integer("idTipoSitio"),
   acronimoSitio: text("acronimoSitio", { length: 20 }).notNull(),
   habilitado: integer("habilitado", { mode: "boolean" }).default(true),
-}, (table) => ([
-  index("idx_st_idSitio").on(table.idSitio),
-  index("idx_st_tenantId").on(table.tenantId),
-  index("idx_st_idTipoZona").on(table.idTipoZona),
-  index("idx_st_idTipoSitio").on(table.idTipoSitio),
-]));
+}, (table) => [
+  index("idx_sitio_tenant_tenant").on(table.tenantId),
+  index("idx_sitio_tenant_sitio").on(table.idSitio),
+]);
 
 // Secciones dentro de un sitio-tenant (referenciadas por tb_arbol.idSitioSeccion)
 export const tb_sitio_seccion = sqliteTable("tb_sitio_seccion", {
@@ -63,7 +62,6 @@ export const tb_sitio_seccion = sqliteTable("tb_sitio_seccion", {
   fill_color: text("fill_color", { length: 7 }).default("#3388ff"),
   orden: integer("orden").default(0),
   habilitado: integer("habilitado", { mode: "boolean" }).default(true),
-}, (table) => ([
-  index("idx_ss_idSitioTenant").on(table.idSitioTenant),
-  index("idx_ss_acronimo").on(table.acronimoSeccion),
-]));
+}, (table) => [
+  index("idx_sitio_seccion_sitio_tenant").on(table.idSitioTenant),
+]);

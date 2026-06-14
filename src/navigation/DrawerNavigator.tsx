@@ -2,7 +2,6 @@ import React from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import InicioScreen from '@modules/drawer/presentation/screens/InicioScreen/InicioScreen';
 import RegisterTreeScreen from "@modules/drawer/presentation/screens/RegisterTree/RegisterTreeScreen"
-import EditTreeScreen from '@modules/drawer/presentation/screens/EditTree/EditTreeScreen';
 import TreeListScreen from '@modules/drawer/presentation/screens/TreeList/TreeListScreen';
 import MyRecordsScreen from '@modules/drawer/presentation/screens/MyRecordsScreen';
 import CorrectionsScreen from '@modules/drawer/presentation/screens/Corrections/CorrectionsScreen';
@@ -16,7 +15,6 @@ export type DrawerParamList = {
   MyRecords: { initialTab?: 'synced' | 'pending' | 'draft' } | undefined;
   Corrections: undefined;
   RegisterTree: { localTreeId?: number; initialData?: RegisterTreeForm; formSessionKey?: string; preserveCode?: boolean; editSyncStatus?: string; fromCorrection?: boolean } | undefined;
-  EditTree: { treeData: TreeDataItem; treeId?: string };
   TreeList: undefined;
   Map3D: undefined;
   Settings: { requiredTenantSetup?: boolean } | undefined;
@@ -59,7 +57,6 @@ export default function DrawerNavigator() {
       <Stack.Screen name="MyRecords" component={withDrawer(MyRecordsScreen)} />
       <Stack.Screen name="Corrections" component={withDrawer(CorrectionsScreen)} />
       <Stack.Screen name="RegisterTree" component={withDrawer(RegisterTreeScreen)} />
-      <Stack.Screen name="EditTree" component={withDrawer(EditTreeScreen)} />
       <Stack.Screen name="TreeList" component={withDrawer(TreeListScreen)} />
       <Stack.Screen name="Settings" component={withDrawer(SettingsScreen)} />
     </Stack.Navigator>

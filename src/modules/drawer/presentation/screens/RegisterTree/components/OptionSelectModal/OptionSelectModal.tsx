@@ -1,5 +1,5 @@
 import React, { useMemo, useState, memo, useCallback, useEffect, useRef } from 'react';
-import { Keyboard, TouchableOpacity, View, Text, StyleSheet, Dimensions, ActivityIndicator, Modal, KeyboardAvoidingView, Platform, Pressable, ScrollView, FlatList, TextInput, PanResponder } from 'react-native';
+import { Keyboard, TouchableOpacity, View, Text, StyleSheet, Dimensions, ActivityIndicator, Modal, KeyboardAvoidingView, Platform, Pressable, ScrollView, FlatList, TextInput, PanResponder, Animated } from 'react-native';
 import { globalTextStyles, colors } from '@styles/theme';
 import { PickerState } from '../../types';
 import { useNestedSetter } from '../../useNestedSetter';
@@ -11,6 +11,8 @@ import {
   insertLocalFamily, insertLocalSite, insertLocalSpecie, getLocalFamilies,
 } from '../../data/localSelectService';
 import { createSite } from '../../data/selectService';
+import { getOptionIcon } from '../SelectModal/SelectModal.helpers';
+
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -27,16 +29,58 @@ const isCustomInputOption = (label: string): boolean => {
   return CUSTOM_INPUT_PATTERNS.some(pattern => normalizedLabel === pattern);
 };
 
-const OptionItem = memo(({ option, isSelected, onPress, style, textStyle }: any) => (
+const PulsingDot = () => {
+  const scale = useRef(new Animated.Value(0.8)).current;
+  const opacity = useRef(new Animated.Value(0.3)).current;
+
+  useEffect(() => {
+    Animated.loop(
+      Animated.parallel([
+        Animated.sequence([
+          Animated.timing(scale, { toValue: 1.3, duration: 1000, useNativeDriver: true }),
+          Animated.timing(scale, { toValue: 0.8, duration: 1000, useNativeDriver: true })
+        ]),
+        Animated.sequence([
+          Animated.timing(opacity, { toValue: 1, duration: 1000, useNativeDriver: true }),
+          Animated.timing(opacity, { toValue: 0.3, duration: 1000, useNativeDriver: true })
+        ])
+      ])
+    ).start();
+  }, [scale, opacity]);
+
+  return <Animated.View style={[styles.pulsingDot, { opacity, transform: [{ scale }] }]} />;
+};
+
+export interface OptionItemData {
+  label: string;
+  value: any;
+  isNew?: boolean;
+  estadoValidacion?: string;
+}
+
+const OptionItem = memo(({ option, isSelected, onPress, style, textStyle, icon }: { option: OptionItemData; isSelected: boolean; onPress: (opt: any) => void; style?: any; textStyle?: any; icon?: React.ReactNode }) => (
   <TouchableOpacity
     onPress={() => onPress(option)}
     style={[style, isSelected && { backgroundColor: 'rgba(160, 230, 126, 0.15)', borderRadius: 12, paddingHorizontal: 16, borderBottomWidth: 0, marginVertical: 4 }]}
     activeOpacity={0.7}
   >
     <View style={styles.optionContent}>
-      <Text style={[textStyle, isSelected && { color: colors.primary.green, fontWeight: '800' }]}>
-        {option.label}
-      </Text>
+      {icon && (
+        <View style={[localStyles.iconContainer, isSelected ? localStyles.iconContainerSelected : null]}>
+          {icon}
+        </View>
+      )}
+      <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, paddingRight: 10 }}>
+        <Text style={[textStyle, isSelected && { color: colors.primary.green, fontWeight: '800' }]} numberOfLines={icon ? 3 : 2}>
+          {option.label}
+        </Text>
+        {(option.isNew || option.estadoValidacion === 'pendiente') && (
+          <View style={styles.badgeNew}>
+            <PulsingDot />
+            <Text style={styles.badgeNewText}>NUEVO</Text>
+          </View>
+        )}
+      </View>
       {isSelected && <MaterialIcons name="check-circle" size={20} color={colors.primary.green} />}
     </View>
   </TouchableOpacity>
@@ -357,15 +401,19 @@ export default function OptionSelectModal({
               <FlatList
                 data={regularOptions}
                 keyExtractor={(item, i) => `${item.value}-${i}`}
-                renderItem={({ item }) => (
-                  <OptionItem
-                    option={item}
-                    isSelected={item.label === getFieldValue(picker.field)}
-                    onPress={handleSelectSingle}
-                    style={styles.optionItem}
-                    textStyle={styles.optionText}
-                  />
-                )}
+                renderItem={({ item }) => {
+                  const icon = getOptionIcon(picker.field, item.label, 38);
+                  return (
+                    <OptionItem
+                      option={item}
+                      isSelected={item.label === getFieldValue(picker.field)}
+                      onPress={handleSelectSingle}
+                      style={styles.optionItem}
+                      textStyle={styles.optionText}
+                      icon={icon}
+                    />
+                  );
+                }}
                 contentContainerStyle={{ paddingBottom: insets.bottom + 20, paddingHorizontal: 16 }}
                 keyboardShouldPersistTaps="handled"
               />
@@ -382,6 +430,34 @@ const localStyles = StyleSheet.create({
   selectedItemText: { ...globalTextStyles.bodyMedium, color: colors.primary.dark, fontWeight: '800', fontSize: 14 },
   unselectedItemChip: { backgroundColor: 'rgba(255, 255, 255, 0.05)', paddingHorizontal: 16, paddingVertical: 10, borderRadius: 12, borderWidth: 1.5, borderColor: 'rgba(255, 255, 255, 0.1)' },
   unselectedItemText: { ...globalTextStyles.bodyMedium, color: colors.primary.white, fontWeight: '600', fontSize: 14 },
+  iconContainer: {
+    marginRight: 14,
+    backgroundColor: 'rgba(255, 255, 255, 0.95)',
+    borderRadius: 14,
+    padding: 6,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 5,
+    elevation: 3,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 1)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    opacity: 0.85,
+  },
+  iconContainerSelected: {
+    backgroundColor: colors.primary.white,
+    borderColor: colors.primary.green,
+    borderWidth: 1.5,
+    shadowColor: colors.primary.green,
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.4,
+    shadowRadius: 8,
+    elevation: 6,
+    opacity: 1,
+    transform: [{ scale: 1.05 }],
+  },
 });
 
 const styles = StyleSheet.create({
@@ -414,4 +490,24 @@ const styles = StyleSheet.create({
   emptyText: { ...globalTextStyles.bodyMedium, color: colors.text.tertiary, textAlign: 'center', marginTop: 12, fontWeight: '500' },
   loadingContainer: { alignItems: 'center', justifyContent: 'center', padding: 20 },
   loadingText: { marginTop: 12, color: colors.text.secondary, fontWeight: '600' },
+  badgeNew: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'transparent',
+    marginLeft: 8,
+    gap: 5,
+  },
+  pulsingDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: colors.primary.green,
+  },
+  badgeNewText: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: colors.primary.green,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
 });

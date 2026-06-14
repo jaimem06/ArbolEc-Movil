@@ -25,7 +25,8 @@ export default function FloatingObservationButton(props: Props) {
   const insets = useSafeAreaInsets();
   const { isTablet } = useScreenDimensions();
   
-  const { observations, addObservation, myName, specializedRole, sessionActive } = useCollabStore();
+  const { observations, addObservation, removeObservation, updateObservation, myName, specializedRole, sessionActive } = useCollabStore();
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   const bubblePosition = useRef(new Animated.ValueXY({
     x: SCREEN_WIDTH - BUBBLE_SIZE - spacing.md,
@@ -153,19 +154,24 @@ export default function FloatingObservationButton(props: Props) {
 
   const submitObservation = () => {
     if (!newText.trim()) return;
-    const entry = {
-      id: generateId(),
-      author: myName || 'Usuario Local',
-      authorRole: specializedRole,
-      text: newText.trim(),
-      timestamp: Date.now()
-    };
     
-    addObservation(entry);
+    if (editingId) {
+      updateObservation(editingId, newText.trim());
+      setEditingId(null);
+    } else {
+      const entry = {
+        id: generateId(),
+        author: myName || 'Usuario Local',
+        authorRole: specializedRole,
+        text: newText.trim(),
+        timestamp: Date.now()
+      };
+      addObservation(entry);
+    }
+    
     setNewText('');
     
     if (sessionActive) {
-      // Allow local state to update before broadcasting
       setTimeout(() => {
         CollabManager.sendMessage({
           type: 'OBS_SYNC',
@@ -173,6 +179,23 @@ export default function FloatingObservationButton(props: Props) {
         });
       }, 50);
     }
+  };
+
+  const handleDelete = (id: string) => {
+    removeObservation(id);
+    if (sessionActive) {
+      setTimeout(() => {
+        CollabManager.sendMessage({
+          type: 'OBS_SYNC',
+          data: { observations: useCollabStore.getState().observations }
+        });
+      }, 50);
+    }
+  };
+
+  const handleEdit = (id: string, text: string) => {
+    setEditingId(id);
+    setNewText(text);
   };
 
   const scrollViewRef = useRef<ScrollView>(null);
@@ -259,7 +282,15 @@ export default function FloatingObservationButton(props: Props) {
                                     <Text style={styles.obsRoleText}>{roleDisplayName(obs.authorRole)}</Text>
                                 </View>
                             )}
-                            <Text style={styles.obsTime}>{new Date(obs.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</Text>
+                            <View style={{ marginLeft: 'auto', flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                              <Text style={styles.obsTime}>{new Date(obs.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</Text>
+                              <TouchableOpacity style={styles.actionIconBg} onPress={() => handleEdit(obs.id, obs.text)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+                                <MaterialIcons name="edit" size={15} color={colors.primary.dark} />
+                              </TouchableOpacity>
+                              <TouchableOpacity style={styles.actionIconBg} onPress={() => handleDelete(obs.id)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+                                <MaterialIcons name="close" size={17} color={colors.primary.dark} />
+                              </TouchableOpacity>
+                            </View>
                         </View>
                         <Text style={styles.obsText}>{obs.text}</Text>
                     </View>
@@ -465,7 +496,6 @@ const styles = StyleSheet.create({
   obsTime: {
     color: colors.text.secondary,
     fontSize: 12,
-    marginLeft: 'auto',
   },
   obsText: {
     color: '#fff',
@@ -504,5 +534,18 @@ const styles = StyleSheet.create({
   },
   sendButtonDisabled: {
     backgroundColor: 'rgba(255,255,255,0.1)',
+  },
+  actionIconBg: {
+    backgroundColor: 'rgba(255, 255, 255, 0.9)',
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.15,
+    shadowRadius: 2,
+    elevation: 2,
   },
 });

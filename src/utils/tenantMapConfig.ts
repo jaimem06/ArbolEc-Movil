@@ -6,6 +6,7 @@ import {
   getGeoJsonCenter,
 } from '@utils/lojaGeoConfig';
 import { normalizeAreaBoundaryGeoJson } from '@utils/geoBoundaryUtils';
+import { eq, and, desc, asc } from 'drizzle-orm';
 
 export { LOJA_BOUNDARY_LAYER_STYLES as TENANT_BOUNDARY_LAYER_STYLES };
 
@@ -177,7 +178,6 @@ const getLocalBoundaryForTenant = async (
     const { db } = await import('@modules/database/config');
     const { tb_tenant, tb_user_tenant_local } = await import('../db/schema/usuario');
     const { tb_canton, tb_canton_tenant } = await import('../db/schema/geografia');
-    const { eq, and, desc, asc } = await import('drizzle-orm');
 
     const tenantRows = await db
       .select({
@@ -276,7 +276,6 @@ const getTenantSlugById = async (tenantId: number): Promise<string | null> => {
 
     const { db } = await import('@modules/database/config');
     const { tb_tenant, tb_user_tenant_local } = await import('../db/schema/usuario');
-    const { eq, and } = await import('drizzle-orm');
 
     const rows = await db
       .select({ slug: tb_tenant.slug })
@@ -323,7 +322,6 @@ export const syncTenantBoundaryFromApi = async (
 
     const { db } = await import('@modules/database/config');
     const { tb_tenant, tb_user_tenant_local } = await import('../db/schema/usuario');
-    const { eq } = await import('drizzle-orm');
     const boundaryJsonString = JSON.stringify(boundaryGeoJson);
 
     // Actualiza tb_tenant (tenants del seed) y tb_user_tenant_local en paralelo.
@@ -350,7 +348,6 @@ const getLocalTenantMapConfigById = async (
   try {
     const { db } = await import('@modules/database/config');
     const { tb_tenant } = await import('../db/schema/usuario');
-    const { eq, and } = await import('drizzle-orm');
 
     const rows = await db
       .select({

@@ -115,6 +115,14 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
   const fromCorrection: boolean = route?.params?.fromCorrection ?? false;
   const [activeDraftId, setActiveDraftId] = useState<number | undefined>(localTreeId);
   const isEditMode = !!activeDraftId;
+  const [isReady, setIsReady] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setIsReady(true);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, []);
 
   const { setInventoryCameraState } = useMapStore();
   // Para pasar funciones de lookup al modal
@@ -803,7 +811,7 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
     }
   };
 
-  const handleTakePhoto = useCallback(async () => {
+  const handleTakePhoto = useCallback(async (askForMarker: boolean = true) => {
     // Verificar si el módulo nativo está disponible
     if (!ImagePicker.launchCameraAsync) {
       setCameraErrorAlert(true);
@@ -827,15 +835,19 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
     });
 
     if (!result.canceled && result.assets && result.assets.length > 0) {
-      enqueuePhotoMarkers([result.assets[0].uri]);
+      if (askForMarker) {
+        enqueuePhotoMarkers([result.assets[0].uri]);
+      } else {
+        setForm((prev: RegisterTreeForm) => ({ ...prev, photoUris: [...(prev.photoUris || []), result.assets[0].uri] }));
+      }
     }
-  }, [enqueuePhotoMarkers]);
+  }, [enqueuePhotoMarkers, setForm]);
 
   const handleDeletePhoto = useCallback((uri: string) => {
     setForm((prev: RegisterTreeForm) => ({ ...prev, photoUris: (prev.photoUris || []).filter((item: string) => item !== uri) }));
   }, []);
 
-  const handlePickImage = useCallback(async () => {
+  const handlePickImage = useCallback(async (askForMarker: boolean = true) => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== 'granted') {
       showAlert({
@@ -852,9 +864,13 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
     });
     if (!result.canceled && result.assets && result.assets.length > 0) {
       const newUris = result.assets.map(asset => asset.uri);
-      enqueuePhotoMarkers(newUris);
+      if (askForMarker) {
+        enqueuePhotoMarkers(newUris);
+      } else {
+        setForm((prev: RegisterTreeForm) => ({ ...prev, photoUris: [...(prev.photoUris || []), ...newUris] }));
+      }
     }
-  }, [enqueuePhotoMarkers]);
+  }, [enqueuePhotoMarkers, setForm]);
 
   const handleSaveDraft = useCallback(async () => {
     if (submitLockRef.current) return;
@@ -1117,6 +1133,9 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
       
       <TreeQueueBar onSelectTree={handleSelectTreeQueue} onBatchSave={handleBatchSave} />
 
+      {isReady && (
+        <>
+
       <Stepper
         step={step}
         total={total}
@@ -1326,7 +1345,10 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
         />
       )}
 
-      {(useOnlineCatalogs === null || isLocating || isSubmitting) && (
+      </>
+      )}
+
+      {(!isReady || useOnlineCatalogs === null || isLocating || isSubmitting) && (
         <View
           style={{
             position: 'absolute',
@@ -1340,7 +1362,7 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
             paddingHorizontal: spacing.lg,
           }}
         >
-          <Loader />
+          <Loader text={!isReady ? "Preparando interfaz..." : undefined} />
         </View>
       )}
       <CollabSessionModal

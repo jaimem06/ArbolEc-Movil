@@ -247,16 +247,7 @@ export default function StepReview({ form }: StepReviewProps) {
       </View>
 
       <View style={styles.cardsWrapper}>
-        {sections.map((section) => (
-          <ReviewSectionCard
-            key={section.id}
-            section={section}
-            isTablet={isTablet}
-            missingCount={analysis.sectionMissingCount[section.id] || 0}
-          />
-        ))}
-
-        {/* Fotos - Compactas pero visibles */}
+        {/* Fotos - Compactas pero visibles (Ubicado al principio) */}
         {form.photoUris && form.photoUris.length > 0 && (
           <View style={[styles.compactCard, { backgroundColor: '#F8F9FA', borderLeftColor: colors.primary.dark }]}>
             <View style={styles.sectionHeader}>
@@ -270,6 +261,15 @@ export default function StepReview({ form }: StepReviewProps) {
             </View>
           </View>
         )}
+
+        {sections.map((section) => (
+          <ReviewSectionCard
+            key={section.id}
+            section={section}
+            isTablet={isTablet}
+            missingCount={analysis.sectionMissingCount[section.id] || 0}
+          />
+        ))}
 
         {/* Notas - Sin truncar texto */}
         {form.comentario ? (

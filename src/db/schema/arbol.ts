@@ -28,6 +28,10 @@ export const tb_arbol = sqliteTable("tb_arbol", {
   estadoRegistro: text("estadoRegistro").default("no_verificado"),
   // Observaciones/correcciones del supervisor (JSON serializado o null).
   observacionesRevision: text("observacionesRevision"),
+  // Confirmación del personal de campo: fecha (timestamp) y usuario que aplicó la corrección.
+  // El árbol sigue 'en_revision' hasta que el admin cierre desde la web.
+  correccionAplicadaAt: integer("correccionAplicadaAt", { mode: "timestamp" }),
+  correccionAplicadaPor: text("correccionAplicadaPor", { length: 36 }),
   fecha_actualizo: integer("fecha_actualizo", { mode: "timestamp" }),
   reason_deleted: text("reason_deleted", { length: 300 }),
   deleted_at: text("deleted_at"),

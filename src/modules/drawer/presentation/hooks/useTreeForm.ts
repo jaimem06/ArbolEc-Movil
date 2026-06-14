@@ -43,8 +43,8 @@ export interface UseTreeFormReturn {
   prev: () => void;
   confirmMapLocation: (center?: [number, number]) => void;
   getCurrentLocation: () => Promise<void>;
-  handleTakePhoto: () => Promise<void>;
-  handlePickImage: () => Promise<void>;
+  handleTakePhoto: (askForMarker?: boolean) => Promise<void>;
+  handlePickImage: (askForMarker?: boolean) => Promise<void>;
   handleDeletePhoto: (uri: string) => void;
   photoMarkerItem: PhotoMarkerQueueItem | null;
   handleMarkPhoto: (uri: string) => void;
@@ -152,7 +152,7 @@ export function useTreeForm(options: UseTreeFormOptions = {}): UseTreeFormReturn
   }, [setF]);
 
   // Photo handling
-  const handleTakePhoto = useCallback(async () => {
+  const handleTakePhoto = useCallback(async (askForMarker: boolean = true) => {
     if (!ImagePicker.launchCameraAsync) {
       setCameraErrorAlert(true);
       return;
@@ -168,11 +168,15 @@ export function useTreeForm(options: UseTreeFormOptions = {}): UseTreeFormReturn
       quality: 0.5,
     });
     if (!result.canceled && result.assets && result.assets.length > 0) {
-      enqueuePhotoMarkers([result.assets[0].uri]);
+      if (askForMarker) {
+        enqueuePhotoMarkers([result.assets[0].uri]);
+      } else {
+        setForm(prev => ({ ...prev, photoUris: [...(prev.photoUris || []), result.assets[0].uri] }));
+      }
     }
-  }, [enqueuePhotoMarkers, form.photoUris]);
+  }, [enqueuePhotoMarkers]);
 
-  const handlePickImage = useCallback(async () => {
+  const handlePickImage = useCallback(async (askForMarker: boolean = true) => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== 'granted') {
       showAlert({ title: 'Permiso Denegado', message: 'Se necesita permiso para acceder a la galería.', variant: 'error' });
@@ -187,9 +191,13 @@ export function useTreeForm(options: UseTreeFormOptions = {}): UseTreeFormReturn
     });
     if (!result.canceled && result.assets && result.assets.length > 0) {
       const newUris = result.assets.map(asset => asset.uri);
-      enqueuePhotoMarkers(newUris);
+      if (askForMarker) {
+        enqueuePhotoMarkers(newUris);
+      } else {
+        setForm(prev => ({ ...prev, photoUris: [...(prev.photoUris || []), ...newUris] }));
+      }
     }
-  }, [enqueuePhotoMarkers, form.photoUris]);
+  }, [enqueuePhotoMarkers]);
 
   const handleDeletePhoto = useCallback((uri: string) => {
     setForm(prev => ({ ...prev, photoUris: (prev.photoUris || []).filter(item => item !== uri) }));

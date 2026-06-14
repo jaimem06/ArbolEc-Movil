@@ -98,6 +98,8 @@ export const API_CONFIG = {
     // Standard endpoints
     REGISTER: `${API_BASE_URL}/tree/register-tree`,
     UPDATE: (id: string) => `${API_BASE_URL}/tree/update-tree/${id}`,
+    DISABLE: (id: string) => `${API_BASE_URL}/tree/delete/${id}`,
+    ENABLE: (id: string) => `${API_BASE_URL}/tree/enable/${id}`,
     IS_VALID: (id: string) => `${API_BASE_URL}/tree/is-valid/${id}`,
 
     // Feature endpoints (legacy/web compat)

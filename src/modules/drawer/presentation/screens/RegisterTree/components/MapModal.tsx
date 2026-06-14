@@ -1,12 +1,13 @@
 import React, { useRef, useState, useEffect, useMemo, useCallback } from 'react';
 import type { FeatureCollection } from 'geojson';
-import { View, TouchableOpacity, Text, StyleSheet, Platform, Modal } from 'react-native';
+import { View, TouchableOpacity, Text, StyleSheet, Platform, Alert, Modal } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import Mapbox from '@rnmapbox/maps';
 import { colors, spacing, globalTextStyles, shadows, borderRadius } from '@styles/theme';
 import GeolocationButton from '@components/GeolocationButton/GeolocationButton';
 import { OFFLINE_MAP_CONFIG } from '@utils/offlineMapService';
+import { isSatelliteStyle as isSatelliteMapStyle, isStandardSatelliteStyle } from '@utils/mapStyles';
 import {
   getCurrentTenantMapConfig,
   getUnresolvedTenantMapConfig,
@@ -14,9 +15,8 @@ import {
   TENANT_BOUNDARY_LAYER_STYLES,
 } from '@utils/tenantMapConfig';
 import { isPointInsideBoundary, isValidLngLat } from '@utils/geoBoundaryUtils';
-import { getRegisterMapTreeLocations, type RegisterMapTreeLocation } from '../data/registerMapTreeLocationService';
+import { getRegisterMapTreeLocations } from '../data/registerMapTreeLocationService';
 import { useMapStore, CameraState } from '@store/index';
-import { showAlert } from '@components/Alerts/alertService';
 
 interface MapModalProps {
   visible: boolean;
@@ -26,17 +26,9 @@ interface MapModalProps {
   form?: any;
 }
 
-// --- Utilidades Estáticas ---
-const clamp = (val: number, min: number, max: number) => Math.max(min, Math.min(max, val));
-
-const areCoordsEqual = (a?: [number, number], b?: [number, number]) => {
-  if (!a || !b) return false;
-  return Math.abs(a[0] - b[0]) < 0.000001 && Math.abs(a[1] - b[1]) < 0.000001;
-};
-
-const MapModalComponent = ({
+export default function MapModal({
   visible, onClose, selectedLocation, onConfirm
-}: MapModalProps) => {
+}: MapModalProps) {
   const insets = useSafeAreaInsets();
   const { inventoryCameraState, setInventoryCameraState } = useMapStore();
   const mapRef = useRef<Mapbox.MapView>(null);
@@ -49,70 +41,24 @@ const MapModalComponent = ({
   const initialCenterRef = useRef<[number, number] | undefined>(selectedLocation || undefined);
   const initialCameraStateRef = useRef<CameraState | null>(inventoryCameraState ?? null);
   const latestCameraStateRef = useRef<CameraState | null>(inventoryCameraState ?? null);
-  const lastSyncedLocationRef = useRef<[number, number] | null>(null);
   const [everOpened, setEverOpened] = useState(false);
+
+  useEffect(() => {
+    if (visible && !everOpened) setEverOpened(true);
+  }, [visible, everOpened]);
+
   const defaultCenter: [number, number] = tenantMapConfig.center;
 
-  // Clamping utility memoizada solo por los linderos del tenant
-  const clampCoords = useCallback((coords: [number, number]): [number, number] => {
-    if (!tenantMapConfig.bounds) return coords;
-    const [sw, ne] = tenantMapConfig.bounds;
-    return [
-      clamp(coords[0], sw[0], ne[0]),
-      clamp(coords[1], sw[1], ne[1])
-    ];
-  }, [tenantMapConfig.bounds]);
-
-  // 1. Sincronización de Apertura y Posición Inicial
-  useEffect(() => {
-    if (!visible) {
-      lastSyncedLocationRef.current = null;
-      return;
-    }
-
-    const target = selectedLocation || inventoryCameraState?.center || tenantMapConfig.center;
-    const clamped = clampCoords(target);
-
-    if (!everOpened) {
-      setCurrentCenter(clamped);
-      initialCenterRef.current = clamped;
-      lastSyncedLocationRef.current = clamped;
-      initialCameraStateRef.current = {
-        center: clamped,
-        zoom: inventoryCameraState?.zoom ?? (selectedLocation ? 18 : 14),
-        pitch: inventoryCameraState?.pitch ?? 0,
-        bearing: inventoryCameraState?.bearing ?? 0,
-      };
-      setEverOpened(true);
-      return;
-    }
-
-    // Solo sincronizar si hay un cambio real externo en selectedLocation
-    const isNewExternalLocation = selectedLocation && !areCoordsEqual(selectedLocation, lastSyncedLocationRef.current ?? undefined);
-
-    if (isNewExternalLocation && isMapReadyRef.current && cameraRef.current) {
-      lastSyncedLocationRef.current = clamped;
-      setCurrentCenter(clamped);
-      cameraRef.current.setCamera({
-        centerCoordinate: clamped,
-        zoomLevel: latestCameraStateRef.current?.zoom ?? inventoryCameraState?.zoom ?? 18,
-        animationMode: 'easeTo',
-        animationDuration: 600,
-      });
-    }
-  }, [visible, selectedLocation, tenantMapConfig.center, clampCoords]);
-
-  // 2. Carga de configuración de Tenant (Solo al abrir o si cambia el tenant global)
   useEffect(() => {
     if (!visible) return;
 
     let mounted = true;
     setIsBoundaryValidationReady(false);
+    setTenantMapConfig(getUnresolvedTenantMapConfig());
 
     (async () => {
       const config = await getCurrentTenantMapConfig({ allowDefaultFallback: false });
       if (!mounted) return;
-
       let resolvedConfig = config;
       if (!config.boundaryGeoJson && config.tenantId) {
         const boundaryFromApi = await syncTenantBoundaryFromApi(config.tenantId, {
@@ -120,57 +66,117 @@ const MapModalComponent = ({
         });
         if (!mounted) return;
         if (boundaryFromApi) {
-          resolvedConfig = { ...config, boundaryGeoJson: boundaryFromApi };
+          resolvedConfig = {
+            ...config,
+            boundaryGeoJson: boundaryFromApi,
+          };
         }
       }
 
       if (!resolvedConfig.tenantId) {
-        resolvedConfig = { ...resolvedConfig, boundaryGeoJson: null };
+        resolvedConfig = {
+          ...resolvedConfig,
+          boundaryGeoJson: null,
+        };
       }
 
       setTenantMapConfig(resolvedConfig);
       setIsBoundaryValidationReady(true);
 
-      // Si es la primera carga y no hay ubicación, usamos el centro del tenant
-      if (!selectedLocation && !initialCenterRef.current) {
-        const fallback = inventoryCameraState?.center || resolvedConfig.center;
-        setCurrentCenter(fallback);
-        initialCenterRef.current = fallback;
+      if (!selectedLocation) {
+        const fallbackCenter =
+          inventoryCameraState?.center || resolvedConfig.center;
+        setCurrentCenter(fallbackCenter);
+        initialCenterRef.current = fallbackCenter;
       }
     })().catch((error) => {
       console.warn('[MapModal] Failed to load tenant map config:', error);
       if (mounted) {
-        setTenantMapConfig(getUnresolvedTenantMapConfig());
+        setTenantMapConfig((prev) => ({ ...prev, tenantId: null, boundaryGeoJson: null }));
         setIsBoundaryValidationReady(true);
       }
     });
 
-    return () => { mounted = false; };
-  }, [visible]); // IMPORTANTE: Solo depende de la visibilidad para evitar bucles con clampCoords
+    return () => {
+      mounted = false;
+    };
+  }, [visible, selectedLocation, inventoryCameraState?.center]);
+
+  useEffect(() => {
+    if (!selectedLocation) return;
+    setCurrentCenter(selectedLocation);
+    initialCenterRef.current = selectedLocation;
+    const zoomLevel = latestCameraStateRef.current?.zoom ?? inventoryCameraState?.zoom ?? 18;
+    const pitchValue = latestCameraStateRef.current?.pitch ?? inventoryCameraState?.pitch ?? 0;
+    const bearingValue = latestCameraStateRef.current?.bearing ?? inventoryCameraState?.bearing ?? 0;
+    if (isMapReadyRef.current && cameraRef.current) {
+      cameraRef.current.setCamera({
+        centerCoordinate: selectedLocation,
+        zoomLevel,
+        pitch: pitchValue,
+        heading: bearingValue,
+        animationMode: 'easeTo',
+        animationDuration: 600,
+      });
+    }
+  }, [selectedLocation]);
+
+  useEffect(() => {
+    if (!visible) return;
+
+    const targetCenter =
+      selectedLocation ||
+      currentCenter ||
+      inventoryCameraState?.center ||
+      defaultCenter;
+
+    setCurrentCenter(targetCenter);
+    initialCenterRef.current = targetCenter;
+    const snapshotCameraState: CameraState = {
+      center: targetCenter,
+      zoom: inventoryCameraState?.zoom ?? (selectedLocation ? 18 : 14),
+      pitch: inventoryCameraState?.pitch ?? 0,
+      bearing: inventoryCameraState?.bearing ?? 0,
+    };
+    initialCameraStateRef.current = snapshotCameraState;
+    latestCameraStateRef.current = snapshotCameraState;
+
+    if (isMapReadyRef.current && cameraRef.current) {
+      cameraRef.current.setCamera({
+        centerCoordinate: targetCenter,
+        zoomLevel: snapshotCameraState.zoom,
+        pitch: snapshotCameraState.pitch,
+        heading: snapshotCameraState.bearing,
+        animationMode: 'moveTo',
+        animationDuration: 0,
+      });
+    }
+  }, [visible, selectedLocation, defaultCenter, inventoryCameraState?.zoom, inventoryCameraState?.pitch, inventoryCameraState?.bearing]);
 
   useEffect(() => {
     if (!visible) return;
 
     let mounted = true;
     const tenantId = tenantMapConfig.tenantId ?? undefined;
-    getRegisterMapTreeLocations(tenantId).then((trees: RegisterMapTreeLocation[]) => {
+    getRegisterMapTreeLocations(tenantId).then((trees) => {
       if (!mounted) return;
 
-      const features: GeoJSON.Feature[] = trees.map((tree) => ({
-        type: 'Feature' as const,
-        geometry: {
-          type: 'Point' as const,
-          coordinates: [Number(tree.lng), Number(tree.lat)],
-        },
-        properties: {
-          id: tree.id,
-          code: tree.code,
-          verified: tree.treeVerified,
-          isNewRegistration: !!tree.isNewRegistration,
-          isLocalDraft: !!(tree as any).isLocalDraft,
-          source: (tree as any).source,
-        },
-      }));
+      const features: GeoJSON.Feature[] = trees
+        .map((tree) => ({
+          type: 'Feature' as const,
+          geometry: {
+            type: 'Point' as const,
+            coordinates: [Number(tree.lng), Number(tree.lat)],
+          },
+          properties: {
+            id: tree.id,
+            code: tree.code,
+            verified: tree.treeVerified,
+            isNewRegistration: !!tree.isNewRegistration,
+            isLocalDraft: !!(tree as any).isLocalDraft,
+            source: (tree as any).source,
+          },
+        }));
       setMapTreesGeoJSON({ type: 'FeatureCollection' as const, features });
     }).catch(() => {
       if (mounted) {
@@ -192,59 +198,66 @@ const MapModalComponent = ({
         Number.isFinite(center[0]) &&
         Number.isFinite(center[1])
       ) {
-        return clampCoords([Number(center[0]), Number(center[1])]);
+        return [Number(center[0]), Number(center[1])];
       }
     } catch (error) {
       console.warn('[MapModal] Failed to read map center:', error);
     }
 
     return currentCenter || selectedLocation || defaultCenter;
-  }, [currentCenter, selectedLocation, defaultCenter, clampCoords]);
+  }, [currentCenter, selectedLocation, defaultCenter]);
 
   const handleConfirm = async () => {
     if (!isBoundaryValidationReady) {
-      showAlert({
-        variant: 'warning',
-        title: 'Validando límites',
-        message: 'Espera un momento mientras se cargan los límites permitidos para el registro.',
-      });
+      Alert.alert(
+        'Validando límites',
+        'Espera un momento mientras se cargan los límites permitidos para el registro.'
+      );
       return;
     }
 
     if (!tenantMapConfig.tenantId) {
-      showAlert({
-        variant: 'error',
-        title: 'Tenant no disponible',
-        message: 'No hay un tenant activo válido para validar la ubicación.',
-      });
+      Alert.alert(
+        'Tenant no disponible',
+        'No hay un tenant activo válido para validar la ubicación.'
+      );
       return;
     }
 
     if (!tenantMapConfig.boundaryGeoJson) {
-      showAlert({
-        variant: 'error',
-        title: 'Límites no disponibles',
-        message: 'No se pudo validar la ubicación porque el tenant activo no tiene un boundary_geojson poligonal configurado.',
-      });
+      Alert.alert(
+        'Límites no disponibles',
+        'No se pudo validar la ubicación porque el tenant activo no tiene un boundary_geojson poligonal configurado.'
+      );
       return;
     }
 
     const centerToValidate = await getFreshMapCenter();
     if (!centerToValidate || !isValidLngLat(centerToValidate)) {
-      showAlert({
-        variant: 'error',
-        title: 'Coordenadas inválidas',
-        message: 'La ubicación seleccionada no tiene coordenadas válidas.',
-      });
+      Alert.alert(
+        'Coordenadas inválidas',
+        'La ubicación seleccionada no tiene coordenadas válidas.'
+      );
       return;
     }
 
-    if (!isPointInsideBoundary(centerToValidate, tenantMapConfig.boundaryGeoJson)) {
-      showAlert({
-        variant: 'warning',
-        title: 'Ubicación fuera de límite',
-        message: 'Solo puedes capturar coordenadas dentro del límite institucional permitido.',
+    if (__DEV__) {
+      console.log('[MapModal] Boundary validation payload', {
+        tenantId: tenantMapConfig.tenantId,
+        tenantSlug: tenantMapConfig.tenantSlug,
+        point: centerToValidate,
+        boundaryType: (tenantMapConfig.boundaryGeoJson as any)?.type ?? typeof tenantMapConfig.boundaryGeoJson,
+        featureCount: Array.isArray((tenantMapConfig.boundaryGeoJson as any)?.features)
+          ? (tenantMapConfig.boundaryGeoJson as any).features.length
+          : undefined,
       });
+    }
+
+    if (!isPointInsideBoundary(centerToValidate, tenantMapConfig.boundaryGeoJson)) {
+      Alert.alert(
+        'Ubicación fuera de límite',
+        'Solo puedes capturar coordenadas dentro del boundary_geojson.'
+      );
       return;
     }
 
@@ -252,14 +265,12 @@ const MapModalComponent = ({
       parseFloat(centerToValidate[0].toFixed(6)),
       parseFloat(centerToValidate[1].toFixed(6))
     ];
-
     setInventoryCameraState({
       center: limitedCenter,
       zoom: latestCameraStateRef.current?.zoom ?? inventoryCameraState?.zoom ?? (selectedLocation ? 18 : 14),
       pitch: latestCameraStateRef.current?.pitch ?? inventoryCameraState?.pitch ?? 0,
       bearing: latestCameraStateRef.current?.bearing ?? inventoryCameraState?.bearing ?? 0,
     });
-
     await onConfirm(limitedCenter);
   };
 
@@ -278,12 +289,12 @@ const MapModalComponent = ({
         Number.isFinite(candidate[0]) &&
         Number.isFinite(candidate[1])
       ) {
-        return clampCoords([Number(candidate[0]), Number(candidate[1])]);
+        return [Number(candidate[0]), Number(candidate[1])];
       }
     }
 
     return undefined;
-  }, [clampCoords]);
+  }, []);
 
   const extractCameraState = useCallback((event: any): CameraState | undefined => {
     const center = extractCenter(event);
@@ -312,16 +323,7 @@ const MapModalComponent = ({
     const pitch = pitchCandidates.find((value) => typeof value === 'number');
     const bearing = bearingCandidates.find((value) => typeof value === 'number');
 
-    // Validación rigurosa: Evita que el mapa guarde estados "corruptos" al desmontarse 
-    // (zoom 0 o cerca a 0, y coordenadas en el océano Atlántico [0,0])
-    if (
-      !center || 
-      typeof zoom !== 'number' || 
-      zoom < 4 || // Si baja de 4, es un bug de Mapbox al desmontar
-      (Math.abs(center[0]) < 0.1 && Math.abs(center[1]) < 0.1) // Evita las coordenadas [0,0]
-    ) {
-      return undefined;
-    }
+    if (!center || typeof zoom !== 'number') return undefined;
 
     return {
       center,
@@ -342,26 +344,22 @@ const MapModalComponent = ({
   }, [extractCenter, extractCameraState]);
 
   const handleCameraChanged = useCallback((event: any) => {
-    // Solo registrar si el modal está visible para evitar lecturas "fantasma" al cerrarse
-    if (!visible) return;
-    
     const center = extractCenter(event);
     if (center) setCurrentCenter(center);
     const nextCameraState = extractCameraState(event);
     if (nextCameraState) {
       latestCameraStateRef.current = nextCameraState;
     }
-  }, [extractCenter, extractCameraState, visible]);
+  }, [extractCenter, extractCameraState]);
 
   const handleGeolocation = (userLocation: [number, number]) => {
-    const clampedLocation = clampCoords(userLocation);
-    setCurrentCenter(clampedLocation);
+    setCurrentCenter(userLocation);
     const nextZoom = latestCameraStateRef.current?.zoom ?? inventoryCameraState?.zoom ?? 18;
     const nextPitch = latestCameraStateRef.current?.pitch ?? inventoryCameraState?.pitch ?? 0;
     const nextBearing = latestCameraStateRef.current?.bearing ?? inventoryCameraState?.bearing ?? 0;
 
     cameraRef.current?.setCamera({
-      centerCoordinate: clampedLocation,
+      centerCoordinate: userLocation,
       zoomLevel: nextZoom,
       pitch: nextPitch,
       heading: nextBearing,
@@ -370,7 +368,7 @@ const MapModalComponent = ({
     });
 
     const nextCameraState: CameraState = {
-      center: clampedLocation,
+      center: userLocation,
       zoom: nextZoom,
       pitch: nextPitch,
       bearing: nextBearing,
@@ -394,14 +392,13 @@ const MapModalComponent = ({
   }, [currentCenter, tenantMapConfig.boundaryGeoJson]);
 
   const isSatelliteStyle = useMemo(() => {
-    const style = OFFLINE_MAP_CONFIG.STYLE_URL;
-    const styleUrl = String(style ?? '');
-    if (!styleUrl) return false;
-    return (
-      style === Mapbox.StyleURL.Satellite ||
-      styleUrl.toLowerCase().includes('satellite')
-    );
+    return isSatelliteMapStyle(OFFLINE_MAP_CONFIG.STYLE_URL);
   }, []);
+
+  const overlaySlotProps = useMemo(
+    () => (isStandardSatelliteStyle(OFFLINE_MAP_CONFIG.STYLE_URL) ? ({ slot: 'top' as const } as any) : undefined),
+    []
+  );
 
   const tenantBoundaryLineStyle = useMemo(
     () => ({
@@ -422,184 +419,183 @@ const MapModalComponent = ({
     >
       <View style={styles.wrapper}>
         <View style={styles.container}>
-          {/* Full Screen Map — solo se monta tras la primera apertura */}
-          {everOpened && (
-            <Mapbox.MapView
-              ref={mapRef}
-              style={styles.map}
-              styleURL={OFFLINE_MAP_CONFIG.STYLE_URL}
-              onMapIdle={handleMapIdle}
-              onCameraChanged={handleCameraChanged}
-              logoEnabled={false}
-              attributionEnabled={false}
-              scaleBarEnabled={false}
-            >
-              <Mapbox.Camera
-                ref={cameraRef}
-                zoomLevel={initialCameraStateRef.current?.zoom ?? (initialCenterRef.current ? 18 : 14)}
-                centerCoordinate={initialCameraStateRef.current?.center || initialCenterRef.current || defaultCenter}
-                pitch={initialCameraStateRef.current?.pitch ?? 0}
-                heading={initialCameraStateRef.current?.bearing ?? 0}
-                animationMode="moveTo"
-                animationDuration={0}
-                minZoomLevel={OFFLINE_MAP_CONFIG.MIN_ZOOM}
-                maxZoomLevel={OFFLINE_MAP_CONFIG.MAX_ZOOM}
+        {/* Full Screen Map — solo se monta tras la primera apertura */}
+        {everOpened && <Mapbox.MapView
+          ref={mapRef}
+          style={styles.map}
+          styleURL={OFFLINE_MAP_CONFIG.STYLE_URL}
+          onMapIdle={handleMapIdle}
+          onCameraChanged={handleCameraChanged}
+          logoEnabled={false}
+          attributionEnabled={false}
+          scaleBarEnabled={false}
+        >
+          <Mapbox.Camera
+            ref={cameraRef}
+            zoomLevel={initialCameraStateRef.current?.zoom ?? (initialCenterRef.current ? 18 : 14)}
+            centerCoordinate={initialCameraStateRef.current?.center || initialCenterRef.current || defaultCenter}
+            pitch={initialCameraStateRef.current?.pitch ?? 0}
+            heading={initialCameraStateRef.current?.bearing ?? 0}
+            animationMode="moveTo"
+            animationDuration={0}
+            minZoomLevel={OFFLINE_MAP_CONFIG.OFFLINE_MIN_ZOOM}
+            maxZoomLevel={OFFLINE_MAP_CONFIG.OFFLINE_MAX_ZOOM}
+          />
+
+          {tenantMapConfig.boundaryGeoJson && (
+            <Mapbox.ShapeSource id="tenant-boundary-modal" shape={tenantMapConfig.boundaryGeoJson as any}>
+              <Mapbox.FillLayer
+                id="tenantBoundaryFillModal"
+                {...overlaySlotProps}
+                style={TENANT_BOUNDARY_LAYER_STYLES.fill}
               />
-
-              {tenantMapConfig.boundaryGeoJson && (
-                <Mapbox.ShapeSource id="tenant-boundary-modal" shape={tenantMapConfig.boundaryGeoJson as any}>
-                  <Mapbox.FillLayer
-                    id="tenantBoundaryFillModal"
-                    style={TENANT_BOUNDARY_LAYER_STYLES.fill}
-                  />
-                  <Mapbox.LineLayer
-                    id="tenantBoundaryLineModal"
-                    style={tenantBoundaryLineStyle}
-                  />
-                  <Mapbox.SymbolLayer
-                    id="tenantBoundaryLabelsModal"
-                    style={TENANT_BOUNDARY_LAYER_STYLES.label}
-                  />
-                </Mapbox.ShapeSource>
-              )}
-
-              {mapTreesGeoJSON && mapTreesGeoJSON.features.length > 0 && (
-                <Mapbox.ShapeSource id="local-trees-modal" shape={mapTreesGeoJSON}>
-                  <Mapbox.CircleLayer
-                    id="localTreesCircleModal"
-                    style={{
-                      circleRadius: [
-                        'case',
-                        ['==', ['get', 'isNewRegistration'], true],
-                        6,
-                        ['==', ['get', 'isLocalDraft'], true],
-                        5,
-                        4,
-                      ] as any,
-                      circleColor: [
-                        'case',
-                        ['==', ['get', 'isNewRegistration'], true],
-                        colors.status.warning,
-                        ['==', ['get', 'isLocalDraft'], true],
-                        colors.accent.orange,
-                        ['==', ['get', 'verified'], true],
-                        colors.pointsMap.verified,
-                        colors.pointsMap.unverified,
-                      ] as any,
-                      circleStrokeWidth: [
-                        'case',
-                        ['==', ['get', 'isNewRegistration'], true],
-                        2,
-                        ['==', ['get', 'isLocalDraft'], true],
-                        1.5,
-                        0.8,
-                      ] as any,
-                      circleStrokeColor: [
-                        'case',
-                        ['==', ['get', 'isNewRegistration'], true],
-                        colors.primary.dark,
-                        ['==', ['get', 'isLocalDraft'], true],
-                        colors.primary.dark,
-                        colors.pointsMap.circleStroke,
-                      ] as any,
-                      circleOpacity: 0.9,
-                    }}
-                  />
-                </Mapbox.ShapeSource>
-              )}
-            </Mapbox.MapView>
+              <Mapbox.LineLayer
+                id="tenantBoundaryLineModal"
+                {...overlaySlotProps}
+                style={tenantBoundaryLineStyle}
+              />
+              <Mapbox.SymbolLayer
+                id="tenantBoundaryLabelsModal"
+                {...overlaySlotProps}
+                style={TENANT_BOUNDARY_LAYER_STYLES.label}
+              />
+            </Mapbox.ShapeSource>
           )}
 
-          {/* --- Floating Back Button --- */}
-          <SafeAreaView style={styles.headerContainer} pointerEvents="box-none">
-            <TouchableOpacity
-              onPress={handleClose}
-              style={styles.backButton}
-              activeOpacity={0.8}
-            >
-              <MaterialIcons name="arrow-back" size={22} color={colors.primary.white} />
-            </TouchableOpacity>
-          </SafeAreaView>
+          {mapTreesGeoJSON && mapTreesGeoJSON.features.length > 0 && (
+            <Mapbox.ShapeSource id="register-trees-modal" shape={mapTreesGeoJSON}>
+              <Mapbox.CircleLayer
+                id="registerTreesCircleModal"
+                {...overlaySlotProps}
+                style={{
+                  circleRadius: [
+                    'case',
+                    ['==', ['get', 'isNewRegistration'], true],
+                    6,
+                    ['==', ['get', 'isLocalDraft'], true],
+                    5,
+                    4,
+                  ] as any,
+                  circleColor: [
+                    'case',
+                    ['==', ['get', 'isNewRegistration'], true],
+                    colors.status.warning,
+                    ['==', ['get', 'isLocalDraft'], true],
+                    colors.pointsMap.localDraft,
+                    ['==', ['get', 'verified'], true],
+                    colors.pointsMap.verified,
+                    colors.pointsMap.unverified,
+                  ] as any,
+                  circleStrokeWidth: [
+                    'case',
+                    ['==', ['get', 'isNewRegistration'], true],
+                    2,
+                    ['==', ['get', 'isLocalDraft'], true],
+                    1.5,
+                    0.8,
+                  ] as any,
+                  circleStrokeColor: [
+                    'case',
+                    ['==', ['get', 'isNewRegistration'], true],
+                    colors.primary.dark,
+                    ['==', ['get', 'isLocalDraft'], true],
+                    colors.primary.dark,
+                    colors.pointsMap.circleStroke,
+                  ] as any,
+                }}
+              />
+            </Mapbox.ShapeSource>
+          )}
+        </Mapbox.MapView>}
 
-          {/* --- Center Target Indicator --- */}
-          <View style={styles.centerTargetContainer} pointerEvents="none">
-            <View style={[styles.crosshairVertical, isOutsideBoundary && styles.crosshairError]} />
-            <View style={[styles.crosshairHorizontal, isOutsideBoundary && styles.crosshairError]} />
-            <View style={[styles.targetRing, isOutsideBoundary && styles.targetRingError]} />
-            <View style={[styles.targetDot, isOutsideBoundary && styles.targetDotError]} />
-          </View>
+        {/* --- Floating Back Button --- */}
+        <SafeAreaView style={styles.headerContainer} pointerEvents="box-none">
+          <TouchableOpacity
+            onPress={handleClose}
+            style={styles.backButton}
+            activeOpacity={0.8}
+          >
+            <MaterialIcons name="arrow-back" size={22} color={colors.primary.white} />
+          </TouchableOpacity>
+        </SafeAreaView>
 
-          {/* --- Bottom Action Panel --- */}
-          <View style={styles.bottomSheetContainer} pointerEvents="box-none">
-            {/* Coordinate Info & Confirm Button */}
-            <View style={[styles.panelContent, { paddingBottom: Math.max(spacing.lg, insets.bottom) }]}>
-              <View style={styles.dragHandle} />
+        {/* --- Center Target Indicator --- */}
+        <View style={styles.centerTargetContainer} pointerEvents="none">
+          <View style={styles.crosshairVertical} />
+          <View style={styles.crosshairHorizontal} />
+          <View style={styles.targetRing} />
+          <View style={styles.targetDot} />
+        </View>
 
-              {/* Instruction message */}
-              <View style={styles.instructionRow}>
-                <MaterialIcons name="touch-app" size={18} color={colors.primary.green} />
-                <Text style={styles.instructionText}>Mueve el mapa para ajustar la Ubicación.</Text>
+        {/* --- Bottom Action Panel --- */}
+        <View style={styles.bottomSheetContainer} pointerEvents="box-none">
+
+          {/* Coordinate Info & Confirm Button */}
+          <View style={[styles.panelContent, { paddingBottom: Math.max(spacing.lg, insets.bottom) }]}>
+            <View style={styles.dragHandle} />
+
+            {/* Instruction message */}
+            <View style={styles.instructionRow}>
+              <MaterialIcons name="touch-app" size={18} color={colors.primary.green} />
+              <Text style={styles.instructionText}>Mueve el mapa para ajustar la Ubicación.</Text>
+            </View>
+
+            {isOutsideBoundary && (
+              <View style={styles.boundaryAlertRow}>
+                <MaterialIcons name="warning-amber" size={18} color="#FFD166" />
+                <Text style={styles.boundaryAlertText}>
+                  Estás capturando fuera del límite del área.
+                </Text>
               </View>
+            )}
 
-              {isOutsideBoundary && (
-                <View style={styles.boundaryAlertRow}>
-                  <MaterialIcons name="warning-amber" size={18} color="#FFD166" />
-                  <Text style={styles.boundaryAlertText}>
-                    Estás capturando fuera del límite permitido.
-                  </Text>
-                </View>
-              )}
-
-              {/* Coordinates + GPS Row */}
-              <View style={styles.coordGpsRow}>
-                <View style={styles.coordsContainer}>
-                  <View style={styles.infoRow}>
-                    <View style={styles.coordBlock}>
-                      <Text style={styles.coordLabel}>LATITUD</Text>
-                      <Text style={styles.coordValue}>
-                        {currentCenter ? formatCoordinate(currentCenter[1]) : '...'}
-                      </Text>
-                    </View>
-                    <View style={styles.divider} />
-                    <View style={styles.coordBlock}>
-                      <Text style={styles.coordLabel}>LONGITUD</Text>
-                      <Text style={styles.coordValue}>
-                        {currentCenter ? formatCoordinate(currentCenter[0]) : '...'}
-                      </Text>
-                    </View>
+            {/* Coordinates + GPS Row */}
+            <View style={styles.coordGpsRow}>
+              <View style={styles.coordsContainer}>
+                <View style={styles.infoRow}>
+                  <View style={styles.coordBlock}>
+                    <Text style={styles.coordLabel}>LATITUD</Text>
+                    <Text style={styles.coordValue}>
+                      {currentCenter ? formatCoordinate(currentCenter[1]) : '...'}
+                    </Text>
+                  </View>
+                  <View style={styles.divider} />
+                  <View style={styles.coordBlock}>
+                    <Text style={styles.coordLabel}>LONGITUD</Text>
+                    <Text style={styles.coordValue}>
+                      {currentCenter ? formatCoordinate(currentCenter[0]) : '...'}
+                    </Text>
                   </View>
                 </View>
-
-                {/* GPS Button */}
-                <View style={styles.gpsButtonContainer}>
-                  <GeolocationButton
-                    onLocationReceived={handleGeolocation}
-                    style={{ position: 'relative', bottom: 'auto', right: 'auto' }}
-                    buttonStyle={styles.gpsButton}
-                    iconColor={colors.primary.dark}
-                  />
-                  <Text style={styles.gpsLabel}>Usar GPS</Text>
-                </View>
               </View>
 
-              <TouchableOpacity
-                onPress={handleConfirm}
-                style={styles.confirmButton}
-                activeOpacity={0.8}
-              >
-                <MaterialIcons name="check-circle" size={22} color={colors.primary.dark} />
-                <Text style={styles.confirmButtonText}>Confirmar Ubicación</Text>
-              </TouchableOpacity>
+              {/* GPS Button */}
+              <View style={styles.gpsButtonContainer}>
+                <GeolocationButton
+                  onLocationReceived={handleGeolocation}
+                  style={{ position: 'relative', bottom: 'auto', right: 'auto' }}
+                  buttonStyle={styles.gpsButton}
+                  iconColor={colors.primary.dark}
+                />
+                <Text style={styles.gpsLabel}>Usar GPS</Text>
+              </View>
             </View>
+
+            <TouchableOpacity
+              onPress={handleConfirm}
+              style={styles.confirmButton}
+              activeOpacity={0.8}
+            >
+              <MaterialIcons name="check-circle" size={22} color={colors.primary.dark} />
+              <Text style={styles.confirmButtonText}>Confirmar Ubicación</Text>
+            </TouchableOpacity>
           </View>
+        </View>
         </View>
       </View>
     </Modal>
   );
-};
-
-export const MapModal = React.memo(MapModalComponent);
-export default MapModal;
+}
 
 const styles = StyleSheet.create({
   wrapper: {
@@ -653,10 +649,6 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.3,
     shadowRadius: 4,
   },
-  targetRingError: {
-    borderColor: '#FF3B30',
-    backgroundColor: 'rgba(255, 59, 48, 0.15)',
-  },
   targetDot: {
     position: 'absolute',
     width: 6,
@@ -665,9 +657,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary.green,
     borderWidth: 1,
     borderColor: '#fff',
-  },
-  targetDotError: {
-    backgroundColor: '#FF3B30',
   },
   crosshairVertical: {
     position: 'absolute',
@@ -680,9 +669,6 @@ const styles = StyleSheet.create({
     width: 24,
     height: 1,
     backgroundColor: 'rgba(255, 255, 255, 0.8)',
-  },
-  crosshairError: {
-    backgroundColor: '#FF3B30',
   },
 
   // Bottom Sheet

@@ -1,9 +1,9 @@
-import MapboxGL from '@rnmapbox/maps'
+import Mapbox from '@rnmapbox/maps'
 import { getGeoJsonBounds } from '@utils/lojaGeoConfig'
 import { getTenantOfflinePackName } from '@utils/tenantMapConfig'
 
 export const OFFLINE_MAP_CONFIG = {
-  STYLE_URL: MapboxGL.StyleURL.Satellite,
+  STYLE_URL: Mapbox.StyleURL.SatelliteStreet,
   MIN_ZOOM: 5,
   MAX_ZOOM: 22,
   OFFLINE_MIN_ZOOM: 12,
@@ -53,7 +53,7 @@ const getPackBounds = (
 
 const getExistingPacks = async (): Promise<OfflinePackInfo[]> => {
   try {
-    return await MapboxGL.offlineManager.getPacks()
+    return await Mapbox.offlineManager.getPacks()
   } catch {
     return []
   }
@@ -78,7 +78,7 @@ const deleteAllPacksExcept = async (keepName: string): Promise<void> => {
   await Promise.all(
     names
       .filter(name => name !== keepName)
-      .map(name => MapboxGL.offlineManager.deletePack(name).catch(() => {})),
+      .map(name => Mapbox.offlineManager.deletePack(name).catch(() => {})),
   )
 }
 
@@ -133,11 +133,11 @@ export const OfflineMapService = {
     }
 
     await new Promise<void>((resolve, reject) => {
-      MapboxGL.offlineManager.createPack(
+      Mapbox.offlineManager.createPack(
         options,
         (_region, status) => {
           const percentage = status.percentage
-          const isComplete = status.state === MapboxGL.OfflinePackDownloadState.Complete
+          const isComplete = status.state === Mapbox.OfflinePackDownloadState.Complete
           if (isComplete) {
             listener(100, 'Completado')
             resolve()
@@ -168,7 +168,7 @@ export const OfflineMapService = {
     try {
       const exists = await OfflineMapService.checkPackExists(name)
       if (exists) {
-        await MapboxGL.offlineManager.deletePack(name)
+        await Mapbox.offlineManager.deletePack(name)
       }
     } catch (e) {
       console.error('Error deleting pack:', e)

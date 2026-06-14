@@ -70,6 +70,8 @@ interface CollabState {
   
   // Observations CRDT
   addObservation: (entry: ObservationEntry) => void;
+  removeObservation: (id: string) => void;
+  updateObservation: (id: string, newText: string) => void;
   mergeObservations: (remote: ObservationEntry[]) => void;
   clearObservations: () => void;
   
@@ -160,11 +162,19 @@ export const useCollabStore = create<CollabState>((set, get) => ({
   
   applyRoleLocks: (assignments) => set({ roleLocks: assignments, rolesAssigned: true }),
   
-  addObservation: (entry) => set((state) => ({
-    observations: [...state.observations, entry].sort((a, b) => a.timestamp - b.timestamp)
+  addObservation: (entry) => set(state => ({
+    observations: [...state.observations, entry],
+    stateVersion: state.stateVersion + 1
   })),
-  
-  mergeObservations: (remote) => set((state) => {
+  removeObservation: (id) => set(state => ({
+    observations: state.observations.filter(o => o.id !== id),
+    stateVersion: state.stateVersion + 1
+  })),
+  updateObservation: (id, newText) => set(state => ({
+    observations: state.observations.map(o => o.id === id ? { ...o, text: newText, timestamp: Date.now() } : o),
+    stateVersion: state.stateVersion + 1
+  })),
+  mergeObservations: (remote) => set(state => {
     const existingIds = new Set(state.observations.map(o => o.id));
     const newObs = remote.filter(o => !existingIds.has(o.id));
     if (newObs.length === 0) return state; // No new observations

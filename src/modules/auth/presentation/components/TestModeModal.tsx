@@ -116,7 +116,7 @@ export default function TestModeModal({ visible, onClose }: TestModeModalProps) 
             onProgress: setPreparationProgress,
           })
         } catch (prepError: any) {
-          Alert.alert(
+          console.error(
             'Preparación incompleta',
             prepError?.message ||
               'No se pudieron descargar todos los datos offline. Puedes continuar, pero algunas funciones pueden requerir conexión.',
