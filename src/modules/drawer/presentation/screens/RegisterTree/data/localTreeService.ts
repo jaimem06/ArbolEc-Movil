@@ -25,7 +25,7 @@ import { isUnconfirmedCatalogId } from './selectService';
 import { resolvePrincipalIndex } from './photoPrincipal';
 import { updateTree } from '../../TreeList/data/TreeApiService';
 import { markServerTreeDisabledLocally } from './treeStatusService';
-import { getLocalZoneTypes, getLocalSiteTypes, markLocalSiteVerifiedByName } from './localSelectService';
+import { getLocalZoneTypes, getLocalSiteTypes, markLocalSiteVerifiedByName, findLocalSpecieByName } from './localSelectService';
 import { desc, eq, sql, lt, and, ne, or, isNull, isNotNull } from 'drizzle-orm';
 import * as FileSystem from 'expo-file-system';
 import { StorageService } from '@utils/storage';
@@ -929,6 +929,49 @@ export const deleteLocalTree = async (id: number): Promise<void> => {
   }
 };
 
+/**
+ * Resuelve la taxonomía (especie/familia + ids) de una fila local para el push, de forma robusta:
+ * toma el nombre de la mejor fuente (columnas _local o el JOIN) y lo ancla al catálogo local por
+ * NOMBRE. Un id de catálogo VERIFICADO es válido en el servidor; uno pendiente/ausente fuerza
+ * creación por nombre (idempotente) → nunca se envía un id local (repara filas viejas con FK 500 o
+ * familia perdida). Compartido por el push de registro nuevo y de edición offline. [[Parte B/C]]
+ */
+const resolveTreeTaxonomyForSync = async (tree: {
+  idEspecie: number | null;
+  especieNombreLocal: string | null;
+  especieNombre: string | null;
+  familiaNombreLocal: string | null;
+  familiaNombre: string | null;
+  familiaId: number | null;
+}): Promise<{ especie: string; familia: string; especieId?: number; familiaId?: number }> => {
+  const isNewTaxonomy = tree.idEspecie === 0;
+  const especie = (isNewTaxonomy ? tree.especieNombreLocal : tree.especieNombre)
+    || tree.especieNombreLocal || tree.especieNombre || '';
+  let familia: string | null = (isNewTaxonomy ? tree.familiaNombreLocal : tree.familiaNombre)
+    || tree.familiaNombreLocal || tree.familiaNombre || null;
+  let especieId: number | undefined = isNewTaxonomy ? undefined : (tree.idEspecie || undefined);
+  let familiaId: number | undefined = isNewTaxonomy ? undefined : (tree.familiaId || undefined);
+
+  if (especie) {
+    const catalogSpecie = await findLocalSpecieByName(especie);
+    if (catalogSpecie) {
+      if (!familia) familia = catalogSpecie.familyName;
+      if (catalogSpecie.estadoValidacion === 'verificado' && catalogSpecie.habilitado) {
+        especieId = catalogSpecie.id;
+        familiaId = catalogSpecie.familyId;
+      } else {
+        especieId = undefined;
+        familiaId = undefined;
+      }
+    } else if (isNewTaxonomy) {
+      especieId = undefined;
+      familiaId = undefined;
+    }
+  }
+
+  return { especie, familia: familia || '', especieId, familiaId };
+};
+
 export const syncLocalTree = async (id: number): Promise<void> => {
   const trees = await getDb().select({
       idInterno: tb_arbol_local.idInterno,
@@ -1033,14 +1076,12 @@ export const syncLocalTree = async (id: number): Promise<void> => {
 
       const features = safeJsonParse<LocalFeatures>(tree.featuresJson) || {};
       const inconveniences = safeJsonParse<LocalInconveniences>(tree.inconveniencesJson) || {};
-      const isNewTaxonomy = tree.idEspecie === 0;
-      const familyName = isNewTaxonomy ? tree.familiaNombreLocal : tree.familiaNombre;
-      const specieName = isNewTaxonomy ? tree.especieNombreLocal : tree.especieNombre;
+      const updateTaxonomy = await resolveTreeTaxonomyForSync(tree);
 
       const updateFormData: RegisterTreeForm = {
-        familia: familyName || '',
-        familiaId: isNewTaxonomy ? undefined : (tree.familiaId || undefined),
-        especie: specieName || '',
+        familia: updateTaxonomy.familia,
+        familiaId: updateTaxonomy.familiaId,
+        especie: updateTaxonomy.especie,
         nombreComun: tree.nombreComunLocal || '',
         sitio: tree.sitioNombre || '',
         estadoActual: tree.vivo ? 'Vivo' : 'Muerto',
@@ -1049,7 +1090,7 @@ export const syncLocalTree = async (id: number): Promise<void> => {
         comentario: tree.comentario || '',
         photoUris,
         principalPhotoIndex: principalIdx,
-        especieId: isNewTaxonomy ? undefined : tree.idEspecie,
+        especieId: updateTaxonomy.especieId,
         referencia_ubicacion: tree.referencia_ubicacion || '',
         prioridadAtencion: tree.prioridadAtencion || '',
         codigoTemporal: cleanCode(tree.codigoTemporal) || '',
@@ -1274,14 +1315,13 @@ export const syncLocalTree = async (id: number): Promise<void> => {
     const features = safeJsonParse<LocalFeatures>(tree.featuresJson) || {};
     const inconveniences = safeJsonParse<LocalInconveniences>(tree.inconveniencesJson) || {};
 
-    const isNewTaxonomy = tree.idEspecie === 0;
-    const familyName = isNewTaxonomy ? tree.familiaNombreLocal : tree.familiaNombre;
-    const specieName = isNewTaxonomy ? tree.especieNombreLocal : tree.especieNombre;
+    const { especie: specieName, familia: familyName, especieId: resolvedSpecieId, familiaId: resolvedFamilyId } =
+      await resolveTreeTaxonomyForSync(tree);
 
     const formData: RegisterTreeForm = {
-      familia: familyName || '',
-      familiaId: isNewTaxonomy ? undefined : (tree.familiaId || undefined),
-      especie: specieName || '',
+      familia: familyName,
+      familiaId: resolvedFamilyId,
+      especie: specieName,
       nombreComun: tree.nombreComunLocal || '',
       sitio: tree.sitioNombre || '',
       estadoActual: tree.vivo ? 'Vivo' : 'Muerto',
@@ -1290,7 +1330,7 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       comentario: tree.comentario || '',
       photoUris,
       principalPhotoIndex: principalIdx,
-      especieId: isNewTaxonomy ? undefined : tree.idEspecie,
+      especieId: resolvedSpecieId,
       referencia_ubicacion: tree.referencia_ubicacion || '',
       prioridadAtencion: tree.prioridadAtencion || '',
       codigoTemporal: cleanCode(tree.codigoTemporal) || generatePlusCodeFromStrings(features.lat, features.lng),

@@ -494,6 +494,39 @@ export const insertLocalSite = async (
   }
 };
 
+/**
+ * Busca una especie en el catálogo local por nombre científico (case-insensitive), con su familia.
+ * Usado en el push para anclar una especie a una fila REAL del catálogo (repara id stored inválido
+ * y familia perdida en filas viejas). `estadoValidacion='verificado'` ⇒ id sincronizado del
+ * servidor (válido); 'pendiente' ⇒ id local, hay que crear por nombre. [[Parte B/C]]
+ */
+export const findLocalSpecieByName = async (
+  name: string,
+): Promise<{ id: number; familyId: number; familyName: string | null; estadoValidacion: string | null; habilitado: boolean } | undefined> => {
+  const trimmed = name.trim();
+  if (!trimmed) return undefined;
+  try {
+    const rows = await getDb()
+      .select({
+        id: tb_especie.id_e,
+        familyId: tb_especie.idFamilia,
+        familyName: tb_familia.nombre,
+        estadoValidacion: tb_especie.estado_validacion,
+        habilitado: tb_especie.habilitado,
+      })
+      .from(tb_especie)
+      .leftJoin(tb_familia, eq(tb_especie.idFamilia, tb_familia.id_f))
+      .where(eq(sql`lower(${tb_especie.nombre_cientifico})`, trimmed.toLowerCase()))
+      .limit(1);
+    const row = rows[0];
+    if (!row) return undefined;
+    return { ...row, habilitado: Boolean(row.habilitado) };
+  } catch (e) {
+    console.warn('findLocalSpecieByName error:', e);
+    return undefined;
+  }
+};
+
 export const markLocalSiteVerifiedByName = async (name: string): Promise<void> => {
   const trimmed = name.trim();
   if (!trimmed) return;
