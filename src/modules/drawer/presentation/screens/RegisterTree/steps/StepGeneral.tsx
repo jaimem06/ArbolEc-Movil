@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, Image, TouchableOpacity, ScrollView, LayoutChangeEvent } from 'react-native';
 import SectionCard from '../components/SectionCard';
-import { Row, Col, Label, Input, Select, CommonNameChipSelect } from '../components/FormPrimitives';
+import { Row, Col, Label, Input, Select, CommonNameChipSelect, CatalogChip } from '../components/FormPrimitives';
 import { useStep1Selects } from '../hooks/useStep1Selects';
+import type { Specie } from '../data/selectService';
 import { globalTextStyles, colors, spacing } from '@styles/theme';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { StorageService } from '@utils/storage';
@@ -41,12 +42,14 @@ export default function StepGeneral({
   const {
     loading, error,
     familyOptions, specieOptions, allSpecieOptions, commonNameOptions, allCommonNameOptions,
-    lookupFamilyBySpecie, lookupSpecieByCommonName,
+    lookupFamilyBySpecie, lookupSpeciesByCommonNameText, resolveCommonNameId,
     families, species
   } = useStep1Selects({ familyId: form.familiaId, specieId: form.especieId });
   const { isTablet } = useScreenDimensions();
   const [isUserAdmin, setIsUserAdmin] = useState(false);
   const [canUserCreateTaxonomy, setCanUserCreateTaxonomy] = useState(false);
+  // Especies candidatas cuando un nombre común buscado pertenece a varias especies (desambiguación).
+  const [specieCandidates, setSpecieCandidates] = useState<Specie[]>([]);
 
   const handleFieldLayout = (fieldKey: string) => (event: LayoutChangeEvent) => {
     onFieldLayout?.(fieldKey, event.nativeEvent.layout.y);
@@ -114,23 +117,35 @@ export default function StepGeneral({
     }
   }, [form.especieId]);
 
-  // Lookup inverso: cuando se selecciona un nombre común, auto-seleccionar especie y familia
-  useEffect(() => {
-    if (form.nombreComunId && !form.especieId) {
-      const specie = lookupSpecieByCommonName(form.nombreComunId);
-      if (specie) {
-        setF('especie', specie.scientificName);
-        setF('especieId', specie.id);
-
-        // También auto-seleccionar la familia
-        const family = lookupFamilyBySpecie(specie.id);
-        if (family) {
-          setF('familia', family.name);
-          setF('familiaId', family.id);
-        }
-      }
+  // Aplica una especie (desde chip candidato o autoselección): fija especie, autollena familia y
+  // resuelve el id_ps del nombre común buscado. Limpia las candidatas.
+  const selectSpecieFromCommonName = (specie: Specie) => {
+    setF('especie', specie.scientificName);
+    setF('especieId', specie.id);
+    const family = lookupFamilyBySpecie(specie.id);
+    if (family) {
+      setF('familia', family.name);
+      setF('familiaId', family.id);
     }
-  }, [form.nombreComunId]);
+    const commonNameId = resolveCommonNameId(form.nombreComun, specie.id);
+    if (commonNameId != null) setF('nombreComunId', commonNameId);
+    setSpecieCandidates([]);
+  };
+
+  // Búsqueda inversa por NOMBRE COMÚN (texto): si pertenece a una sola especie, autoseleccionar;
+  // si a varias, exponer chips de especies candidatas para que el usuario elija (desambiguación).
+  useEffect(() => {
+    if (form.especieId || !form.nombreComun) {
+      if (specieCandidates.length) setSpecieCandidates([]);
+      return;
+    }
+    const candidates = lookupSpeciesByCommonNameText(form.nombreComun);
+    if (candidates.length === 1) {
+      selectSpecieFromCommonName(candidates[0]);
+    } else {
+      setSpecieCandidates(candidates);
+    }
+  }, [form.nombreComun, form.especieId]);
 
   // Auto-selección: si solo hay una especie para la familia seleccionada, seleccionarla automáticamente
   useEffect(() => {
@@ -336,11 +351,28 @@ export default function StepGeneral({
                 parentId: form.familiaId,
               })}
             />
+            {!form.especieId && specieCandidates.length > 1 && (
+              <View style={{ marginTop: spacing.xs }}>
+                <Text style={[globalTextStyles.caption, { color: colors.text.tertiary, marginBottom: 4 }]}>
+                  "{form.nombreComun}" pertenece a varias especies. Elige una:
+                </Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs }}>
+                  {specieCandidates.map(candidate => (
+                    <CatalogChip
+                      key={candidate.id}
+                      label={candidate.scientificName}
+                      onPress={() => selectSpecieFromCommonName(candidate)}
+                    />
+                  ))}
+                </View>
+              </View>
+            )}
           </Col>
           <Col onLayout={handleFieldLayout('familia')}>
             <Label text="Familia" required={true} />
             <Select
               value={form.familia}
+              showValueAsChip={true}
               placeholder="Seleccionar familia"
               onClear={() => handleResetTaxonomy('familia')}
               onPress={() => setPicker({

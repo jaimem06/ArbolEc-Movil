@@ -309,6 +309,49 @@ export const getSpecieByCommonName = (
 };
 
 /**
+ * Un id de catálogo "no confirmado por el servidor": no existe (aún no seleccionado) o es un
+ * id reservado negativo (creado offline, sin sincronizar). Define cuándo el push debe
+ * crear-o-encontrar por nombre en vez de confiar en el id local. [[Parte C]]
+ */
+export const isUnconfirmedCatalogId = (id?: number | null): boolean =>
+  id == null || id < 0;
+
+const normalizeName = (value?: string | null): string =>
+  (value ?? '').trim().toLowerCase();
+
+/**
+ * Todas las especies asociadas a un nombre común (por TEXTO), porque un mismo nombre común
+ * puede pertenecer a varias especies (varias filas de pseudónimo con distinto idEspecie).
+ * Base de la desambiguación por chips cuando hay más de una candidata.
+ */
+export const getSpeciesByCommonNameText = (
+  species: Specie[],
+  commons: CommonName[],
+  name?: string
+): Specie[] => {
+  const target = normalizeName(name);
+  if (!target) return [];
+  const specieIds = new Set(
+    commons.filter(c => normalizeName(c.name) === target).map(c => c.specieId)
+  );
+  return species.filter(s => specieIds.has(s.id));
+};
+
+/**
+ * Resuelve el id_ps exacto para un (nombre común, especie) ya elegidos, para fijar
+ * nombreComunId tras desambiguar/autoseleccionar la especie.
+ */
+export const getCommonNameId = (
+  commons: CommonName[],
+  name?: string,
+  specieId?: number
+): number | undefined => {
+  const target = normalizeName(name);
+  if (!target || specieId == null) return undefined;
+  return commons.find(c => c.specieId === specieId && normalizeName(c.name) === target)?.id;
+};
+
+/**
  * Obtiene todas las especies con su información de familia incluida
  * Útil para permitir selección de especie y autocompletar familia
  * @param species - Lista de todas las especies

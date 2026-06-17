@@ -425,15 +425,22 @@ export default function SelectModal({
       lookupSpecieByCommonName &&
       lookupFamilyBySpecie
     ) {
-      setField('nombreComunId', option.value)
-      const specie = lookupSpecieByCommonName(option.value)
-      if (specie) {
-        setField('especie', specie.scientificName)
-        setField('especieId', specie.id)
-        const fam = lookupFamilyBySpecie(specie.id)
-        if (fam) {
-          setField('familia', fam.name)
-          setField('familiaId', fam.id)
+      const hasSpecie = !!(form?.especieId || form?.especie)
+      if (!hasSpecie) {
+        // Búsqueda inversa (sin especie elegida): fijar solo el texto del nombre común y dejar que
+        // StepGeneral desambigüe la especie por chips (un nombre común puede ser de varias especies).
+        setField('nombreComunId', undefined)
+      } else {
+        setField('nombreComunId', option.value)
+        const specie = lookupSpecieByCommonName(option.value)
+        if (specie) {
+          setField('especie', specie.scientificName)
+          setField('especieId', specie.id)
+          const fam = lookupFamilyBySpecie(specie.id)
+          if (fam) {
+            setField('familia', fam.name)
+            setField('familiaId', fam.id)
+          }
         }
       }
     } else {

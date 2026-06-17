@@ -4,7 +4,7 @@ import { StorageService } from '@utils/storage';
 import { hasInternetConnection } from '../../../../../../utils/networkService';
 import { RegisterTreeForm } from '../../RegisterTree/types';
 import { getLocalSiteTypes, getLocalZoneTypes, getLocalMetaFeatures } from '../../RegisterTree/data/localSelectService';
-import { buildInconveniencesBody, fetchCategoryTypes, getAuthHeaders, reconcileTreePhotos } from '../../RegisterTree/data/registerService';
+import { buildInconveniencesBody, fetchCategoryTypes, getAuthHeaders, reconcileTreePhotos, resolveServerTaxonomy, registerNewPseudonymIfNeeded } from '../../RegisterTree/data/registerService';
 
 
 
@@ -989,9 +989,18 @@ export const updateTree = async (
       originalForm = null;
     }
 
+    // 0. Resolver taxonomía nueva/pendiente a ids del servidor antes de actualizar: editar un árbol
+    //    y asignarle familia/especie/nombre común nuevos debe crearlos (el backend no lo hace inline)
+    //    y nunca enviar un id local. Cubre edición online y la sync de pending_update (ambas pasan
+    //    por aquí). Para taxonomía ya existente (ids positivos) no hace llamadas de red.
+    const authHeaders = await getAuthHeaders();
+    const { specieId: resolvedSpecieId } = await resolveServerTaxonomy(form, authHeaders);
+    const resolvedForm: RegisterTreeForm = { ...form, especieId: resolvedSpecieId };
+    await registerNewPseudonymIfNeeded(resolvedForm, resolvedSpecieId, authHeaders);
+
     // 1. Update tree table (species, alive, verified)
     const treeData = {
-      ...transformFormToTreeTable(form, options),
+      ...transformFormToTreeTable(resolvedForm, options),
       version: originalVersion,
       // Confirmación de corrección aplicada (solo "Por Corregir"): el snapshot deja que el backend
       // valide que la corrección corresponde a las observaciones vigentes.

@@ -48,7 +48,53 @@ export const Input = (props: any) => {
   );
 };
 
-export const Select = ({ value, placeholder, onPress, disabled, onClear, badgeLabel }: any) => {
+/**
+ * Chip reutilizable de catálogo (mismo estilo que el selector de nombre común). Se usa para
+ * mostrar el valor seleccionado/autollenado (p.ej. familia) y para las especies candidatas
+ * cuando un nombre común pertenece a varias especies.
+ */
+export const CatalogChip = ({
+  label,
+  selected = false,
+  onPress,
+}: {
+  label: string;
+  selected?: boolean;
+  onPress?: () => void;
+}) => {
+  const { isTablet } = useScreenDimensions();
+  const content = (
+    <View
+      style={{
+        borderRadius: borderRadius.full,
+        paddingHorizontal: isTablet ? spacing.md : spacing.sm,
+        paddingVertical: isTablet ? 6 : 4,
+        backgroundColor: selected ? colors.primary.green : 'rgba(160, 230, 126, 0.16)',
+        borderWidth: 1,
+        borderColor: selected ? colors.primary.green : 'rgba(160, 230, 126, 0.35)',
+      }}
+    >
+      <Text
+        numberOfLines={1}
+        style={{
+          color: selected ? colors.primary.dark : colors.text.dark,
+          fontSize: isTablet ? 16 : 12,
+          fontWeight: selected ? '700' : '600',
+        }}
+      >
+        {label}
+      </Text>
+    </View>
+  );
+  if (!onPress) return content;
+  return (
+    <TouchableOpacity onPress={onPress} activeOpacity={0.75}>
+      {content}
+    </TouchableOpacity>
+  );
+};
+
+export const Select = ({ value, placeholder, onPress, disabled, onClear, badgeLabel, showValueAsChip }: any) => {
   const { isTablet } = useScreenDimensions();
 
   const handlePress = () => {
@@ -70,6 +116,11 @@ export const Select = ({ value, placeholder, onPress, disabled, onClear, badgeLa
         },
         isTablet && { marginBottom: 10 }
       ]}>
+      {value && showValueAsChip ? (
+        <View style={{ flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' }}>
+          <CatalogChip label={String(value)} selected />
+        </View>
+      ) : (
       <Text
         numberOfLines={1}
         style={[
@@ -83,6 +134,7 @@ export const Select = ({ value, placeholder, onPress, disabled, onClear, badgeLa
         ]}>
         {value || placeholder}
       </Text>
+      )}
       {value && badgeLabel ? (
         <View
           style={{
@@ -174,33 +226,13 @@ export const CommonNameChipSelect = ({
       ]}
     >
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, paddingRight: selectedValue && onClear ? (isTablet ? 76 : 58) : (isTablet ? 36 : 28) }}>
-        {displayChips.map((label) => {
-          const isSelected = selectedValue && label.toLowerCase() === normalizedSelected;
-          return (
-            <View
-              key={label}
-              style={{
-                borderRadius: borderRadius.full,
-                paddingHorizontal: isTablet ? spacing.md : spacing.sm,
-                paddingVertical: isTablet ? 6 : 4,
-                backgroundColor: isSelected ? colors.primary.green : 'rgba(160, 230, 126, 0.16)',
-                borderWidth: 1,
-                borderColor: isSelected ? colors.primary.green : 'rgba(160, 230, 126, 0.35)',
-              }}
-            >
-              <Text
-                numberOfLines={1}
-                style={{
-                  color: isSelected ? colors.primary.dark : colors.text.dark,
-                  fontSize: isTablet ? 16 : 12,
-                  fontWeight: isSelected ? '700' : '600',
-                }}
-              >
-                {label}
-              </Text>
-            </View>
-          );
-        })}
+        {displayChips.map((label) => (
+          <CatalogChip
+            key={label}
+            label={label}
+            selected={!!selectedValue && label.toLowerCase() === normalizedSelected}
+          />
+        ))}
         <Text
           numberOfLines={1}
           style={[
