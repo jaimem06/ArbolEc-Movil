@@ -358,12 +358,27 @@ export const insertLocalSpecie = async (
   }
 };
 
+/** Normaliza para comparar nombres ignorando tildes y mayúsculas (NFD). */
+const normalizeForCompare = (value: string): string =>
+  value.normalize('NFD').replace(new RegExp('[\\u0300-\\u036f]', 'g'), '').trim().toLowerCase();
+
 export const insertLocalCommonName = async (
   name: string,
   specieId: number,
   estadoValidacion: 'pendiente' | 'verificado' = 'pendiente',
-): Promise<void> => {
+): Promise<number | undefined> => {
   try {
+    const target = normalizeForCompare(name);
+    if (!target) return undefined;
+    // Defensa anti-duplicado por especie ignorando tildes/mayúsculas (la UI ya oculta el botón
+    // crear ante coincidencias; esto cubre cualquier ruta directa). Devuelve el id existente.
+    const existing = await getDb()
+      .select({ id: tb_pseudonimo.id_ps, name: tb_pseudonimo.nombre_comun })
+      .from(tb_pseudonimo)
+      .where(eq(tb_pseudonimo.idEspecie, specieId));
+    const dup = existing.find(row => normalizeForCompare(row.name) === target);
+    if (dup) return dup.id;
+
     const reservedId = await allocateReservedCatalogId(
       getDb() as any, sql<number | null>`MIN(${tb_pseudonimo.id_ps})`, tb_pseudonimo,
     );
@@ -374,8 +389,10 @@ export const insertLocalCommonName = async (
       habilitado: true,
       estado_validacion: estadoValidacion,
     });
+    return reservedId;
   } catch (e) {
     console.warn('insertLocalCommonName error:', e);
+    return undefined;
   }
 };
 

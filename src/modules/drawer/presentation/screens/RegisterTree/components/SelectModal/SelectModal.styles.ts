@@ -162,6 +162,13 @@ export const createSelectModalStyles = (
       fontWeight: '700',
       textAlign: 'center',
     },
+    alreadyExistsText: {
+      marginTop: 8,
+      fontSize: isTablet ? 14 : 12,
+      color: '#e67e00',
+      fontWeight: '600',
+      textAlign: 'center',
+    },
 
     addNewButton: {
       flexDirection: 'row',

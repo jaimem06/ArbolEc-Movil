@@ -108,18 +108,22 @@ export const CatalogChip = ({
   label,
   selected = false,
   onPress,
+  size = 'sm',
 }: {
   label: string
   selected?: boolean
   onPress?: () => void
+  /** 'md' agranda fuente/padding para texto legible (p.ej. resultado de especie en modo Común). */
+  size?: 'sm' | 'md'
 }) => {
   const { isTablet } = useScreenDimensions()
+  const isMd = size === 'md'
   const content = (
     <View
       style={{
         borderRadius: borderRadius.full,
-        paddingHorizontal: isTablet ? spacing.md : spacing.sm,
-        paddingVertical: isTablet ? 6 : 4,
+        paddingHorizontal: isTablet ? spacing.md : isMd ? spacing.md : spacing.sm,
+        paddingVertical: isTablet ? (isMd ? 8 : 6) : isMd ? 7 : 4,
         backgroundColor: selected ? colors.primary.green : 'rgba(160, 230, 126, 0.16)',
         borderWidth: 1,
         borderColor: selected ? colors.primary.green : 'rgba(160, 230, 126, 0.35)',
@@ -128,7 +132,7 @@ export const CatalogChip = ({
         numberOfLines={1}
         style={{
           color: selected ? colors.primary.dark : colors.text.dark,
-          fontSize: isTablet ? 16 : 12,
+          fontSize: isTablet ? (isMd ? 18 : 16) : isMd ? 15 : 12,
           fontWeight: selected ? '700' : '600',
         }}>
         {label}
@@ -412,6 +416,7 @@ export const CommonNameChipSelect = ({
   onPress,
   disabled,
   onClear,
+  searchActionLabel = 'Buscar o agregar',
 }: {
   value?: string
   placeholder?: string
@@ -419,6 +424,8 @@ export const CommonNameChipSelect = ({
   onPress?: () => void
   disabled?: boolean
   onClear?: () => void
+  /** Texto que se muestra cuando ya hay valor/chips (default 'Buscar o agregar'; en Común 'Buscar'). */
+  searchActionLabel?: string
 }) => {
   const { isTablet } = useScreenDimensions()
   const selectedValue = String(value || '').trim()
@@ -488,7 +495,7 @@ export const CommonNameChipSelect = ({
             },
             isTablet && { fontSize: 18 },
           ]}>
-          {selectedValue || displayChips.length ? 'Buscar o agregar' : placeholder}
+          {selectedValue || displayChips.length ? searchActionLabel : placeholder}
         </Text>
       </View>
       {selectedValue && onClear && !disabled ? (
@@ -514,6 +521,99 @@ export const CommonNameChipSelect = ({
         style={{ position: 'absolute', right: spacing.sm, top: isTablet ? 14 : 12 }}
       />
     </TouchableOpacity>
+  )
+}
+
+/**
+ * Campo INFORMATIVO de nombres comunes (modos Especie/Familia): muestra los nombres de la especie
+ * como chips — verificados = seleccionados (decorativos); pendientes = no seleccionados y tappables
+ * (abren el modal para editar/eliminar) — más un chip "+ Agregar" para crear uno nuevo. Seleccionar
+ * es decorativo; solo crear nuevo tiene efecto.
+ */
+export const CommonNameInfoChips = ({
+  options = [],
+  onMore,
+  disabled,
+  emptyHint = 'Sin nombres comunes. Usa "+ Agregar".',
+}: {
+  options?: { label: string; value: number | string; estadoValidacion?: string }[]
+  onMore?: () => void
+  disabled?: boolean
+  emptyHint?: string
+}) => {
+  const { isTablet } = useScreenDimensions()
+  return (
+    <View
+      style={[
+        globalComponentStyles.inputContainer,
+        {
+          alignItems: 'flex-start',
+          minHeight: isTablet ? 64 : 56,
+          paddingVertical: spacing.sm,
+          opacity: disabled ? 0.6 : 1,
+        },
+      ]}>
+      <View
+        style={{
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          gap: spacing.xs,
+          alignItems: 'center',
+        }}>
+        {options.length === 0 && (
+          <Text
+            style={[
+              globalComponentStyles.inputText,
+              { color: colors.text.medium, fontWeight: '400' },
+              isTablet && { fontSize: 18 },
+            ]}>
+            {disabled ? 'Primero elige la especie' : emptyHint}
+          </Text>
+        )}
+        {options.map(option => {
+          const isPending = option.estadoValidacion === 'pendiente'
+          return (
+            <CatalogChip
+              key={String(option.value)}
+              label={option.label}
+              selected={!isPending}
+              onPress={!disabled && isPending ? onMore : undefined}
+            />
+          )
+        })}
+        {!disabled && onMore && (
+          <TouchableOpacity
+            onPress={() => {
+              Keyboard.dismiss()
+              onMore()
+            }}
+            activeOpacity={0.75}
+            accessibilityRole="button"
+            accessibilityLabel="Agregar nombre común"
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 4,
+              borderRadius: borderRadius.full,
+              paddingHorizontal: isTablet ? spacing.md : spacing.sm,
+              paddingVertical: isTablet ? 6 : 4,
+              borderWidth: 1,
+              borderStyle: 'dashed',
+              borderColor: 'rgba(160, 230, 126, 0.6)',
+            }}>
+            <MaterialIcons name="add" size={isTablet ? 18 : 14} color={colors.primary.green} />
+            <Text
+              style={{
+                color: colors.primary.green,
+                fontSize: isTablet ? 16 : 12,
+                fontWeight: '600',
+              }}>
+              Agregar
+            </Text>
+          </TouchableOpacity>
+        )}
+      </View>
+    </View>
   )
 }
 

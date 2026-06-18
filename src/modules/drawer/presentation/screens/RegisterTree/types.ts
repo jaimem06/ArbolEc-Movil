@@ -81,5 +81,7 @@ export type PickerState = {
   addNewLabel?: string; // Texto del botón fijo para agregar una nueva opción
   optionLayout?: 'auto' | 'grid' | 'list' | 'grid3' | 'grid4'; // Columnas/filas ('grid3'/'grid4' = 3 o 4 columnas con icono)
   hideSearch?: boolean; // Oculta el buscador en el modal
+  searchPlaceholder?: string; // Placeholder del buscador (ej: 'Crear nuevo' en nombre común informativo)
+  markOptionsSelected?: boolean; // Muestra las opciones verificadas como seleccionadas (informativo)
   extraData?: Record<string, any>; // Datos extra necesarios para crear el elemento (ej: tipo de sitio)
 };

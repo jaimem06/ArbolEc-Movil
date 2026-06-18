@@ -314,7 +314,8 @@ export default function SelectModal({
   )
   const normalizedQueryValue = normalizeText(queryValue)
   const canCreateFromSearch = Boolean(picker.allowAddNew || picker.isAdminField)
-  const searchPlaceholder = canCreateFromSearch ? 'Buscar o crear nuevo...' : 'Buscar...'
+  const searchPlaceholder =
+    picker.searchPlaceholder ?? (canCreateFromSearch ? 'Buscar o crear nuevo...' : 'Buscar...')
   const hasExactOptionMatch =
     normalizedQueryValue.length > 0 &&
     [...(picker.options ?? []), ...(picker.allOptions ?? [])].some(
@@ -580,7 +581,10 @@ export default function SelectModal({
                     String(form.especie).trim().toLowerCase(),
                 )
                 if (sp) {
-                  await insertLocalCommonName(value, sp.id, estadoValidacion)
+                  // Fijar el id reservado (negativo) del nuevo pseudónimo: el push lo crea (id no
+                  // confirmado) y el reconcile al eliminarlo limpia el form (evita nombre fantasma).
+                  const newId = await insertLocalCommonName(value, sp.id, estadoValidacion)
+                  if (newId != null) setField('nombreComunId', newId)
                   didPersistCatalog = true
                 }
               } catch (e) {
@@ -924,7 +928,8 @@ export default function SelectModal({
     const isRecommended = item.guidanceTone === 'recommended'
     const isUsual = item.guidanceTone === 'usual'
     const isUnusual = item.guidanceTone === 'unusual'
-    const isSelected = isSelectedOption(item)
+    // markOptionsSelected (nombre común informativo): verificadas se ven seleccionadas; pendientes no.
+    const isSelected = picker.markOptionsSelected ? !isPending : isSelectedOption(item)
 
     return (
       <TouchableOpacity
@@ -965,7 +970,7 @@ export default function SelectModal({
         const isRecommended = option.guidanceTone === 'recommended'
         const isUsual = option.guidanceTone === 'usual'
         const isUnusual = option.guidanceTone === 'unusual'
-        const isSelected = isSelectedOption(option)
+        const isSelected = picker.markOptionsSelected ? !isPending : isSelectedOption(option)
 
         return (
           <TouchableOpacity
@@ -1130,9 +1135,16 @@ export default function SelectModal({
                             />
                           )}
                           <Text style={styles.inlineAddNewText}>
-                            {isCreating ? 'Guardando...' : `Agregar "${queryValue}"`}
+                            {isCreating
+                              ? 'Guardando...'
+                              : `${picker.searchPlaceholder === 'Crear nuevo' ? 'Crear' : 'Agregar'} "${queryValue}"`}
                           </Text>
                         </TouchableOpacity>
+                      )}
+                      {canCreateFromSearch && queryValue.length > 0 && hasExactOptionMatch && (
+                        <Text style={styles.alreadyExistsText}>
+                          «{queryValue}» ya existe (igual sin tildes ni mayúsculas).
+                        </Text>
                       )}
                     </View>
                   )}
