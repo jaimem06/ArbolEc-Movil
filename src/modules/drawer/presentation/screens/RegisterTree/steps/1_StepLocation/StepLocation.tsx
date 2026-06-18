@@ -34,6 +34,9 @@ interface StepLocationProps {
   mapVisible?: boolean
   getCurrentLocation: () => void
   useOnlineCatalogs?: boolean
+  onCoordinateManualChange?: () => void
+  onAltitudeChange?: (value: string) => void
+  altitudeStatus?: 'idle' | 'loading' | 'offline' | 'error'
   isEditMode?: boolean
   onFieldLayout?: (fieldKey: string, y: number) => void
   isResolvingCode?: boolean
@@ -58,6 +61,9 @@ export default function StepLocation({
   mapVisible = false,
   getCurrentLocation,
   useOnlineCatalogs = false,
+  onCoordinateManualChange,
+  onAltitudeChange,
+  altitudeStatus,
   isEditMode = false,
   onFieldLayout,
   isResolvingCode = false,
@@ -352,7 +358,10 @@ export default function StepLocation({
             <Label text="Latitud" required={true} />
             <Input
               value={form.lat}
-              onChangeText={(t: string) => setF('lat', t)}
+              onChangeText={(t: string) => {
+                setF('lat', t)
+                onCoordinateManualChange?.()
+              }}
               placeholder="Ingresa la latitud"
               keyboardType="numeric"
             />
@@ -361,7 +370,10 @@ export default function StepLocation({
             <Label text="Longitud" required={true} />
             <Input
               value={form.lng}
-              onChangeText={(t: string) => setF('lng', t)}
+              onChangeText={(t: string) => {
+                setF('lng', t)
+                onCoordinateManualChange?.()
+              }}
               placeholder="Ingresa la longitud"
               keyboardType="numeric"
             />
@@ -372,12 +384,32 @@ export default function StepLocation({
             <Label text="Altitud (m s.n.m.)" />
             <SliderInput
               value={form.altitud}
-              onChange={(t: string) => setF('altitud', t)}
+              onChange={onAltitudeChange}
               placeholder="Ingresa la altitud"
               min={0}
               max={5000}
               step={1}
             />
+            {altitudeStatus === 'loading' ? (
+              <View style={styles.altitudeHintRow}>
+                <ActivityIndicator size="small" color={colors.text.medium} />
+                <Text style={styles.altitudeHintText}>Calculando altitud…</Text>
+              </View>
+            ) : altitudeStatus === 'offline' ? (
+              <View style={styles.altitudeHintRow}>
+                <MaterialIcons name="cloud-off" size={14} color={colors.status.warningDark} />
+                <Text style={[styles.altitudeHintText, styles.altitudeHintTextWarning]}>
+                  Sin conexión: altitud no actualizada
+                </Text>
+              </View>
+            ) : altitudeStatus === 'error' ? (
+              <View style={styles.altitudeHintRow}>
+                <MaterialIcons name="error-outline" size={14} color={colors.status.warningDark} />
+                <Text style={[styles.altitudeHintText, styles.altitudeHintTextWarning]}>
+                  No se pudo obtener la altitud
+                </Text>
+              </View>
+            ) : null}
           </Col>
         </Row>
 

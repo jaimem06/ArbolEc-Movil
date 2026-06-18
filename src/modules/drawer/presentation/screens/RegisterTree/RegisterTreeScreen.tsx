@@ -21,6 +21,7 @@ import Loader from '@components/Loader/Loader';
 import StepGeneral from './steps/StepGeneral';
 import { useStep1Selects } from './hooks/useStep1Selects';
 import { usePhotoMarkerQueue } from './hooks/usePhotoMarkerQueue';
+import { useAutoAltitude } from './hooks/useAutoAltitude';
 import StepLocation from './steps/1_StepLocation/StepLocation';
 import StepAdvanceMeasurement from './steps/StepAdvanceMeasurement';
 import StepPhytosanitary from './steps/StepPhytosanitary';
@@ -274,6 +275,16 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
   }, [form.lat, form.lng, activeDraftId, codeResolveSession]);
 
   const setF = useNestedSetter(setForm);
+
+  const {
+    status: altitudeStatus,
+    scheduleAltitudeFetch,
+    onAltitudeManualChange,
+  } = useAutoAltitude({
+    lat: form.lat,
+    lng: form.lng,
+    setAltitude: useCallback((value: string) => setF('altitud', value), [setF]),
+  });
 
   const prev = useCallback(() => setStep(s => Math.max(s - 1, 0)), []);
 
@@ -1164,6 +1175,9 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
             setMapVisible={setMapVisible}
             mapVisible={mapVisible}
             getCurrentLocation={getCurrentLocation}
+            onCoordinateManualChange={scheduleAltitudeFetch}
+            onAltitudeChange={onAltitudeManualChange}
+            altitudeStatus={altitudeStatus}
             useOnlineCatalogs={useOnlineCatalogs === true}
             isEditMode={isEditMode}
             onFieldLayout={(fieldKey: string, y: number) => registerFieldLayout(0, fieldKey, y)}
