@@ -7,6 +7,7 @@ import { sql, and, eq, inArray } from 'drizzle-orm'
 import { SyncableRepository, SyncRepositoryOptions } from '../SyncableRepository'
 import { API_CONFIG } from '@config/apiConfig'
 import { StorageService } from '@utils/storage'
+import { SyncSkipService, SyncSkipOrphan, SyncSkipReason } from '../services/SyncSkipService'
 
 interface RemoteTree {
   id_a: string
@@ -249,6 +250,22 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
             `Secciones faltantes: [${missingSections.join(', ')}]; especies faltantes: [${missingSpecies.join(', ')}]. ` +
             `id_a omitidos: ${skipped.map(r => r.id_a).join(', ')}`,
           )
+
+          // Persistir los omitidos para medir cobertura y separar la causa arreglable
+          // (missingSpecies) de la cross-tenant (missingSection, reportable al backend).
+          const orphansToRecord: SyncSkipOrphan[] = skipped.map(r => {
+            const lacksSpecies = missingSpeciesSet.has(r.idEspecie)
+            const lacksSection = missingSectionSet.has(r.idSitioSeccion)
+            const reason: SyncSkipReason =
+              lacksSpecies && lacksSection
+                ? 'missingSpecies,missingSection'
+                : lacksSpecies
+                  ? 'missingSpecies'
+                  : 'missingSection'
+            return { id_a: r.id_a, idEspecie: r.idEspecie, idSitioSeccion: r.idSitioSeccion, reason }
+          })
+          await SyncSkipService.recordSkips(tx, { tenantId: selectedTenantId, orphans: orphansToRecord })
+
           records = records.filter(r => !isOrphan(r))
         }
       }
@@ -466,6 +483,10 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
           await new Promise<void>(resolve => setTimeout(resolve, 0))
         }
       }
+
+      // Los árboles que sí aterrizaron dejan de ser huérfanos: purgar su registro de skip
+      // para que el conteo refleje el estado actual y mida el efecto del fix de catálogos.
+      await SyncSkipService.clearResolved(tx, records.map(r => r.id_a))
     })
   }
 }

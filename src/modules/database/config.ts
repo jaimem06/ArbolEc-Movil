@@ -361,6 +361,18 @@ export const ensureOfflinePreparationSchema = (database: SQLiteDatabase = expoDb
       );
 
       CREATE INDEX IF NOT EXISTS idx_tree_status_change_tenant ON tb_tree_status_change_local (tenantId);
+
+      CREATE TABLE IF NOT EXISTS tb_arbol_sync_skip (
+        id_a TEXT PRIMARY KEY,
+        tenantId INTEGER,
+        idEspecie INTEGER,
+        idSitioSeccion INTEGER,
+        reason TEXT NOT NULL,
+        detectedAt INTEGER
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_arbol_sync_skip_tenant ON tb_arbol_sync_skip (tenantId);
+      CREATE INDEX IF NOT EXISTS idx_arbol_sync_skip_reason ON tb_arbol_sync_skip (reason);
     `;
 
   let failedStatements = 0;

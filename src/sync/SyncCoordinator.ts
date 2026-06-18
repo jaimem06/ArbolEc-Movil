@@ -174,13 +174,16 @@ export const SyncCoordinator = {
 
     // ── GUARDIA FK PARA trees ──────────────────────────────────────────────
     // Si trees va a sincronizarse, forzar re-sync FULL de sus deps FK críticos
-    // (site_tenants → site_sections). Se hace FULL (local: null) y no incremental
-    // porque el incremental solo trae secciones modificadas después del último sync:
-    // una sección VIEJA que un árbol nuevo referencia (o que se perdió en un sync
-    // parcial previo) nunca se re-descargaría → "Sync incompleto: faltan tb_sitio_seccion [N]".
-    // Un full pull de secciones/tenants es barato (son pocos) y garantiza la validación FK.
+    // (species, site_tenants → site_sections). Se hace FULL (local: null) y no incremental
+    // porque el incremental solo trae registros modificados después del último sync:
+    // una especie/sección VIEJA que un árbol referencia (o que se perdió en un sync
+    // parcial previo) nunca se re-descargaría → el árbol se OMITE por FK ausente en
+    // TenantTreeRepository (ver tb_arbol_sync_skip) y no aparece en "Árboles".
+    // site_tenants/site_sections son pocos (baratos). species es catálogo GLOBAL: el full
+    // re-baja todo el catálogo cuando trees sincroniza; aceptable por ser payload escalar
+    // (sin geometría) y solo cuando hay árboles que validar. Garantiza la completitud FK.
     if (targets.some(t => t.repo.resourceName === 'trees')) {
-      const FK_PREREQS_FOR_TREES = ['site_tenants', 'site_sections']
+      const FK_PREREQS_FOR_TREES = ['species', 'site_tenants', 'site_sections']
       let changed = false
       for (const depName of FK_PREREQS_FOR_TREES) {
         const existing = targets.find(t => t.repo.resourceName === depName)
