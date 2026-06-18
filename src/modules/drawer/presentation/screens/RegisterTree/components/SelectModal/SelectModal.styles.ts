@@ -424,6 +424,28 @@ export const createSelectModalStyles = (
     deleteNewSiteButtonDisabled: {
       opacity: 0.55,
     },
+    pendingActionsRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
+      marginTop: 4,
+    },
+    editPendingButton: {
+      width: isTablet ? 34 : 28,
+      height: isTablet ? 34 : 28,
+      borderRadius: borderRadius.full,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: 'rgba(160, 230, 126, 0.12)',
+      borderWidth: 1,
+      borderColor: 'rgba(160, 230, 126, 0.40)',
+    },
+    editPanelTitle: {
+      color: colors.text.white,
+      fontSize: isTablet ? 20 : 16,
+      fontWeight: '700',
+      marginBottom: spacing.md,
+    },
   })
 
 export default createSelectModalStyles

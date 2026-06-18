@@ -14,7 +14,7 @@ import {
   tb_sitio_local,
   tb_arbol_local,
 } from '../../../../../../db/schema';
-import { eq, and, isNotNull, desc, sql } from 'drizzle-orm';
+import { eq, and, isNotNull, desc, sql, inArray, or, ne } from 'drizzle-orm';
 import { StorageService } from '@utils/storage';
 import { Family, Specie, Parish, CommonName, Site, MetaFeature, Category, CategoryType, SelectData } from './selectService';
 
@@ -609,6 +609,246 @@ export const deleteUnusedPendingLocalSite = async ({
   } catch (e) {
     console.warn('deleteUnusedPendingLocalSite error:', e);
     return { deleted: false, reason: 'not_found' };
+  }
+};
+
+// --- Editar/eliminar catálogos PENDIENTES (ventana local antes del push) ---
+// Solo aplica a estado_validacion='pendiente' (id reservado negativo). Lo verificado/sincronizado
+// (id positivo del servidor) queda protegido. [[project_new_catalog_offline_creation]]
+
+export type DeletePendingResult = {
+  deleted: boolean;
+  reason?: 'not_found' | 'not_pending' | 'in_use';
+  deletedFamilyId?: number;
+  deletedSpecieIds?: number[];
+  deletedCommonNameIds?: number[];
+};
+
+export type RenamePendingResult = {
+  ok: boolean;
+  reason?: 'not_found' | 'not_pending' | 'duplicate' | 'empty';
+};
+
+const lowerNameSet = (names: (string | null)[]): string[] =>
+  Array.from(new Set(names.map(n => (n ?? '').trim().toLowerCase()).filter(Boolean)));
+
+/**
+ * ¿Algún árbol local guardado/borrador referencia (por NOMBRE de snapshot) alguno de estos
+ * nombres de familia/especie/nombre común? Los borradores guardan la taxonomía pendiente por
+ * texto (tb_arbol_local.familia_nombre / especie_nombre / nombre_comun), no por id negativo.
+ */
+const isTaxonomyInUseByTree = async (
+  tx: any,
+  groups: { familyNames?: (string | null)[]; specieNames?: (string | null)[]; commonNames?: (string | null)[] },
+): Promise<boolean> => {
+  const fams = lowerNameSet(groups.familyNames ?? []);
+  const specs = lowerNameSet(groups.specieNames ?? []);
+  const commons = lowerNameSet(groups.commonNames ?? []);
+  const conditions = [];
+  if (fams.length) conditions.push(inArray(sql`lower(${tb_arbol_local.familia_nombre})`, fams));
+  if (specs.length) conditions.push(inArray(sql`lower(${tb_arbol_local.especie_nombre})`, specs));
+  if (commons.length) conditions.push(inArray(sql`lower(${tb_arbol_local.nombre_comun})`, commons));
+  if (!conditions.length) return false;
+  const rows = await tx
+    .select({ id: tb_arbol_local.idInterno })
+    .from(tb_arbol_local)
+    .where(or(...conditions))
+    .limit(1);
+  return rows.length > 0;
+};
+
+export const deleteUnusedPendingLocalFamily = async ({ id }: { id: number }): Promise<DeletePendingResult> => {
+  try {
+    return await getDb().transaction(async (tx) => {
+      const [fam] = await tx
+        .select({ id: tb_familia.id_f, name: tb_familia.nombre, estado: tb_familia.estado_validacion })
+        .from(tb_familia).where(eq(tb_familia.id_f, id)).limit(1);
+      if (!fam) return { deleted: false, reason: 'not_found' as const };
+      if (fam.estado !== 'pendiente') return { deleted: false, reason: 'not_pending' as const };
+
+      const species = await tx
+        .select({ id: tb_especie.id_e, name: tb_especie.nombre_cientifico, estado: tb_especie.estado_validacion })
+        .from(tb_especie).where(eq(tb_especie.idFamilia, id));
+      const pendingSpecies = species.filter((s: any) => s.estado === 'pendiente');
+      const specieIds = pendingSpecies.map((s: any) => s.id);
+      const commons = specieIds.length
+        ? await tx.select({ id: tb_pseudonimo.id_ps, name: tb_pseudonimo.nombre_comun, estado: tb_pseudonimo.estado_validacion })
+            .from(tb_pseudonimo).where(inArray(tb_pseudonimo.idEspecie, specieIds))
+        : [];
+      const pendingCommons = commons.filter((c: any) => c.estado === 'pendiente');
+      const commonIds = pendingCommons.map((c: any) => c.id);
+
+      const inUse = await isTaxonomyInUseByTree(tx, {
+        familyNames: [fam.name],
+        specieNames: pendingSpecies.map((s: any) => s.name),
+        commonNames: pendingCommons.map((c: any) => c.name),
+      });
+      if (inUse) return { deleted: false, reason: 'in_use' as const };
+
+      if (commonIds.length) await tx.delete(tb_pseudonimo).where(inArray(tb_pseudonimo.id_ps, commonIds));
+      if (specieIds.length) await tx.delete(tb_especie).where(inArray(tb_especie.id_e, specieIds));
+      await tx.delete(tb_familia).where(eq(tb_familia.id_f, id));
+
+      return { deleted: true, deletedFamilyId: id, deletedSpecieIds: specieIds, deletedCommonNameIds: commonIds };
+    });
+  } catch (e) {
+    console.warn('deleteUnusedPendingLocalFamily error:', e);
+    return { deleted: false, reason: 'not_found' };
+  }
+};
+
+export const deleteUnusedPendingLocalSpecie = async ({ id }: { id: number }): Promise<DeletePendingResult> => {
+  try {
+    return await getDb().transaction(async (tx) => {
+      const [sp] = await tx
+        .select({ id: tb_especie.id_e, name: tb_especie.nombre_cientifico, estado: tb_especie.estado_validacion })
+        .from(tb_especie).where(eq(tb_especie.id_e, id)).limit(1);
+      if (!sp) return { deleted: false, reason: 'not_found' as const };
+      if (sp.estado !== 'pendiente') return { deleted: false, reason: 'not_pending' as const };
+
+      const commons = await tx
+        .select({ id: tb_pseudonimo.id_ps, name: tb_pseudonimo.nombre_comun, estado: tb_pseudonimo.estado_validacion })
+        .from(tb_pseudonimo).where(eq(tb_pseudonimo.idEspecie, id));
+      const pendingCommons = commons.filter((c: any) => c.estado === 'pendiente');
+      const commonIds = pendingCommons.map((c: any) => c.id);
+
+      const inUse = await isTaxonomyInUseByTree(tx, {
+        specieNames: [sp.name],
+        commonNames: pendingCommons.map((c: any) => c.name),
+      });
+      if (inUse) return { deleted: false, reason: 'in_use' as const };
+
+      if (commonIds.length) await tx.delete(tb_pseudonimo).where(inArray(tb_pseudonimo.id_ps, commonIds));
+      await tx.delete(tb_especie).where(eq(tb_especie.id_e, id));
+
+      return { deleted: true, deletedSpecieIds: [id], deletedCommonNameIds: commonIds };
+    });
+  } catch (e) {
+    console.warn('deleteUnusedPendingLocalSpecie error:', e);
+    return { deleted: false, reason: 'not_found' };
+  }
+};
+
+export const deleteUnusedPendingLocalCommonName = async ({ id }: { id: number }): Promise<DeletePendingResult> => {
+  try {
+    return await getDb().transaction(async (tx) => {
+      const [cn] = await tx
+        .select({ id: tb_pseudonimo.id_ps, name: tb_pseudonimo.nombre_comun, estado: tb_pseudonimo.estado_validacion })
+        .from(tb_pseudonimo).where(eq(tb_pseudonimo.id_ps, id)).limit(1);
+      if (!cn) return { deleted: false, reason: 'not_found' as const };
+      if (cn.estado !== 'pendiente') return { deleted: false, reason: 'not_pending' as const };
+
+      const inUse = await isTaxonomyInUseByTree(tx, { commonNames: [cn.name] });
+      if (inUse) return { deleted: false, reason: 'in_use' as const };
+
+      await tx.delete(tb_pseudonimo).where(eq(tb_pseudonimo.id_ps, id));
+      return { deleted: true, deletedCommonNameIds: [id] };
+    });
+  } catch (e) {
+    console.warn('deleteUnusedPendingLocalCommonName error:', e);
+    return { deleted: false, reason: 'not_found' };
+  }
+};
+
+export const renamePendingLocalFamily = async ({ id, newName }: { id: number; newName: string }): Promise<RenamePendingResult> => {
+  const trimmed = newName.trim();
+  if (!trimmed) return { ok: false, reason: 'empty' };
+  try {
+    return await getDb().transaction(async (tx) => {
+      const [fam] = await tx.select({ name: tb_familia.nombre, estado: tb_familia.estado_validacion })
+        .from(tb_familia).where(eq(tb_familia.id_f, id)).limit(1);
+      if (!fam) return { ok: false, reason: 'not_found' as const };
+      if (fam.estado !== 'pendiente') return { ok: false, reason: 'not_pending' as const };
+      if (fam.name.trim().toLowerCase() === trimmed.toLowerCase()) return { ok: true };
+      const dup = await tx.select({ id: tb_familia.id_f }).from(tb_familia)
+        .where(and(eq(sql`lower(${tb_familia.nombre})`, trimmed.toLowerCase()), ne(tb_familia.id_f, id))).limit(1);
+      if (dup.length) return { ok: false, reason: 'duplicate' as const };
+      await tx.update(tb_familia).set({ nombre: trimmed }).where(eq(tb_familia.id_f, id));
+      await tx.update(tb_arbol_local).set({ familia_nombre: trimmed })
+        .where(eq(sql`lower(${tb_arbol_local.familia_nombre})`, fam.name.trim().toLowerCase()));
+      return { ok: true };
+    });
+  } catch (e) {
+    console.warn('renamePendingLocalFamily error:', e);
+    return { ok: false, reason: 'not_found' };
+  }
+};
+
+export const renamePendingLocalSpecie = async ({ id, newName }: { id: number; newName: string }): Promise<RenamePendingResult> => {
+  const trimmed = newName.trim();
+  if (!trimmed) return { ok: false, reason: 'empty' };
+  try {
+    return await getDb().transaction(async (tx) => {
+      const [sp] = await tx.select({ name: tb_especie.nombre_cientifico, estado: tb_especie.estado_validacion })
+        .from(tb_especie).where(eq(tb_especie.id_e, id)).limit(1);
+      if (!sp) return { ok: false, reason: 'not_found' as const };
+      if (sp.estado !== 'pendiente') return { ok: false, reason: 'not_pending' as const };
+      if (sp.name.trim().toLowerCase() === trimmed.toLowerCase()) return { ok: true };
+      // nombre_cientifico es único GLOBAL.
+      const dup = await tx.select({ id: tb_especie.id_e }).from(tb_especie)
+        .where(and(eq(sql`lower(${tb_especie.nombre_cientifico})`, trimmed.toLowerCase()), ne(tb_especie.id_e, id))).limit(1);
+      if (dup.length) return { ok: false, reason: 'duplicate' as const };
+      await tx.update(tb_especie).set({ nombre_cientifico: trimmed }).where(eq(tb_especie.id_e, id));
+      await tx.update(tb_arbol_local).set({ especie_nombre: trimmed })
+        .where(eq(sql`lower(${tb_arbol_local.especie_nombre})`, sp.name.trim().toLowerCase()));
+      return { ok: true };
+    });
+  } catch (e) {
+    console.warn('renamePendingLocalSpecie error:', e);
+    return { ok: false, reason: 'not_found' };
+  }
+};
+
+export const renamePendingLocalCommonName = async ({ id, newName }: { id: number; newName: string }): Promise<RenamePendingResult> => {
+  const trimmed = newName.trim();
+  if (!trimmed) return { ok: false, reason: 'empty' };
+  try {
+    return await getDb().transaction(async (tx) => {
+      const [cn] = await tx.select({ name: tb_pseudonimo.nombre_comun, idEspecie: tb_pseudonimo.idEspecie, estado: tb_pseudonimo.estado_validacion })
+        .from(tb_pseudonimo).where(eq(tb_pseudonimo.id_ps, id)).limit(1);
+      if (!cn) return { ok: false, reason: 'not_found' as const };
+      if (cn.estado !== 'pendiente') return { ok: false, reason: 'not_pending' as const };
+      if (cn.name.trim().toLowerCase() === trimmed.toLowerCase()) return { ok: true };
+      // nombre_comun es único por especie.
+      const dup = await tx.select({ id: tb_pseudonimo.id_ps }).from(tb_pseudonimo)
+        .where(and(
+          eq(sql`lower(${tb_pseudonimo.nombre_comun})`, trimmed.toLowerCase()),
+          eq(tb_pseudonimo.idEspecie, cn.idEspecie),
+          ne(tb_pseudonimo.id_ps, id),
+        )).limit(1);
+      if (dup.length) return { ok: false, reason: 'duplicate' as const };
+      await tx.update(tb_pseudonimo).set({ nombre_comun: trimmed }).where(eq(tb_pseudonimo.id_ps, id));
+      await tx.update(tb_arbol_local).set({ nombre_comun: trimmed })
+        .where(eq(sql`lower(${tb_arbol_local.nombre_comun})`, cn.name.trim().toLowerCase()));
+      return { ok: true };
+    });
+  } catch (e) {
+    console.warn('renamePendingLocalCommonName error:', e);
+    return { ok: false, reason: 'not_found' };
+  }
+};
+
+export const renamePendingLocalSite = async ({ id, newName }: { id: number; newName: string }): Promise<RenamePendingResult> => {
+  const trimmed = newName.trim();
+  if (!trimmed) return { ok: false, reason: 'empty' };
+  try {
+    return await getDb().transaction(async (tx) => {
+      const [site] = await tx.select({ name: tb_sitio.nombre, estado: tb_sitio.estado_validacion })
+        .from(tb_sitio).where(eq(tb_sitio.id_s, id)).limit(1);
+      if (!site) return { ok: false, reason: 'not_found' as const };
+      if (site.estado !== 'pendiente') return { ok: false, reason: 'not_pending' as const };
+      if (site.name.trim().toLowerCase() === trimmed.toLowerCase()) return { ok: true };
+      const dup = await tx.select({ id: tb_sitio.id_s }).from(tb_sitio)
+        .where(and(eq(sql`lower(${tb_sitio.nombre})`, trimmed.toLowerCase()), ne(tb_sitio.id_s, id))).limit(1);
+      if (dup.length) return { ok: false, reason: 'duplicate' as const };
+      await tx.update(tb_sitio).set({ nombre: trimmed }).where(eq(tb_sitio.id_s, id));
+      await tx.update(tb_sitio_local).set({ nombre: trimmed })
+        .where(eq(sql`lower(${tb_sitio_local.nombre})`, site.name.trim().toLowerCase()));
+      return { ok: true };
+    });
+  } catch (e) {
+    console.warn('renamePendingLocalSite error:', e);
+    return { ok: false, reason: 'not_found' };
   }
 };
 

@@ -15,7 +15,7 @@ import {
   ActivityIndicator,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { showAlert } from '@components/Alerts'
+import { showAlert, showConfirm } from '@components/Alerts'
 import { colors, spacing } from '@styles/theme'
 import { PickerState } from '../../types'
 import { useNestedSetter } from '../../useNestedSetter'
@@ -29,9 +29,18 @@ import {
   insertLocalCommonName,
   insertLocalSite,
   deleteUnusedPendingLocalSite,
+  deleteUnusedPendingLocalFamily,
+  deleteUnusedPendingLocalSpecie,
+  deleteUnusedPendingLocalCommonName,
+  renamePendingLocalFamily,
+  renamePendingLocalSpecie,
+  renamePendingLocalCommonName,
+  renamePendingLocalSite,
   getRecentLocalSiteNames,
   getRecentLocalSiteTypeNames,
+  type DeletePendingResult,
 } from '../../data/localSelectService'
+import AddNewItemModal from '../AddNewItemModal'
 import { useScreenDimensions } from '../../../../hooks/useScreenDimensions'
 import { createSelectModalStyles, getIconSizes } from './SelectModal.styles'
 import MultiSelectModal from './MultiSelectModal'
@@ -113,6 +122,8 @@ export default function SelectModal({
   const [query, setQuery] = useState('')
   const [isCreating, setIsCreating] = useState(false)
   const [deletingSiteKey, setDeletingSiteKey] = useState<string | null>(null)
+  // Opción pendiente en edición (renombrar). Cuando está set, el cuerpo del modal muestra el panel.
+  const [editingOption, setEditingOption] = useState<SelectOption | null>(null)
   const [recentSiteNames, setRecentSiteNames] = useState<string[]>([])
   const [recentSiteTypeNames, setRecentSiteTypeNames] = useState<string[]>([])
   const [keyboardOffset, setKeyboardOffset] = useState(0)
@@ -300,7 +311,6 @@ export default function SelectModal({
     [optionSections, gridColumnCount],
   )
   const normalizedQueryValue = normalizeText(queryValue)
-  const currentSiteValue = normalizeText(String(form?.sitioLabel || form?.sitio || ''))
   const canCreateFromSearch = Boolean(picker.allowAddNew || picker.isAdminField)
   const searchPlaceholder = canCreateFromSearch ? 'Buscar o crear nuevo...' : 'Buscar...'
   const hasExactOptionMatch =
@@ -315,7 +325,8 @@ export default function SelectModal({
     !picker.hideSearch &&
     canCreateFromSearch &&
     queryValue.length > 0 &&
-    !hasExactOptionMatch
+    !hasExactOptionMatch &&
+    !editingOption
   const useTwoColumnOptions =
     !isColumnGrid &&
     !shouldShowRecentOptions &&
@@ -659,72 +670,212 @@ export default function SelectModal({
     void handleAddNew(queryValue)
   }
 
-  const canDeleteNewSiteOption = (option: SelectOption) =>
-    picker.field === 'sitio' &&
-    option.estadoValidacion === 'pendiente' &&
-    normalizeText(option.label) !== currentSiteValue
+  // --- Editar/eliminar entradas PENDIENTES (familia/especie/nombre común/sitio) antes del push ---
+  const PENDING_EDITABLE_FIELDS = ['familia', 'especie', 'nombreComun', 'sitio']
+  const isPendingActionField = PENDING_EDITABLE_FIELDS.includes(String(picker.field))
+  const isPendingOption = (option: SelectOption) =>
+    isPendingActionField && option.estadoValidacion === 'pendiente'
+  // Eliminar excluye la selección actual (espejo del patrón de sitios): para corregir lo seleccionado
+  // se usa Editar (renombrar), que sí actualiza el form.
+  const canDeletePendingOption = (option: SelectOption) =>
+    isPendingOption(option) && !isSelectedOption(option)
 
-  const handleDeleteNewSite = async (option: SelectOption) => {
-    if (!canDeleteNewSiteOption(option) || deletingSiteKey) return
+  const deleteReasonMessage = (reason?: string) =>
+    reason === 'in_use'
+      ? 'Está en uso por un árbol guardado o borrador. Renómbralo, o edita/elimina ese árbol primero.'
+      : reason === 'not_pending'
+        ? 'Solo se pueden eliminar entradas marcadas como Nuevo.'
+        : 'No se encontró esta entrada en el catálogo local.'
 
-    const key = siteDeleteKey(option)
-    setDeletingSiteKey(key)
+  // Limpia el form si la entrada borrada (o un descendiente en cascada) estaba seleccionada.
+  const reconcileFormAfterDelete = (result: DeletePendingResult) => {
+    const familyHit = result.deletedFamilyId != null && form?.familiaId === result.deletedFamilyId
+    const specieHit = result.deletedSpecieIds?.some(id => id === form?.especieId)
+    const commonHit = result.deletedCommonNameIds?.some(id => id === form?.nombreComunId)
+    if (familyHit) {
+      setField('familia', ''); setField('familiaId', undefined)
+      setField('especie', ''); setField('especieId', undefined)
+      setField('nombreComun', ''); setField('nombreComunId', undefined)
+    } else if (specieHit) {
+      setField('especie', ''); setField('especieId', undefined)
+      setField('nombreComun', ''); setField('nombreComunId', undefined)
+    } else if (commonHit) {
+      setField('nombreComun', ''); setField('nombreComunId', undefined)
+    }
+  }
+
+  const removeOptionFromPicker = (option: SelectOption) => {
+    const isSame = (candidate: SelectOption) =>
+      String(candidate.value) === String(option.value) &&
+      normalizeText(candidate.label) === normalizeText(option.label)
+    setPicker({
+      ...picker,
+      options: picker.options?.filter(candidate => !isSame(candidate)),
+      allOptions: picker.allOptions?.filter(candidate => !isSame(candidate)),
+    })
+  }
+
+  const handleDeletePendingOption = async (option: SelectOption) => {
+    if (!canDeletePendingOption(option) || deletingSiteKey) return
+    const id = typeof option.value === 'number' ? option.value : undefined
+    if (id == null) return
+
+    const confirmed = await showConfirm({
+      title: 'Eliminar',
+      message: `¿Eliminar "${option.label}" del catálogo local? Esta acción no se puede deshacer.`,
+      confirmText: 'Eliminar',
+      cancelText: 'Cancelar',
+      variant: 'warning',
+    })
+    if (!confirmed) return
+
+    setDeletingSiteKey(siteDeleteKey(option))
     try {
-      const selectedTenantId = await StorageService.getSelectedTenantId()
-      const siteId = typeof option.value === 'number' ? option.value : undefined
-      const result = await deleteUnusedPendingLocalSite({
-        siteId,
-        name: option.label,
-        tenantId: selectedTenantId,
-      })
+      let result: DeletePendingResult
+      if (picker.field === 'sitio') {
+        const tenantId = await StorageService.getSelectedTenantId()
+        result = await deleteUnusedPendingLocalSite({ siteId: id, name: option.label, tenantId })
+      } else if (picker.field === 'familia') {
+        result = await deleteUnusedPendingLocalFamily({ id })
+      } else if (picker.field === 'especie') {
+        result = await deleteUnusedPendingLocalSpecie({ id })
+      } else if (picker.field === 'nombreComun') {
+        result = await deleteUnusedPendingLocalCommonName({ id })
+      } else {
+        return
+      }
 
       if (result.deleted) {
         if (normalizeText(query) === normalizeText(option.label)) setQuery('')
-        const isDeletedOption = (candidate: SelectOption) =>
-          normalizeText(candidate.label) === normalizeText(option.label) &&
-          String(candidate.value) === String(option.value)
-        setPicker({
-          ...picker,
-          options: picker.options?.filter(candidate => !isDeletedOption(candidate)),
-          allOptions: picker.allOptions?.filter(candidate => !isDeletedOption(candidate)),
-        })
+        removeOptionFromPicker(option)
+        reconcileFormAfterDelete(result)
         await onCatalogMutation?.()
         showAlert({
-          title: 'Sitio eliminado',
+          title: 'Eliminado',
           message: `"${option.label}" se eliminó del catálogo local.`,
           variant: 'success',
         })
         return
       }
 
-      const message =
-        result.reason === 'in_use'
-          ? 'Este sitio ya está usado por un registro local pendiente o borrador.'
-          : result.reason === 'not_pending'
-            ? 'Sólo se pueden eliminar sitios marcados como Nuevo.'
-            : 'No se encontró este sitio en el catálogo local.'
-
-      showAlert({
-        title: 'No se puede eliminar',
-        message,
-        variant: 'warning',
-      })
+      showAlert({ title: 'No se puede eliminar', message: deleteReasonMessage(result.reason), variant: 'warning' })
     } catch (error) {
-      console.warn('handleDeleteNewSite error:', error)
-      showAlert({
-        title: 'No se puede eliminar',
-        message: 'Ocurrió un error al eliminar el sitio local.',
-        variant: 'error',
-      })
+      console.warn('handleDeletePendingOption error:', error)
+      showAlert({ title: 'No se puede eliminar', message: 'Ocurrió un error al eliminar.', variant: 'error' })
     } finally {
       setDeletingSiteKey(null)
     }
+  }
+
+  const handleEditPendingOption = (option: SelectOption) => {
+    if (!isPendingOption(option)) return
+    Keyboard.dismiss()
+    setEditingOption(option)
+  }
+
+  // Aplica el nuevo nombre al form si la entrada renombrada está seleccionada.
+  const applyRenameToForm = (option: SelectOption, newName: string) => {
+    switch (picker.field) {
+      case 'familia':
+        if (form?.familiaId === option.value) setField('familia', newName)
+        break
+      case 'especie':
+        if (form?.especieId === option.value) setField('especie', newName)
+        break
+      case 'nombreComun':
+        if (form?.nombreComunId === option.value) setField('nombreComun', newName)
+        break
+      case 'sitio':
+        if (normalizeText(String(form?.sitioLabel || form?.sitio || '')) === normalizeText(option.label)) {
+          setField('sitio', newName)
+          setField('sitioLabel', newName)
+        }
+        break
+    }
+  }
+
+  const handleRenameOption = async (option: SelectOption, rawName: string) => {
+    const id = typeof option.value === 'number' ? option.value : undefined
+    const newName = rawName.trim()
+    if (id == null || !newName) { setEditingOption(null); return }
+
+    let result: { ok: boolean; reason?: string }
+    if (picker.field === 'familia') result = await renamePendingLocalFamily({ id, newName })
+    else if (picker.field === 'especie') result = await renamePendingLocalSpecie({ id, newName })
+    else if (picker.field === 'nombreComun') result = await renamePendingLocalCommonName({ id, newName })
+    else if (picker.field === 'sitio') result = await renamePendingLocalSite({ id, newName })
+    else { setEditingOption(null); return }
+
+    if (!result.ok) {
+      showAlert({
+        title: 'No se pudo actualizar',
+        message: result.reason === 'duplicate'
+          ? `Ya existe "${newName}". Selecciónalo en la lista en vez de crear uno nuevo.`
+          : result.reason === 'not_pending'
+            ? 'Solo se pueden editar entradas marcadas como Nuevo.'
+            : 'No se encontró esta entrada en el catálogo local.',
+        variant: 'warning',
+      })
+      return
+    }
+
+    // Refrescar el picker abierto (snapshot) y el form, luego el catálogo compartido.
+    const renameInList = (list?: SelectOption[]) =>
+      list?.map(candidate =>
+        (String(candidate.value) === String(option.value) && normalizeText(candidate.label) === normalizeText(option.label))
+          ? { ...candidate, label: newName }
+          : candidate,
+      )
+    setPicker({ ...picker, options: renameInList(picker.options), allOptions: renameInList(picker.allOptions) })
+    applyRenameToForm(option, newName)
+    await onCatalogMutation?.()
+    setEditingOption(null)
+    showAlert({ title: 'Actualizado', message: `Se renombró a "${newName}".`, variant: 'success' })
+  }
+
+  const renderPendingActions = (option: SelectOption) => {
+    if (!isPendingOption(option)) return null
+    const isDeleting = deletingSiteKey === siteDeleteKey(option)
+    return (
+      <View style={styles.pendingActionsRow}>
+        <TouchableOpacity
+          onPress={event => {
+            event.stopPropagation()
+            handleEditPendingOption(option)
+          }}
+          style={styles.editPendingButton}
+          activeOpacity={0.75}
+          accessibilityRole="button"
+          accessibilityLabel={`Editar ${option.label}`}>
+          <MaterialIcons name="edit" size={iconSizes.searchIcon} color={colors.primary.green} />
+        </TouchableOpacity>
+        {canDeletePendingOption(option) && (
+          <TouchableOpacity
+            onPress={event => {
+              event.stopPropagation()
+              void handleDeletePendingOption(option)
+            }}
+            disabled={isDeleting}
+            style={[styles.deleteNewSiteButton, isDeleting && styles.deleteNewSiteButtonDisabled]}
+            activeOpacity={0.75}
+            accessibilityRole="button"
+            accessibilityLabel={`Eliminar ${option.label}`}>
+            {isDeleting ? (
+              <ActivityIndicator size="small" color={colors.status.error} />
+            ) : (
+              <MaterialIcons name="delete-outline" size={iconSizes.searchIcon} color={colors.status.error} />
+            )}
+          </TouchableOpacity>
+        )}
+      </View>
+    )
   }
 
   const handleClose = () => {
     Keyboard.dismiss()
     setKeyboardOffset(0)
     setQuery('')
+    setEditingOption(null)
     setPicker({ open: false })
   }
 
@@ -780,8 +931,6 @@ export default function SelectModal({
 
   const renderOption = ({ item }: { item: SelectOption }) => {
     const isPending = item.estadoValidacion === 'pendiente'
-    const canDeleteNewSite = canDeleteNewSiteOption(item)
-    const isDeletingSite = deletingSiteKey === siteDeleteKey(item)
     const isRecommended = item.guidanceTone === 'recommended'
     const isUsual = item.guidanceTone === 'usual'
     const isUnusual = item.guidanceTone === 'unusual'
@@ -813,31 +962,7 @@ export default function SelectModal({
             <Text style={styles.pendingBadgeText}>Nuevo</Text>
           </View>
         )}
-        {canDeleteNewSite && (
-          <TouchableOpacity
-            onPress={event => {
-              event.stopPropagation()
-              void handleDeleteNewSite(item)
-            }}
-            disabled={isDeletingSite}
-            style={[
-              styles.deleteNewSiteButton,
-              isDeletingSite && styles.deleteNewSiteButtonDisabled,
-            ]}
-            activeOpacity={0.75}
-            accessibilityRole="button"
-            accessibilityLabel={`Eliminar sitio ${item.label}`}>
-            {isDeletingSite ? (
-              <ActivityIndicator size="small" color={colors.status.error} />
-            ) : (
-              <MaterialIcons
-                name="delete-outline"
-                size={iconSizes.searchIcon}
-                color={colors.status.error}
-              />
-            )}
-          </TouchableOpacity>
-        )}
+        {renderPendingActions(item)}
       </TouchableOpacity>
     )
   }
@@ -891,6 +1016,7 @@ export default function SelectModal({
                 <Text style={styles.pendingBadgeText}>Nuevo</Text>
               </View>
             )}
+            {renderPendingActions(option)}
           </TouchableOpacity>
         )
       })}
@@ -1020,7 +1146,20 @@ export default function SelectModal({
                 </View>
 
                 <View style={[styles.contentWrapper, { paddingBottom: listBottomGap }]}>
-                  {isColumnGrid ? (
+                  {editingOption ? (
+                    <View style={{ padding: spacing.lg }}>
+                      <Text style={styles.editPanelTitle}>
+                        {`Editar ${picker.displayName || picker.field}`}
+                      </Text>
+                      <AddNewItemModal
+                        fieldName={String(picker.displayName || picker.field)}
+                        initialValue={editingOption.label}
+                        confirmLabel="ACTUALIZAR"
+                        onAdd={newName => void handleRenameOption(editingOption, newName)}
+                        onCancel={() => setEditingOption(null)}
+                      />
+                    </View>
+                  ) : isColumnGrid ? (
                     <SectionList
                       sections={taxonomyGridSections}
                       keyExtractor={(row, index) =>

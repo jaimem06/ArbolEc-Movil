@@ -7,10 +7,14 @@ interface AddNewItemModalProps {
   fieldName: string;
   onAdd: (value: string) => void;
   onCancel: () => void;
+  /** Valor inicial (modo editar/renombrar). Default vacío (modo crear). */
+  initialValue?: string;
+  /** Texto del botón de confirmación. Default 'AGREGAR'. */
+  confirmLabel?: string;
 }
 
-export default function AddNewItemModal({ fieldName, onAdd, onCancel }: AddNewItemModalProps) {
-  const [newItemValue, setNewItemValue] = useState('');
+export default function AddNewItemModal({ fieldName, onAdd, onCancel, initialValue = '', confirmLabel = 'AGREGAR' }: AddNewItemModalProps) {
+  const [newItemValue, setNewItemValue] = useState(initialValue);
   const { isTablet } = useScreenDimensions();
 
   const handleAdd = () => {
@@ -98,7 +102,7 @@ export default function AddNewItemModal({ fieldName, onAdd, onCancel }: AddNewIt
               color: newItemValue.trim() ? colors.primary.dark : colors.primary.green,
             }}
           >
-            AGREGAR
+            {confirmLabel}
           </Text>
         </TouchableOpacity>
       </View>
