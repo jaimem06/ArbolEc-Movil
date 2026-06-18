@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, Image, TouchableOpacity, ScrollView, LayoutChangeEvent } from 'react-native';
 import SectionCard from '../components/SectionCard';
-import { Row, Col, Label, Input, Select, CommonNameChipSelect, CatalogChip } from '../components/FormPrimitives';
+import { Label, Input, Select, CommonNameChipSelect, CatalogChip, SegmentedToggle, ChipOptionsSelect } from '../components/FormPrimitives';
 import { useStep1Selects } from '../hooks/useStep1Selects';
 import type { Specie } from '../data/selectService';
 import { globalTextStyles, colors, spacing } from '@styles/theme';
@@ -50,6 +50,9 @@ export default function StepGeneral({
   const [canUserCreateTaxonomy, setCanUserCreateTaxonomy] = useState(false);
   // Especies candidatas cuando un nombre común buscado pertenece a varias especies (desambiguación).
   const [specieCandidates, setSpecieCandidates] = useState<Specie[]>([]);
+  // Modo de búsqueda de taxonomía: por defecto Especie (familia derivada/subtítulo). Cambiarlo
+  // NO toca el form (mantiene la selección); solo cambia la vista.
+  const [searchMode, setSearchMode] = useState<'especie' | 'familia'>('especie');
 
   const handleFieldLayout = (fieldKey: string) => (event: LayoutChangeEvent) => {
     onFieldLayout?.(fieldKey, event.nativeEvent.layout.y);
@@ -134,8 +137,9 @@ export default function StepGeneral({
 
   // Búsqueda inversa por NOMBRE COMÚN (texto): si pertenece a una sola especie, autoseleccionar;
   // si a varias, exponer chips de especies candidatas para que el usuario elija (desambiguación).
+  // Solo en modo Especie: en modo Familia la familia manda y no debe pisarse con otra.
   useEffect(() => {
-    if (form.especieId || !form.nombreComun) {
+    if (searchMode !== 'especie' || form.especieId || !form.nombreComun) {
       if (specieCandidates.length) setSpecieCandidates([]);
       return;
     }
@@ -145,7 +149,22 @@ export default function StepGeneral({
     } else {
       setSpecieCandidates(candidates);
     }
-  }, [form.nombreComun, form.especieId]);
+  }, [form.nombreComun, form.especieId, searchMode]);
+
+  // Selección de especie por chip (modo Familia): fija la especie, resetea el nombre común y deja
+  // que el autocompletado de nombre común único dispare. La familia ya está fijada.
+  const handleSelectSpecieOption = (option: { label: string; value: number | string }) => {
+    if (option.value === form.especieId) {
+      // Tocar la especie ya seleccionada la deselecciona (conserva la familia).
+      handleResetTaxonomy('especie');
+      return;
+    }
+    setF('especie', option.label);
+    setF('especieId', option.value);
+    setF('nombreComun', '');
+    setF('nombreComunId', undefined);
+    setSpecieCandidates([]);
+  };
 
   // Auto-selección: si solo hay una especie para la familia seleccionada, seleccionarla automáticamente
   useEffect(() => {
@@ -329,28 +348,45 @@ export default function StepGeneral({
     <View style={{ flex: 1, gap: spacing.lg }}>
       {renderPhotoSection()}
       <SectionCard title="Información General" icon="nature" subtitle="Datos de identificación del árbol">
-        <Row>
-          <Col onLayout={handleFieldLayout('especie')}>
+        {/* Toggle: buscar por Especie (default) o Familia */}
+        <View style={{ marginBottom: spacing.sm }}>
+          <Label text="Buscar por" />
+          <SegmentedToggle
+            value={searchMode}
+            options={[
+              { label: 'Especie', value: 'especie' },
+              { label: 'Familia', value: 'familia' },
+            ]}
+            onChange={(mode) => setSearchMode(mode === 'familia' ? 'familia' : 'especie')}
+          />
+        </View>
+
+        {searchMode === 'especie' ? (
+          /* MODO ESPECIE: busca entre todas las especies; familia derivada como subtítulo */
+          <View onLayout={handleFieldLayout('especie')}>
             <Label text="Especie" required={true} />
             <Select
               value={form.especie}
-              placeholder="Seleccionar especie"
-              onClear={() => handleResetTaxonomy('especie')}
+              showValueAsChip={true}
+              placeholder="Buscar y seleccionar especie"
+              onClear={() => handleResetTaxonomy('familia')}
               onPress={() => setPicker({
                 open: true,
                 field: 'especie',
                 displayName: 'Especie',
-                options: (form.familiaId || form.familia)
-                  ? specieOptions
-                  : allSpecieOptions,
+                options: allSpecieOptions,
                 allOptions: allSpecieOptions,
-                relatedFields: (form.familiaId || form.familia) ? ['nombreComun'] : [],
-                isAdminField: isUserAdmin,
-                allowAddNew: canUserCreateTaxonomy,
-                addNewLabel: 'Agregar nueva especie',
+                relatedFields: ['nombreComun'],
+                isAdminField: false,
+                allowAddNew: false,
                 parentId: form.familiaId,
               })}
             />
+            {!!form.familia && (
+              <Text style={[globalTextStyles.caption, { color: colors.text.tertiary, marginTop: 4 }]}>
+                Familia: {form.familia}
+              </Text>
+            )}
             {!form.especieId && specieCandidates.length > 1 && (
               <View style={{ marginTop: spacing.xs }}>
                 <Text style={[globalTextStyles.caption, { color: colors.text.tertiary, marginBottom: 4 }]}>
@@ -367,36 +403,65 @@ export default function StepGeneral({
                 </View>
               </View>
             )}
-          </Col>
-          <Col onLayout={handleFieldLayout('familia')}>
-            <Label text="Familia" required={true} />
-            <Select
-              value={form.familia}
-              showValueAsChip={true}
-              placeholder="Seleccionar familia"
-              onClear={() => handleResetTaxonomy('familia')}
-              onPress={() => setPicker({
-                open: true,
-                field: 'familia',
-                displayName: 'Familia',
-                options: familyOptions,
-                relatedFields: ['especie', 'nombreComun'],
-                isAdminField: isUserAdmin,
-                allowAddNew: canUserCreateTaxonomy,
-                addNewLabel: 'Agregar nueva familia',
-                allOptions: familyOptions,
-              })}
-            />
-          </Col>
-        </Row>
+          </View>
+        ) : (
+          /* MODO FAMILIA: elegir familia y, debajo, la especie por chips de esa familia */
+          <>
+            <View onLayout={handleFieldLayout('familia')}>
+              <Label text="Familia" required={true} />
+              <Select
+                value={form.familia}
+                showValueAsChip={true}
+                placeholder="Buscar y seleccionar familia"
+                onClear={() => handleResetTaxonomy('familia')}
+                onPress={() => setPicker({
+                  open: true,
+                  field: 'familia',
+                  displayName: 'Familia',
+                  options: familyOptions,
+                  relatedFields: ['especie', 'nombreComun'],
+                  isAdminField: isUserAdmin,
+                  allowAddNew: canUserCreateTaxonomy,
+                  addNewLabel: 'Agregar nueva familia',
+                  allOptions: familyOptions,
+                })}
+              />
+            </View>
+            {(form.familiaId || form.familia) ? (
+              <View onLayout={handleFieldLayout('especie')} style={{ marginTop: spacing.sm }}>
+                <Label text="Especie" required={true} />
+                <ChipOptionsSelect
+                  options={specieOptions}
+                  selectedValue={form.especie}
+                  onSelect={handleSelectSpecieOption}
+                  addEnabled={canUserCreateTaxonomy}
+                  emptyText="Sin especies en esta familia. Usa Buscar / Agregar."
+                  onMore={() => setPicker({
+                    open: true,
+                    field: 'especie',
+                    displayName: 'Especie',
+                    options: specieOptions,
+                    allOptions: specieOptions,
+                    relatedFields: ['nombreComun'],
+                    isAdminField: isUserAdmin,
+                    allowAddNew: canUserCreateTaxonomy,
+                    addNewLabel: 'Agregar nueva especie',
+                    parentId: form.familiaId,
+                  })}
+                />
+              </View>
+            ) : null}
+          </>
+        )}
 
 
-        {/* Nombre común */}
+        {/* Nombre común — en modo Familia se habilita al elegir especie (evita pisar la familia) */}
         <View onLayout={handleFieldLayout('nombreComun')}>
           <Label text="Nombre común" required={true} />
           <CommonNameChipSelect
             value={form.nombreComun}
-            placeholder="Seleccionar nombre común"
+            placeholder={searchMode === 'familia' && !form.especieId ? 'Primero elige la especie' : 'Seleccionar nombre común'}
+            disabled={searchMode === 'familia' && !form.especieId}
             lockedOptions={commonNameOptions.map(option => option.label)}
             onClear={() => handleResetTaxonomy('nombreComun')}
             onPress={() => setPicker({

@@ -253,7 +253,7 @@ export const createSelectModalStyles = (
     },
     taxonomyGridRow: {
       flexDirection: 'row',
-      gap: spacing.xs,
+      gap: spacing.sm,
       justifyContent: 'space-between',
     },
     sectionHeader: {
@@ -267,7 +267,7 @@ export const createSelectModalStyles = (
       fontWeight: '700',
     },
     optionSeparator: {
-      height: spacing.sm,
+      height: spacing.md,
     },
     optionItem: {
       flexDirection: 'row',
@@ -301,6 +301,11 @@ export const createSelectModalStyles = (
       flex: 1,
       maxWidth: '32%',
       minWidth: 0,
+      // Columna: label arriba, badge "Nuevo" y acciones (editar/eliminar) apilados debajo, para
+      // que en celulares (celda angosta de 3 columnas) no se amontonen en una sola fila.
+      flexDirection: 'column',
+      alignItems: 'center',
+      gap: 6,
       paddingHorizontal: spacing.xs,
       justifyContent: 'center',
     },
@@ -360,10 +365,20 @@ export const createSelectModalStyles = (
       color: colors.text.dark,
       fontWeight: '700',
     },
+    // Fila superior de la celda de taxonomía: etiqueta + botón de 3 puntos juntos.
+    taxonomyHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      width: '100%',
+      gap: spacing.xs,
+    },
     taxonomyOptionText: {
       fontSize: isTablet ? 16 : 13,
       lineHeight: isTablet ? 20 : 17,
       textAlign: 'center',
+      // Comparte la fila con el botón de 3 puntos: ocupa el espacio disponible (flex:1).
+      flex: 1,
     },
 
     confirmWrapper: {
@@ -403,42 +418,71 @@ export const createSelectModalStyles = (
       paddingHorizontal: 5,
       paddingVertical: 1,
       marginTop: 2,
-      alignSelf: 'flex-start',
+      alignSelf: 'center',
     },
     pendingBadgeText: {
       fontSize: 10,
       color: '#e67e00',
       fontWeight: '600',
     },
-    deleteNewSiteButton: {
-      marginLeft: spacing.xs,
+    // Botón de 3 puntos (kebab) en cada opción pendiente.
+    pendingMenuButton: {
       width: isTablet ? 34 : 28,
       height: isTablet ? 34 : 28,
       borderRadius: borderRadius.full,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: 'rgba(244, 67, 54, 0.08)',
+      backgroundColor: 'rgba(0, 0, 0, 0.04)',
       borderWidth: 1,
-      borderColor: 'rgba(244, 67, 54, 0.22)',
+      borderColor: 'rgba(0, 0, 0, 0.10)',
     },
-    deleteNewSiteButtonDisabled: {
-      opacity: 0.55,
+    // Menú de acciones (3 puntos → Editar/Eliminar/Cancelar).
+    actionMenuBackdrop: {
+      flex: 1,
+      backgroundColor: 'rgba(0, 0, 0, 0.45)',
+      alignItems: 'center',
+      justifyContent: 'center',
+      padding: spacing.lg,
     },
-    pendingActionsRow: {
+    actionMenuCard: {
+      width: '100%',
+      maxWidth: 360,
+      backgroundColor: colors.primary.white,
+      borderRadius: borderRadius.lg,
+      paddingVertical: spacing.sm,
+      ...shadows.lg,
+    },
+    actionMenuTitle: {
+      fontSize: isTablet ? 16 : 14,
+      fontWeight: '700',
+      color: colors.text.dark,
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.sm,
+      paddingBottom: spacing.xs,
+    },
+    actionMenuItem: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: spacing.xs,
-      marginTop: 4,
+      gap: spacing.md,
+      paddingVertical: isTablet ? spacing.md : spacing.sm + 2,
+      paddingHorizontal: spacing.lg,
     },
-    editPendingButton: {
-      width: isTablet ? 34 : 28,
-      height: isTablet ? 34 : 28,
-      borderRadius: borderRadius.full,
-      alignItems: 'center',
+    actionMenuItemText: {
+      fontSize: isTablet ? 18 : 15,
+      fontWeight: '600',
+      color: colors.text.dark,
+    },
+    actionMenuItemTextDanger: {
+      color: colors.status.error,
+    },
+    actionMenuCancelItem: {
       justifyContent: 'center',
-      backgroundColor: 'rgba(160, 230, 126, 0.12)',
-      borderWidth: 1,
-      borderColor: 'rgba(160, 230, 126, 0.40)',
+      borderTopWidth: 1,
+      borderTopColor: 'rgba(0, 0, 0, 0.08)',
+      marginTop: spacing.xs,
+    },
+    actionMenuCancelText: {
+      color: colors.text.medium,
     },
     editPanelTitle: {
       color: colors.text.white,

@@ -124,6 +124,8 @@ export default function SelectModal({
   const [deletingSiteKey, setDeletingSiteKey] = useState<string | null>(null)
   // Opción pendiente en edición (renombrar). Cuando está set, el cuerpo del modal muestra el panel.
   const [editingOption, setEditingOption] = useState<SelectOption | null>(null)
+  // Opción cuyo menú de acciones (3 puntos → Editar/Eliminar) está abierto.
+  const [actionMenuOption, setActionMenuOption] = useState<SelectOption | null>(null)
   const [recentSiteNames, setRecentSiteNames] = useState<string[]>([])
   const [recentSiteTypeNames, setRecentSiteTypeNames] = useState<string[]>([])
   const [keyboardOffset, setKeyboardOffset] = useState(0)
@@ -833,41 +835,28 @@ export default function SelectModal({
     showAlert({ title: 'Actualizado', message: `Se renombró a "${newName}".`, variant: 'success' })
   }
 
+  // Botón de 3 puntos (kebab): abre el menú Editar/Eliminar para la opción pendiente.
   const renderPendingActions = (option: SelectOption) => {
     if (!isPendingOption(option)) return null
     const isDeleting = deletingSiteKey === siteDeleteKey(option)
     return (
-      <View style={styles.pendingActionsRow}>
-        <TouchableOpacity
-          onPress={event => {
-            event.stopPropagation()
-            handleEditPendingOption(option)
-          }}
-          style={styles.editPendingButton}
-          activeOpacity={0.75}
-          accessibilityRole="button"
-          accessibilityLabel={`Editar ${option.label}`}>
-          <MaterialIcons name="edit" size={iconSizes.searchIcon} color={colors.primary.green} />
-        </TouchableOpacity>
-        {canDeletePendingOption(option) && (
-          <TouchableOpacity
-            onPress={event => {
-              event.stopPropagation()
-              void handleDeletePendingOption(option)
-            }}
-            disabled={isDeleting}
-            style={[styles.deleteNewSiteButton, isDeleting && styles.deleteNewSiteButtonDisabled]}
-            activeOpacity={0.75}
-            accessibilityRole="button"
-            accessibilityLabel={`Eliminar ${option.label}`}>
-            {isDeleting ? (
-              <ActivityIndicator size="small" color={colors.status.error} />
-            ) : (
-              <MaterialIcons name="delete-outline" size={iconSizes.searchIcon} color={colors.status.error} />
-            )}
-          </TouchableOpacity>
+      <TouchableOpacity
+        onPress={event => {
+          event.stopPropagation()
+          setActionMenuOption(option)
+        }}
+        disabled={isDeleting}
+        style={styles.pendingMenuButton}
+        activeOpacity={0.7}
+        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        accessibilityRole="button"
+        accessibilityLabel={`Opciones de ${option.label}`}>
+        {isDeleting ? (
+          <ActivityIndicator size="small" color={colors.status.error} />
+        ) : (
+          <MaterialIcons name="more-vert" size={iconSizes.searchIcon} color={colors.text.medium} />
         )}
-      </View>
+      </TouchableOpacity>
     )
   }
 
@@ -876,6 +865,7 @@ export default function SelectModal({
     setKeyboardOffset(0)
     setQuery('')
     setEditingOption(null)
+    setActionMenuOption(null)
     setPicker({ open: false })
   }
 
@@ -1001,22 +991,24 @@ export default function SelectModal({
                 {optionIcon}
               </View>
             ) : null}
-            <Text
-              style={[
-                styles.optionText,
-                styles.taxonomyOptionText,
-                isUnusual && !isSelected && styles.optionTextUnusual,
-                isSelected && styles.optionTextSelected,
-              ]}
-              numberOfLines={optionIcon ? 2 : 3}>
-              {option.label}
-            </Text>
+            <View style={styles.taxonomyHeaderRow}>
+              <Text
+                style={[
+                  styles.optionText,
+                  styles.taxonomyOptionText,
+                  isUnusual && !isSelected && styles.optionTextUnusual,
+                  isSelected && styles.optionTextSelected,
+                ]}
+                numberOfLines={optionIcon ? 2 : 3}>
+                {option.label}
+              </Text>
+              {renderPendingActions(option)}
+            </View>
             {isPending && (
               <View style={styles.pendingBadge}>
                 <Text style={styles.pendingBadgeText}>Nuevo</Text>
               </View>
             )}
-            {renderPendingActions(option)}
           </TouchableOpacity>
         )
       })}
@@ -1042,6 +1034,7 @@ export default function SelectModal({
   }
 
   return (
+    <>
     <Modal
       visible={modalVisible}
       transparent
@@ -1263,5 +1256,53 @@ export default function SelectModal({
         </View>
       </Animated.View>
     </Modal>
+
+    <Modal
+      visible={!!actionMenuOption}
+      transparent
+      animationType="fade"
+      onRequestClose={() => setActionMenuOption(null)}>
+      <TouchableOpacity
+        style={styles.actionMenuBackdrop}
+        activeOpacity={1}
+        onPress={() => setActionMenuOption(null)}>
+        <View style={styles.actionMenuCard} onStartShouldSetResponder={() => true}>
+          <Text style={styles.actionMenuTitle} numberOfLines={1}>
+            {actionMenuOption?.label}
+          </Text>
+          <TouchableOpacity
+            style={styles.actionMenuItem}
+            activeOpacity={0.7}
+            onPress={() => {
+              const option = actionMenuOption
+              setActionMenuOption(null)
+              if (option) handleEditPendingOption(option)
+            }}>
+            <MaterialIcons name="edit" size={iconSizes.searchIcon} color={colors.primary.green} />
+            <Text style={styles.actionMenuItemText}>Editar</Text>
+          </TouchableOpacity>
+          {actionMenuOption && canDeletePendingOption(actionMenuOption) && (
+            <TouchableOpacity
+              style={styles.actionMenuItem}
+              activeOpacity={0.7}
+              onPress={() => {
+                const option = actionMenuOption
+                setActionMenuOption(null)
+                if (option) void handleDeletePendingOption(option)
+              }}>
+              <MaterialIcons name="delete-outline" size={iconSizes.searchIcon} color={colors.status.error} />
+              <Text style={[styles.actionMenuItemText, styles.actionMenuItemTextDanger]}>Eliminar</Text>
+            </TouchableOpacity>
+          )}
+          <TouchableOpacity
+            style={[styles.actionMenuItem, styles.actionMenuCancelItem]}
+            activeOpacity={0.7}
+            onPress={() => setActionMenuOption(null)}>
+            <Text style={[styles.actionMenuItemText, styles.actionMenuCancelText]}>Cancelar</Text>
+          </TouchableOpacity>
+        </View>
+      </TouchableOpacity>
+    </Modal>
+    </>
   )
 }

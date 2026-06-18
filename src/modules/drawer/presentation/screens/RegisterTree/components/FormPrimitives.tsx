@@ -94,6 +94,155 @@ export const CatalogChip = ({
   );
 };
 
+/**
+ * Control segmentado de dos o más opciones (pills), p.ej. "Especie | Familia".
+ * La opción activa va resaltada (mismo verde que CatalogChip).
+ */
+export const SegmentedToggle = ({
+  value,
+  options,
+  onChange,
+}: {
+  value: string;
+  options: { label: string; value: string }[];
+  onChange: (value: string) => void;
+}) => {
+  const { isTablet } = useScreenDimensions();
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignSelf: 'flex-start',
+        backgroundColor: 'rgba(160, 230, 126, 0.10)',
+        borderRadius: borderRadius.full,
+        borderWidth: 1,
+        borderColor: 'rgba(160, 230, 126, 0.35)',
+        padding: 3,
+        gap: 3,
+      }}
+    >
+      {options.map(option => {
+        const active = option.value === value;
+        return (
+          <TouchableOpacity
+            key={option.value}
+            onPress={() => {
+              Keyboard.dismiss();
+              onChange(option.value);
+            }}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityState={{ selected: active }}
+            style={{
+              paddingHorizontal: isTablet ? spacing.lg : spacing.md,
+              paddingVertical: isTablet ? 8 : 6,
+              borderRadius: borderRadius.full,
+              backgroundColor: active ? colors.primary.green : 'transparent',
+            }}
+          >
+            <Text
+              style={{
+                color: active ? colors.primary.dark : colors.text.medium,
+                fontSize: isTablet ? 16 : 13,
+                fontWeight: active ? '700' : '600',
+              }}
+            >
+              {option.label}
+            </Text>
+          </TouchableOpacity>
+        );
+      })}
+    </View>
+  );
+};
+
+/**
+ * Selector por chips: muestra todas las opciones como CatalogChip tappables (la seleccionada
+ * resaltada) + un botón final para abrir el modal (buscar entre muchas / agregar nueva).
+ */
+export const ChipOptionsSelect = ({
+  options,
+  selectedValue,
+  onSelect,
+  onMore,
+  addEnabled = false,
+  emptyText = 'Sin opciones disponibles',
+}: {
+  options: { label: string; value: number | string }[];
+  selectedValue?: string;
+  onSelect: (option: { label: string; value: number | string }) => void;
+  onMore?: () => void;
+  addEnabled?: boolean;
+  emptyText?: string;
+}) => {
+  const { isTablet } = useScreenDimensions();
+  const normalizedSelected = String(selectedValue || '').trim().toLowerCase();
+  return (
+    <View
+      style={[
+        globalComponentStyles.inputContainer,
+        {
+          alignItems: 'flex-start',
+          minHeight: isTablet ? 64 : 56,
+          paddingVertical: spacing.sm,
+        },
+      ]}
+    >
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, alignItems: 'center' }}>
+        {options.length === 0 && (
+          <Text
+            style={[
+              globalComponentStyles.inputText,
+              { color: colors.text.medium, fontWeight: '400' },
+              isTablet && { fontSize: 18 },
+            ]}
+          >
+            {emptyText}
+          </Text>
+        )}
+        {options.map(option => (
+          <CatalogChip
+            key={String(option.value)}
+            label={option.label}
+            selected={!!selectedValue && option.label.trim().toLowerCase() === normalizedSelected}
+            onPress={() => onSelect(option)}
+          />
+        ))}
+        {onMore && (
+          <TouchableOpacity
+            onPress={() => {
+              Keyboard.dismiss();
+              onMore();
+            }}
+            activeOpacity={0.75}
+            accessibilityRole="button"
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 4,
+              borderRadius: borderRadius.full,
+              paddingHorizontal: isTablet ? spacing.md : spacing.sm,
+              paddingVertical: isTablet ? 6 : 4,
+              borderWidth: 1,
+              borderStyle: 'dashed',
+              borderColor: 'rgba(160, 230, 126, 0.6)',
+            }}
+          >
+            <MaterialIcons
+              name={addEnabled ? 'add' : 'search'}
+              size={isTablet ? 18 : 14}
+              color={colors.primary.green}
+            />
+            <Text style={{ color: colors.primary.green, fontSize: isTablet ? 16 : 12, fontWeight: '600' }}>
+              {addEnabled ? 'Buscar / Agregar' : 'Buscar'}
+            </Text>
+          </TouchableOpacity>
+        )}
+      </View>
+    </View>
+  );
+};
+
 export const Select = ({ value, placeholder, onPress, disabled, onClear, badgeLabel, showValueAsChip }: any) => {
   const { isTablet } = useScreenDimensions();
 
