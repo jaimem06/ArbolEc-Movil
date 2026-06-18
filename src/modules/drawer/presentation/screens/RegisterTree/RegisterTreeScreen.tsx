@@ -17,6 +17,7 @@ import StepGeneral from './steps/StepGeneral';
 import { RegisterCatalogsProvider, useRegisterCatalogs } from './context/RegisterCatalogsContext';
 import RegisterCatalogsGate from './components/RegisterCatalogsGate';
 import { usePhotoMarkerQueue } from './hooks/usePhotoMarkerQueue';
+import { useAutoAltitude } from './hooks/useAutoAltitude';
 import StepLocation from './steps/1_StepLocation/StepLocation';
 import StepAdvanceMeasurement from './steps/StepAdvanceMeasurement';
 import StepPhytosanitary from './steps/StepPhytosanitary';
@@ -279,6 +280,16 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
   }, [form.lat, form.lng, activeDraftId, codeResolveSession]);
 
   const setF = useNestedSetter(setForm);
+
+  const {
+    status: altitudeStatus,
+    scheduleAltitudeFetch,
+    onAltitudeManualChange,
+  } = useAutoAltitude({
+    lat: form.lat,
+    lng: form.lng,
+    setAltitude: useCallback((value: string) => setF('altitud', value), [setF]),
+  });
 
   const prev = () => setStep(s => Math.max(s - 1, 0));
 
@@ -711,6 +722,7 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
       setF('lat', String(center[1]).substring(0, 24));
       setF('lng', String(center[0]).substring(0, 24));
       setSelectedLocation(center);
+      scheduleAltitudeFetch();
     }
     InteractionManager.runAfterInteractions(() => {
       setMapVisible(false);
@@ -1157,6 +1169,9 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
                 setMapVisible={setMapVisible}
                 mapVisible={mapVisible}
                 getCurrentLocation={getCurrentLocation}
+                onCoordinateManualChange={scheduleAltitudeFetch}
+                onAltitudeChange={onAltitudeManualChange}
+                altitudeStatus={altitudeStatus}
                 isEditMode={isEditMode}
                 onFieldLayout={(fieldKey: string, y: number) => registerFieldLayout(0, fieldKey, y)}
                 isResolvingCode={isResolvingCode}

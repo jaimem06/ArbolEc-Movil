@@ -118,6 +118,19 @@ export const styles = StyleSheet.create({
     fontWeight: '700' as const,
     flex: 1,
   },
+  altitudeHintRow: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: spacing.xs,
+    marginTop: spacing.xs,
+  },
+  altitudeHintText: {
+    ...globalTextStyles.bodySmall,
+    color: colors.text.medium,
+  },
+  altitudeHintTextWarning: {
+    color: colors.status.warningDark,
+  },
   mapMarkerOuter: {
     position: 'absolute' as const,
     top: 0,
