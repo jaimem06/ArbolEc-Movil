@@ -7,7 +7,6 @@ import {
   RefreshControl,
   LayoutAnimation,
   ImageBackground,
-  Image,
   Modal,
   ScrollView,
   ActivityIndicator,
@@ -15,6 +14,7 @@ import {
   TextInput,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { Image } from 'expo-image'
 import PhotoCarousel from '@components/PhotoCarousel/PhotoCarousel'
 import PhotoMarkerEditorModal from '@components/photoEditing/PhotoMarkerEditorModal'
 import CropEditorModal from '@components/photoEditing/CropEditorModal'
@@ -25,7 +25,7 @@ import { ErrorAlert, ConfirmationAlert } from '@components/Alerts'
 import { styles as alertStyles } from '@components/Alerts/CustomAlerts.styles'
 import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons'
 import { colors, spacing } from '@styles/theme'
-import * as ImagePicker from 'expo-image-picker'
+import { pickPhotosFromGallery, capturePhotoFromCamera } from '@services/treePhotoPicker'
 import { adoptRemoteTreeForEdit, updateLocalTreePhotos } from './RegisterTree/data/localTreeService'
 import { resolvePrincipalIndex } from './RegisterTree/data/photoPrincipal'
 import { getTreeDetailCache, resolveDetailCacheId, resolveServerTreeId } from './RegisterTree/data/treeDetailService'
@@ -2022,6 +2022,8 @@ function PhotoManagerModal({
 }: PhotoManagerModalProps) {
   const { isTablet } = useScreenDimensions()
   const [isSaving, setIsSaving] = useState(false)
+  // Procesamiento (resize/recompresión) de fotos recién elegidas: bloquea re-entrada y muestra feedback.
+  const [isProcessingPhotos, setIsProcessingPhotos] = useState(false)
   const [menuIndex, setMenuIndex] = useState<number | null>(null)
   const isSynced = item.syncStatus === 'synced'
   // Índice de la principal a pintar (default 0 cuando hay fotos).
@@ -2035,27 +2037,34 @@ function PhotoManagerModal({
   }
 
   const pickFromGallery = async () => {
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      allowsMultipleSelection: true,
-      quality: 0.85,
-    })
-    if (!result.canceled && result.assets.length > 0) {
-      addUris(result.assets.map(a => a.uri))
+    if (isProcessingPhotos) return // anti doble-tap mientras se procesa
+    const availableSlots = Math.max(0, 6 - photos.length)
+    if (availableSlots <= 0) return
+    setIsProcessingPhotos(true)
+    try {
+      const result = await pickPhotosFromGallery(availableSlots)
+      if (result.status === 'ok') {
+        addUris(result.uris.slice(0, availableSlots))
+      } else if (result.status !== 'canceled' && result.message) {
+        onError(result.message)
+      }
+    } finally {
+      setIsProcessingPhotos(false)
     }
   }
 
   const pickFromCamera = async () => {
-    const permission = await ImagePicker.requestCameraPermissionsAsync()
-    if (!permission.granted) {
-      onError('Se necesita permiso para acceder a la cámara.')
-      return
-    }
-    const result = await ImagePicker.launchCameraAsync({
-      quality: 0.85,
-    })
-    if (!result.canceled && result.assets.length > 0) {
-      addUris([result.assets[0].uri])
+    if (isProcessingPhotos) return // anti doble-tap mientras se procesa
+    setIsProcessingPhotos(true)
+    try {
+      const result = await capturePhotoFromCamera()
+      if (result.status === 'ok') {
+        addUris(result.uris)
+      } else if (result.status !== 'canceled' && result.message) {
+        onError(result.message)
+      }
+    } finally {
+      setIsProcessingPhotos(false)
     }
   }
 
@@ -2206,6 +2215,9 @@ function PhotoManagerModal({
                     <TouchableOpacity activeOpacity={0.85} onPress={() => onRequestView(index)}>
                       <Image
                         source={{ uri }}
+                        contentFit="cover"
+                        recyclingKey={uri}
+                        cachePolicy="memory-disk"
                         style={{
                           width: '100%',
                           height: '100%',
@@ -2274,6 +2286,7 @@ function PhotoManagerModal({
                 }}>
                 <TouchableOpacity
                   onPress={pickFromCamera}
+                  disabled={isProcessingPhotos}
                   style={{
                     flex: 1,
                     flexDirection: 'row',
@@ -2284,6 +2297,7 @@ function PhotoManagerModal({
                     borderColor: colors.primary.dark,
                     borderRadius: 8,
                     paddingVertical: spacing.sm,
+                    opacity: isProcessingPhotos ? 0.6 : 1,
                   }}>
                   <MaterialIcons
                     name="camera-alt"
@@ -2301,6 +2315,7 @@ function PhotoManagerModal({
                 </TouchableOpacity>
                 <TouchableOpacity
                   onPress={pickFromGallery}
+                  disabled={isProcessingPhotos}
                   style={{
                     flex: 1,
                     flexDirection: 'row',
@@ -2311,6 +2326,7 @@ function PhotoManagerModal({
                     borderColor: colors.primary.dark,
                     borderRadius: 8,
                     paddingVertical: spacing.sm,
+                    opacity: isProcessingPhotos ? 0.6 : 1,
                   }}>
                   <MaterialIcons
                     name="photo"
@@ -2326,6 +2342,22 @@ function PhotoManagerModal({
                     Galería
                   </Text>
                 </TouchableOpacity>
+              </View>
+            )}
+
+            {isProcessingPhotos && (
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 8,
+                  marginBottom: spacing.md,
+                }}>
+                <ActivityIndicator size="small" color={colors.primary.dark} />
+                <Text style={{ fontSize: isTablet ? 14 : 12, color: colors.text.medium }}>
+                  Procesando fotos…
+                </Text>
               </View>
             )}
 

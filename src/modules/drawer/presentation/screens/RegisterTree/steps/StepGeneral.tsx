@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
-import { View, Text, Image, TouchableOpacity, ScrollView, LayoutChangeEvent } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { View, Text, TouchableOpacity, ScrollView, LayoutChangeEvent } from 'react-native';
+import { Image } from 'expo-image';
 import SectionCard from '../components/SectionCard';
 import { Label, Input, Select, CommonNameChipSelect, CatalogChip, SegmentedToggle, ChipOptionsSelect, CommonNameInfoChips } from '../components/FormPrimitives';
 import { useStep1Selects } from '../hooks/useStep1Selects';
@@ -53,6 +54,17 @@ export default function StepGeneral({
   // Modo de búsqueda de taxonomía: por defecto Especie. Común/Especie = "Buscar por";
   // Familia = "Buscar o crear por". Cambiarlo NO toca el form (mantiene la selección).
   const [searchMode, setSearchMode] = useState<'comun' | 'especie' | 'familia'>('especie');
+
+  // Especies que comparten el nombre común tecleado (modo Común). Derivado (no estado) para que
+  // persista tras seleccionar y permita cambiar entre ellas. Vacío fuera de Común o sin nombre común.
+  const comunSpecieCandidates = useMemo(
+    () => (searchMode === 'comun' && form.nombreComun ? lookupSpeciesByCommonNameText(form.nombreComun) : []),
+    [searchMode, form.nombreComun, species],
+  );
+  const comunCandidateOptions = useMemo(
+    () => comunSpecieCandidates.map(candidate => ({ label: candidate.scientificName, value: candidate.id })),
+    [comunSpecieCandidates],
+  );
 
   const handleFieldLayout = (fieldKey: string) => (event: LayoutChangeEvent) => {
     onFieldLayout?.(fieldKey, event.nativeEvent.layout.y);
@@ -135,6 +147,22 @@ export default function StepGeneral({
     setSpecieCandidates([]);
   };
 
+  // Selección/cambio de especie en modo Común (desde chip o slice): fija especie+familia, resuelve el
+  // id_ps para el nombre común tecleado y NO borra el nombre común (es el primario). No deselecciona:
+  // re-tocar la especie ya elegida re-aplica sin apagarla.
+  const handleSelectCandidateComun = (option: { label: string; value: number | string }) => {
+    const specieId = Number(option.value);
+    setF('especie', option.label);
+    setF('especieId', specieId);
+    const family = lookupFamilyBySpecie(specieId);
+    if (family) {
+      setF('familia', family.name);
+      setF('familiaId', family.id);
+    }
+    const commonNameId = resolveCommonNameId(form.nombreComun, specieId);
+    setF('nombreComunId', commonNameId != null ? commonNameId : undefined);
+  };
+
   // Búsqueda inversa por NOMBRE COMÚN (texto): si pertenece a una sola especie, autoseleccionar;
   // si a varias, exponer chips de especies candidatas para que el usuario elija (desambiguación).
   // Corre en Común y Especie; en Familia la familia manda y no debe pisarse con otra.
@@ -207,6 +235,9 @@ export default function StepGeneral({
             <TouchableOpacity activeOpacity={0.85} onPress={() => onRequestPhotoView(index)}>
               <Image
                 source={{ uri }}
+                contentFit="cover"
+                recyclingKey={uri}
+                cachePolicy="memory-disk"
                 style={{
                   width: 100,
                   height: 100,
@@ -422,46 +453,65 @@ export default function StepGeneral({
         </View>
 
         {searchMode === 'comun' ? (
-          /* MODO COMÚN: nombre común primero; especie como resultado de lectura (derivada) */
+          /* MODO COMÚN: nombre común primero; especie y familia como resultado (derivados) */
           <>
             {renderNombreComun()}
-            <View onLayout={handleFieldLayout('especie')} style={{ marginTop: spacing.sm }}>
-              <Label text="Especie" required={true} />
-              <View
-                style={[
-                  globalComponentStyles.inputContainer,
-                  { minHeight: isTablet ? 64 : 56, paddingVertical: spacing.sm, alignItems: 'flex-start', justifyContent: 'center' },
-                ]}>
-                {(!form.especieId && specieCandidates.length > 1) ? (
-                  <View style={{ width: '100%' }}>
-                    <Text style={[globalTextStyles.bodySmall, { color: colors.text.dark, marginBottom: 6 }]}>
-                      "{form.nombreComun}" pertenece a varias especies. Elige una:
-                    </Text>
-                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs }}>
-                      {specieCandidates.map(candidate => (
-                        <CatalogChip
-                          key={candidate.id}
-                          label={candidate.scientificName}
-                          size="md"
-                          onPress={() => selectSpecieFromCommonName(candidate)}
-                        />
-                      ))}
-                    </View>
-                  </View>
-                ) : form.especie ? (
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs }}>
-                    <CatalogChip label={form.especie} selected size="md" />
-                  </View>
+            {/* Especie (siempre) + Familia (solo cuando ya hay especie) en la misma fila */}
+            <View style={{ flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm }}>
+              <View style={{ flex: 1, minWidth: 0 }} onLayout={handleFieldLayout('especie')}>
+                <Label text="Especie" required={true} />
+                {comunSpecieCandidates.length >= 2 ? (
+                  /* El nombre común pertenece a varias especies: chips intercambiables (sin deseleccionar)
+                     + abrir el slice como input. Al elegir, conserva el nombre común. */
+                  <ChipOptionsSelect
+                    options={comunCandidateOptions}
+                    selectedValue={form.especie}
+                    onSelect={handleSelectCandidateComun}
+                    addEnabled={false}
+                    onMore={() => setPicker({
+                      open: true,
+                      field: 'especie',
+                      displayName: 'Especie',
+                      options: comunCandidateOptions,
+                      allOptions: comunCandidateOptions,
+                      isAdminField: false,
+                      allowAddNew: false,
+                      onSelectOption: handleSelectCandidateComun,
+                    })}
+                  />
                 ) : (
-                  <Text style={[globalTextStyles.bodyMedium, { color: colors.text.medium }]}>
-                    Elige un nombre común para identificar la especie.
-                  </Text>
+                  <View
+                    style={[
+                      globalComponentStyles.inputContainer,
+                      { minHeight: isTablet ? 64 : 56, paddingVertical: spacing.sm, alignItems: 'flex-start', justifyContent: 'center' },
+                    ]}>
+                    {form.especie ? (
+                      <CatalogChip label={form.especie} selected size="sm" />
+                    ) : (
+                      <Text style={[globalTextStyles.bodySmall, { color: colors.text.medium }]}>
+                        Elige un nombre común.
+                      </Text>
+                    )}
+                  </View>
                 )}
               </View>
-              {!!form.familia && (
-                <Text style={[globalTextStyles.bodySmall, { color: colors.text.secondary, marginTop: 4 }]}>
-                  Familia: {form.familia}
-                </Text>
+              {!!form.especie && (
+                <View style={{ flex: 1, minWidth: 0 }} onLayout={handleFieldLayout('familia')}>
+                  <Label text="Familia" required={true} />
+                  <View
+                    style={[
+                      globalComponentStyles.inputContainer,
+                      { minHeight: isTablet ? 64 : 56, paddingVertical: spacing.sm, alignItems: 'flex-start', justifyContent: 'center' },
+                    ]}>
+                    {form.familia ? (
+                      <CatalogChip label={form.familia} selected size="sm" />
+                    ) : (
+                      <Text style={[globalTextStyles.bodySmall, { color: colors.text.medium }]}>
+                        Derivada de la especie.
+                      </Text>
+                    )}
+                  </View>
+                </View>
               )}
             </View>
           </>

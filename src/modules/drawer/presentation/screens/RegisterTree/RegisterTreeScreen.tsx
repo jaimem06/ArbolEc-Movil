@@ -18,6 +18,7 @@ import { RegisterCatalogsProvider, useRegisterCatalogs } from './context/Registe
 import RegisterCatalogsGate from './components/RegisterCatalogsGate';
 import { usePhotoMarkerQueue } from './hooks/usePhotoMarkerQueue';
 import { useAutoAltitude } from './hooks/useAutoAltitude';
+import { pickPhotosFromGallery, capturePhotoFromCamera } from '@services/treePhotoPicker';
 import StepLocation from './steps/1_StepLocation/StepLocation';
 import StepAdvanceMeasurement from './steps/StepAdvanceMeasurement';
 import StepPhytosanitary from './steps/StepPhytosanitary';
@@ -360,6 +361,8 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
 
   const [mapVisible, setMapVisible] = useState(false);
   const [isLocating, setIsLocating] = useState(false);
+  // Procesamiento (resize/recompresión) de fotos recién elegidas: bloquea re-entrada y muestra feedback.
+  const [isProcessingPhotos, setIsProcessingPhotos] = useState(false);
   const {
     activePhotoMarker,
     addPhotos,
@@ -818,6 +821,7 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
   };
 
   const handleTakePhoto = async () => {
+    if (isProcessingPhotos) return; // anti doble-tap mientras se procesa
     if ((form.photoUris || []).length >= MAX_TREE_PHOTOS) {
       setErrorAlert(`Puedes agregar máximo ${MAX_TREE_PHOTOS} fotos por árbol.`);
       return;
@@ -829,22 +833,21 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
       return;
     }
 
-    const { status } = await ImagePicker.requestCameraPermissionsAsync();
-    if (status !== 'granted') {
-      setErrorAlert('Se necesita permiso para acceder a la cámara.');
-      return;
-    }
-
-    const result = await ImagePicker.launchCameraAsync({
-      quality: 0.5,
-    });
-
-    if (!result.canceled && result.assets && result.assets.length > 0) {
-      addPhotos([result.assets[0].uri]);
+    setIsProcessingPhotos(true);
+    try {
+      const result = await capturePhotoFromCamera();
+      if (result.status === 'ok') {
+        addPhotos(result.uris);
+      } else if (result.status !== 'canceled' && result.message) {
+        setErrorAlert(result.message);
+      }
+    } finally {
+      setIsProcessingPhotos(false);
     }
   };
 
   const handlePickImage = async () => {
+    if (isProcessingPhotos) return; // anti doble-tap mientras se procesa
     const currentCount = (form.photoUris || []).length;
     const availableSlots = MAX_TREE_PHOTOS - currentCount;
     if (availableSlots <= 0) {
@@ -852,23 +855,20 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
       return;
     }
 
-    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== 'granted') {
-      setErrorAlert('Se necesita permiso para acceder a la galería.');
-      return;
-    }
-    const result = await ImagePicker.launchImageLibraryAsync({
-      quality: 0.5,
-      allowsMultipleSelection: true,
-      selectionLimit: availableSlots,
-    });
-    if (!result.canceled && result.assets && result.assets.length > 0) {
-      const newUris = result.assets.map(asset => asset.uri);
-      const acceptedUris = newUris.slice(0, availableSlots);
-      if (acceptedUris.length < newUris.length) {
-        setErrorAlert(`Solo se agregaron ${acceptedUris.length} foto(s). El máximo permitido es ${MAX_TREE_PHOTOS}.`);
+    setIsProcessingPhotos(true);
+    try {
+      const result = await pickPhotosFromGallery(availableSlots);
+      if (result.status === 'ok') {
+        const acceptedUris = result.uris.slice(0, availableSlots);
+        if (acceptedUris.length < result.uris.length) {
+          setErrorAlert(`Solo se agregaron ${acceptedUris.length} foto(s). El máximo permitido es ${MAX_TREE_PHOTOS}.`);
+        }
+        addPhotos(acceptedUris);
+      } else if (result.status !== 'canceled' && result.message) {
+        setErrorAlert(result.message);
       }
-      addPhotos(acceptedUris);
+    } finally {
+      setIsProcessingPhotos(false);
     }
   };
 
@@ -1410,7 +1410,7 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
         />
       )}
 
-      {(isLocating || isSubmitting) && (
+      {(isLocating || isSubmitting || isProcessingPhotos) && (
         <View
           style={{
             position: 'absolute',
@@ -1425,6 +1425,18 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
           }}
         >
           <Loader />
+          {isProcessingPhotos && (
+            <Text
+              style={{
+                marginTop: spacing.md,
+                color: colors.primary.green,
+                fontWeight: '600',
+                textAlign: 'center',
+              }}
+            >
+              Procesando fotos…
+            </Text>
+          )}
         </View>
       )}
     </ImageBackground>
