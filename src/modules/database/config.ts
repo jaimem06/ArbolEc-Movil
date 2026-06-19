@@ -522,12 +522,33 @@ export const initializeDatabase = async () => {
       `);
     } catch (_e) { }
 
-    // Asegura metacaracterísticas nuevas en instalaciones existentes.
+    // Asegura el catálogo base de metacaracterísticas en instalaciones existentes.
+    // tb_meta_caracteristica es un catálogo GLOBAL: si la tabla quedó vacía/parcial (p.ej.
+    // ensureOfflinePreparationSchema la creó vacía y seedDatabase se saltó el seed porque
+    // tb_arbol ya tenía filas), el sync de árboles aborta con
+    // "Sync incompleto: faltan tb_meta_caracteristica [2, 3, 5, 6]". Sembrar todo el catálogo
+    // 1–18 con INSERT OR IGNORE auto-sana esos dispositivos sin tocar filas existentes.
+    // Valores idénticos al seed (src/assets/bd/data_sqlite.sql).
     try {
       expoDb.execSync(`
         INSERT OR IGNORE INTO tb_meta_caracteristica
           (id_mc, key, nombre, tipo_dato, u_medida, habilitado)
         VALUES
+          (1, 'altitud', 'Altitud', 'decimal', 'm.s.n.m.', 1),
+          (2, 'longX', 'Longitud', 'texto', 'grados decimales', 1),
+          (3, 'latY', 'Latitud', 'texto', 'grados decimales', 1),
+          (4, 'cap', 'Circunferencia de fuste', 'decimal', 'cm', 1),
+          (5, 'dap', 'Diámetro', 'decimal', 'cm', 1),
+          (6, 'ht', 'Altura total', 'decimal', 'm', 1),
+          (7, 'hc', 'Altura comercial', 'decimal', 'm', 1),
+          (8, 'copaNS', 'Tam. de copa (Norte-Sur)', 'decimal', 'm', 1),
+          (9, 'copaEW', 'Tam. de copa (Este-Oeste)', 'decimal', 'm', 1),
+          (10, 'follaje', 'Follaje o porcentaje de hojas', 'entero', '%', 1),
+          (11, 'madurez', 'Estado de maduréz', 'texto', 'Adulto, Joven, Viejo', 1),
+          (12, 'floracion', 'Floración', 'texto', 'Iniciando floración, En floración, Terminando floración, Sin floración', 1),
+          (13, 'fructificacion', 'Fructificación', 'texto', 'Iniciando fructificación, En fructificación, Terminando fructificación, Sin fructificación', 1),
+          (14, 'fusteRectitud', 'Rectitud de fuste', 'texto', 'Recto, Inclinado, Muy inclinado, Torcido', 1),
+          (15, 'espaciamiento', 'Espacio de crecimiento', 'texto', 'Amplio, Estrecho, Moderado', 1),
           (16, 'bifurcaciones', 'Bifurcaciones', 'entero', 'nro', 1),
           (17, 'inclArbol', 'Inclinación de Arbol', 'decimal', 'grados decimales', 1),
           (18, 'compInclArbol', 'Compensación de inclinación', 'decimal', 'm', 1);
