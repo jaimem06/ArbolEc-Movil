@@ -18,6 +18,8 @@ import { resolvePrincipalIndex } from '../data/photoPrincipal';
 // ... imports
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
 
+export type TaxonomySearchMode = 'comun' | 'especie' | 'familia';
+
 interface StepGeneralProps {
   form: RegisterTreeForm;
   setPicker: (config: any) => void;
@@ -27,6 +29,10 @@ interface StepGeneralProps {
   onRequestPhotoMenu: (index: number) => void;
   onRequestPhotoView: (index: number) => void;
   onFieldLayout?: (fieldKey: string, y: number) => void;
+  // El modo del toggle vive en RegisterTreeScreen: el gate de catálogos (catalogStatus !== 'ready')
+  // desmonta este step al refrescar, así que un estado local se perdería tras crear un catálogo.
+  searchMode: TaxonomySearchMode;
+  setSearchMode: (mode: TaxonomySearchMode) => void;
 }
 
 export default function StepGeneral({
@@ -38,6 +44,8 @@ export default function StepGeneral({
   onRequestPhotoMenu,
   onRequestPhotoView,
   onFieldLayout,
+  searchMode,
+  setSearchMode,
 }: StepGeneralProps) {
   const {
     loading, error,
@@ -51,9 +59,8 @@ export default function StepGeneral({
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   // Especies candidatas cuando un nombre común buscado pertenece a varias especies (desambiguación).
   const [specieCandidates, setSpecieCandidates] = useState<Specie[]>([]);
-  // Modo de búsqueda de taxonomía: por defecto Especie. Común/Especie = "Buscar por";
-  // Familia = "Buscar o crear por". Cambiarlo NO toca el form (mantiene la selección).
-  const [searchMode, setSearchMode] = useState<'comun' | 'especie' | 'familia'>('especie');
+  // Modo de búsqueda de taxonomía (Común/Especie/Familia): elevado a RegisterTreeScreen para que
+  // sobreviva al desmontaje por el gate de catálogos. Cambiarlo NO toca el form.
 
   // Especies que comparten el nombre común tecleado (modo Común). Derivado (no estado) para que
   // persista tras seleccionar y permita cambiar entre ellas. Vacío fuera de Común o sin nombre común.

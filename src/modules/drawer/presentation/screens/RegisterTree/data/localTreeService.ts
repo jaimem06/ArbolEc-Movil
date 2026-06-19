@@ -1663,7 +1663,9 @@ export const updateLocalTree = async (
     await tx.update(tb_arbol_local)
       .set({
         colectorRegistro: form.colector,
-        idEspecie: form.especieId || 0,
+        // Especie pendiente (id reservado negativo) o sin id → idEspecie=0 + nombres, para que el
+        // push la recree por nombre y nunca empuje un id local (FK 400). Mismo criterio que el alta.
+        idEspecie: isUnconfirmedCatalogId(form.especieId) ? 0 : form.especieId!,
         comentario: form.comentario,
         foto: storedPhotoValue,
         principalPhotoUri,
@@ -1680,8 +1682,8 @@ export const updateLocalTree = async (
         photoOnlyUpdate: false,
         fechaSincronizacion: wasSynced ? undefined : null,
         fechaActualizacion: sql`(datetime('now', 'localtime'))`,
-        familia_nombre: !form.familiaId ? form.familia : null,
-        especie_nombre: !form.especieId ? form.especie : null,
+        familia_nombre: (isUnconfirmedCatalogId(form.especieId) || isUnconfirmedCatalogId(form.familiaId)) ? form.familia : null,
+        especie_nombre: isUnconfirmedCatalogId(form.especieId) ? form.especie : null,
         referencia_ubicacion: form.referencia_ubicacion || null,
         prioridadAtencion: form.prioridadAtencion || null,
         // Si preserveCode, no tocar los campos de código (ya asignados por backend)

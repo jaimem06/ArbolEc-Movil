@@ -14,7 +14,7 @@ import CropEditorModal from '@components/photoEditing/CropEditorModal';
 import PhotoActionsSheet from '@components/photoEditing/PhotoActionsSheet';
 import PhotoViewerModal from '@components/photoEditing/PhotoViewerModal';
 import Loader from '@components/Loader/Loader';
-import StepGeneral from './steps/StepGeneral';
+import StepGeneral, { TaxonomySearchMode } from './steps/StepGeneral';
 import { RegisterCatalogsProvider, useRegisterCatalogs } from './context/RegisterCatalogsContext';
 import RegisterCatalogsGate from './components/RegisterCatalogsGate';
 import { usePhotoMarkerQueue } from './hooks/usePhotoMarkerQueue';
@@ -155,6 +155,9 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
   const { isTablet } = useScreenDimensions();
   const styles = useMemo(() => createRegisterTreeScreenStyles(isTablet), [isTablet]);
   const [step, setStep] = useState(0);
+  // Modo del toggle de taxonomía (Step 1). Vive aquí —no en StepGeneral— porque el gate de
+  // catálogos desmonta el step al refrescar (p. ej. tras crear familia/especie); así se conserva.
+  const [searchMode, setSearchMode] = useState<TaxonomySearchMode>('especie');
   const stepItems = useMemo(
     () => [
       {
@@ -1238,6 +1241,8 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
                 onRequestPhotoMenu={(index: number) => setPhotoMenuIndex(index)}
                 onRequestPhotoView={(index: number) => setPhotoViewerIndex(index)}
                 onFieldLayout={(fieldKey: string, y: number) => registerFieldLayout(1, fieldKey, y)}
+                searchMode={searchMode}
+                setSearchMode={setSearchMode}
               />
             )}
             {step === 2 && (

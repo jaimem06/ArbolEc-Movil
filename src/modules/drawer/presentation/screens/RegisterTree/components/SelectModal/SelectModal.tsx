@@ -532,74 +532,104 @@ export default function SelectModal({
         let didPersistCatalog = false
 
         switch (picker.field) {
-          case 'familia':
+          case 'familia': {
+            // Persistir primero: solo si la fila local existe fijamos el form. Así el id reservado
+            // (negativo) queda en familiaId y el filtro de especies por familia funciona; ante fallo
+            // avisamos y NO dejamos una familia "fantasma" seleccionada sin id.
+            const newFamilyId = await insertLocalFamily(value, estadoValidacion)
+            if (newFamilyId == null) {
+              showAlert({
+                title: 'Error',
+                message: 'No se pudo crear la familia. Intenta de nuevo.',
+                variant: 'error',
+              })
+              setIsCreating(false)
+              return
+            }
             setField('familia', value)
-            setField('familiaId', undefined)
-            if (picker.relatedFields) {
-              picker.relatedFields.forEach((field: string) => {
-                setField(field, '')
-                if (field === 'especie') setField('especieId', undefined)
-                if (field === 'nombreComun') setField('nombreComunId', undefined)
-              })
-            }
-            try {
-              await insertLocalFamily(value, estadoValidacion)
-              didPersistCatalog = true
-            } catch (e) {
-              console.warn('insertLocalFamily error:', e)
-            }
-            break
-
-          case 'especie':
-            setField('especie', value)
+            setField('familiaId', newFamilyId)
+            // Reset en cascada: una familia nueva invalida la especie y el nombre común previos.
+            setField('especie', '')
             setField('especieId', undefined)
-            if (picker.relatedFields) {
-              picker.relatedFields.forEach((field: string) => {
-                setField(field, '')
-                if (field === 'nombreComun') setField('nombreComunId', undefined)
-              })
-            }
-            if (form?.familia) {
-              try {
-                const families = await getLocalFamilies()
-                const fam = families.find(
-                  f =>
-                    f.name.trim().toLowerCase() ===
-                    String(form.familia).trim().toLowerCase(),
-                )
-                if (fam) {
-                  await insertLocalSpecie(value, fam.id, estadoValidacion)
-                  didPersistCatalog = true
-                }
-              } catch (e) {
-                console.warn('insertLocalSpecie error:', e)
-              }
-            }
-            break
-
-          case 'nombreComun':
-            setField('nombreComun', value)
+            setField('nombreComun', '')
             setField('nombreComunId', undefined)
-            if (form?.especie) {
-              try {
-                const species = await getLocalSpecies()
-                const sp = species.find(
-                  s =>
-                    s.scientificName.trim().toLowerCase() ===
-                    String(form.especie).trim().toLowerCase(),
-                )
-                if (sp) {
-                  // Fijar el id reservado (negativo) del nuevo pseudónimo: el push lo crea (id no
-                  // confirmado) y el reconcile al eliminarlo limpia el form (evita nombre fantasma).
-                  const newId = await insertLocalCommonName(value, sp.id, estadoValidacion)
-                  if (newId != null) setField('nombreComunId', newId)
-                  didPersistCatalog = true
-                }
-              } catch (e) {
-                console.warn('insertLocalCommonName error:', e)
-              }
-            }
+            didPersistCatalog = true
             break
+          }
+
+          case 'especie': {
+            // Id de familia explícito (más robusto que buscar por nombre); fallback por nombre solo
+            // cuando el id no llegó (edición/adopción donde mapLocalRecordToForm deja familiaId undefined).
+            let familyId = form?.familiaId
+            if (familyId == null && form?.familia) {
+              const families = await getLocalFamilies()
+              familyId = families.find(
+                f => normalizeText(f.name) === normalizeText(String(form.familia)),
+              )?.id
+            }
+            if (familyId == null) {
+              showAlert({
+                title: 'Familia requerida',
+                message: 'Selecciona o crea una familia antes de agregar una especie.',
+                variant: 'error',
+              })
+              setIsCreating(false)
+              return
+            }
+            const newSpecieId = await insertLocalSpecie(value, familyId, estadoValidacion)
+            if (newSpecieId == null) {
+              showAlert({
+                title: 'Error',
+                message: 'No se pudo crear la especie. Intenta de nuevo.',
+                variant: 'error',
+              })
+              setIsCreating(false)
+              return
+            }
+            setField('especie', value)
+            setField('especieId', newSpecieId)
+            // Una especie nueva invalida el nombre común previo.
+            setField('nombreComun', '')
+            setField('nombreComunId', undefined)
+            didPersistCatalog = true
+            break
+          }
+
+          case 'nombreComun': {
+            // Id de especie explícito; fallback por nombre solo si el id no está disponible.
+            let specieId = form?.especieId
+            if (specieId == null && form?.especie) {
+              const species = await getLocalSpecies()
+              specieId = species.find(
+                s => normalizeText(s.scientificName) === normalizeText(String(form.especie)),
+              )?.id
+            }
+            if (specieId == null) {
+              showAlert({
+                title: 'Especie requerida',
+                message: 'Selecciona o crea una especie antes de agregar un nombre común.',
+                variant: 'error',
+              })
+              setIsCreating(false)
+              return
+            }
+            // Fijar el id reservado (negativo) del nuevo pseudónimo: el push lo crea (id no
+            // confirmado) y el reconcile al eliminarlo limpia el form (evita nombre fantasma).
+            const newCommonNameId = await insertLocalCommonName(value, specieId, estadoValidacion)
+            if (newCommonNameId == null) {
+              showAlert({
+                title: 'Error',
+                message: 'No se pudo crear el nombre común. Intenta de nuevo.',
+                variant: 'error',
+              })
+              setIsCreating(false)
+              return
+            }
+            setField('nombreComun', value)
+            setField('nombreComunId', newCommonNameId)
+            didPersistCatalog = true
+            break
+          }
 
           case 'parroquia':
             setField('parroquia', value)
