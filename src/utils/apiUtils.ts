@@ -18,24 +18,62 @@ export const getAuthHeaders = async (): Promise<ApiHeaders> => {
   };
 };
 
+const DEFAULT_API_TIMEOUT_MS = 30000;
+
+/**
+ * Error de API que conserva el status y el body JSON del backend (no solo el texto), para que
+ * los callers puedan leer `retryable`, `userMessage`, `treeCreated`, `treeId`, etc.
+ * `retryable` es true ante timeout/fallo de red, 5xx, o si el backend lo marca explícitamente.
+ */
+export class ApiError extends Error {
+  status: number;
+  body: any;
+  retryable: boolean;
+  timeout: boolean;
+
+  constructor(status: number, body: any, fallbackText: string, timeout = false) {
+    const userMessage = body && typeof body === 'object' ? body.userMessage : undefined;
+    super(userMessage || `Error de API (${status}): ${fallbackText || ''}`);
+    this.name = 'ApiError';
+    this.status = status;
+    this.body = body ?? null;
+    this.timeout = timeout;
+    this.retryable = timeout || status === 0 || status >= 500 || body?.retryable === true;
+  }
+}
+
+export const isApiError = (err: unknown): err is ApiError =>
+  err instanceof ApiError || (typeof err === 'object' && err !== null && (err as any).name === 'ApiError');
+
 export const apiFetch = async <T>(
   endpoint: string,
   options: RequestInit = {},
   headers: ApiHeaders,
+  timeoutMs: number = DEFAULT_API_TIMEOUT_MS,
 ): Promise<T> => {
   const fullUrl = endpoint.startsWith('http') ? endpoint : `${API_CONFIG.BASE_URL}${endpoint}`;
 
-  const response = await fetch(fullUrl, {
-    ...options,
-    headers,
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  let response: Response;
+  try {
+    response = await fetch(fullUrl, { ...options, headers, signal: controller.signal });
+  } catch (err: any) {
+    // Timeout o fallo de red: outcome AMBIGUO (el backend pudo haber creado el árbol) → reintentable.
+    const isTimeout = err?.name === 'AbortError';
+    console.error(`[API ${isTimeout ? 'Timeout' : 'Network'}] URL: ${fullUrl} ${err?.message ?? ''}`);
+    throw new ApiError(0, { retryable: true }, isTimeout ? 'Tiempo de espera agotado' : (err?.message || 'Error de red'), isTimeout);
+  } finally {
+    clearTimeout(timer);
+  }
 
   if (!response.ok) {
-    const errorBody = await response.text();
-    console.error(`[API Error] Status: ${response.status} URL: ${fullUrl} Body: ${errorBody}`);
-    throw new Error(
-      `Error de API (${response.status}): ${errorBody || response.statusText}`,
-    );
+    const text = await response.text();
+    let body: any = null;
+    try { body = text ? JSON.parse(text) : null; } catch { body = null; }
+    console.error(`[API Error] Status: ${response.status} URL: ${fullUrl} Body: ${text}`);
+    throw new ApiError(response.status, body, text || response.statusText);
   }
 
   return (await response.json()) as T;

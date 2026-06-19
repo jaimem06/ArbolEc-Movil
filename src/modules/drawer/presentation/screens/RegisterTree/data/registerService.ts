@@ -2,7 +2,7 @@ import { API_CONFIG } from '../../../../../../config/apiConfig';
 import { StorageService } from '@utils/storage';
 import SecureStorage from '@modules/auth/data/secureStorage';
 import { getDb } from '@modules/database/config';
-import { getAuthHeaders, apiFetch, type ApiHeaders } from '@utils/apiUtils';
+import { getAuthHeaders, apiFetch, isApiError, type ApiHeaders } from '@utils/apiUtils';
 import { type ResolvedTreeCode } from '@utils/treeCodeResolver';
 import { tb_tipo_sitio, tb_tipo_zona } from '@db/schema/sitio';
 import { and, eq } from 'drizzle-orm';
@@ -789,7 +789,7 @@ export const buildInconveniencesBody = (
 export const submitFullRegistration = async (
   formData: RegisterTreeForm,
   freshCode: ResolvedTreeCode,
-  options?: { requirePhotoUpload?: boolean }
+  options?: { requirePhotoUpload?: boolean; clientRequestId?: string }
 ): Promise<SubmitFullRegistrationResult> => {
   try {
     const headers = await getAuthHeaders();
@@ -861,6 +861,8 @@ export const submitFullRegistration = async (
       codigoFinal: freshCode.codigoFinal,
       codigoTemporal: freshCode.googleCode,  // Plus Code base sin sufijo (backward compat)
       pendingLocalOccupiedSuffixes: freshCode.pendingLocalOccupiedSuffixes,
+      // Clave de idempotencia (id_a estable del borrador): el backend deduplica reenvíos del mismo árbol.
+      ...(options?.clientRequestId ? { clientRequestId: options.clientRequestId } : {}),
     };
 
     const completeResponse = await apiFetch<RegisterCompleteApiResponse>(
@@ -948,6 +950,10 @@ export const submitFullRegistration = async (
   } catch (error: any) {
     console.error('Error en registro de árbol:', error.message);
     if (isPendingPhotoUploadError(error)) {
+      throw error;
+    }
+    // Conservar ApiError (status/retryable/body) para que la pantalla decida reintentar o no.
+    if (isApiError(error)) {
       throw error;
     }
     throw new Error(error.message || 'Ocurrió un error durante el registro.');
