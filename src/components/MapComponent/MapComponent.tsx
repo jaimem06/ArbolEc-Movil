@@ -7,6 +7,7 @@ import type { TreeEditControl, TreeEditControlState } from '@components/TreeDeta
 import type { FeatureCollection, Point } from 'geojson';
 import { colors } from '@styles/theme';
 import Loader from '@components/Loader/Loader';
+import MapLegend from '@components/MapLegend/MapLegend';
 import type { TreeDetailData } from '@components/TreeDetailBottomSheet/TreeDetailBottomSheet';
 import {
   getCurrentTenantMapConfig,
@@ -35,6 +36,9 @@ type TreeLocation = {
   treeVerified: boolean;
   lat: number;
   lng: number;
+  // Estado de revisión de los sincronizados: pinta "por corregir" y "corrección aplicada".
+  estadoRegistro?: string | null;
+  correccionAplicada?: boolean;
   isNewRegistration?: boolean;
   isLocalDraft?: boolean;
   // Mapa de registro: borrador con coords (gris + borde blanco), último registro nuevo finalizado
@@ -66,6 +70,8 @@ interface MapComponentProps {
   containerStyle?: any;
   showTreeDetails?: boolean;
   loadTrees?: boolean;
+  // Muestra el cuadro de leyenda de colores (colapsable) como overlay del mapa.
+  showLegend?: boolean;
   data?: TreeLocation[];
   flyToLocation?: boolean;
   animationMode?: 'flyTo' | 'easeTo' | 'moveTo' | 'none';
@@ -90,19 +96,34 @@ const useTreePointStyle = () =>
     () => ({
       circleColor: [
         'case',
+        // Marcadores locales (borradores/registros nuevos), tienen prioridad sobre el estado.
         ['==', ['get', 'isLastFinished'], true],
-        colors.status.warning,
+        colors.treeMarkers.newRegistration,
         ['==', ['get', 'isRegisterDraft'], true],
-        colors.pointsMap.registerDraft,
+        colors.treeMarkers.registerDraft,
         ['==', ['get', 'isRecentRegistration'], true],
-        colors.pointsMap.recentRegistration,
+        colors.treeMarkers.recentRegistration,
         ['==', ['get', 'isNewRegistration'], true],
-        colors.status.warning,
+        colors.treeMarkers.newRegistration,
         ['==', ['get', 'isLocalDraft'], true],
-        colors.pointsMap.localDraft,
+        colors.treeMarkers.localDraft,
+        // Sincronizados — por estadoRegistro (mismo orden que la web).
+        [
+          'all',
+          ['==', ['get', 'estadoRegistro'], 'en_revision'],
+          ['==', ['get', 'correccionAplicada'], true],
+        ],
+        colors.treeMarkers.corrected,
+        ['==', ['get', 'estadoRegistro'], 'en_revision'],
+        colors.treeMarkers.toCorrect,
+        ['==', ['get', 'estadoRegistro'], 'verificado'],
+        colors.treeMarkers.verified,
+        ['==', ['get', 'estadoRegistro'], 'no_verificado'],
+        colors.treeMarkers.unverified,
+        // Fallback si no llega estado (p. ej. path online): por verificación.
         ['==', ['get', 'treeVerified'], true],
-        colors.pointsMap.verified,
-        colors.pointsMap.unverified,
+        colors.treeMarkers.verified,
+        colors.treeMarkers.unverified,
       ] as any,
       circleRadius: [
         'case',
@@ -144,7 +165,7 @@ const useTreePointStyle = () =>
         colors.primary.dark,
         ['==', ['get', 'isLocalDraft'], true],
         colors.primary.dark,
-        colors.pointsMap.circleStroke,
+        colors.treeMarkers.stroke,
       ] as any,
     }),
     []
@@ -176,6 +197,7 @@ export default function MapComponent({
   containerStyle,
   showTreeDetails = true,
   loadTrees = true,
+  showLegend = false,
   flyToLocation = false,
   animationMode = 'flyTo',
   data,
@@ -253,6 +275,8 @@ export default function MapComponent({
           id: String(t.id),
           code: t.code ?? '',
           treeVerified: !!t.treeVerified,
+          estadoRegistro: t.estadoRegistro ?? null,
+          correccionAplicada: !!t.correccionAplicada,
           lat,
           lng,
           isNewRegistration: !!t.isNewRegistration,
@@ -386,6 +410,8 @@ export default function MapComponent({
             id: tree.id,
             code: tree.code,
             treeVerified: tree.treeVerified,
+            estadoRegistro: tree.estadoRegistro ?? null,
+            correccionAplicada: !!tree.correccionAplicada,
             isNewRegistration: !!tree.isNewRegistration,
             isLocalDraft: !!tree.isLocalDraft,
             isRegisterDraft: !!tree.isRegisterDraft,
@@ -656,6 +682,8 @@ export default function MapComponent({
             )}
           </MapboxGL.MapView>
         )}
+
+        {showLegend && <MapLegend />}
       </View>
 
       {showTreeDetails && !onTreePress && (

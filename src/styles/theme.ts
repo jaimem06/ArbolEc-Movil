@@ -21,6 +21,23 @@ export const colors = {
     circleStroke: '#052c65', // Color del borde de los círculos en el mapa
   },
 
+  // Marcadores del mapa (Inicio y registro). Paleta alineada con la web para el estado de
+  // revisión de los árboles sincronizados, más colores propios para los registros locales.
+  // Separado de `pointsMap` (que usa el donut de estadísticas) para no mezclar significados.
+  treeMarkers: {
+    // Sincronizados — por estadoRegistro
+    verified: '#1e00ff',           // Azul: estadoRegistro = verificado
+    unverified: '#DC143C',         // Carmesí: estadoRegistro = no_verificado
+    toCorrect: '#f59e0b',          // Naranja: en_revision (por corregir)
+    corrected: '#14b8a6',          // Teal: en_revision + corrección aplicada
+    // Locales / mapa de registro
+    newRegistration: '#00C853',    // Verde: registro nuevo local (último y nuevos)
+    recentRegistration: '#7C4DFF', // Violeta: otros registros nuevos de hoy
+    localDraft: '#0dcaf0',         // Cyan: edición/borrador local de días previos
+    registerDraft: '#9E9E9E',      // Gris: borrador incompleto con coords
+    stroke: '#052c65',             // Borde de los círculos
+  },
+
   // Colores secundarios
   secondary: {
     darkOverlay: 'rgba(30, 59, 79, 0.85)',

@@ -20,6 +20,7 @@ import {
 import { isPointInsideBoundary, isValidLngLat } from '@utils/geoBoundaryUtils';
 import { getRegisterMapTreeLocations } from '../data/registerMapTreeLocationService';
 import { useMapStore, CameraState } from '@store/index';
+import MapLegend from '@components/MapLegend/MapLegend';
 
 interface MapModalProps {
   visible: boolean;
@@ -175,6 +176,8 @@ export default function MapModal({
             id: tree.id,
             code: tree.code,
             verified: tree.treeVerified,
+            estadoRegistro: (tree as any).estadoRegistro ?? null,
+            correccionAplicada: !!(tree as any).correccionAplicada,
             isNewRegistration: !!tree.isNewRegistration,
             isLocalDraft: !!(tree as any).isLocalDraft,
             isRegisterDraft: !!(tree as any).isRegisterDraft,
@@ -478,19 +481,34 @@ export default function MapModal({
                   ] as any,
                   circleColor: [
                     'case',
+                    // Marcadores locales (borradores/registros nuevos), prioridad sobre el estado.
                     ['==', ['get', 'isLastFinished'], true],
-                    colors.status.warning,
+                    colors.treeMarkers.newRegistration,
                     ['==', ['get', 'isRegisterDraft'], true],
-                    colors.pointsMap.registerDraft,
+                    colors.treeMarkers.registerDraft,
                     ['==', ['get', 'isRecentRegistration'], true],
-                    colors.pointsMap.recentRegistration,
+                    colors.treeMarkers.recentRegistration,
                     ['==', ['get', 'isNewRegistration'], true],
-                    colors.status.warning,
+                    colors.treeMarkers.newRegistration,
                     ['==', ['get', 'isLocalDraft'], true],
-                    colors.pointsMap.localDraft,
+                    colors.treeMarkers.localDraft,
+                    // Sincronizados — por estadoRegistro (mismo orden que la web).
+                    [
+                      'all',
+                      ['==', ['get', 'estadoRegistro'], 'en_revision'],
+                      ['==', ['get', 'correccionAplicada'], true],
+                    ],
+                    colors.treeMarkers.corrected,
+                    ['==', ['get', 'estadoRegistro'], 'en_revision'],
+                    colors.treeMarkers.toCorrect,
+                    ['==', ['get', 'estadoRegistro'], 'verificado'],
+                    colors.treeMarkers.verified,
+                    ['==', ['get', 'estadoRegistro'], 'no_verificado'],
+                    colors.treeMarkers.unverified,
+                    // Fallback por verificación si no llega estado.
                     ['==', ['get', 'verified'], true],
-                    colors.pointsMap.verified,
-                    colors.pointsMap.unverified,
+                    colors.treeMarkers.verified,
+                    colors.treeMarkers.unverified,
                   ] as any,
                   circleStrokeWidth: [
                     'case',
@@ -518,7 +536,7 @@ export default function MapModal({
                     colors.primary.dark,
                     ['==', ['get', 'isLocalDraft'], true],
                     colors.primary.dark,
-                    colors.pointsMap.circleStroke,
+                    colors.treeMarkers.stroke,
                   ] as any,
                 }}
               />
@@ -536,6 +554,9 @@ export default function MapModal({
             <MaterialIcons name="arrow-back" size={22} color={colors.primary.white} />
           </TouchableOpacity>
         </SafeAreaView>
+
+        {/* --- Leyenda de colores (arriba-derecha, no choca con el botón atrás ni el panel) --- */}
+        <MapLegend containerStyle={{ top: insets.top + spacing.md, right: spacing.md, bottom: undefined }} />
 
         {/* --- Center Target Indicator --- */}
         <View style={styles.centerTargetContainer} pointerEvents="none">

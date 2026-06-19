@@ -394,6 +394,7 @@ export default function InicioScreen({ navigation, onToggleDrawer }: InicioScree
               <MapComponent
                 loadTrees={true}
                 showTreeDetails={true}
+                showLegend={true}
                 data={mapLocations}
                 mapStyle={currentMapStyle}
                 initialCenter={modalInitialCameraRef.current?.center}
