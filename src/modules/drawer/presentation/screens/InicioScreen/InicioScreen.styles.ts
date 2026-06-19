@@ -657,6 +657,12 @@ export const lightStyles = StyleSheet.create({
     height: '100%',
     borderRadius: 3,
   },
+  // Botón "mi ubicación" del mapa expandido: abajo-izquierda para no chocar con la leyenda
+  // (esquina inferior derecha, que crece hacia arriba al expandirse).
+  geolocationButton: {
+    right: undefined,
+    left: spacing.lg,
+  },
 });
 
 export const createLightStyles = (isTablet: boolean) => StyleSheet.create({

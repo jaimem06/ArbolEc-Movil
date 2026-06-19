@@ -28,9 +28,11 @@ import {
 } from '@utils/mapService';
 import { StorageService } from '@utils/storage';
 import MapComponent from '@components/MapComponent/MapComponent';
+import GeolocationButton from '@components/GeolocationButton/GeolocationButton';
 import Loader from '@components/Loader/Loader';
-import { ErrorAlert } from '@components/Alerts';
+import { ErrorAlert, WarningAlert } from '@components/Alerts';
 import { useMapTreeEdit } from '../../hooks/useMapTreeEdit';
+import { useTransientUserLocation } from '../../hooks/useTransientUserLocation';
 import { OFFLINE_MAP_CONFIG } from '@utils/offlineMapService';
 import { createStyles, lightStyles } from './InicioScreen.styles';
 import { useMapStore, CameraState } from '@store/index';
@@ -107,6 +109,18 @@ export default function InicioScreen({ navigation, onToggleDrawer }: InicioScree
   const [localDraftStats, setLocalDraftStats] = useState<LocalDraftStats | null>(null);
   const [currentMapStyle, setCurrentMapStyle] = useState(MAP_STYLES[0].url);
   const [mapInteractive, setMapInteractive] = useState(false);
+  // Punto de ubicación efímero del mapa expandido (botón "mi ubicación"): vuelo + parpadeo +
+  // guard de límites. La lógica vive en el hook para mantener la pantalla delgada.
+  const {
+    userLocation,
+    flyTo: flyToUser,
+    dotOpacity,
+    buttonVisible: geoButtonVisible,
+    warning: geoWarning,
+    handleLocationFound,
+    dismissWarning,
+    reset: resetUserLocation,
+  } = useTransientUserLocation();
 
   // Edición offline-first del árbol seleccionado en el mapa (botón nube → lápiz del detalle).
   const { getEditState, checkReadiness, prepare, edit, errorAlert, setErrorAlert } =
@@ -179,6 +193,12 @@ export default function InicioScreen({ navigation, onToggleDrawer }: InicioScree
   const toggleMap = () => {
     isMapOpen.value = !isMapOpen.value;
   };
+
+  // Cierra el mapa expandido limpiando timers/estado del punto efímero (evita timers colgados).
+  const closeFullscreenMap = useCallback(() => {
+    resetUserLocation();
+    setMapInteractive(false);
+  }, [resetUserLocation]);
 
   const hasStats = Boolean(
     data !== null &&
@@ -256,7 +276,7 @@ export default function InicioScreen({ navigation, onToggleDrawer }: InicioScree
 
       {isFullscreen && (
         <TouchableOpacity
-          onPress={() => setMapInteractive(false)}
+          onPress={closeFullscreenMap}
           style={lightStyles.mapCloseButtonFullscreen}
         >
           <MaterialIcons name="close" size={22} color={colors.primary.white} />
@@ -388,7 +408,7 @@ export default function InicioScreen({ navigation, onToggleDrawer }: InicioScree
           visible={mapInteractive}
           animationType="fade"
           transparent={false}
-          onRequestClose={() => setMapInteractive(false)}
+          onRequestClose={closeFullscreenMap}
         >
           <View style={lightStyles.mapFullscreenModal}>
             <View style={lightStyles.mapFullscreenContainer}>
@@ -411,11 +431,21 @@ export default function InicioScreen({ navigation, onToggleDrawer }: InicioScree
                 zoomEnabled={true}
                 rotateEnabled={true}
                 pitchEnabled={true}
+                userLocation={userLocation}
+                userLocationOpacity={dotOpacity}
+                flyToLocation={flyToUser}
                 getTreeEditState={getEditState}
                 onTreeDetailOpened={checkReadiness}
                 onPrepareTreeEdit={prepare}
                 onEditTree={edit}
               />
+
+              {geoButtonVisible && (
+                <GeolocationButton
+                  onLocationReceived={handleLocationFound}
+                  style={lightStyles.geolocationButton}
+                />
+              )}
             </View>
 
             <SafeAreaView edges={['top']} style={lightStyles.mapFullscreenTopBar} pointerEvents="box-none">
@@ -427,6 +457,13 @@ export default function InicioScreen({ navigation, onToggleDrawer }: InicioScree
               title="Atención"
               message={errorAlert ?? ''}
               onClose={() => setErrorAlert(null)}
+            />
+
+            <WarningAlert
+              visible={!!geoWarning}
+              title="Fuera de límites"
+              message={geoWarning ?? ''}
+              onClose={dismissWarning}
             />
           </View>
         </Modal>

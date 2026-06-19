@@ -63,6 +63,9 @@ interface MapComponentProps {
   onTreeCountChange?: (count: number) => void;
   onCameraIdle?: (state: CameraState) => void;
   userLocation?: [number, number] | null;
+  // Opacidad del punto de ubicación (0..1). Permite parpadeo/desvanecido controlado desde el
+  // padre. Default 1 (punto visible permanente, comportamiento histórico de MapScreen).
+  userLocationOpacity?: number;
   containerStyle?: any;
   showTreeDetails?: boolean;
   loadTrees?: boolean;
@@ -144,15 +147,17 @@ const useTreePointStyle = () =>
     []
   );
 
-const useUserLocationStyle = () =>
+const useUserLocationStyle = (opacity: number) =>
   useMemo(
     () => ({
       circleColor: '#007AFF',
       circleRadius: 8,
       circleStrokeWidth: 3,
       circleStrokeColor: '#FFFFFF',
+      circleOpacity: opacity,
+      circleStrokeOpacity: opacity,
     }),
-    []
+    [opacity]
   );
 
 export default function MapComponent({
@@ -167,6 +172,7 @@ export default function MapComponent({
   onTreeCountChange,
   onCameraIdle,
   userLocation,
+  userLocationOpacity = 1,
   containerStyle,
   showTreeDetails = true,
   loadTrees = true,
@@ -410,7 +416,7 @@ export default function MapComponent({
     [userLocation]
   );
   const treePointStyle = useTreePointStyle();
-  const userPointStyle = useUserLocationStyle();
+  const userPointStyle = useUserLocationStyle(userLocationOpacity);
 
   const is3DStyle = useMemo(() => is3DMapStyle(mapStyle), [mapStyle]);
   const isSatelliteStyle = useMemo(() => isSatelliteMapStyle(mapStyle), [mapStyle]);
