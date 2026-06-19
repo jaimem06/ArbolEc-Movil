@@ -63,7 +63,13 @@ export default function MultiSelectModal({
   // Altura real del chrome superior (handle+header y buscador fijo) medida con onLayout.
   const [topChromeH, setTopChromeH] = useState(0);
   const [bottomChromeH, setBottomChromeH] = useState(0);
+  // Altura real del contenido de la lista (incluye opciones que envuelven a 2 líneas en grid),
+  // medida con onContentSizeChange. El estimado por fila solo sirve de fallback hasta medir.
+  const [measuredContentH, setMeasuredContentH] = useState(0);
   const fadeAnim = useRef(new Animated.Value(0)).current;
+
+  const handleContentSizeChange = (_width: number, contentHeight: number) =>
+    setMeasuredContentH(prev => (Math.abs(prev - contentHeight) < 1 ? prev : contentHeight));
 
   const handleTopChromeLayout = (event: LayoutChangeEvent) => {
     const next = Math.round(event.nativeEvent.layout.height);
@@ -122,6 +128,12 @@ export default function MultiSelectModal({
       }
     }
   }, [picker.open, picker.field, form]);
+
+  // Descarta la medición previa al cambiar de campo, búsqueda o panel: cada conjunto de opciones
+  // tiene su propia altura real y no debe arrastrar la del anterior.
+  useEffect(() => {
+    setMeasuredContentH(0);
+  }, [picker.field, query, showAddNew]);
 
   const filteredOptions = useMemo(() => {
     return getVisibleOptions(picker.options, query);
@@ -183,10 +195,13 @@ export default function MultiSelectModal({
   const effectiveTop = topChromeH > 0 ? topChromeH : fallbackTopChrome;
   const effectiveBottom = bottomChromeH > 0 ? bottomChromeH : fallbackBottomChrome;
   const availableListHeight = modalMaxHeight - effectiveTop - effectiveBottom - contentPadV;
+  // Altura natural real: medición de contenido cuando existe, estimado por fila como fallback.
+  // Robusto ante opciones que envuelven a 2 líneas (el estimado asume 1 línea y subestima).
+  const naturalOptionListHeight = measuredContentH > 0 ? measuredContentH : rawOptionListHeight;
   // Clamp a >= 0: si ni una fila cabe, se prioriza mantener buscador+confirmar visibles.
-  const optionListHeight = Math.min(rawOptionListHeight, Math.max(0, availableListHeight));
+  const optionListHeight = Math.min(naturalOptionListHeight, Math.max(0, availableListHeight));
   const shouldScrollOptions =
-    combinedOptions.length > MAX_VISIBLE_OPTIONS || rawOptionListHeight > optionListHeight;
+    combinedOptions.length > MAX_VISIBLE_OPTIONS || naturalOptionListHeight > optionListHeight + 1;
   const styles = createSelectModalStyles(isTablet, modalMaxHeight, optionListHeight);
   const keyboardPanelOffset = keyboardOpen ? keyboardOffset : 0;
   // Gap inferior estándar de los slices: safe-area + colchón cómodo para el pulgar. Mismo criterio
@@ -425,6 +440,7 @@ export default function MultiSelectModal({
                     }
                     style={styles.optionsGrid}
                     contentContainerStyle={styles.optionsListContent}
+                    onContentSizeChange={handleContentSizeChange}
                     scrollEnabled={shouldScrollOptions}
                     showsVerticalScrollIndicator={shouldScrollOptions}
                     keyboardShouldPersistTaps="handled"
@@ -450,6 +466,7 @@ export default function MultiSelectModal({
                     }
                     style={styles.optionsListMultiSelect}
                     contentContainerStyle={styles.optionsListContent}
+                    onContentSizeChange={handleContentSizeChange}
                     scrollEnabled={shouldScrollOptions}
                     showsVerticalScrollIndicator={shouldScrollOptions}
                     keyboardShouldPersistTaps="handled"

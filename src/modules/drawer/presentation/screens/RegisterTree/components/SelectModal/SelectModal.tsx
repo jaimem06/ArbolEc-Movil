@@ -133,12 +133,18 @@ export default function SelectModal({
   // Altura real del chrome superior (handle+header y buscador fijo) medida con onLayout.
   // 0 = aún sin medir → se usa un fallback conservador hasta el primer layout.
   const [topChromeH, setTopChromeH] = useState(0)
+  // Altura real del contenido de la lista (incluye opciones que envuelven a varias líneas en grids),
+  // medida con onContentSizeChange. El estimado por fila solo sirve de fallback hasta medir.
+  const [measuredContentH, setMeasuredContentH] = useState(0)
   const fadeAnim = useRef(new Animated.Value(0)).current
 
   const handleTopChromeLayout = (event: LayoutChangeEvent) => {
     const next = Math.round(event.nativeEvent.layout.height)
     setTopChromeH(prev => (prev === next ? prev : next))
   }
+
+  const handleContentSizeChange = (_width: number, contentHeight: number) =>
+    setMeasuredContentH(prev => (Math.abs(prev - contentHeight) < 1 ? prev : contentHeight))
 
   useEffect(() => {
     if (picker.open) {
@@ -229,6 +235,12 @@ export default function SelectModal({
       active = false
     }
   }, [picker.open, picker.field])
+
+  // Descarta la medición previa al cambiar de campo, búsqueda o panel de edición: cada conjunto de
+  // opciones tiene su propia altura real y no debe arrastrar la del anterior.
+  useEffect(() => {
+    setMeasuredContentH(0)
+  }, [picker.field, query, editingOption])
 
   const filteredOptions = useMemo(() => {
     const baseOptions = query && picker.allOptions ? picker.allOptions : picker.options
@@ -406,11 +418,14 @@ export default function SelectModal({
   const availableListHeight = modalMaxHeight - effectiveTop - contentPadV
   // Clamp a >= 0: si ni una fila cabe (teclado + landscape + safe area), se prioriza mantener el
   // buscador visible y la lista hace scroll, en vez de forzar una fila que desborde el maxHeight.
-  const optionListHeight = Math.min(rawOptionListHeight, Math.max(0, availableListHeight))
+  // Altura natural real: medición de contenido cuando existe, estimado por fila como fallback.
+  // Robusto ante opciones que envuelven a varias líneas (el estimado por fila las subestima).
+  const naturalOptionListHeight = measuredContentH > 0 ? measuredContentH : rawOptionListHeight
+  const optionListHeight = Math.min(naturalOptionListHeight, Math.max(0, availableListHeight))
   const shouldScrollOptions =
     isTaxonomyField ||
     filteredOptions.length > MAX_VISIBLE_OPTIONS ||
-    rawOptionListHeight > optionListHeight
+    naturalOptionListHeight > optionListHeight + 1
   const styles = createSelectModalStyles(isTablet, modalMaxHeight, optionListHeight)
   const keyboardPanelOffset = keyboardOpen ? keyboardOffset : 0
 
@@ -1228,6 +1243,7 @@ export default function SelectModal({
                       }
                       style={styles.optionsList}
                       contentContainerStyle={styles.optionsListContent}
+                      onContentSizeChange={handleContentSizeChange}
                       scrollEnabled={shouldScrollOptions}
                       showsVerticalScrollIndicator={shouldScrollOptions}
                       keyboardShouldPersistTaps="handled"
@@ -1260,6 +1276,7 @@ export default function SelectModal({
                       }
                       style={styles.optionsGrid}
                       contentContainerStyle={styles.optionsListContent}
+                      onContentSizeChange={handleContentSizeChange}
                       scrollEnabled={shouldScrollOptions}
                       showsVerticalScrollIndicator={shouldScrollOptions}
                       keyboardShouldPersistTaps="handled"
@@ -1289,6 +1306,7 @@ export default function SelectModal({
                       }
                       style={styles.optionsList}
                       contentContainerStyle={styles.optionsListContent}
+                      onContentSizeChange={handleContentSizeChange}
                       scrollEnabled={shouldScrollOptions}
                       showsVerticalScrollIndicator={shouldScrollOptions}
                       keyboardShouldPersistTaps="handled"
