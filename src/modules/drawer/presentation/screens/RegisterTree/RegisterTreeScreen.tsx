@@ -1,5 +1,6 @@
 import React, { useMemo, useState, useEffect, useCallback, useRef } from 'react';
 import { View, Text, TouchableOpacity, ImageBackground, Modal, ScrollView, InteractionManager } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { SuccessAlert, ErrorAlert, WarningAlert, ConfirmationAlert } from '@components/Alerts';
@@ -18,7 +19,12 @@ import { RegisterCatalogsProvider, useRegisterCatalogs } from './context/Registe
 import RegisterCatalogsGate from './components/RegisterCatalogsGate';
 import { usePhotoMarkerQueue } from './hooks/usePhotoMarkerQueue';
 import { useAutoAltitude } from './hooks/useAutoAltitude';
-import { pickPhotosFromGallery, capturePhotoFromCamera } from '@services/treePhotoPicker';
+import {
+  pickPhotosFromGallery,
+  capturePhotoFromCamera,
+  consumePendingCameraPhoto,
+  hasRecentPendingCameraCapture,
+} from '@services/treePhotoPicker';
 import StepLocation from './steps/1_StepLocation/StepLocation';
 import StepAdvanceMeasurement from './steps/StepAdvanceMeasurement';
 import StepPhytosanitary from './steps/StepPhytosanitary';
@@ -30,7 +36,6 @@ import { REGISTRATION_STATUS, labelToEnum, hasRevisionObservations } from './uti
 import { useNestedSetter } from './useNestedSetter';
 
 import * as Location from 'expo-location';
-import * as ImagePicker from 'expo-image-picker';
 import {
   isMissingActiveTenantError,
   isServerBackedSyncStatus,
@@ -338,8 +343,6 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
     }
   }, [step, scrollToField, scrollToPosition]);
 
-  // Alerta de error de cámara
-  const [cameraErrorAlert, setCameraErrorAlert] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isResolvingCode, setIsResolvingCode] = useState(false);
   const [codeConfirmedOnline, setCodeConfirmedOnline] = useState(false);
@@ -363,6 +366,17 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
   const [isLocating, setIsLocating] = useState(false);
   // Procesamiento (resize/recompresión) de fotos recién elegidas: bloquea re-entrada y muestra feedback.
   const [isProcessingPhotos, setIsProcessingPhotos] = useState(false);
+  const isProcessingPhotosRef = useRef(false);
+  const beginPhotoProcessing = useCallback(() => {
+    if (isProcessingPhotosRef.current) return false;
+    isProcessingPhotosRef.current = true;
+    setIsProcessingPhotos(true);
+    return true;
+  }, []);
+  const endPhotoProcessing = useCallback(() => {
+    isProcessingPhotosRef.current = false;
+    setIsProcessingPhotos(false);
+  }, []);
   const {
     activePhotoMarker,
     addPhotos,
@@ -830,19 +844,13 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
   };
 
   const handleTakePhoto = async () => {
-    if (isProcessingPhotos) return; // anti doble-tap mientras se procesa
+    if (!beginPhotoProcessing()) return; // anti doble-tap mientras se procesa
     if ((form.photoUris || []).length >= MAX_TREE_PHOTOS) {
       setErrorAlert(`Puedes agregar máximo ${MAX_TREE_PHOTOS} fotos por árbol.`);
+      endPhotoProcessing();
       return;
     }
 
-    // Verificar si el módulo nativo está disponible
-    if (!ImagePicker.launchCameraAsync) {
-      setCameraErrorAlert(true);
-      return;
-    }
-
-    setIsProcessingPhotos(true);
     try {
       const result = await capturePhotoFromCamera();
       if (result.status === 'ok') {
@@ -851,20 +859,20 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
         setErrorAlert(result.message);
       }
     } finally {
-      setIsProcessingPhotos(false);
+      endPhotoProcessing();
     }
   };
 
   const handlePickImage = async () => {
-    if (isProcessingPhotos) return; // anti doble-tap mientras se procesa
+    if (!beginPhotoProcessing()) return; // anti doble-tap mientras se procesa
     const currentCount = (form.photoUris || []).length;
     const availableSlots = MAX_TREE_PHOTOS - currentCount;
     if (availableSlots <= 0) {
       setErrorAlert(`Puedes agregar máximo ${MAX_TREE_PHOTOS} fotos por árbol.`);
+      endPhotoProcessing();
       return;
     }
 
-    setIsProcessingPhotos(true);
     try {
       const result = await pickPhotosFromGallery(availableSlots);
       if (result.status === 'ok') {
@@ -877,9 +885,41 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
         setErrorAlert(result.message);
       }
     } finally {
-      setIsProcessingPhotos(false);
+      endPhotoProcessing();
     }
   };
+
+  const consumePendingCameraOnFocus = useCallback(async () => {
+    if (!(await hasRecentPendingCameraCapture())) return;
+    if (!beginPhotoProcessing()) return;
+
+    try {
+      const result = await consumePendingCameraPhoto();
+      if (result.status === 'ok') {
+        addPhotos(result.uris);
+      } else if (result.status !== 'canceled' && result.message) {
+        setErrorAlert(result.message);
+      }
+    } finally {
+      endPhotoProcessing();
+    }
+  }, [addPhotos, beginPhotoProcessing, endPhotoProcessing]);
+
+  useFocusEffect(
+    useCallback(() => {
+      let isActive = true;
+      const task = InteractionManager.runAfterInteractions(() => {
+        if (isActive) {
+          consumePendingCameraOnFocus();
+        }
+      });
+
+      return () => {
+        isActive = false;
+        task.cancel?.();
+      };
+    }, [consumePendingCameraOnFocus])
+  );
 
   const handleSaveDraft = async () => {
     // Árbol respaldado por servidor: no se guarda borrador (botón oculto). Guard
@@ -1358,13 +1398,6 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
         </View>
       </Modal>
 
-      {/* Alerta de Error de cámara */}
-      <ErrorAlert
-        visible={cameraErrorAlert}
-        title="Error"
-        message="El módulo de cámara no está disponible. Asegúrate de haber reconstruido tu app de desarrollo después de instalar expo-image-picker."
-        onClose={() => setCameraErrorAlert(false)}
-      />
       {/* Alerta de error general */}
       {errorAlert && (
         <ErrorAlert

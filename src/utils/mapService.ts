@@ -51,17 +51,14 @@ export type TreeLocation = {
   treeVerified: boolean;
   lat: number;
   lng: number;
-  // Estado de revisión de los árboles sincronizados (espejo tb_arbol). Permite pintar
-  // "por corregir" (en_revision) y "corrección aplicada" igual que la web.
+  // Estado de revisión del árbol (espejo tb_arbol o tb_arbol_local). Pinta verificado/no
+  // verificado/por corregir (en_revision)/corrección aplicada, igual que la web.
   estadoRegistro?: string | null;
   correccionAplicada?: boolean;
-  isNewRegistration?: boolean;
-  isLocalDraft?: boolean;
-  // Mapa de registro: borrador con coords (gris + borde blanco), último registro nuevo finalizado
-  // (naranja grande con halo blanco) y otros registros nuevos de hoy (violeta).
+  // Borrador incompleto (gris) y único registro nuevo más reciente resaltado (verde).
   isRegisterDraft?: boolean;
   isLastFinished?: boolean;
-  isRecentRegistration?: boolean;
+  remoteTreeId?: string | null;
 };
 
 // Interface para la metadata del dashboard
@@ -369,7 +366,17 @@ const buildDashboardMeta = (rows: LocalTreeRow[]): DashboardMeta => {
  */
 export async function fetchTrees(filters?: DashboardFilters): Promise<TreeLocation[]> {
   const dashboardData = await fetchDashboardData(filters);
-  return dashboardData.locations;
+  const [tenantId, publicMode] = await Promise.all([
+    resolveTenantIdForCache(filters),
+    StorageService.getPublicMode(),
+  ]);
+
+  if (!tenantId || publicMode) {
+    return dashboardData.locations;
+  }
+
+  const localMarkers = await fetchLocalTreeMarkers(tenantId);
+  return mergeTreeLocationsWithLocalMarkers(dashboardData.locations, localMarkers);
 }
 
 /**
@@ -965,66 +972,6 @@ export async function fetchLocalDraftStats(tenantId: number | null): Promise<Loc
   }
 }
 
-/**
- * Obtiene ubicaciones de árboles registrados localmente (no sincronizados) para mostrar en el mapa.
- * Lee desde tb_arbol_local + tb_caracteristica_local (JSON con lat/lng).
- */
-export async function fetchLocalDraftLocations(tenantId: number | null): Promise<TreeLocation[]> {
-  if (!tenantId) return [];
-
-  try {
-    const todayKey = new Date().toLocaleDateString('en-CA');
-
-    const rows = await getDb()
-      .select({
-        id_a: tb_arbol_local.id_a,
-        codigo: tb_arbol_local.codigo,
-        arbolVerificado: tb_arbol_local.arbolVerificado,
-        fechaRegistro: tb_arbol_local.fechaRegistro,
-        featuresJson: tb_caracteristica_local.contenido,
-      })
-      .from(tb_arbol_local)
-      .leftJoin(
-        tb_caracteristica_local,
-        eq(tb_arbol_local.id_a, tb_caracteristica_local.idArbol)
-      )
-      .where(
-        and(
-          eq(tb_arbol_local.tenantId, tenantId),
-          eq(tb_arbol_local.habilitado, true),
-        )
-      );
-
-    return rows.reduce<TreeLocation[]>((acc, row) => {
-      try {
-        const features = row.featuresJson
-          ? (JSON.parse(row.featuresJson) as { lat?: string; lng?: string })
-          : null;
-        const lat = Number(features?.lat);
-        const lng = Number(features?.lng);
-        if (!isValidCoordinate(lat, lng)) return acc;
-
-        acc.push({
-          id: `local:${row.id_a}`,
-          code: row.codigo || '',
-          treeVerified: isEnabledBool(row.arbolVerificado),
-          lat,
-          lng,
-          isLocalDraft: true,
-          isNewRegistration: row.fechaRegistro
-            ? String(row.fechaRegistro).slice(0, 10) === todayKey
-            : true,
-        });
-      } catch {
-        // fila con JSON malformado, se ignora
-      }
-      return acc;
-    }, []);
-  } catch {
-    return [];
-  }
-}
-
 const DRAFT_SYNC_STATUS = 'pending_draft';
 
 // Estados que representan un REGISTRO NUEVO finalizado (no edición/adopción). `null` cubre filas
@@ -1037,31 +984,58 @@ const isNewFinalizedRegistration = (
 ): boolean =>
   (syncStatus == null || NEW_FINALIZED_STATUSES.has(syncStatus)) && adoptionOff === 1;
 
+export const mergeTreeLocationsWithLocalMarkers = (
+  baseLocations: TreeLocation[],
+  localMarkers: TreeLocation[],
+): TreeLocation[] => {
+  if (localMarkers.length === 0) return baseLocations;
+
+  const localRawIds = new Set<string>();
+  const localRemoteIds = new Set<string>();
+
+  localMarkers.forEach(marker => {
+    const rawId = marker.id.startsWith('local:') ? marker.id.slice(6) : marker.id;
+    if (rawId) localRawIds.add(rawId);
+    if (marker.remoteTreeId) localRemoteIds.add(marker.remoteTreeId);
+  });
+
+  const filteredBaseLocations = baseLocations.filter(location => {
+    const rawId = location.id.startsWith('local:') ? location.id.slice(6) : location.id;
+    return !localRawIds.has(rawId) && !localRemoteIds.has(rawId);
+  });
+
+  // Base inventory first (bottom layer), local markers last so the green "Último registro"
+  // always wins visually when the same tree also exists in the synced mirror.
+  return [...filteredBaseLocations, ...localMarkers];
+};
+
 /**
- * Filas locales del tenant para el mapa del REGISTRO con clasificación de color:
- * - Borradores (syncStatus = pending_draft) con coords → gris + borde blanco (isRegisterDraft).
- * - El ÚLTIMO registro nuevo finalizado (pending_full/pending_photos/synced o legacy null, sin
- *   adopción), por fechaRegistro más reciente → naranja grande con halo blanco (isLastFinished).
- * - Otros registros nuevos finalizados de HOY → violeta (isRecentRegistration).
- * - El resto (ediciones/adopciones/pending_update y nuevos de días previos) → amber (isLocalDraft).
- * Excluye explícitamente ediciones y adopciones de "último" y de "otros de hoy" (no son árboles
- * nuevos): una edición de árbol remoto conserva fromCorrection/adoptedForEdit incluso tras sincronizar.
+ * Marcadores locales del tenant para el mapa (Inicio y registro). Modelo unificado:
+ * - El ÚNICO registro nuevo más reciente (pending_full/pending_photos/synced o legacy null, sin
+ *   adopción), por fechaRegistro → verde resaltado (isLastFinished). Solo uno; gana sobre el estado.
+ * - Borrador incompleto (syncStatus = pending_draft) → gris (isRegisterDraft).
+ * - El resto de filas PENDIENTES de sincronizar (ediciones, adopciones, pending_update, nuevos no
+ *   más recientes) → se colorean por su `estadoRegistro` (verificado/no verificado/por corregir/
+ *   corrección aplicada). `correccionAplicada` se infiere de `correccionGuardadaAt`.
+ * - Las filas YA sincronizadas que NO son el último registro se OMITEN: el espejo tb_arbol es la
+ *   fuente autoritativa de su estado (la fila local podría tener un estadoRegistro desactualizado).
  */
-export async function fetchRegisterLocalTreeLocations(
+export async function fetchLocalTreeMarkers(
   tenantId: number | null,
 ): Promise<TreeLocation[]> {
   if (!tenantId) return [];
 
   try {
-    const todayKey = new Date().toLocaleDateString('en-CA');
-
     const rows = await getDb()
       .select({
         id_a: tb_arbol_local.id_a,
         codigo: tb_arbol_local.codigo,
         arbolVerificado: tb_arbol_local.arbolVerificado,
+        estadoRegistro: tb_arbol_local.estadoRegistro,
+        correccionGuardadaAt: tb_arbol_local.correccionGuardadaAt,
         fechaRegistro: tb_arbol_local.fechaRegistro,
         syncStatus: tb_arbol_local.syncStatus,
+        remoteTreeId: tb_arbol_local.remoteTreeId,
         // CAST por afinidad TEXT/INTEGER de columnas creadas en runtime (igual que adoptionFlagsOffSql).
         adoptionOff: sql<number>`CASE WHEN CAST(COALESCE(${tb_arbol_local.fromCorrection}, 0) AS INTEGER) = 0 AND CAST(COALESCE(${tb_arbol_local.adoptedForEdit}, 0) AS INTEGER) = 0 THEN 1 ELSE 0 END`,
         featuresJson: tb_caracteristica_local.contenido,
@@ -1098,31 +1072,32 @@ export async function fetchRegisterLocalTreeLocations(
         if (seen.has(row.id_a)) continue;
         seen.add(row.id_a);
 
-        const location: TreeLocation = {
+        const base: TreeLocation = {
           id: `local:${row.id_a}`,
           code: row.codigo || '',
           treeVerified: isEnabledBool(row.arbolVerificado),
+          estadoRegistro: row.estadoRegistro,
+          correccionAplicada: row.correccionGuardadaAt != null,
+          remoteTreeId: row.remoteTreeId ?? null,
           lat,
           lng,
         };
 
         if (row.syncStatus === DRAFT_SYNC_STATUS) {
-          location.isRegisterDraft = true;
-        } else if (isNewFinalizedRegistration(row.syncStatus, row.adoptionOff)) {
-          if (!lastFinishedAssigned) {
-            location.isLastFinished = true;
-            lastFinishedAssigned = true;
-          } else if (String(row.fechaRegistro ?? '').slice(0, 10) === todayKey) {
-            location.isRecentRegistration = true;
-          } else {
-            location.isLocalDraft = true;
-          }
-        } else {
-          // Ediciones, adopciones, pending_update o nuevos de días previos: color actual (amber).
-          location.isLocalDraft = true;
+          // Borrador incompleto: gris, sin importar el estado.
+          locations.push({ ...base, isRegisterDraft: true });
+        } else if (
+          !lastFinishedAssigned &&
+          isNewFinalizedRegistration(row.syncStatus, row.adoptionOff)
+        ) {
+          // Único registro nuevo más reciente (sync o pendiente): verde resaltado.
+          locations.push({ ...base, isLastFinished: true });
+          lastFinishedAssigned = true;
+        } else if (row.syncStatus !== 'synced') {
+          // Pendientes (no el último): se colorean por su estado.
+          locations.push(base);
         }
-
-        locations.push(location);
+        // Filas ya sincronizadas que no son el último registro: se omiten (las pinta el espejo).
       } catch {
         // fila con JSON malformado, se ignora
       }

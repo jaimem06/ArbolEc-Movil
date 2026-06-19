@@ -4,7 +4,8 @@ import { tb_arbol } from '@db/schema/arbol';
 import { tb_arbol_local } from '@db/schema/local_drafts';
 import { tb_especie } from '@db/schema/especie';
 import { tb_familia } from '@db/schema/familia';
-import { tb_sitio_seccion } from '@db/schema/sitio';
+import { tb_sitio, tb_sitio_seccion, tb_sitio_tenant } from '@db/schema/sitio';
+import { tb_pseudonimo } from '@db/schema/extras';
 import {
   REGISTRATION_STATUS,
   parseObservaciones,
@@ -127,12 +128,22 @@ export const getCorrectionTrees = async (
         observacionesRevision: tb_arbol.observacionesRevision,
         especie: tb_especie.nombre_cientifico,
         familia: tb_familia.nombre,
-        sitio: tb_sitio_seccion.nombre,
+        sitio: tb_sitio.nombre,
+        nombreComun: sql<string | null>`(
+          SELECT ${tb_pseudonimo.nombre_comun}
+          FROM ${tb_pseudonimo}
+          WHERE ${tb_pseudonimo.idEspecie} = ${tb_especie.id_e}
+            AND COALESCE(${tb_pseudonimo.habilitado}, 1) = 1
+          ORDER BY ${tb_pseudonimo.id_ps}
+          LIMIT 1
+        )`,
       })
       .from(tb_arbol)
       .leftJoin(tb_especie, eq(tb_arbol.idEspecie, tb_especie.id_e))
       .leftJoin(tb_familia, eq(tb_especie.idFamilia, tb_familia.id_f))
       .leftJoin(tb_sitio_seccion, eq(tb_arbol.idSitioSeccion, tb_sitio_seccion.id_ss))
+      .leftJoin(tb_sitio_tenant, eq(tb_sitio_seccion.idSitioTenant, tb_sitio_tenant.id_st))
+      .leftJoin(tb_sitio, eq(tb_sitio_tenant.idSitio, tb_sitio.id_s))
       .where(
         and(
           eq(tb_arbol.tenantId, tenantId),
@@ -167,7 +178,7 @@ export const getCorrectionTrees = async (
         especie: r.especie,
         familia: r.familia,
         sitio: r.sitio,
-        nombreComun: null,
+        nombreComun: r.nombreComun,
         estadoRegistro: r.estadoRegistro ?? REGISTRATION_STATUS_EN_REVISION,
         observaciones,
         observacionesCount: observaciones.length,

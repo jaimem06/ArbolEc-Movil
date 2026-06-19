@@ -147,7 +147,9 @@ export default function CorrectionsScreen({ navigation, onToggleDrawer }: Correc
   const renderCard = (item: CorrectionTreeItem) => {
     const isExpanded = expandedId === item.id_a;
     const title = item.codigoFinal || item.codigo || 'Sin código';
-    const subtitleParts = [item.especie, item.sitio].filter(Boolean);
+    const taxonomyParts = [item.especie?.trim(), item.nombreComun?.trim()].filter(Boolean);
+    const taxonomyLabel = taxonomyParts.join(' · ');
+    const siteLabel = item.sitio?.trim();
 
     return (
       <View key={item.id_a} style={styles.card}>
@@ -158,8 +160,14 @@ export default function CorrectionsScreen({ navigation, onToggleDrawer }: Correc
         >
           <View style={styles.cardHeaderLeft}>
             <Text style={styles.cardCode}>{title}</Text>
-            {subtitleParts.length > 0 && (
-              <Text style={styles.cardSubtitle}>{subtitleParts.join(' · ')}</Text>
+            {taxonomyLabel.length > 0 && (
+              <Text style={styles.cardSubtitle} numberOfLines={2}>{taxonomyLabel}</Text>
+            )}
+            {siteLabel && (
+              <View style={styles.cardSiteRow}>
+                <MaterialIcons name="place" size={14} color={colors.text.tertiary} />
+                <Text style={styles.cardSiteText} numberOfLines={2}>Sitio: {siteLabel}</Text>
+              </View>
             )}
             <View style={styles.obsCountRow}>
               <MaterialIcons name="comment" size={14} color={colors.text.tertiary} />

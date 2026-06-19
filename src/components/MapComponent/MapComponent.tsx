@@ -36,16 +36,12 @@ type TreeLocation = {
   treeVerified: boolean;
   lat: number;
   lng: number;
-  // Estado de revisión de los sincronizados: pinta "por corregir" y "corrección aplicada".
+  // Estado de revisión: pinta verificado/no verificado/por corregir/corrección aplicada.
   estadoRegistro?: string | null;
   correccionAplicada?: boolean;
-  isNewRegistration?: boolean;
-  isLocalDraft?: boolean;
-  // Mapa de registro: borrador con coords (gris + borde blanco), último registro nuevo finalizado
-  // (naranja grande con halo blanco) y otros registros nuevos de hoy (violeta).
+  // Borrador incompleto (gris) y único registro nuevo más reciente resaltado (verde).
   isRegisterDraft?: boolean;
   isLastFinished?: boolean;
-  isRecentRegistration?: boolean;
 };
 
 type CameraState = {
@@ -96,18 +92,12 @@ const useTreePointStyle = () =>
     () => ({
       circleColor: [
         'case',
-        // Marcadores locales (borradores/registros nuevos), tienen prioridad sobre el estado.
+        // Único registro nuevo más reciente (verde) y borrador incompleto (gris): prioridad.
         ['==', ['get', 'isLastFinished'], true],
         colors.treeMarkers.newRegistration,
         ['==', ['get', 'isRegisterDraft'], true],
         colors.treeMarkers.registerDraft,
-        ['==', ['get', 'isRecentRegistration'], true],
-        colors.treeMarkers.recentRegistration,
-        ['==', ['get', 'isNewRegistration'], true],
-        colors.treeMarkers.newRegistration,
-        ['==', ['get', 'isLocalDraft'], true],
-        colors.treeMarkers.localDraft,
-        // Sincronizados — por estadoRegistro (mismo orden que la web).
+        // El resto — por estadoRegistro (mismo orden que la web).
         [
           'all',
           ['==', ['get', 'estadoRegistro'], 'en_revision'],
@@ -131,12 +121,6 @@ const useTreePointStyle = () =>
         7,
         ['==', ['get', 'isRegisterDraft'], true],
         6,
-        ['==', ['get', 'isRecentRegistration'], true],
-        6,
-        ['==', ['get', 'isNewRegistration'], true],
-        6,
-        ['==', ['get', 'isLocalDraft'], true],
-        5,
         4,
       ] as any,
       circleStrokeWidth: [
@@ -145,12 +129,6 @@ const useTreePointStyle = () =>
         3,
         ['==', ['get', 'isRegisterDraft'], true],
         2.5,
-        ['==', ['get', 'isRecentRegistration'], true],
-        2.5,
-        ['==', ['get', 'isNewRegistration'], true],
-        2,
-        ['==', ['get', 'isLocalDraft'], true],
-        1.5,
         0.8,
       ] as any,
       circleStrokeColor: [
@@ -159,12 +137,6 @@ const useTreePointStyle = () =>
         colors.primary.white,
         ['==', ['get', 'isRegisterDraft'], true],
         colors.primary.white,
-        ['==', ['get', 'isRecentRegistration'], true],
-        colors.primary.dark,
-        ['==', ['get', 'isNewRegistration'], true],
-        colors.primary.dark,
-        ['==', ['get', 'isLocalDraft'], true],
-        colors.primary.dark,
         colors.treeMarkers.stroke,
       ] as any,
     }),
@@ -279,11 +251,8 @@ export default function MapComponent({
           correccionAplicada: !!t.correccionAplicada,
           lat,
           lng,
-          isNewRegistration: !!t.isNewRegistration,
-          isLocalDraft: !!t.isLocalDraft,
           isRegisterDraft: !!t.isRegisterDraft,
           isLastFinished: !!t.isLastFinished,
-          isRecentRegistration: !!t.isRecentRegistration,
         });
       }
     });
@@ -412,11 +381,8 @@ export default function MapComponent({
             treeVerified: tree.treeVerified,
             estadoRegistro: tree.estadoRegistro ?? null,
             correccionAplicada: !!tree.correccionAplicada,
-            isNewRegistration: !!tree.isNewRegistration,
-            isLocalDraft: !!tree.isLocalDraft,
             isRegisterDraft: !!tree.isRegisterDraft,
             isLastFinished: !!tree.isLastFinished,
-            isRecentRegistration: !!tree.isRecentRegistration,
           },
           geometry: {
             type: 'Point',

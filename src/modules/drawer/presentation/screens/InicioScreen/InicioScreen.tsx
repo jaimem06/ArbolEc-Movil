@@ -20,10 +20,11 @@ import {
   TreeLocation,
   LocalDraftStats,
   fetchDashboardData,
-  fetchLocalDraftLocations,
+  fetchLocalTreeMarkers,
   fetchLocalDraftStats,
   getCachedDashboardData,
   isTenantDashboardLocalReady,
+  mergeTreeLocationsWithLocalMarkers,
 } from '@utils/mapService';
 import { StorageService } from '@utils/storage';
 import MapComponent from '@components/MapComponent/MapComponent';
@@ -149,7 +150,7 @@ export default function InicioScreen({ navigation, onToggleDrawer }: InicioScree
       };
       const [dashboardData, draftLocations, draftStats] = await Promise.all([
         fetchDashboardData(filters, { forceRefresh }),
-        fetchLocalDraftLocations(tenantId),
+        fetchLocalTreeMarkers(tenantId),
         fetchLocalDraftStats(tenantId),
       ]);
       dashboardDataRef.current = dashboardData;
@@ -185,7 +186,7 @@ export default function InicioScreen({ navigation, onToggleDrawer }: InicioScree
   );
 
   const mapLocations = useMemo<TreeLocation[]>(
-    () => [...(data?.locations ?? []), ...localDraftLocations],
+    () => mergeTreeLocationsWithLocalMarkers(data?.locations ?? [], localDraftLocations),
     [data?.locations, localDraftLocations]
   );
 

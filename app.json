@@ -45,6 +45,14 @@
       "expo-font",
       "expo-sqlite",
       "expo-asset",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Permite a Árbol Ec acceder a tu galería para adjuntar fotos de árboles.",
+          "cameraPermission": "Permite a Árbol Ec usar la cámara para tomar fotos de árboles.",
+          "microphonePermission": "Permite a Árbol Ec usar el micrófono al grabar videos desde la cámara."
+        }
+      ],
       "expo-task-manager",
       [
         "expo-notifications",

@@ -178,11 +178,8 @@ export default function MapModal({
             verified: tree.treeVerified,
             estadoRegistro: (tree as any).estadoRegistro ?? null,
             correccionAplicada: !!(tree as any).correccionAplicada,
-            isNewRegistration: !!tree.isNewRegistration,
-            isLocalDraft: !!(tree as any).isLocalDraft,
             isRegisterDraft: !!(tree as any).isRegisterDraft,
             isLastFinished: !!(tree as any).isLastFinished,
-            isRecentRegistration: !!(tree as any).isRecentRegistration,
             source: (tree as any).source,
           },
         }));
@@ -471,28 +468,16 @@ export default function MapModal({
                     7,
                     ['==', ['get', 'isRegisterDraft'], true],
                     6,
-                    ['==', ['get', 'isRecentRegistration'], true],
-                    6,
-                    ['==', ['get', 'isNewRegistration'], true],
-                    6,
-                    ['==', ['get', 'isLocalDraft'], true],
-                    5,
                     4,
                   ] as any,
                   circleColor: [
                     'case',
-                    // Marcadores locales (borradores/registros nuevos), prioridad sobre el estado.
+                    // Único registro nuevo más reciente (verde) y borrador incompleto (gris): prioridad.
                     ['==', ['get', 'isLastFinished'], true],
                     colors.treeMarkers.newRegistration,
                     ['==', ['get', 'isRegisterDraft'], true],
                     colors.treeMarkers.registerDraft,
-                    ['==', ['get', 'isRecentRegistration'], true],
-                    colors.treeMarkers.recentRegistration,
-                    ['==', ['get', 'isNewRegistration'], true],
-                    colors.treeMarkers.newRegistration,
-                    ['==', ['get', 'isLocalDraft'], true],
-                    colors.treeMarkers.localDraft,
-                    // Sincronizados — por estadoRegistro (mismo orden que la web).
+                    // El resto — por estadoRegistro (mismo orden que la web).
                     [
                       'all',
                       ['==', ['get', 'estadoRegistro'], 'en_revision'],
@@ -516,12 +501,6 @@ export default function MapModal({
                     3,
                     ['==', ['get', 'isRegisterDraft'], true],
                     2.5,
-                    ['==', ['get', 'isRecentRegistration'], true],
-                    2.5,
-                    ['==', ['get', 'isNewRegistration'], true],
-                    2,
-                    ['==', ['get', 'isLocalDraft'], true],
-                    1.5,
                     0.8,
                   ] as any,
                   circleStrokeColor: [
@@ -530,12 +509,6 @@ export default function MapModal({
                     colors.primary.white,
                     ['==', ['get', 'isRegisterDraft'], true],
                     colors.primary.white,
-                    ['==', ['get', 'isRecentRegistration'], true],
-                    colors.primary.dark,
-                    ['==', ['get', 'isNewRegistration'], true],
-                    colors.primary.dark,
-                    ['==', ['get', 'isLocalDraft'], true],
-                    colors.primary.dark,
                     colors.treeMarkers.stroke,
                   ] as any,
                 }}

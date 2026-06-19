@@ -30,10 +30,8 @@ export const colors = {
     unverified: '#DC143C',         // Carmesí: estadoRegistro = no_verificado
     toCorrect: '#f59e0b',          // Naranja: en_revision (por corregir)
     corrected: '#14b8a6',          // Teal: en_revision + corrección aplicada
-    // Locales / mapa de registro
-    newRegistration: '#00C853',    // Verde: registro nuevo local (último y nuevos)
-    recentRegistration: '#7C4DFF', // Violeta: otros registros nuevos de hoy
-    localDraft: '#0dcaf0',         // Cyan: edición/borrador local de días previos
+    // Marcadores de registro
+    newRegistration: '#00C853',    // Verde: único registro nuevo más reciente (resaltado)
     registerDraft: '#9E9E9E',      // Gris: borrador incompleto con coords
     stroke: '#052c65',             // Borde de los círculos
   },

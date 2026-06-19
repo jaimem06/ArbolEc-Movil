@@ -96,6 +96,17 @@ export const styles = StyleSheet.create({
     fontSize: typography.fontSize.sm,
     marginTop: spacing.xs,
   },
+  cardSiteRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    marginTop: spacing.xs,
+  },
+  cardSiteText: {
+    color: colors.text.tertiary,
+    fontSize: typography.fontSize.sm,
+    flex: 1,
+  },
   reviewBadge: {
     flexDirection: 'row',
     alignItems: 'center',

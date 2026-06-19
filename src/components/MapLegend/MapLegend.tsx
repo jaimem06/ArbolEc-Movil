@@ -6,20 +6,18 @@ import { createMapLegendStyles } from './MapLegend.styles';
 
 type LegendItem = { color: string; label: string };
 
-// Sincronizados: estado de revisión (paleta alineada con la web).
-const SYNCED_ITEMS: LegendItem[] = [
+// Estado de revisión (paleta alineada con la web). Aplica a sincronizados y pendientes.
+const STATUS_ITEMS: LegendItem[] = [
   { color: colors.treeMarkers.verified, label: 'Verificado' },
   { color: colors.treeMarkers.unverified, label: 'No verificado' },
   { color: colors.treeMarkers.toCorrect, label: 'Por corregir' },
   { color: colors.treeMarkers.corrected, label: 'Corrección aplicada' },
 ];
 
-// Locales: registros y borradores que aún no están en el servidor.
-const LOCAL_ITEMS: LegendItem[] = [
-  { color: colors.treeMarkers.newRegistration, label: 'Registro nuevo' },
-  { color: colors.treeMarkers.recentRegistration, label: 'Nuevo de hoy' },
-  { color: colors.treeMarkers.localDraft, label: 'Edición / borrador' },
-  { color: colors.treeMarkers.registerDraft, label: 'Borrador incompleto' },
+// Marcadores de registro.
+const REGISTER_ITEMS: LegendItem[] = [
+  { color: colors.treeMarkers.newRegistration, label: 'Último registro' },
+  { color: colors.treeMarkers.registerDraft, label: 'Borrador' },
 ];
 
 interface MapLegendProps {
@@ -71,8 +69,8 @@ export default function MapLegend({ initiallyExpanded = false, containerStyle }:
 
       {expanded && (
         <View style={styles.body} pointerEvents="none">
-          {renderGroup('Sincronizados', SYNCED_ITEMS)}
-          {renderGroup('Locales', LOCAL_ITEMS)}
+          {renderGroup('Estado', STATUS_ITEMS)}
+          {renderGroup('Registro', REGISTER_ITEMS)}
         </View>
       )}
     </View>
