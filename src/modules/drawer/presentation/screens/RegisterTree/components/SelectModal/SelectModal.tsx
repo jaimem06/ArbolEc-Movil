@@ -417,6 +417,14 @@ export default function SelectModal({
   const handleSelect = (option: SelectOption) => {
     if (!picker.field) return
 
+    // Override de selección (p.ej. modo Común): delega al callback y cierra, sin la limpieza
+    // por-campo que borraría el nombre común al cambiar de especie.
+    if (picker.onSelectOption) {
+      picker.onSelectOption(option)
+      handleClose()
+      return
+    }
+
     setField(picker.field, option.label)
 
     if (picker.field === 'familia') {
