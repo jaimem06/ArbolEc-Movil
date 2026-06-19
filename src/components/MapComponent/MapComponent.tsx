@@ -78,9 +78,10 @@ interface MapComponentProps {
   rotateEnabled?: boolean;
   minZoomLevel?: number;
   maxZoomLevel?: number;
-  // Edición desde el detalle (opcional): habilita el botón nube/lápiz del header. Si no se pasan,
-  // el panel de detalle es solo lectura (comportamiento actual).
-  getTreeEditState?: (treeId: string) => 'hidden' | TreeEditControlState;
+  // Edición desde el detalle (opcional): habilita los botones Descargar/Editar del header. Si no se
+  // pasan, el panel de detalle es solo lectura (comportamiento actual). `downloadable=false` ⇒ solo
+  // Editar (borradores locales sin backend).
+  getTreeEditState?: (treeId: string) => 'hidden' | { state: TreeEditControlState; downloadable: boolean };
   onPrepareTreeEdit?: (treeId: string) => void;
   onEditTree?: (treeId: string) => void;
   onTreeDetailOpened?: (treeId: string) => void;
@@ -486,10 +487,11 @@ export default function MapComponent({
   const buildTreeEditControl = (): TreeEditControl | undefined => {
     const treeId = treeDetail?.properties?.id;
     if (!treeId || !getTreeEditState) return undefined;
-    const state = getTreeEditState(treeId);
-    if (state === 'hidden') return undefined;
+    const result = getTreeEditState(treeId);
+    if (result === 'hidden') return undefined;
     return {
-      state,
+      state: result.state,
+      downloadable: result.downloadable,
       onPrepare: () => onPrepareTreeEdit?.(treeId),
       onEdit: () => onEditTree?.(treeId),
     };

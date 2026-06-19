@@ -914,6 +914,55 @@ export const getLocalTrees = async (tenantId?: number | null) => {
   }
 };
 
+/**
+ * Datos mínimos para resolver la edición de un árbol local desde el detalle del mapa de Inicio, por
+ * id_a. A diferencia de getLocalTrees NO aplica el filtro de visibilidad de "Mis Registros" (que
+ * oculta adopciones / pending_update), porque el mapa SÍ pinta esos marcadores; mantiene el guard de
+ * tenant y la exclusión cross-tenant. Devuelve solo lo necesario para decidir el flujo de edición
+ * (idInterno para borradores; remoteTreeId/syncStatus para el flujo remoto).
+ */
+export interface LocalEditTarget {
+  idInterno: number;
+  id_a: string;
+  syncStatus: LocalTreeSyncStatus;
+  remoteTreeId: string | null;
+}
+
+export const getLocalEditTargetByIdA = async (idA: string): Promise<LocalEditTarget | null> => {
+  if (!idA) return null;
+  try {
+    const resolvedTenantId = await resolveTenantId();
+    if (!resolvedTenantId) return null;
+
+    const [row] = await getDb()
+      .select({
+        idInterno: tb_arbol_local.idInterno,
+        id_a: tb_arbol_local.id_a,
+        syncStatus: tb_arbol_local.syncStatus,
+        sincronizado: tb_arbol_local.sincronizado,
+        remoteTreeId: tb_arbol_local.remoteTreeId,
+      })
+      .from(tb_arbol_local)
+      .where(and(
+        eq(tb_arbol_local.id_a, idA),
+        eq(tb_arbol_local.tenantId, resolvedTenantId),
+        // Exclusión cross-tenant (mismo criterio que getLocalTrees).
+        sql`NOT EXISTS (SELECT 1 FROM tb_arbol a WHERE a.id_a = ${tb_arbol_local.remoteTreeId} AND CAST(a.tenantId AS INTEGER) <> ${resolvedTenantId})`,
+      ));
+
+    if (!row) return null;
+    return {
+      idInterno: row.idInterno,
+      id_a: row.id_a,
+      syncStatus: normalizeSyncStatus(row.syncStatus, row.sincronizado),
+      remoteTreeId: row.remoteTreeId || null,
+    };
+  } catch (error) {
+    console.warn('[localTreeService] getLocalEditTargetByIdA error:', error);
+    return null;
+  }
+};
+
 export const getLocalTreeCount = async (tenantId?: number | null): Promise<number> => {
   try {
     const resolvedTenantId = await resolveTenantId(tenantId);

@@ -31,7 +31,7 @@ import { resolvePrincipalIndex } from './RegisterTree/data/photoPrincipal'
 import { getTreeDetailCache, resolveDetailCacheId, resolveServerTreeId } from './RegisterTree/data/treeDetailService'
 import { getServerTreeRegistrationById } from './RegisterTree/data/serverTreeService'
 import { DEFAULT_DISABLE_REASON } from './RegisterTree/data/treeStatusService'
-import { enumToLabel, parseObservaciones } from './RegisterTree/utils/registrationStatus'
+import { mapLocalRecordToForm } from './RegisterTree/utils/mapLocalRecordToForm'
 import { RegisterTreeForm } from './RegisterTree/types'
 import { useScreenDimensions } from '../hooks/useScreenDimensions'
 import { useMyRecords, TabKey } from '../hooks/useMyRecords'
@@ -1559,81 +1559,7 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
     setConfirmAutoSync(false)
   }
 
-  const mapToForm = (item: any): RegisterTreeForm => ({
-    familia: item.familia || '',
-    especie: item.especie || '',
-    nombreComun: item.nombreComun || '',
-    sitio: item.sitio || '',
-    sitioLabel: item.sitio || '',
-    ejeVerde: item.ejeVerde || '',
-    ejeVerdeId: item.ejeVerdeId,
-    emplazamiento: item.emplazamiento || '',
-    emplazamientoId: item.emplazamientoId,
-    estadoActual: item.estadoActual || 'Vivo',
-    estadoRegistro: enumToLabel(item.estadoRegistro),
-    observacionesRevision: parseObservaciones(item.observacionesRevision),
-    colector: item.colector || '',
-    comentario: item.comentario || '',
-    photoUris: item.photoUris || [],
-    principalPhotoIndex: resolvePrincipalIndex(
-      item.photoUris || [],
-      item.principalPhotoUri,
-      item.principalPhotoIndex ?? 0,
-    ),
-    referencia_ubicacion: item.referencia_ubicacion || '',
-    prioridadAtencion: item.prioridadAtencion || '',
-    codigoTemporal: item.codigoTemporal || '',
-    codigoFinal: item.codigoFinal || '',
-    googleCode: item.googleCode || '',
-    googleCodeSuffix: item.googleCodeSuffix || '',
-    codeMode: item.codeMode || 'PLUS_CODE',
-    familiaId: undefined,
-    especieId: item.idEspecie !== 0 ? item.idEspecie : undefined,
-    nombreComunId: undefined,
-    altitud: item.altitud || '',
-    lat: item.lat || '',
-    lng: item.lng || '',
-    circunferencia: item.circunferencia || '',
-    diametro: item.diametro || '',
-    alturaTotal: item.alturaTotal || '',
-    alturaComercial: item.alturaComercial || '',
-    bifurcaciones: item.bifurcaciones || '1',
-    inclArbol: item.inclArbol || '',
-    compInclArbol: item.compInclArbol || '',
-    copaNS: item.copaNS || '',
-    copaEO: item.copaEO || '',
-    follaje: item.follaje || '',
-    madurez: item.madurez || '',
-    floracion: item.floracion || '',
-    fructificacion: item.fructificacion || '',
-    rectitud: item.rectitud || '',
-    espacioCrec: item.espacioCrec || '',
-    fitosanitario: {
-      raiz: item.fitoRaiz || '',
-      fuste: item.fitoFuste || '',
-      corteza: item.fitoCorteza || '',
-      ramas: item.fitoRamas || '',
-      hojas: item.fitoHojas || '',
-      cima: item.fitoCima || '',
-      copa: item.fitoCopa || '',
-    },
-    tipoEnfermedad: item.tipoEnfermedad || '',
-    enfermedades: item.enfermedades || '',
-    ubicEnfermedades: item.ubicEnfermedades || '',
-    plagas: item.plagas || '',
-    ubicPlagas: item.ubicPlagas || '',
-    problemasFisicos: item.problemasFisicos || '',
-    nivelRiesgoGeneral: item.nivelRiesgoGeneral || '',
-    riesgos: {
-      caida: item.riesgoCaida || '',
-      construcciones: item.riesgoConstrucciones || '',
-      circulacion: item.riesgoCirculacion || '',
-      redesAereas: item.riesgoRedesAereas || '',
-      danoRaices: item.riesgoDanoRaices || '',
-      otros: item.riesgoOtros || '',
-    },
-    acciones: item.acciones || '',
-  })
+  const mapToForm = mapLocalRecordToForm
 
   const handleEditLocal = useCallback(
     async (item: any) => {

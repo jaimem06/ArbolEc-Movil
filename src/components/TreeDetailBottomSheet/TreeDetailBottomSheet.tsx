@@ -23,6 +23,8 @@ export type TreeEditControlState = 'checking' | 'download' | 'preparing' | 'read
 
 export interface TreeEditControl {
   state: TreeEditControlState;
+  // false ⇒ solo se muestra Editar (sin Descargar): borrador local sin datos en backend.
+  downloadable: boolean;
   onPrepare: () => void;
   onEdit: () => void;
 }
@@ -263,47 +265,62 @@ const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({
                     </View>
                     {editControl && (
                       <View style={styles.editControlGroup}>
-                        {/* Descargar: siempre disponible; fuerza re-traer datos del servidor. */}
-                        <TouchableOpacity
-                          style={styles.editControlButton}
-                          activeOpacity={0.8}
-                          disabled={editControl.state === 'preparing'}
-                          onPress={editControl.onPrepare}
-                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                          accessibilityRole="button"
-                          accessibilityLabel="Descargar datos del árbol"
-                        >
-                          {editControl.state === 'preparing' ? (
+                        {editControl.state === 'checking' ? (
+                          // Resolviendo el tipo de marcador: un único spinner (evita parpadeo
+                          // entre "Descargar+Editar" y "solo Editar").
+                          <View style={styles.editControlButton}>
                             <ActivityIndicator size="small" color="white" />
-                          ) : (
-                            <>
-                              <MaterialIcons
-                                name="cloud-download"
-                                size={getSecondaryIconSize()}
-                                color="white"
-                              />
-                              <Text style={styles.editControlText}>Descargar</Text>
-                            </>
-                          )}
-                        </TouchableOpacity>
+                          </View>
+                        ) : (
+                          <>
+                            {/* Descargar: solo para árboles con datos en backend; fuerza re-traerlos. */}
+                            {editControl.downloadable && (
+                              <TouchableOpacity
+                                style={styles.editControlButton}
+                                activeOpacity={0.8}
+                                disabled={editControl.state === 'preparing'}
+                                onPress={editControl.onPrepare}
+                                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                                accessibilityRole="button"
+                                accessibilityLabel="Descargar datos del árbol"
+                              >
+                                {editControl.state === 'preparing' ? (
+                                  <ActivityIndicator size="small" color="white" />
+                                ) : (
+                                  <>
+                                    <MaterialIcons
+                                      name="cloud-download"
+                                      size={getSecondaryIconSize()}
+                                      color="white"
+                                    />
+                                    <Text style={styles.editControlText}>Descargar</Text>
+                                  </>
+                                )}
+                              </TouchableOpacity>
+                            )}
 
-                        {/* Editar: habilitado solo cuando hay datos completos descargados. */}
-                        <TouchableOpacity
-                          style={[
-                            styles.editControlButton,
-                            styles.editControlButtonReady,
-                            editControl.state !== 'ready' && styles.editControlButtonDisabled,
-                          ]}
-                          activeOpacity={0.8}
-                          disabled={editControl.state !== 'ready'}
-                          onPress={editControl.onEdit}
-                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                          accessibilityRole="button"
-                          accessibilityLabel="Editar árbol"
-                        >
-                          <MaterialIcons name="edit" size={getSecondaryIconSize()} color="white" />
-                          <Text style={styles.editControlText}>Editar</Text>
-                        </TouchableOpacity>
+                            {/* Editar: si es descargable, habilitado solo con datos completos
+                                (state 'ready'); si no (borrador local), siempre habilitado. */}
+                            <TouchableOpacity
+                              style={[
+                                styles.editControlButton,
+                                styles.editControlButtonReady,
+                                editControl.downloadable &&
+                                  editControl.state !== 'ready' &&
+                                  styles.editControlButtonDisabled,
+                              ]}
+                              activeOpacity={0.8}
+                              disabled={editControl.downloadable && editControl.state !== 'ready'}
+                              onPress={editControl.onEdit}
+                              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                              accessibilityRole="button"
+                              accessibilityLabel="Editar árbol"
+                            >
+                              <MaterialIcons name="edit" size={getSecondaryIconSize()} color="white" />
+                              <Text style={styles.editControlText}>Editar</Text>
+                            </TouchableOpacity>
+                          </>
+                        )}
                       </View>
                     )}
                   </View>

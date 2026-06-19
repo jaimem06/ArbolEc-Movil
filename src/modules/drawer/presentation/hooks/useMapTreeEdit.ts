@@ -6,20 +6,47 @@ import {
   prepareTreeDetail,
 } from '../screens/RegisterTree/data/treeDetailService';
 import { getServerTreeCodePayloadById, getServerTreeRegistrationById } from '../screens/RegisterTree/data/serverTreeService';
-import { adoptRemoteTreeForEdit, isCrossTenantTreeError } from '../screens/RegisterTree/data/localTreeService';
+import {
+  adoptRemoteTreeForEdit,
+  getLocalEditTargetByIdA,
+  getLocalTrees,
+  isCrossTenantTreeError,
+  isServerBackedSyncStatus,
+} from '../screens/RegisterTree/data/localTreeService';
+import { mapLocalRecordToForm } from '../screens/RegisterTree/utils/mapLocalRecordToForm';
 import { RegisterTreeForm } from '../screens/RegisterTree/types';
 
-export type TreeEditState = 'hidden' | 'checking' | 'download' | 'preparing' | 'ready';
+// Estado del control de edición tal como lo consume TreeDetailBottomSheet (vía MapComponent).
+export type MapTreeEditControlState = 'checking' | 'download' | 'preparing' | 'ready';
+
+// Resultado de getEditState: 'hidden' (sin control) o el estado + si ofrece descarga.
+export type MapTreeEditResult =
+  | 'hidden'
+  | { state: MapTreeEditControlState; downloadable: boolean };
+
+const LOCAL_PREFIX = 'local:';
+
+// Cómo editar el árbol detrás de un marcador del mapa, resuelto al abrir el detalle.
+type ResolvedEditTarget =
+  | { kind: 'remote'; remoteId: string }
+  | { kind: 'localSynced'; remoteId: string }
+  | { kind: 'localPending'; idInterno: number; syncStatus: string }
+  | { kind: 'blocked' }
+  | { kind: 'unresolvable' };
+
+const PENDING_PHOTOS_MESSAGE =
+  'Este registro ya existe en el servidor y solo tiene fotos pendientes. Sincroniza las fotos antes de editarlo.';
 
 /**
- * useMapTreeEdit — orquesta el flujo "descargar para editar" desde el detalle del mapa de Inicio,
- * replicando el de "Mis Registros → Sincronizados" pero para CUALQUIER árbol sincronizado del tenant.
+ * useMapTreeEdit — orquesta "descargar/editar" desde el detalle del mapa de Inicio para CUALQUIER
+ * marcador del tenant (árbol sincronizado o marcador local de tus registros).
  *
- * La lógica vive aquí (no en MapComponent/TreeDetailBottomSheet, que son genéricos y reutilizables).
- * El id del árbol del mapa es tb_arbol.id_a: la misma clave que usan la descarga (/feature),
- * la cache de detalle y el espejo, por lo que readiness/prepare/edit son consistentes.
+ * La lógica vive aquí (no en MapComponent/TreeDetailBottomSheet, que son genéricos). Maneja tres
+ * identificadores sin mezclarlos: el id del marcador (controlId, `local:uuid` o id del tenant), el
+ * id remoto (remoteId, para /feature, cache, espejo y adopción) y el idInterno (para borradores
+ * locales). El "kind" se resuelve al abrir el detalle (checkReadiness) consultando la fila local.
  *
- * No aplica a borradores locales (ids 'local:') ni en modo público.
+ * No aplica en modo público.
  */
 export function useMapTreeEdit(
   navigation: any,
@@ -31,21 +58,63 @@ export function useMapTreeEdit(
   const [readyTreeIds, setReadyTreeIds] = useState<Set<string>>(new Set());
   const [checkedTreeIds, setCheckedTreeIds] = useState<Set<string>>(new Set());
   const [preparingTreeId, setPreparingTreeId] = useState<string | null>(null);
+  const [editTargets, setEditTargets] = useState<Map<string, ResolvedEditTarget>>(new Map());
   const [errorAlert, setErrorAlert] = useState<string | null>(null);
 
   const isEditable = useCallback(
-    (treeId: string): boolean => Boolean(treeId) && !treeId.startsWith('local:') && !publicMode,
+    (treeId: string): boolean => Boolean(treeId) && !publicMode,
     [publicMode],
   );
 
-  const getEditState = useCallback(
-    (treeId: string): TreeEditState => {
-      if (!isEditable(treeId)) return 'hidden';
-      if (preparingTreeId === treeId) return 'preparing';
-      if (!checkedTreeIds.has(treeId)) return 'checking';
-      return readyTreeIds.has(treeId) ? 'ready' : 'download';
+  // Resuelve el "kind" de un marcador. Los ids sin prefijo son árboles remotos del tenant; los
+  // `local:` se consultan en tb_arbol_local (incluye adopciones/pending_update que Mis Registros oculta).
+  const resolveEditTarget = useCallback(
+    async (controlId: string): Promise<ResolvedEditTarget> => {
+      if (!controlId.startsWith(LOCAL_PREFIX)) {
+        return { kind: 'remote', remoteId: controlId };
+      }
+      const idA = controlId.slice(LOCAL_PREFIX.length);
+      const target = await getLocalEditTargetByIdA(idA);
+      if (!target) return { kind: 'unresolvable' };
+      if (target.syncStatus === 'pending_photos') return { kind: 'blocked' };
+      if (isServerBackedSyncStatus(target.syncStatus)) {
+        // remoteTreeId primero (mismo criterio que resolveServerTreeId); fallback al id_a.
+        return { kind: 'localSynced', remoteId: target.remoteTreeId ?? idA };
+      }
+      return { kind: 'localPending', idInterno: target.idInterno, syncStatus: target.syncStatus };
     },
-    [isEditable, preparingTreeId, checkedTreeIds, readyTreeIds],
+    [],
+  );
+
+  const setEditTarget = useCallback((controlId: string, target: ResolvedEditTarget) => {
+    setEditTargets(prev => {
+      const next = new Map(prev);
+      next.set(controlId, target);
+      return next;
+    });
+  }, []);
+
+  const getEditState = useCallback(
+    (treeId: string): MapTreeEditResult => {
+      if (!isEditable(treeId)) return 'hidden';
+      const target = editTargets.get(treeId);
+      if (!target) return { state: 'checking', downloadable: true };
+      switch (target.kind) {
+        case 'unresolvable':
+          return 'hidden';
+        case 'blocked':
+        case 'localPending':
+          // Solo Editar (sin descarga): borrador local o bloqueado por fotos pendientes.
+          return { state: 'ready', downloadable: false };
+        case 'remote':
+        case 'localSynced': {
+          if (preparingTreeId === treeId) return { state: 'preparing', downloadable: true };
+          if (!checkedTreeIds.has(treeId)) return { state: 'checking', downloadable: true };
+          return { state: readyTreeIds.has(treeId) ? 'ready' : 'download', downloadable: true };
+        }
+      }
+    },
+    [isEditable, editTargets, preparingTreeId, checkedTreeIds, readyTreeIds],
   );
 
   const markChecked = useCallback((treeId: string, ready: boolean) => {
@@ -59,31 +128,49 @@ export function useMapTreeEdit(
     });
   }, []);
 
-  // Al abrir el detalle: ¿la cache local ya tiene el detalle completo y fresco para editar offline?
+  // Al abrir el detalle: resolver el kind y, para remoto/localSynced, si la cache local ya tiene el
+  // detalle completo y fresco para editar offline.
   const checkReadiness = useCallback(
     async (treeId: string): Promise<void> => {
       if (!isEditable(treeId)) return;
       try {
-        const [cache, mirrorUpdatedAt] = await Promise.all([
-          getTreeDetailCache(treeId),
-          getMirrorUpdatedAtMs(treeId),
-        ]);
-        markChecked(treeId, isDetailReady(cache, mirrorUpdatedAt));
+        const target = await resolveEditTarget(treeId);
+        setEditTarget(treeId, target);
+        if (target.kind === 'remote' || target.kind === 'localSynced') {
+          const [cache, mirrorUpdatedAt] = await Promise.all([
+            getTreeDetailCache(target.remoteId),
+            getMirrorUpdatedAtMs(target.remoteId),
+          ]);
+          markChecked(treeId, isDetailReady(cache, mirrorUpdatedAt));
+        }
       } catch (error) {
         console.warn('[useMapTreeEdit] No se pudo calcular readiness de edición:', error);
+        setEditTarget(treeId, { kind: 'unresolvable' });
         markChecked(treeId, false);
       }
     },
-    [isEditable, markChecked],
+    [isEditable, resolveEditTarget, setEditTarget, markChecked],
+  );
+
+  // Devuelve el remoteId si el target ya resuelto admite descarga remota; null en otro caso.
+  const getDownloadRemoteId = useCallback(
+    (treeId: string): string | null => {
+      const target = editTargets.get(treeId);
+      if (target && (target.kind === 'remote' || target.kind === 'localSynced')) return target.remoteId;
+      return null;
+    },
+    [editTargets],
   );
 
   // Descarga el detalle completo + fotos y llena la cache de lectura. Requiere conexión. No adopta.
   const prepare = useCallback(
     async (treeId: string): Promise<void> => {
       if (!isEditable(treeId)) return;
+      const remoteId = getDownloadRemoteId(treeId);
+      if (!remoteId) return; // borrador local / bloqueado: no hay descarga
       setPreparingTreeId(treeId);
       try {
-        const result = await prepareTreeDetail(treeId);
+        const result = await prepareTreeDetail(remoteId);
         if (!result.success) {
           setErrorAlert(
             result.error === 'NO_CONNECTION'
@@ -105,60 +192,102 @@ export function useMapTreeEdit(
         setPreparingTreeId(null);
       }
     },
-    [isEditable, markChecked, checkReadiness],
+    [isEditable, getDownloadRemoteId, markChecked, checkReadiness],
   );
 
-  // Adopta el árbol synced como edición y abre el formulario con todos los datos (offline).
+  // Abre un borrador local en el editor (datos completos desde tb_arbol_local, sin descarga).
+  const editLocalDraft = useCallback(
+    async (controlId: string, idInterno: number, syncStatus: string): Promise<void> => {
+      const idA = controlId.slice(LOCAL_PREFIX.length);
+      const trees = await getLocalTrees();
+      const item = trees.find(t => t.id_a === idA);
+      if (!item) {
+        setErrorAlert('No se encontró el borrador local de este árbol.');
+        return;
+      }
+      const initialData = mapLocalRecordToForm(item);
+      onBeforeEditNavigate?.();
+      navigation.navigate('RegisterTree', {
+        localTreeId: idInterno,
+        initialData,
+        preserveCode: false,
+        editSyncStatus: syncStatus,
+      });
+    },
+    [navigation, onBeforeEditNavigate],
+  );
+
+  // Adopta el árbol remoto/localSynced como edición y abre el formulario con datos frescos del backend.
+  const editRemote = useCallback(
+    async (remoteId: string): Promise<void> => {
+      const cache = await getTreeDetailCache(remoteId);
+      if (!cache || !cache.detailComplete) {
+        setErrorAlert('Descarga primero los datos completos de este árbol para poder editarlo sin perder información.');
+        return;
+      }
+
+      // /feature no devuelve códigos ni estado de revisión; se reponen desde el espejo tb_arbol
+      // (igual que Mis Registros), para que el admin vea 'En revisión' y las correcciones de la web.
+      const [codeSource, registration] = await Promise.all([
+        getServerTreeCodePayloadById(remoteId),
+        getServerTreeRegistrationById(remoteId),
+      ]);
+      const initialData: RegisterTreeForm = {
+        ...cache.detalleForm,
+        codigoTemporal: codeSource?.codigoTemporal ?? '',
+        codigoFinal: codeSource?.codigoFinal ?? '',
+        googleCode: codeSource?.googleCode ?? '',
+        googleCodeSuffix: codeSource?.googleCodeSuffix ?? '',
+        codeMode: codeSource?.codeMode || cache.detalleForm.codeMode || 'PLUS_CODE',
+        ...(registration
+          ? {
+              estadoRegistro: registration.estadoRegistro,
+              observacionesRevision: registration.observacionesRevision,
+            }
+          : {}),
+      };
+
+      const codePayload = {
+        codigoTemporal: initialData.codigoTemporal,
+        codigoFinal: initialData.codigoFinal,
+        codigo: initialData.codigoFinal || initialData.codigoTemporal,
+        googleCode: initialData.googleCode,
+        googleCodeSuffix: initialData.googleCodeSuffix,
+        codeMode: initialData.codeMode,
+      };
+
+      const localTreeId = await adoptRemoteTreeForEdit(remoteId, initialData, codePayload, { mode: 'edit' });
+      onBeforeEditNavigate?.();
+      navigation.navigate('RegisterTree', {
+        localTreeId,
+        initialData,
+        preserveCode: true,
+        editSyncStatus: 'synced',
+      });
+    },
+    [navigation, onBeforeEditNavigate],
+  );
+
   const edit = useCallback(
     async (treeId: string): Promise<void> => {
       if (!isEditable(treeId)) return;
+      const target = editTargets.get(treeId);
+      if (!target) return; // aún resolviendo; el botón Editar se habilita tras checkReadiness
       try {
-        const cache = await getTreeDetailCache(treeId);
-        if (!cache || !cache.detailComplete) {
-          setErrorAlert('Descarga primero los datos completos de este árbol para poder editarlo sin perder información.');
-          markChecked(treeId, false);
-          return;
+        switch (target.kind) {
+          case 'unresolvable':
+            return;
+          case 'blocked':
+            setErrorAlert(PENDING_PHOTOS_MESSAGE);
+            return;
+          case 'localPending':
+            await editLocalDraft(treeId, target.idInterno, target.syncStatus);
+            return;
+          case 'remote':
+          case 'localSynced':
+            await editRemote(target.remoteId);
+            return;
         }
-
-        // /feature no devuelve códigos ni estado de revisión; se reponen desde el espejo tb_arbol
-        // (igual que Mis Registros). El estado/observaciones permiten al admin ver 'En revisión' y
-        // las correcciones de la web al editar desde el mapa.
-        const [codeSource, registration] = await Promise.all([
-          getServerTreeCodePayloadById(treeId),
-          getServerTreeRegistrationById(treeId),
-        ]);
-        const initialData: RegisterTreeForm = {
-          ...cache.detalleForm,
-          codigoTemporal: codeSource?.codigoTemporal ?? '',
-          codigoFinal: codeSource?.codigoFinal ?? '',
-          googleCode: codeSource?.googleCode ?? '',
-          googleCodeSuffix: codeSource?.googleCodeSuffix ?? '',
-          codeMode: codeSource?.codeMode || cache.detalleForm.codeMode || 'PLUS_CODE',
-          ...(registration
-            ? {
-                estadoRegistro: registration.estadoRegistro,
-                observacionesRevision: registration.observacionesRevision,
-              }
-            : {}),
-        };
-
-        const codePayload = {
-          codigoTemporal: initialData.codigoTemporal,
-          codigoFinal: initialData.codigoFinal,
-          codigo: initialData.codigoFinal || initialData.codigoTemporal,
-          googleCode: initialData.googleCode,
-          googleCodeSuffix: initialData.googleCodeSuffix,
-          codeMode: initialData.codeMode,
-        };
-
-        const localTreeId = await adoptRemoteTreeForEdit(treeId, initialData, codePayload, { mode: 'edit' });
-        onBeforeEditNavigate?.();
-        navigation.navigate('RegisterTree', {
-          localTreeId,
-          initialData,
-          preserveCode: true,
-          editSyncStatus: 'synced',
-        });
       } catch (error: any) {
         console.error('[useMapTreeEdit] No se pudo abrir el editor del árbol:', error);
         setErrorAlert(
@@ -168,7 +297,7 @@ export function useMapTreeEdit(
         );
       }
     },
-    [isEditable, markChecked, navigation, onBeforeEditNavigate],
+    [isEditable, editTargets, editLocalDraft, editRemote],
   );
 
   return {
