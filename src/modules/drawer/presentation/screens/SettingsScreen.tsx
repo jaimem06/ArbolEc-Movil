@@ -158,20 +158,16 @@ export default function SettingsScreen({ navigation, route, onToggleDrawer }: Se
 
     setActivating(tenant.tenantId);
     try {
-      const result = await activateTenant(tenant.tenantId);
-      if (result?.token) {
-        await StorageService.clearMapDataCaches();
-        await TenantPreparationService.saveActiveTenant(tenant);
-        setActiveTenantId(tenant.tenantId);
-        const preparationMeta = await TenantPreparationService.getPreparationMeta(tenant.tenantId);
-        setLastPreparedAt(preparationMeta?.preparedAt ?? null);
-        setPreparationProgress(null);
-        navigation.navigate('Inicio');
-      } else {
-        Alert.alert('Error', 'No se pudo activar el tenant. Verifica tus permisos.');
-      }
+      await activateTenant(tenant.tenantId);
+      await StorageService.clearMapDataCaches();
+      await TenantPreparationService.saveActiveTenant(tenant);
+      setActiveTenantId(tenant.tenantId);
+      const preparationMeta = await TenantPreparationService.getPreparationMeta(tenant.tenantId);
+      setLastPreparedAt(preparationMeta?.preparedAt ?? null);
+      setPreparationProgress(null);
+      navigation.navigate('Inicio');
     } catch (error: any) {
-      Alert.alert('Error', error?.message || 'Ocurrió un error al activar el tenant.');
+      Alert.alert('No se pudo activar el tenant', error?.message || 'Ocurrió un error al activar el tenant.');
     } finally {
       setActivating(null);
     }

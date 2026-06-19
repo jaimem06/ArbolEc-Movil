@@ -300,12 +300,15 @@ export interface Tenant {
  * Activa un tenant para el usuario autenticado.
  * Llama a /auth/activate-tenant y guarda el nuevo JWT (con tenantId embebido) en storage.
  */
-export const activateTenant = async (tenantId: number): Promise<{ token: string } | null> => {
-  try {
-    const token = await SecureStorage.getToken();
-    if (!token) return null;
+export const activateTenant = async (tenantId: number): Promise<{ token: string }> => {
+  const token = await SecureStorage.getToken();
+  if (!token) {
+    throw new Error('Tu sesión expiró. Vuelve a iniciar sesión.');
+  }
 
-    const response = await fetch(API_CONFIG.AUTH.ACTIVATE_TENANT, {
+  let response: Response;
+  try {
+    response = await fetch(API_CONFIG.AUTH.ACTIVATE_TENANT, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -313,20 +316,30 @@ export const activateTenant = async (tenantId: number): Promise<{ token: string 
       },
       body: JSON.stringify({ tenantId }),
     });
-
-    if (!response.ok) return null;
-    const data = await response.json();
-
-    if (data.token) {
-      await SecureStorage.setToken(data.token);
-      await StorageService.saveToken(data.token);
-      await StorageService.saveSelectedTenantId(tenantId);
-    }
-    return data;
   } catch (error) {
-    console.error('Error activating tenant:', error);
-    return null;
+    console.warn('[activateTenant] fallo de red al activar tenant:', error);
+    throw new Error('Sin conexión estable. Revisa tu internet e inténtalo de nuevo.');
   }
+
+  if (!response.ok) {
+    if (response.status === 401 || response.status === 403) {
+      throw new Error('No tienes permisos para activar este tenant.');
+    }
+    if (response.status >= 500) {
+      throw new Error('El servidor no respondió. Inténtalo más tarde.');
+    }
+    throw new Error(`No se pudo activar el tenant (error ${response.status}).`);
+  }
+
+  const data = await response.json();
+  if (!data?.token) {
+    throw new Error('El servidor devolvió una respuesta inválida al activar el tenant.');
+  }
+
+  await SecureStorage.setToken(data.token);
+  await StorageService.saveToken(data.token);
+  await StorageService.saveSelectedTenantId(tenantId);
+  return { token: data.token };
 };
 
 /**
