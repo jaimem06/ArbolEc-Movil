@@ -26,6 +26,7 @@ import StepRisks from './steps/StepRisks';
 import StepReview from './steps/StepReview';
 import { spacing, globalComponentStyles, colors } from '@styles/theme';
 import { RegisterTreeForm, PickerState } from './types';
+import { REGISTRATION_STATUS, labelToEnum, hasRevisionObservations } from './utils/registrationStatus';
 import { useNestedSetter } from './useNestedSetter';
 
 import * as Location from 'expo-location';
@@ -130,7 +131,6 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
   const initialData = route?.params?.initialData;
   const preserveCode: boolean = route?.params?.preserveCode ?? false;
   const editSyncStatus: string | undefined = route?.params?.editSyncStatus;
-  const fromCorrection: boolean = route?.params?.fromCorrection ?? false;
   const [activeDraftId, setActiveDraftId] = useState<number | undefined>(localTreeId);
   const isEditMode = !!activeDraftId;
   // Edición de un árbol que ya existe en el servidor: no aplica "Guardar borrador"
@@ -555,6 +555,15 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
 
   const handleRegister = async () => {
     setConfirmRegister(false);
+    // Validación admin: 'En revisión' exige al menos una observación (paridad con el backend,
+    // que responde 400 si no hay observaciones).
+    if (
+      labelToEnum(form.estadoRegistro) === REGISTRATION_STATUS.EN_REVISION &&
+      !hasRevisionObservations(form.observacionesRevision)
+    ) {
+      setErrorAlert('Agrega al menos una corrección para marcar el árbol En revisión.');
+      return;
+    }
     if (submitLockRef.current) return;
     submitLockRef.current = true;
     setIsSubmitting(true);
@@ -1188,7 +1197,6 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
                 onPickImage={handlePickImage}
                 onRequestPhotoMenu={(index: number) => setPhotoMenuIndex(index)}
                 onRequestPhotoView={(index: number) => setPhotoViewerIndex(index)}
-                hideRegistrationStatus={fromCorrection}
                 onFieldLayout={(fieldKey: string, y: number) => registerFieldLayout(1, fieldKey, y)}
               />
             )}

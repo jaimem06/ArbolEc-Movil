@@ -5,8 +5,13 @@ import { tb_arbol_local } from '@db/schema/local_drafts';
 import { tb_especie } from '@db/schema/especie';
 import { tb_familia } from '@db/schema/familia';
 import { tb_sitio_seccion } from '@db/schema/sitio';
+import {
+  REGISTRATION_STATUS,
+  parseObservaciones,
+  type RevisionObservation,
+} from '../../RegisterTree/utils/registrationStatus';
 
-export const REGISTRATION_STATUS_EN_REVISION = 'en_revision';
+export const REGISTRATION_STATUS_EN_REVISION = REGISTRATION_STATUS.EN_REVISION;
 
 /**
  * Oculta de "Por Corregir" los árboles cuya corrección ya fue enviada localmente
@@ -24,12 +29,8 @@ const correccionPendienteFilter = sql`(
   )
 )`;
 
-export interface CorrectionObservation {
-  id?: string;
-  texto: string;
-  createdAt?: string;
-  createdBy?: string;
-}
+// Alias del tipo centralizado en el util de estado de registro.
+export type CorrectionObservation = RevisionObservation;
 
 export interface CorrectionTreeItem {
   /** tb_arbol.idInterno — solo informativo. La edición usa remoteTreeId (ver §6 del plan). */
@@ -91,28 +92,6 @@ const toISOSafe = (value: number | null | undefined): string | null => {
     return isNaN(d.getTime()) ? null : d.toISOString();
   } catch {
     return null;
-  }
-};
-
-const parseObservaciones = (raw: string | null | undefined): CorrectionObservation[] => {
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .map((item): CorrectionObservation | null => {
-        const texto = String(item?.texto ?? item?.text ?? item ?? '').trim();
-        if (!texto) return null;
-        return {
-          id: item?.id,
-          texto,
-          createdAt: item?.createdAt,
-          createdBy: item?.createdBy,
-        };
-      })
-      .filter((o): o is CorrectionObservation => o !== null);
-  } catch {
-    return [];
   }
 };
 

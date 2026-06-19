@@ -20,6 +20,7 @@ import {
 import { adoptRemoteTreeForEdit } from '../RegisterTree/data/localTreeService';
 import { getTreePhotos, isPrincipalFlag } from '../RegisterTree/data/registerService';
 import type { CorrectionTreeItem } from './data/correctionsService';
+import { enumToLabel } from '../RegisterTree/utils/registrationStatus';
 import { styles } from './CorrectionsScreen.styles';
 
 interface CorrectionsScreenProps {
@@ -98,6 +99,11 @@ export default function CorrectionsScreen({ navigation, onToggleDrawer }: Correc
             googleCode: item.googleCode ?? serverForm.googleCode,
             googleCodeSuffix: item.googleCodeSuffix ?? serverForm.googleCodeSuffix,
             codeMode: item.codeMode ?? serverForm.codeMode,
+            // /feature no trae el estado de revisión: el árbol viene en_revision con las
+            // observaciones registradas desde la web (ya parseadas en el item desde el espejo).
+            // Sin esto el admin abriría el editor sin ver las correcciones a realizar.
+            estadoRegistro: enumToLabel(item.estadoRegistro),
+            observacionesRevision: item.observaciones,
           };
 
           const localTreeId = await adoptRemoteTreeForEdit(

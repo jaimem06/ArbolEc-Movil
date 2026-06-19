@@ -3,6 +3,13 @@ import SecureStorage from '@modules/auth/data/secureStorage';
 import { StorageService } from '@utils/storage';
 import { hasInternetConnection } from '../../../../../../utils/networkService';
 import { RegisterTreeForm } from '../../RegisterTree/types';
+import {
+  REGISTRATION_STATUS,
+  labelToEnum,
+  enumToLabel,
+  parseObservaciones,
+  cleanRevisionObservations,
+} from '../../RegisterTree/utils/registrationStatus';
 import { getLocalSiteTypes, getLocalZoneTypes, getLocalMetaFeatures } from '../../RegisterTree/data/localSelectService';
 import { buildInconveniencesBody, fetchCategoryTypes, getAuthHeaders, reconcileTreePhotos, resolveServerTaxonomy, registerNewPseudonymIfNeeded } from '../../RegisterTree/data/registerService';
 
@@ -94,6 +101,10 @@ export interface TreeServerData {
   fotos: string[];
   estado: string;
   verificado: boolean;
+  // Estado de revisión (3 estados) y observaciones, si el payload los incluye. Best-effort: la
+  // fuente autoritativa al editar es el espejo tb_arbol (getServerTreeRegistrationById).
+  estadoRegistro?: string | null;
+  observacionesRevision?: unknown;
   fechaRegistro: string;
   fechaActualizacion: string;
   version: number; // For conflict detection
@@ -526,7 +537,12 @@ export const transformServerToForm = (data: TreeServerData): RegisterTreeForm =>
     sitioId: data.sitio?.id,
 
     estadoActual: data.estado || 'Vivo',
-    estadoRegistro: data.verificado ? 'Verificado' : 'No verificado',
+    // Best-effort desde el payload; si no trae estado, fallback al booleano. Los entry points de
+    // edición sobreescriben con el espejo (getServerTreeRegistrationById) como fuente autoritativa.
+    estadoRegistro: data.estadoRegistro
+      ? enumToLabel(data.estadoRegistro)
+      : (data.verificado ? 'Verificado' : 'No verificado'),
+    observacionesRevision: parseObservaciones(data.observacionesRevision),
     colector: data.colector || '',
     comentario: data.comentario || '',
     photoUris: data.fotos || [],
@@ -845,10 +861,17 @@ const transformFormToTreeTable = (
     referencia_ubicacion: form.referencia_ubicacion || null,
     prioridadAtencion: form.prioridadAtencion || null,
   };
-  // En correcciones NO enviamos treeVerified: el backend preserva estadoRegistro='en_revision'
-  // hasta que el admin re-verifique (si lo enviáramos, un admin lo degradaría a no_verificado).
+  // preserveRegistrationStatus (corrección técnica): NO enviar estado — el backend conserva
+  // 'en_revision' hasta que el admin re-verifique. En cualquier otro caso enviamos estadoRegistro
+  // (3 estados); el backend solo lo aplica si el usuario es admin (lo ignora para no-admins).
   if (!options?.preserveRegistrationStatus) {
-    base.treeVerified = form.estadoRegistro === 'Verificado';
+    const estadoEnum = labelToEnum(form.estadoRegistro);
+    base.estadoRegistro = estadoEnum;
+    base.treeVerified = estadoEnum === REGISTRATION_STATUS.VERIFICADO;
+    // El backend solo persiste observaciones en 'en_revision' (en otros estados las limpia).
+    if (estadoEnum === REGISTRATION_STATUS.EN_REVISION) {
+      base.observacionesRevision = cleanRevisionObservations(form.observacionesRevision);
+    }
   }
   return base;
 };

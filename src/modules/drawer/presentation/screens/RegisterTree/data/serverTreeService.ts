@@ -6,6 +6,13 @@ import { tb_familia } from '../../../../../../db/schema/familia';
 import { tb_sitio_seccion } from '../../../../../../db/schema/sitio';
 import { StorageService } from '@utils/storage';
 import { decodeJWT } from '../../../../../auth/data/authService';
+import {
+  enumToLabel,
+  labelToEnum,
+  parseObservaciones,
+  REGISTRATION_STATUS,
+  type RevisionObservation,
+} from '../utils/registrationStatus';
 
 // Debe coincidir con el reason que escribe el reconcile del full sync (TenantTreeRepository).
 // Esos árboles los auto-deshabilita el sync porque no vinieron en el full sync del tenant, NO los
@@ -118,7 +125,9 @@ export const getMyServerTrees = async (
         familia: tb_familia.nombre,
         sitio: tb_sitio_seccion.nombre,
         estadoActual: sql<string>`CASE WHEN ${tb_arbol.vivo} THEN 'Vivo' ELSE 'Muerto' END`,
-        estadoRegistro: sql<string>`CASE WHEN ${tb_arbol.arbolVerificado} THEN 'Verificado' ELSE 'No verificado' END`,
+        // estadoRegistro real del espejo (3 estados). Fallback al booleano para filas viejas.
+        estadoRegistro: tb_arbol.estadoRegistro,
+        arbolVerificado: tb_arbol.arbolVerificado,
       })
       .from(tb_arbol)
       .leftJoin(tb_especie, eq(tb_arbol.idEspecie, tb_especie.id_e))
@@ -162,7 +171,9 @@ export const getMyServerTrees = async (
         sitio: t.sitio,
         nombreComun: null,
         estadoActual: t.estadoActual,
-        estadoRegistro: t.estadoRegistro,
+        estadoRegistro: t.estadoRegistro
+          ? enumToLabel(t.estadoRegistro)
+          : (t.arbolVerificado ? 'Verificado' : 'No verificado'),
         syncStatus: 'synced' as const,
         sincronizado: true,
         remoteTreeId: t.id_a,
@@ -224,6 +235,48 @@ export const getServerTreeCodePayloadById = async (
     };
   } catch (error) {
     console.warn('[serverTreeService] getServerTreeCodePayloadById error:', error);
+    return null;
+  }
+};
+
+export interface ServerTreeRegistration {
+  /** Label ES del estado ('No verificado' | 'En revisión' | 'Verificado'). */
+  estadoRegistro: string;
+  observacionesRevision: RevisionObservation[];
+}
+
+/**
+ * Resuelve estado de registro (3 estados) y observaciones de revisión de un árbol sincronizado
+ * desde el espejo tb_arbol por id_a. Necesario porque transformServerToForm (/feature) no garantiza
+ * estos campos: al editar (mapa / Mis Registros) hay que reponerlos para que el admin vea el estado
+ * 'En revisión' y las correcciones registradas desde la web. Fallback al booleano para filas viejas.
+ */
+export const getServerTreeRegistrationById = async (
+  treeId: string,
+): Promise<ServerTreeRegistration | null> => {
+  if (!treeId) return null;
+  try {
+    const [row] = await getDb()
+      .select({
+        estadoRegistro: tb_arbol.estadoRegistro,
+        arbolVerificado: tb_arbol.arbolVerificado,
+        observacionesRevision: tb_arbol.observacionesRevision,
+      })
+      .from(tb_arbol)
+      .where(eq(tb_arbol.id_a, treeId));
+    if (!row) return null;
+    const estadoEnum = row.estadoRegistro
+      ? labelToEnum(row.estadoRegistro)
+      : (row.arbolVerificado ? REGISTRATION_STATUS.VERIFICADO : REGISTRATION_STATUS.NO_VERIFICADO);
+    return {
+      estadoRegistro: enumToLabel(estadoEnum),
+      observacionesRevision:
+        estadoEnum === REGISTRATION_STATUS.EN_REVISION
+          ? parseObservaciones(row.observacionesRevision)
+          : [],
+    };
+  } catch (error) {
+    console.warn('[serverTreeService] getServerTreeRegistrationById error:', error);
     return null;
   }
 };

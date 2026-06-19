@@ -675,6 +675,8 @@ export const initializeDatabase = async () => {
         adoptedForEdit INTEGER DEFAULT 0,
         correccionGuardadaAt TEXT,
         correccionObsSnapshot TEXT,
+        estadoRegistro TEXT DEFAULT 'no_verificado',
+        observacionesRevision TEXT,
 
         FOREIGN KEY (idSitio) REFERENCES tb_sitio_local (id_s)
       );
@@ -710,6 +712,8 @@ export const initializeDatabase = async () => {
         { name: 'adoptedForEdit', def: 'INTEGER DEFAULT 0' },
         { name: 'correccionGuardadaAt', def: 'TEXT' },
         { name: 'correccionObsSnapshot', def: 'TEXT' },
+        { name: 'estadoRegistro', def: `TEXT DEFAULT 'no_verificado'` },
+        { name: 'observacionesRevision', def: 'TEXT' },
       ];
       for (const col of missingColumns) {
         if (!existingCols.has(col.name)) {

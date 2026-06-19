@@ -29,7 +29,9 @@ import { pickPhotosFromGallery, capturePhotoFromCamera } from '@services/treePho
 import { adoptRemoteTreeForEdit, updateLocalTreePhotos } from './RegisterTree/data/localTreeService'
 import { resolvePrincipalIndex } from './RegisterTree/data/photoPrincipal'
 import { getTreeDetailCache, resolveDetailCacheId, resolveServerTreeId } from './RegisterTree/data/treeDetailService'
+import { getServerTreeRegistrationById } from './RegisterTree/data/serverTreeService'
 import { DEFAULT_DISABLE_REASON } from './RegisterTree/data/treeStatusService'
+import { enumToLabel, parseObservaciones } from './RegisterTree/utils/registrationStatus'
 import { RegisterTreeForm } from './RegisterTree/types'
 import { useScreenDimensions } from '../hooks/useScreenDimensions'
 import { useMyRecords, TabKey } from '../hooks/useMyRecords'
@@ -1568,7 +1570,8 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
     emplazamiento: item.emplazamiento || '',
     emplazamientoId: item.emplazamientoId,
     estadoActual: item.estadoActual || 'Vivo',
-    estadoRegistro: item.estadoRegistro === 'Verificado' ? 'Verificado' : 'No verificado',
+    estadoRegistro: enumToLabel(item.estadoRegistro),
+    observacionesRevision: parseObservaciones(item.observacionesRevision),
     colector: item.colector || '',
     comentario: item.comentario || '',
     photoUris: item.photoUris || [],
@@ -1689,6 +1692,18 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
             googleCode: cardForm.googleCode,
             googleCodeSuffix: cardForm.googleCodeSuffix,
             codeMode: cardForm.codeMode,
+          }
+        }
+
+        // Estado de revisión autoritativo desde el espejo tb_arbol (3 estados + observaciones de la
+        // web): ni el draft local ni /feature lo garantizan, y el admin debe ver 'En revisión' y las
+        // correcciones a realizar al editar un árbol sincronizado.
+        const registration = await getServerTreeRegistrationById(serverTreeId)
+        if (registration) {
+          initialData = {
+            ...initialData,
+            estadoRegistro: registration.estadoRegistro,
+            observacionesRevision: registration.observacionesRevision,
           }
         }
 

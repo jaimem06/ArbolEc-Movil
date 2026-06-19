@@ -8,8 +8,10 @@ import type { Specie } from '../data/selectService';
 import { globalTextStyles, globalComponentStyles, colors, spacing } from '@styles/theme';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { StorageService } from '@utils/storage';
-import { isAdmin, canCreateTaxonomy } from '@modules/auth/data/authService';
+import { isAdmin, canCreateTaxonomy, decodeJWT } from '@modules/auth/data/authService';
 import { RegisterTreeForm } from '../types';
+import RegistrationStatusField from '../components/RegistrationStatusField/RegistrationStatusField';
+import type { RevisionObservation } from '../utils/registrationStatus';
 import { MAX_TREE_PHOTOS, MIN_TREE_PHOTOS } from '../data/registerService';
 import { resolvePrincipalIndex } from '../data/photoPrincipal';
 
@@ -24,8 +26,6 @@ interface StepGeneralProps {
   onPickImage?: () => void;
   onRequestPhotoMenu: (index: number) => void;
   onRequestPhotoView: (index: number) => void;
-  /** Modo corrección: oculta el control de estado de verificación (el estado lo gobierna el admin). */
-  hideRegistrationStatus?: boolean;
   onFieldLayout?: (fieldKey: string, y: number) => void;
 }
 
@@ -37,7 +37,6 @@ export default function StepGeneral({
   onPickImage,
   onRequestPhotoMenu,
   onRequestPhotoView,
-  hideRegistrationStatus = false,
   onFieldLayout,
 }: StepGeneralProps) {
   const {
@@ -49,6 +48,7 @@ export default function StepGeneral({
   const { isTablet } = useScreenDimensions();
   const [isUserAdmin, setIsUserAdmin] = useState(false);
   const [canUserCreateTaxonomy, setCanUserCreateTaxonomy] = useState(false);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   // Especies candidatas cuando un nombre común buscado pertenece a varias especies (desambiguación).
   const [specieCandidates, setSpecieCandidates] = useState<Specie[]>([]);
   // Modo de búsqueda de taxonomía: por defecto Especie. Común/Especie = "Buscar por";
@@ -93,11 +93,13 @@ export default function StepGeneral({
         if (token) {
           setIsUserAdmin(isAdmin(token));
           setCanUserCreateTaxonomy(canCreateTaxonomy(token));
+          setCurrentUserId(decodeJWT(token)?.user?.id ?? null);
         }
       } catch (error) {
         console.error('Error checking user roles:', error);
         setIsUserAdmin(false);
         setCanUserCreateTaxonomy(false);
+        setCurrentUserId(null);
       }
     };
 
@@ -631,27 +633,20 @@ export default function StepGeneral({
           />
         </View>
 
-        {/* Estado de Registro - Solo visible para administradores.
-            En modo corrección se oculta: el estado 'en_revision' lo gobierna el admin en backend
-            y el form no puede representarlo (solo Verificado/No verificado). */}
-        {isUserAdmin && !hideRegistrationStatus && (
-          <>
-            <Label text="Estado de registro" />
-            <Select
-              value={form.estadoRegistro || 'No verificado'}
-              placeholder="Seleccionar estado"
-              onPress={() => setPicker({
-                open: true,
-                field: 'estadoRegistro',
-                displayName: 'Estado de Registro',
-                options: [
-                  { label: 'Verificado', value: 'Verificado' },
-                  { label: 'No verificado', value: 'No verificado' },
-                ],
-                hideSearch: true,
-              })}
-            />
-          </>
+        {/* Estado de Registro - Solo para administradores, SIEMPRE visible (registro y edición,
+            incluido modo corrección). Permite los 3 estados (No verificado / En revisión /
+            Verificado) y edita las observaciones de revisión, como el panel del web. El técnico
+            no-admin no lo ve (corrige campos; el estado lo gobierna el admin). */}
+        {isUserAdmin && (
+          <RegistrationStatusField
+            estadoRegistro={form.estadoRegistro || 'No verificado'}
+            observaciones={form.observacionesRevision || []}
+            userId={currentUserId}
+            onChangeEstado={(label: string) => setF('estadoRegistro', label)}
+            onChangeObservaciones={(obs: RevisionObservation[]) =>
+              setF('observacionesRevision', obs)
+            }
+          />
         )}
       </SectionCard>
     </View>

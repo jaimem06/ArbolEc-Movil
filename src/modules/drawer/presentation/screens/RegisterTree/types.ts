@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import type { RevisionObservation } from './utils/registrationStatus';
 
 export type Fitosanitario = {
   raiz: string; fuste: string; corteza: string; ramas: string; hojas: string; cima: string; copa: string;
@@ -18,6 +19,9 @@ export type RegisterTreeForm = {
   ejeVerde?: string; ejeVerdeId?: number;
   emplazamiento?: string; emplazamientoId?: number;
   estadoActual: string; estadoRegistro: string;
+  // Correcciones de revisión (solo admin / estado 'En revisión'). Espejo del campo backend
+  // observacionesRevision. Persistido en tb_arbol_local y enviado en el push cuando aplica.
+  observacionesRevision?: RevisionObservation[];
   colector: string; comentario: string;
   photoUris?: string[];
   /** Índice (en photoUris) de la foto marcada como principal. Default 0. Estado de UI. */
@@ -83,5 +87,9 @@ export type PickerState = {
   hideSearch?: boolean; // Oculta el buscador en el modal
   searchPlaceholder?: string; // Placeholder del buscador (ej: 'Crear nuevo' en nombre común informativo)
   markOptionsSelected?: boolean; // Muestra las opciones verificadas como seleccionadas (informativo)
+  // Override de selección: si está definido, al tocar una opción existente se delega a este callback
+  // (en vez de la lógica por-campo de handleSelect). Usado en modo Común para cambiar de especie sin
+  // borrar el nombre común (la limpieza por defecto del campo especie sí lo borraría).
+  onSelectOption?: (option: { label: string; value: any; estadoValidacion?: string }) => void;
   extraData?: Record<string, any>; // Datos extra necesarios para crear el elemento (ej: tipo de sitio)
 };

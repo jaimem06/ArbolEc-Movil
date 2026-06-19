@@ -11,6 +11,14 @@ import {
 } from '../../../../../../db/schema';
 import { RegisterTreeForm } from '../types';
 import {
+  REGISTRATION_STATUS,
+  labelToEnum,
+  enumToLabel,
+  parseObservaciones,
+  serializeObservaciones,
+  revisionContentKey,
+} from '../utils/registrationStatus';
+import {
   getTreePhotos,
   isPendingPhotoUploadError,
   isPrincipalFlag,
@@ -469,6 +477,9 @@ const saveLocalTreeWithSyncStatus = async (
         habilitado: true,
         vivo: form.estadoActual === 'Vivo',
         arbolVerificado: form.estadoRegistro === 'Verificado',
+        // Persistir el estado (3 estados) y observaciones para no perderlos en el push offline.
+        estadoRegistro: labelToEnum(form.estadoRegistro),
+        observacionesRevision: serializeObservaciones(form.observacionesRevision),
         nombre_comun: form.nombreComun || null,
         sincronizado: synced,
         fechaSincronizacion: synced ? sql`(datetime('now', 'localtime'))` : null,
@@ -734,7 +745,10 @@ export const getLocalTrees = async (tenantId?: number | null) => {
       colector: tb_arbol_local.colectorRegistro,
       comentario: tb_arbol_local.comentario,
       estadoActual: sql<string>`CASE WHEN ${tb_arbol_local.vivo} THEN 'Vivo' ELSE 'Muerto' END`,
-      estadoRegistro: sql<string>`CASE WHEN ${tb_arbol_local.arbolVerificado} THEN 'Verificado' ELSE 'No verificado' END`,
+      // Estado real (3 estados) + observaciones; el mapeo a label/array se hace en mapToForm.
+      estadoRegistro: tb_arbol_local.estadoRegistro,
+      observacionesRevision: tb_arbol_local.observacionesRevision,
+      arbolVerificado: tb_arbol_local.arbolVerificado,
       foto: tb_arbol_local.foto,
       principalPhotoUri: tb_arbol_local.principalPhotoUri,
       nombreComunLocal: tb_arbol_local.nombre_comun,
@@ -862,6 +876,11 @@ export const getLocalTrees = async (tenantId?: number | null) => {
         principalPhotoUri: t.principalPhotoUri ?? undefined,
         principalPhotoIndex: resolvePrincipalIndex(photoUris, t.principalPhotoUri, 0),
         remoteTreeId: t.remoteTreeId || undefined,
+        // Normalizar estadoRegistro a label (3 estados) para los consumidores de la card;
+        // observacionesRevision se deja crudo (string JSON) para que mapToForm lo parsee.
+        estadoRegistro: t.estadoRegistro
+          ? enumToLabel(t.estadoRegistro)
+          : (t.arbolVerificado ? 'Verificado' : 'No verificado'),
         syncStatus,
         sincronizado: syncStatus === SYNC_STATUS_SYNCED,
         // Árbol sincronizado sin espejo aún: deshabilitado se refleja aquí (→ tab "Deshabilitados").
@@ -1004,6 +1023,8 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       fromCorrection: tb_arbol_local.fromCorrection,
       adoptedForEdit: tb_arbol_local.adoptedForEdit,
       correccionObsSnapshot: tb_arbol_local.correccionObsSnapshot,
+      estadoRegistro: tb_arbol_local.estadoRegistro,
+      observacionesRevision: tb_arbol_local.observacionesRevision,
       sitioNombre: tb_sitio_local.nombre,
       especieNombre: tb_especie.nombre_cientifico,
       familiaNombre: tb_familia.nombre,
@@ -1085,7 +1106,11 @@ export const syncLocalTree = async (id: number): Promise<void> => {
         nombreComun: tree.nombreComunLocal || '',
         sitio: tree.sitioNombre || '',
         estadoActual: tree.vivo ? 'Vivo' : 'Muerto',
-        estadoRegistro: tree.arbolVerificado ? 'Verificado' : 'No verificado',
+        // Estado/observaciones persistidos (no derivar del booleano: se perdería 'en_revision').
+        estadoRegistro: tree.estadoRegistro
+          ? enumToLabel(tree.estadoRegistro)
+          : (tree.arbolVerificado ? 'Verificado' : 'No verificado'),
+        observacionesRevision: parseObservaciones(tree.observacionesRevision),
         colector: tree.colector,
         comentario: tree.comentario || '',
         photoUris,
@@ -1148,12 +1173,25 @@ export const syncLocalTree = async (id: number): Promise<void> => {
         duracionRegistroSeg: tree.duracionRegistroSeg ?? undefined,
       };
 
+      // Distinción "corrección técnica" vs "cambio de estado por admin", derivada del estado
+      // PERSISTIDO (el sync no conoce el rol). Solo un admin puede cambiar el estado fuera de
+      // 'en_revision' o editar las observaciones; el backend además ignora estos campos de no-admins.
+      // - Corrección técnica: fromCorrection + sigue 'en_revision' + observaciones SIN cambios vs el
+      //   snapshot → preservar estado y confirmar correctionApplied (flujo histórico).
+      // - Si el admin pasó a verificado/no_verificado, o editó las observaciones → se envía el nuevo
+      //   estado (transformFormToTreeTable) y NO se marca correctionApplied.
+      const persistedEstado = labelToEnum(tree.estadoRegistro);
+      const obsChanged =
+        revisionContentKey(tree.observacionesRevision) !==
+        revisionContentKey(tree.correccionObsSnapshot);
+      const isTechnicianCorrection =
+        tree.fromCorrection === true &&
+        persistedEstado === REGISTRATION_STATUS.EN_REVISION &&
+        !obsChanged;
+
       const updateResult = await updateTree(tree.remoteTreeId, updateFormData, undefined, false, {
-        // Correcciones: no enviar campos de verificación para preservar 'en_revision' en backend.
-        preserveRegistrationStatus: tree.fromCorrection === true,
-        // Solo "Por Corregir": confirma al backend la corrección aplicada, con el snapshot de las
-        // observaciones contra las que se corrigió (validación anti-stale en el servidor).
-        markCorrectionApplied: tree.fromCorrection === true,
+        preserveRegistrationStatus: isTechnicianCorrection,
+        markCorrectionApplied: isTechnicianCorrection,
         correctionObservationSnapshot: tree.correccionObsSnapshot ?? null,
       });
       if (!updateResult.success) {
@@ -1222,6 +1260,26 @@ export const syncLocalTree = async (id: number): Promise<void> => {
           message: 'El árbol se actualizó, pero falta subir las fotos. Reintenta desde Mis Registros.',
           cause: photoError,
         });
+      }
+
+      // Recolor inmediato del espejo: cuando el admin cambió el estado (no es corrección técnica),
+      // reflejar estadoRegistro/observaciones/verificado en tb_arbol sin esperar el full sync. Así el
+      // árbol sale de "Por Corregir" al verificar (o entra al pasar a 'en_revision') y el mapa
+      // recolorea de inmediato. La corrección técnica la resuelve el backend (correccionAplicadaAt) y
+      // se refleja en el próximo sync. Espeja el comportamiento del backend.
+      if (!isTechnicianCorrection && tree.remoteTreeId) {
+        await getDb().update(tb_arbol)
+          .set({
+            estadoRegistro: persistedEstado,
+            arbolVerificado: persistedEstado === REGISTRATION_STATUS.VERIFICADO,
+            observacionesRevision:
+              persistedEstado === REGISTRATION_STATUS.EN_REVISION
+                ? serializeObservaciones(updateFormData.observacionesRevision)
+                : null,
+            // Verificar/no_verificar o reabrir con nuevas observaciones limpia "corrección aplicada".
+            correccionAplicadaAt: null,
+          })
+          .where(eq(tb_arbol.id_a, tree.remoteTreeId));
       }
 
       await getDb().update(tb_arbol_local)
@@ -1325,7 +1383,10 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       nombreComun: tree.nombreComunLocal || '',
       sitio: tree.sitioNombre || '',
       estadoActual: tree.vivo ? 'Vivo' : 'Muerto',
-      estadoRegistro: tree.arbolVerificado ? 'Verificado' : 'No verificado',
+      estadoRegistro: tree.estadoRegistro
+        ? enumToLabel(tree.estadoRegistro)
+        : (tree.arbolVerificado ? 'Verificado' : 'No verificado'),
+      observacionesRevision: parseObservaciones(tree.observacionesRevision),
       colector: tree.colector,
       comentario: tree.comentario || '',
       photoUris,
@@ -1559,6 +1620,9 @@ export const updateLocalTree = async (
         principalPhotoUri,
         vivo: form.estadoActual === 'Vivo',
         arbolVerificado: form.estadoRegistro === 'Verificado',
+        // Persistir el estado (3 estados) y observaciones editadas para no perderlos en el push.
+        estadoRegistro: labelToEnum(form.estadoRegistro),
+        observacionesRevision: serializeObservaciones(form.observacionesRevision),
         nombre_comun: form.nombreComun || null,
         sincronizado: false,
         // Preservar remoteTreeId si era synced para poder hacer update en el backend
