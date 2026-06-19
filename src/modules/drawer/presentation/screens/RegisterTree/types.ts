@@ -22,6 +22,9 @@ export type RegisterTreeForm = {
   // Correcciones de revisión (solo admin / estado 'En revisión'). Espejo del campo backend
   // observacionesRevision. Persistido en tb_arbol_local y enviado en el push cuando aplica.
   observacionesRevision?: RevisionObservation[];
+  // Confirmación explícita "Corregido" del personal de campo (toggle único). Reemplaza la heurística
+  // implícita: solo cuando es true se marca la corrección aplicada en backend y sale de "Por Corregir".
+  correccionRealizada?: boolean;
   colector: string; comentario: string;
   photoUris?: string[];
   /** Índice (en photoUris) de la foto marcada como principal. Default 0. Estado de UI. */

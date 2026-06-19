@@ -547,7 +547,11 @@ export const adoptRemoteTreeForEdit = async (
   codePayload?: Partial<TreeCodePayload> | null,
   options?: { mode?: 'correction' | 'edit' },
 ): Promise<number> => {
-  const isCorrection = (options?.mode ?? 'correction') === 'correction';
+  // Gap (C): un árbol en_revision SIEMPRE es una corrección, sin importar el punto de entrada
+  // (Por Corregir / Mis Registros / mapa). Sin esto, adoptar una corrección desde lista o mapa
+  // entraba como 'edit' (adoptedForEdit) y nunca enviaba correctionApplied al backend.
+  const isEnRevision = labelToEnum(form?.estadoRegistro) === REGISTRATION_STATUS.EN_REVISION;
+  const isCorrection = (options?.mode ?? 'correction') === 'correction' || isEnRevision;
 
   const activeTenantId = await getActiveTenantId();
   if (typeof activeTenantId !== 'number' || !Number.isFinite(activeTenantId) || activeTenantId <= 0) {
@@ -1072,6 +1076,7 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       fromCorrection: tb_arbol_local.fromCorrection,
       adoptedForEdit: tb_arbol_local.adoptedForEdit,
       correccionObsSnapshot: tb_arbol_local.correccionObsSnapshot,
+      correccionRealizada: tb_arbol_local.correccionRealizada,
       estadoRegistro: tb_arbol_local.estadoRegistro,
       observacionesRevision: tb_arbol_local.observacionesRevision,
       sitioNombre: tb_sitio_local.nombre,
@@ -1225,8 +1230,10 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       // Distinción "corrección técnica" vs "cambio de estado por admin", derivada del estado
       // PERSISTIDO (el sync no conoce el rol). Solo un admin puede cambiar el estado fuera de
       // 'en_revision' o editar las observaciones; el backend además ignora estos campos de no-admins.
-      // - Corrección técnica: fromCorrection + sigue 'en_revision' + observaciones SIN cambios vs el
-      //   snapshot → preservar estado y confirmar correctionApplied (flujo histórico).
+      // - Corrección técnica: el personal de campo confirmó con el toggle "Corregido"
+      //   (correccionRealizada) + sigue 'en_revision' + observaciones SIN cambios vs el snapshot →
+      //   preservar estado y confirmar correctionApplied. El toggle reemplaza la heurística implícita
+      //   anterior (fromCorrection) y funciona desde cualquier punto de entrada.
       // - Si el admin pasó a verificado/no_verificado, o editó las observaciones → se envía el nuevo
       //   estado (transformFormToTreeTable) y NO se marca correctionApplied.
       const persistedEstado = labelToEnum(tree.estadoRegistro);
@@ -1234,7 +1241,7 @@ export const syncLocalTree = async (id: number): Promise<void> => {
         revisionContentKey(tree.observacionesRevision) !==
         revisionContentKey(tree.correccionObsSnapshot);
       const isTechnicianCorrection =
-        tree.fromCorrection === true &&
+        tree.correccionRealizada === true &&
         persistedEstado === REGISTRATION_STATUS.EN_REVISION &&
         !obsChanged;
 
@@ -1328,6 +1335,14 @@ export const syncLocalTree = async (id: number): Promise<void> => {
             // Verificar/no_verificar o reabrir con nuevas observaciones limpia "corrección aplicada".
             correccionAplicadaAt: null,
           })
+          .where(eq(tb_arbol.id_a, tree.remoteTreeId));
+      } else if (isTechnicianCorrection && tree.remoteTreeId) {
+        // Corrección técnica confirmada Y ya aceptada por el backend (updateTree respondió 200; un 409
+        // habría salido arriba). Recolorear el espejo local a "corregido" (correccionAplicadaAt=now) NO
+        // optimista: el mapa móvil lee de tb_arbol local, así queda consistente con la caché/web (que el
+        // backend ya actualizó) sin esperar el próximo full sync.
+        await getDb().update(tb_arbol)
+          .set({ correccionAplicadaAt: sql`(datetime('now', 'localtime'))` })
           .where(eq(tb_arbol.id_a, tree.remoteTreeId));
       }
 
@@ -1674,6 +1689,9 @@ export const updateLocalTree = async (
         // Persistir el estado (3 estados) y observaciones editadas para no perderlos en el push.
         estadoRegistro: labelToEnum(form.estadoRegistro),
         observacionesRevision: serializeObservaciones(form.observacionesRevision),
+        // Confirmación explícita "Corregido" del personal de campo (toggle). Gobierna si la
+        // corrección se marca aplicada en el push y si sale de "Por Corregir".
+        correccionRealizada: form.correccionRealizada === true,
         nombre_comun: form.nombreComun || null,
         sincronizado: false,
         // Preservar remoteTreeId si era synced para poder hacer update en el backend

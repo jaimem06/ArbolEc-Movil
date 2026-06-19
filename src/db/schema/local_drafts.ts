@@ -82,6 +82,10 @@ export const tb_arbol_local = sqliteTable("tb_arbol_local", {
   // y el árbol reaparece en "Por Corregir". Se usa contenido y no conteo: un borrar+agregar deja el
   // conteo igual pero cambia el texto.
   correccionObsSnapshot: text("correccionObsSnapshot"),
+  // Confirmación explícita del personal de campo ("Corregido"): toggle único que reemplaza la
+  // heurística implícita (obs sin cambios). Solo cuando es true se marca la corrección aplicada en
+  // backend y se saca el árbol de "Por Corregir". Lo gobierna el toggle del editor (no-admin).
+  correccionRealizada: integer("correccionRealizada", { mode: 'boolean' }).default(false),
 });
 
 // Cache de DETALLE COMPLETO de un árbol sincronizado, descargado bajo demanda desde

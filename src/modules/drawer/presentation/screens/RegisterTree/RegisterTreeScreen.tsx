@@ -55,6 +55,7 @@ import { getCurrentTenantMapConfig, syncTenantBoundaryFromApi } from '@utils/ten
 import { isPointInsideBoundary, isValidLngLat } from '@utils/geoBoundaryUtils';
 import { invalidateDashboardCache } from '@utils/mapService';
 import { StorageService } from '@utils/storage';
+import { isAdmin } from '@modules/auth/data/authService';
 import { resolveLocalTreeCode, type ResolvedTreeCode } from '@utils/treeCodeResolver';
 import { validateCodeOnline } from '@utils/treeCodeValidator';
 import { getAuthHeaders } from '@utils/apiUtils';
@@ -200,6 +201,15 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
     () => (localTreeId && initialData ? hydrateForm(initialData) : createDefaultForm())
   );
   const [codeResolveSession, setCodeResolveSession] = useState(0);
+  // Rol del usuario: el toggle "Corregido" y su gating de confirmación solo aplican al personal de
+  // campo (no-admin). El admin gobierna el estado vía RegistrationStatusField.
+  const [isUserAdmin, setIsUserAdmin] = useState(false);
+
+  useEffect(() => {
+    StorageService.getToken()
+      .then(token => setIsUserAdmin(token ? isAdmin(token) : false))
+      .catch(() => setIsUserAdmin(false));
+  }, []);
 
 
   useEffect(() => {
@@ -609,7 +619,15 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
         // Adopción (corrección o edición desde "Árboles"): marcar como enviada al presionar
         // Registrar (online u offline) para sacarla de su origen oculto y mostrarla en "Mis
         // Registros". El guard interno hace no-op si la fila no es una adopción.
-        await markCorrectionSubmitted(activeDraftId);
+        // Excepción: una corrección de campo (no-admin, árbol en_revision) solo se "envía" si el
+        // usuario marcó el toggle "Corregido". Sin marcarlo, el árbol PERMANECE en "Por Corregir"
+        // (no se confirma ni se oculta), aunque los datos editados sí se sincronicen.
+        const isFieldCorrectionPending =
+          !isUserAdmin &&
+          labelToEnum(formToSubmit.estadoRegistro) === REGISTRATION_STATUS.EN_REVISION;
+        if (!isFieldCorrectionPending || formToSubmit.correccionRealizada === true) {
+          await markCorrectionSubmitted(activeDraftId);
+        }
         if (isOnline) {
           try {
             await syncLocalTree(activeDraftId);

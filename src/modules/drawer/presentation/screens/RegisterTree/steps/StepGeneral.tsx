@@ -11,6 +11,7 @@ import { StorageService } from '@utils/storage';
 import { isAdmin, canCreateTaxonomy, decodeJWT } from '@modules/auth/data/authService';
 import { RegisterTreeForm } from '../types';
 import RegistrationStatusField from '../components/RegistrationStatusField/RegistrationStatusField';
+import { REGISTRATION_STATUS, labelToEnum, cleanRevisionObservations } from '../utils/registrationStatus';
 import type { RevisionObservation } from '../utils/registrationStatus';
 import { MAX_TREE_PHOTOS, MIN_TREE_PHOTOS } from '../data/registerService';
 import { resolvePrincipalIndex } from '../data/photoPrincipal';
@@ -655,6 +656,66 @@ export default function StepGeneral({
             }
           />
         )}
+
+        {/* Correcciones para el personal de campo (no-admin): lista de observaciones en SOLO LECTURA
+            + un único toggle "Corregido". El técnico no edita ni elimina las correcciones; solo las
+            marca como realizadas. Marcar el toggle confirma la corrección (sale de "Por Corregir" y el
+            mapa la pinta como corregida tras sincronizar). Sin marcarlo, los datos se guardan pero el
+            árbol permanece pendiente. Solo se muestra para árboles 'En revisión'. */}
+        {!isUserAdmin &&
+          labelToEnum(form.estadoRegistro) === REGISTRATION_STATUS.EN_REVISION && (
+            <View style={{ marginTop: spacing.md, gap: spacing.sm }}>
+              <Label text="Correcciones a realizar" help="Indicadas por el revisor; corrígelas y marca Corregido" />
+              {cleanRevisionObservations(form.observacionesRevision || []).length === 0 ? (
+                <Text style={[globalTextStyles.caption, { color: colors.text.secondary }]}>
+                  No hay correcciones registradas.
+                </Text>
+              ) : (
+                cleanRevisionObservations(form.observacionesRevision || []).map((item, index) => (
+                  <Text
+                    key={item.id || index}
+                    style={[globalTextStyles.bodyMedium, { color: colors.text.primary }]}>
+                    {index + 1}. {item.texto}
+                  </Text>
+                ))
+              )}
+
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={() => setF('correccionRealizada', !(form.correccionRealizada === true))}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: form.correccionRealizada === true }}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: spacing.sm,
+                  marginTop: spacing.xs,
+                  paddingVertical: spacing.sm,
+                  paddingHorizontal: spacing.md,
+                  borderRadius: 8,
+                  borderWidth: 1,
+                  borderColor: form.correccionRealizada === true ? '#14b8a6' : colors.border?.medium ?? '#cbd5e1',
+                  backgroundColor: form.correccionRealizada === true ? 'rgba(20,184,166,0.10)' : 'transparent',
+                }}>
+                <MaterialCommunityIcons
+                  name={form.correccionRealizada === true ? 'checkbox-marked' : 'checkbox-blank-outline'}
+                  size={isTablet ? 28 : 24}
+                  color={form.correccionRealizada === true ? '#14b8a6' : (colors.text.secondary as string)}
+                />
+                <Text
+                  style={[
+                    globalTextStyles.bodyMedium,
+                    {
+                      fontWeight: '700',
+                      color: form.correccionRealizada === true ? '#0f766e' : colors.text.primary,
+                      fontSize: isTablet ? 16 : 14,
+                    },
+                  ]}>
+                  Corregido
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
       </SectionCard>
     </View>
   );
