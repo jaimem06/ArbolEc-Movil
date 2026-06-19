@@ -1044,6 +1044,10 @@ export async function fetchLocalTreeMarkers(
         remoteTreeId: tb_arbol_local.remoteTreeId,
         // CAST por afinidad TEXT/INTEGER de columnas creadas en runtime (igual que adoptionFlagsOffSql).
         adoptionOff: sql<number>`CASE WHEN CAST(COALESCE(${tb_arbol_local.fromCorrection}, 0) AS INTEGER) = 0 AND CAST(COALESCE(${tb_arbol_local.adoptedForEdit}, 0) AS INTEGER) = 0 THEN 1 ELSE 0 END`,
+        // ¿Existe ya el espejo (tb_arbol) de esta fila? Mismo patrón correlacionado que getLocalTrees.
+        // Una fila 'synced' solo se cede al espejo cuando éste realmente la contiene; mientras tanto
+        // el marcador local es la única fuente y debe pintarse (si no, el árbol desaparece del mapa).
+        mirrorExists: sql<number>`CASE WHEN EXISTS (SELECT 1 FROM tb_arbol a WHERE a.id_a = ${tb_arbol_local.remoteTreeId} AND CAST(a.tenantId AS INTEGER) = ${tenantId}) THEN 1 ELSE 0 END`,
         featuresJson: tb_caracteristica_local.contenido,
       })
       .from(tb_arbol_local)
@@ -1099,11 +1103,14 @@ export async function fetchLocalTreeMarkers(
           // Único registro nuevo más reciente (sync o pendiente): verde resaltado.
           locations.push({ ...base, isLastFinished: true });
           lastFinishedAssigned = true;
-        } else if (row.syncStatus !== 'synced') {
-          // Pendientes (no el último): se colorean por su estado.
+        } else if (row.syncStatus !== 'synced' || Number(row.mirrorExists) === 0) {
+          // Pendientes (no el último), o sincronizadas cuyo espejo (tb_arbol) aún no llegó: se
+          // colorean por su estado. El espejo solo se llena en el full sync del tenant; hasta
+          // entonces el marcador local es la única fuente del árbol recién registrado.
           locations.push(base);
         }
-        // Filas ya sincronizadas que no son el último registro: se omiten (las pinta el espejo).
+        // Sincronizadas con espejo ya presente (y que no son el último registro): se omiten porque
+        // el espejo tb_arbol es la fuente autoritativa de su estado.
       } catch {
         // fila con JSON malformado, se ignora
       }
