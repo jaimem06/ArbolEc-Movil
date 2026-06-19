@@ -27,8 +27,9 @@ import {
  * Estados:
  * - loading: carga inicial.
  * - error:   DB local ilegible ('db') o catálogos globales incompletos ('catalogs').
- * - empty:   sin tenant activo o sin sitios usables → gate "Preparar tenant para campo".
- * - ready:   todo disponible; navegación entre steps instantánea.
+ * - empty:   sin tenant activo → gate "Preparar tenant para campo".
+ * - ready:   catálogos globales listos; navegación entre steps instantánea. 0 sitios
+ *            es válido: el usuario crea el primer sitio inline en StepLocation.
  */
 
 export type CatalogStatus = 'loading' | 'ready' | 'empty' | 'error';
@@ -121,7 +122,7 @@ export function RegisterCatalogsProvider({ children }: { children: React.ReactNo
       return;
     }
 
-    // Gate de tenant: sin tenant no se opera offline.
+    // Gate de tenant: sin tenant no se opera offline. Es el único caso de 'empty'.
     if (activeTenantId == null) {
       setStatus('empty');
       return;
@@ -137,13 +138,8 @@ export function RegisterCatalogsProvider({ children }: { children: React.ReactNo
 
       const byId = buildCategoryTypesById(categoryLists);
 
-      // Readiness duro: sitios realmente usables (getLocalSites ya hace el join a tb_sitio habilitado).
-      if (data.sites.length === 0) {
-        setStatus('empty');
-        return;
-      }
-
       // Completitud de globales: si faltan, los steps mostrarían selects vacíos.
+      // Incluye zoneTypes y siteTypes, requeridos para crear el primer sitio inline.
       if (!areGlobalCatalogsComplete(byId, zones, places, data.metaFeatures)) {
         console.warn('[RegisterCatalogs] catálogos globales incompletos');
         setSelectData(data);
@@ -155,6 +151,8 @@ export function RegisterCatalogsProvider({ children }: { children: React.ReactNo
         return;
       }
 
+      // 0 sitios es estado válido: tenant preparado sin sitios aún. El usuario crea el
+      // primer sitio inline en StepLocation (insertLocalSite, id reservado negativo).
       setSelectData(data);
       setCategoryTypesById(byId);
       setZoneTypes(zones);

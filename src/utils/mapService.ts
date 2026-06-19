@@ -569,20 +569,26 @@ async function validateTenantOfflineSync(tenantId: number): Promise<void> {
     throw new Error(`Integridad FK incompleta: ${integrityErrs.join(', ')}`);
   }
 
-  // ── D) Counts locales > 0 por tenant ──
+  // ── D) Counts locales coherentes con la cantidad de árboles ──
+  // Un tenant sin árboles activos (recién creado / en re-levantamiento) puede
+  // legítimamente no tener site_tenants ni site_sections todavía: no es un error.
+  // Solo si hay árboles activos exigimos sitios/secciones presentes; en ese caso
+  // la sección C ya garantiza la consistencia árbol→sección→site_tenant.
   // NOTA: manifest.count es GLOBAL (todos los tenants). Cuando el backend confirme
   // manifest per-tenant, reemplazar > 0 por comparación exacta con versión.count.
-  const stCount = expoDb.getFirstSync<{ c: number }>(
-    `SELECT COUNT(*) as c FROM tb_sitio_tenant WHERE tenantId = ${safeTenantId} AND habilitado = 1`
-  );
-  const ssCount = expoDb.getFirstSync<{ c: number }>(
-    `SELECT COUNT(*) as c FROM tb_sitio_seccion ss
-     INNER JOIN tb_sitio_tenant st ON ss.idSitioTenant = st.id_st
-     WHERE st.tenantId = ${safeTenantId} AND ss.habilitado = 1`
-  );
-  if ((stCount?.c   ?? 0) === 0) throw new Error('No hay site_tenants locales para este tenant');
-  if ((ssCount?.c   ?? 0) === 0) throw new Error('No hay site_sections locales para este tenant');
-  // 0 árboles activos es estado válido: tenant en re-levantamiento o sin árboles activos aún.
+  const activeTreeCount = await countLocalActiveTrees(safeTenantId);
+  if (activeTreeCount > 0) {
+    const stCount = expoDb.getFirstSync<{ c: number }>(
+      `SELECT COUNT(*) as c FROM tb_sitio_tenant WHERE tenantId = ${safeTenantId} AND habilitado = 1`
+    );
+    const ssCount = expoDb.getFirstSync<{ c: number }>(
+      `SELECT COUNT(*) as c FROM tb_sitio_seccion ss
+       INNER JOIN tb_sitio_tenant st ON ss.idSitioTenant = st.id_st
+       WHERE st.tenantId = ${safeTenantId} AND ss.habilitado = 1`
+    );
+    if ((stCount?.c   ?? 0) === 0) throw new Error('No hay site_tenants locales para este tenant');
+    if ((ssCount?.c   ?? 0) === 0) throw new Error('No hay site_sections locales para este tenant');
+  }
 }
 
 export async function preloadTenantLocationsForOffline(
