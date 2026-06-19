@@ -728,6 +728,7 @@ export const tabBarStyles = StyleSheet.create({
   tab: {
     flex: 1,
     paddingVertical: spacing.md,
+    paddingHorizontal: spacing.xs,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
@@ -747,7 +748,8 @@ export const tabBarStyles = StyleSheet.create({
     fontWeight: '600',
     color: colors.text.medium,
     textTransform: 'uppercase',
-    letterSpacing: 0.4,
+    letterSpacing: 0.2,
+    textAlign: 'center',
   },
   tabLabelActive: {
     color: colors.primary.dark,
