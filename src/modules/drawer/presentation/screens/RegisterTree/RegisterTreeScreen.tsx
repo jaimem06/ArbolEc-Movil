@@ -37,6 +37,8 @@ import { useNestedSetter } from './useNestedSetter';
 
 import * as Location from 'expo-location';
 import {
+  generateClientRequestId,
+  getLocalTreeUuid,
   isMissingActiveTenantError,
   isServerBackedSyncStatus,
   markCorrectionSubmitted,
@@ -58,7 +60,7 @@ import { StorageService } from '@utils/storage';
 import { isAdmin } from '@modules/auth/data/authService';
 import { resolveLocalTreeCode, type ResolvedTreeCode } from '@utils/treeCodeResolver';
 import { validateCodeOnline } from '@utils/treeCodeValidator';
-import { getAuthHeaders } from '@utils/apiUtils';
+import { getAuthHeaders, isApiError } from '@utils/apiUtils';
 
 const backgroundImage = require('@assets/backgrounds/screen_register.png');
 
@@ -651,6 +653,11 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
 
       const isOnline = await hasInternetConnection();
       if (isOnline) {
+        // Clave de idempotencia estable: reusar el id_a del borrador si existe; si no, generar una y
+        // (al fallar) persistir el borrador con ESA clave, para que el reintento envíe la misma.
+        const clientRequestId = activeDraftId != null
+          ? (await getLocalTreeUuid(activeDraftId)) ?? generateClientRequestId()
+          : generateClientRequestId();
         try {
           // Pipeline pre-submit: resolver localmente + confirmar con servidor
           const localFresh = await resolveFreshCode(activeDraftId ?? undefined);
@@ -672,7 +679,7 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
           } catch { /* usar código local si preview falla */ }
 
           const hasPhotos = (formToSubmit.photoUris || []).length > 0;
-          const result = await submitFullRegistration(formToSubmit, finalFresh, { requirePhotoUpload: hasPhotos });
+          const result = await submitFullRegistration(formToSubmit, finalFresh, { requirePhotoUpload: hasPhotos, clientRequestId });
           didSave = true;
           await markLocalSiteVerifiedByName(formToSubmit.sitio);
           await refreshCatalogs();
@@ -717,13 +724,23 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
             return;
           }
 
+          // No reintentable (4xx de validación): no guardar como pendiente para no reintentar en bucle.
+          if (isApiError(apiError) && !apiError.retryable) {
+            setErrorAlert(apiError.body?.userMessage || apiError.message || 'No se pudo registrar el árbol. Revisa los datos e inténtalo de nuevo.');
+            return;
+          }
+          // Reintentable / outcome ambiguo (timeout, 5xx): persistir con la MISMA clave (clientRequestId)
+          // para que el reintento deduplique en el backend (no crear un borrador con id_a nuevo).
           const freshCode = await resolveFreshCode(activeDraftId ?? undefined);
-          const newId = await saveLocalTree(formToSubmit, freshCode);
+          const newId = await saveLocalTree(formToSubmit, freshCode, { forcedTreeId: clientRequestId });
           if (!activeDraftId) setActiveDraftId(newId);
           didSave = true;
+          const ambiguousMessage = isApiError(apiError) && apiError.timeout
+            ? 'No pudimos confirmar el envío por conexión inestable. Lo reintentaremos automáticamente.'
+            : 'No se pudo completar el envío. El árbol se sincronizará automáticamente.';
           setSuccessAlert({
             title: 'Guardado Localmente',
-            message: `Error del servidor: ${apiError.message}. El árbol se sincronizará cuando haya conexión.`,
+            message: ambiguousMessage,
             navigateTo: 'MyRecords',
             navigateParams: { initialTab: 'pending' },
           });

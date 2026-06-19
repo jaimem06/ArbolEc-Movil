@@ -221,6 +221,18 @@ const generateUUID = () => {
   });
 };
 
+/** Clave de idempotencia estable para un nuevo registro (se reutiliza como id_a del borrador). */
+export const generateClientRequestId = (): string => generateUUID();
+
+/** Devuelve el id_a (clave de idempotencia estable) de un borrador local por su idInterno. */
+export const getLocalTreeUuid = async (idInterno: number): Promise<string | null> => {
+  const [row] = await getDb()
+    .select({ id_a: tb_arbol_local.id_a })
+    .from(tb_arbol_local)
+    .where(eq(tb_arbol_local.idInterno, idInterno));
+  return row?.id_a ?? null;
+};
+
 const MAX_LOCAL_PHOTOS = 6;
 
 const persistLocalPhotoUri = async (photoUri?: string | null): Promise<string | null> => {
@@ -425,7 +437,7 @@ const saveLocalTreeWithSyncStatus = async (
   syncStatus: LocalTreeSyncStatus,
   remoteTreeId?: string | null,
   codePayload?: Partial<TreeCodePayload> | null,
-  options?: { fromCorrection?: boolean; adoptedForEdit?: boolean },
+  options?: { fromCorrection?: boolean; adoptedForEdit?: boolean; forcedTreeId?: string },
 ): Promise<number> => {
   const synced = syncStatus === SYNC_STATUS_SYNCED;
   const resolvedCodes = resolveTreeCodes(form, codePayload);
@@ -442,7 +454,9 @@ const saveLocalTreeWithSyncStatus = async (
   const principalPhotoUri = computePrincipalPhotoUri(persistedPhotoUris, form.principalPhotoIndex);
 
   const newTreeId = await getDb().transaction(async (tx) => {
-      const treeUUID = generateUUID();
+      // forcedTreeId reutiliza el id_a (clave de idempotencia) cuando el alta online falló: el
+      // reintento por sync enviará la misma clave y el backend deduplica en vez de crear otro árbol.
+      const treeUUID = options?.forcedTreeId ?? generateUUID();
       const mappedFeatures = mapFormToFeatures(form);
       const mappedInconveniences = mapFormToInconveniences(form);
 
@@ -634,7 +648,7 @@ export const markCorrectionSubmitted = async (idInterno: number): Promise<void> 
 export const saveLocalTree = async (
   form: RegisterTreeForm,
   freshCode?: ResolvedTreeCode,
-  options?: { isDraft?: boolean },
+  options?: { isDraft?: boolean; forcedTreeId?: string },
 ): Promise<number> => {
   const tenantId = await getActiveTenantId();
   const resolved = freshCode ?? await resolveLocalTreeCode(form.lat, form.lng, { tenantId });
@@ -647,7 +661,7 @@ export const saveLocalTree = async (
     codeMode: 'PLUS_CODE',
   } : undefined;
   const status = options?.isDraft ? SYNC_STATUS_PENDING_DRAFT : SYNC_STATUS_PENDING_FULL;
-  const newId = await saveLocalTreeWithSyncStatus(form, status, null, codePayload);
+  const newId = await saveLocalTreeWithSyncStatus(form, status, null, codePayload, { forcedTreeId: options?.forcedTreeId });
   const googleCode = resolved?.googleCode ?? form.googleCode;
   if (googleCode && typeof tenantId === 'number') {
     try { await reorganizeLocalDrafts(googleCode, tenantId); }
@@ -1547,7 +1561,9 @@ export const syncLocalTree = async (id: number): Promise<void> => {
     let remoteTreeId: string | null = null;
     let registrationResult: SubmitFullRegistrationResult | null = null;
     try {
-      const result = await submitFullRegistration(formData, freshCode, { requirePhotoUpload: photoUris.length > 0 });
+      // clientRequestId = id_a estable del borrador: en cada reintento se envía la MISMA clave, así
+      // el backend deduplica reenvíos del mismo árbol (caso dominante del doble registro).
+      const result = await submitFullRegistration(formData, freshCode, { requirePhotoUpload: photoUris.length > 0, clientRequestId: tree.id_a });
       registrationResult = result;
       remoteTreeId = result.treeId;
       await markLocalSiteVerifiedByName(formData.sitio);
