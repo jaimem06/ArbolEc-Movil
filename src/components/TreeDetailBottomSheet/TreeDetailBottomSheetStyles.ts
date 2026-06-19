@@ -257,7 +257,9 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
     color: colors.text.secondary,
     fontFamily: typography.fontFamily.primary,
     flex: 1,
-    lineHeight: 20,
+    // lineHeight proporcional a la fuente escalada (no fijo): evita que el texto multilínea se
+    // recorte en alto en tablets/fuentes grandes. Mismo patrón que los textStyles del tema.
+    lineHeight: typography.fontSize.base * typography.lineHeight.normal,
   },
 
   // Sección de salud
