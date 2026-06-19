@@ -15,6 +15,7 @@ export interface TreeDetailData {
     site: { name: string; section: string; };
     diameter: string; totalHeight: string; carbonStored: string;
     health: { disease: number; pest: number; physicalProblem: number; risks: string; };
+    corrections?: { id?: string; texto: string }[];
   };
 }
 
@@ -261,35 +262,49 @@ const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({
                       <Text style={styles.healthStatusText}>{getHealthStatus()}</Text>
                     </View>
                     {editControl && (
-                      <TouchableOpacity
-                        style={[
-                          styles.editControlButton,
-                          editControl.state === 'ready' && styles.editControlButtonReady,
-                        ]}
-                        activeOpacity={0.8}
-                        disabled={editControl.state === 'checking' || editControl.state === 'preparing'}
-                        onPress={editControl.state === 'ready' ? editControl.onEdit : editControl.onPrepare}
-                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                        accessibilityRole="button"
-                        accessibilityLabel={
-                          editControl.state === 'ready' ? 'Editar árbol' : 'Descargar datos para editar'
-                        }
-                      >
-                        {editControl.state === 'checking' || editControl.state === 'preparing' ? (
-                          <ActivityIndicator size="small" color={colors.primary.green} />
-                        ) : (
-                          <>
-                            <MaterialIcons
-                              name={editControl.state === 'ready' ? 'edit' : 'cloud-download'}
-                              size={getSecondaryIconSize()}
-                              color="white"
-                            />
-                            <Text style={styles.editControlText}>
-                              {editControl.state === 'ready' ? 'Editar' : 'Descargar'}
-                            </Text>
-                          </>
-                        )}
-                      </TouchableOpacity>
+                      <View style={styles.editControlGroup}>
+                        {/* Descargar: siempre disponible; fuerza re-traer datos del servidor. */}
+                        <TouchableOpacity
+                          style={styles.editControlButton}
+                          activeOpacity={0.8}
+                          disabled={editControl.state === 'preparing'}
+                          onPress={editControl.onPrepare}
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                          accessibilityRole="button"
+                          accessibilityLabel="Descargar datos del árbol"
+                        >
+                          {editControl.state === 'preparing' ? (
+                            <ActivityIndicator size="small" color="white" />
+                          ) : (
+                            <>
+                              <MaterialIcons
+                                name="cloud-download"
+                                size={getSecondaryIconSize()}
+                                color="white"
+                              />
+                              <Text style={styles.editControlText}>Descargar</Text>
+                            </>
+                          )}
+                        </TouchableOpacity>
+
+                        {/* Editar: habilitado solo cuando hay datos completos descargados. */}
+                        <TouchableOpacity
+                          style={[
+                            styles.editControlButton,
+                            styles.editControlButtonReady,
+                            editControl.state !== 'ready' && styles.editControlButtonDisabled,
+                          ]}
+                          activeOpacity={0.8}
+                          disabled={editControl.state !== 'ready'}
+                          onPress={editControl.onEdit}
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                          accessibilityRole="button"
+                          accessibilityLabel="Editar árbol"
+                        >
+                          <MaterialIcons name="edit" size={getSecondaryIconSize()} color="white" />
+                          <Text style={styles.editControlText}>Editar</Text>
+                        </TouchableOpacity>
+                      </View>
                     )}
                   </View>
                 </View>
@@ -330,6 +345,26 @@ const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({
                     </Text>
                   </View>
                 </View>
+
+                {/* Correcciones por aplicar (solo logueados, árboles en revisión) */}
+                {data.properties.corrections && data.properties.corrections.length > 0 && (
+                  <View style={styles.infoSection}>
+                    <Text style={styles.sectionTitle}>Correcciones por aplicar</Text>
+                    {data.properties.corrections.map((correction, index) => (
+                      <View
+                        key={correction.id ?? `correction-${index}`}
+                        style={styles.correctionItem}
+                      >
+                        <MaterialIcons
+                          name="error-outline"
+                          size={getSecondaryIconSize()}
+                          color={colors.status.warning}
+                        />
+                        <Text style={styles.correctionText}>{correction.texto}</Text>
+                      </View>
+                    ))}
+                  </View>
+                )}
 
                 {/* Info */}
                 <View style={styles.infoSection}>

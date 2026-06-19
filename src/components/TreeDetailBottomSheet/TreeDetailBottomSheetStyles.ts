@@ -96,6 +96,14 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
     gap: spacing.sm,
   },
 
+  // Grupo de botones del header (Descargar + Editar), junto al badge de salud.
+  editControlGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    flexShrink: 1,
+  },
+
   // Botón de descarga/edición en el header (nube → spinner → lápiz)
   editControlButton: {
     flexDirection: 'row',
@@ -113,6 +121,11 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
   // Estado "listo para editar": verde (acción de editar)
   editControlButtonReady: {
     backgroundColor: colors.primary.green,
+  },
+
+  // Editar atenuado mientras no hay datos completos descargados.
+  editControlButtonDisabled: {
+    opacity: 0.5,
   },
 
   editControlText: {
@@ -227,6 +240,24 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
     fontFamily: typography.fontFamily.primary,
     flex: 1,
     textAlign: 'right',
+  },
+
+  // Item de corrección por aplicar: ícono de advertencia + texto multilínea alineado a la izquierda.
+  correctionItem: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    paddingVertical: spacing.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(160, 230, 126, 0.1)',
+    gap: spacing.sm,
+  },
+
+  correctionText: {
+    fontSize: typography.fontSize.base,
+    color: colors.text.secondary,
+    fontFamily: typography.fontFamily.primary,
+    flex: 1,
+    lineHeight: 20,
   },
 
   // Sección de salud

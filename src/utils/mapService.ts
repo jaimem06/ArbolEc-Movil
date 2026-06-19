@@ -9,6 +9,7 @@ import { SyncCoordinator, SyncCoordinatorProgress } from '@sync/SyncCoordinator'
 import { PublicTreeLocationService } from '@modules/map/data/publicTreeLocationService';
 import { TenantTreeDashboardService } from '@modules/map/data/tenantTreeDashboardService';
 import { LocalVersionStore } from '@sync/LocalVersionStore';
+import { getServerTreeRegistrationById } from '@modules/drawer/presentation/screens/RegisterTree/data/serverTreeService';
 
 export interface DashboardFilters {
   countryId?: number | null;
@@ -50,6 +51,10 @@ export type TreeLocation = {
   treeVerified: boolean;
   lat: number;
   lng: number;
+  // Estado de revisión de los árboles sincronizados (espejo tb_arbol). Permite pintar
+  // "por corregir" (en_revision) y "corrección aplicada" igual que la web.
+  estadoRegistro?: string | null;
+  correccionAplicada?: boolean;
   isNewRegistration?: boolean;
   isLocalDraft?: boolean;
   // Mapa de registro: borrador con coords (gris + borde blanco), último registro nuevo finalizado
@@ -163,6 +168,9 @@ interface TransformedTreeDetail {
       physicalProblem: number;
       risks: string;
     };
+    // Correcciones pendientes (observaciones de revisión) del árbol. Solo se llena para usuarios
+    // logueados y árboles 'en_revision'; vacío/ausente en modo público o sin correcciones.
+    corrections?: { id?: string; texto: string }[];
   };
 }
 
@@ -227,6 +235,8 @@ interface LocalTreeRow {
   id_a: string;
   codigo: string | null;
   arbolVerificado: boolean | number | null;
+  estadoRegistro: string | null;
+  correccionAplicadaAt: Date | number | null;
   vivo: boolean | number | null;
   biomasaCalculada: number | null;
   biomasaValida: boolean | number | null;
@@ -267,6 +277,8 @@ const fetchLocalTreeRows = async (tenantId: number | null): Promise<LocalTreeRow
       id_a: tb_arbol.id_a,
       codigo: tb_arbol.codigo,
       arbolVerificado: tb_arbol.arbolVerificado,
+      estadoRegistro: tb_arbol.estadoRegistro,
+      correccionAplicadaAt: tb_arbol.correccionAplicadaAt,
       vivo: tb_arbol.vivo,
       biomasaCalculada: tb_arbol.biomasaCalculada,
       biomasaValida: tb_arbol.biomasaValida,
@@ -289,6 +301,8 @@ const fetchLocalTreeRows = async (tenantId: number | null): Promise<LocalTreeRow
       tb_arbol.id_a,
       tb_arbol.codigo,
       tb_arbol.arbolVerificado,
+      tb_arbol.estadoRegistro,
+      tb_arbol.correccionAplicadaAt,
       tb_arbol.vivo,
       tb_arbol.biomasaCalculada,
       tb_arbol.biomasaValida,
@@ -314,6 +328,8 @@ const mapRowsToLocations = (rows: LocalTreeRow[]): TreeLocation[] =>
       id: row.id_a,
       code: row.codigo || '',
       treeVerified: isEnabledBool(row.arbolVerificado),
+      estadoRegistro: row.estadoRegistro,
+      correccionAplicada: row.correccionAplicadaAt != null,
       lat: Number(row.lat),
       lng: Number(row.lng),
     }));
@@ -817,6 +833,11 @@ export async function fetchTreeDetailById(id: string): Promise<TransformedTreeDe
     StorageService.getPublicMode(),
   ]);
 
+  // Correcciones por aplicar: solo para usuarios logueados. getServerTreeRegistrationById ya filtra a
+  // árboles 'en_revision' (devuelve [] en otro caso) leyendo del espejo local tb_arbol (offline-first).
+  const registration = publicMode ? null : await getServerTreeRegistrationById(id);
+  const corrections = (registration?.observacionesRevision ?? []).map(o => ({ id: o.id, texto: o.texto }));
+
   if (netState.isConnected) {
     try {
       const response = await fetch(API_CONFIG.TREE.FEATURE_GET(id));
@@ -866,6 +887,7 @@ export async function fetchTreeDetailById(id: string): Promise<TransformedTreeDe
               physicalProblem: physicalProblemCount,
               risks: risksValue,
             },
+            corrections,
           },
         };
       }
@@ -876,7 +898,9 @@ export async function fetchTreeDetailById(id: string): Promise<TransformedTreeDe
 
   if (publicMode) return null;
 
-  return await fetchLocalTreeDetailById(id);
+  const local = await fetchLocalTreeDetailById(id);
+  if (local) local.properties.corrections = corrections;
+  return local;
 }
 
 export interface LocalDraftStats {

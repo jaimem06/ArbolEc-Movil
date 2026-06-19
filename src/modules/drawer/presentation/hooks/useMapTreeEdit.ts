@@ -5,7 +5,7 @@ import {
   isDetailReady,
   prepareTreeDetail,
 } from '../screens/RegisterTree/data/treeDetailService';
-import { getServerTreeCodePayloadById } from '../screens/RegisterTree/data/serverTreeService';
+import { getServerTreeCodePayloadById, getServerTreeRegistrationById } from '../screens/RegisterTree/data/serverTreeService';
 import { adoptRemoteTreeForEdit, isCrossTenantTreeError } from '../screens/RegisterTree/data/localTreeService';
 import { RegisterTreeForm } from '../screens/RegisterTree/types';
 
@@ -92,18 +92,20 @@ export function useMapTreeEdit(
                 ? 'El servidor no devolvió todos los datos del árbol. Reintenta con buena conexión.'
                 : result.message || 'No se pudo descargar el detalle del árbol. Intenta nuevamente.',
           );
-          markChecked(treeId, false);
+          // prepareTreeDetail no toca la cache en fallos: recomputar readiness real para no degradar
+          // a un árbol que ya era editable offline (p. ej. forzar Descargar sin conexión).
+          await checkReadiness(treeId);
           return;
         }
         markChecked(treeId, true);
       } catch (error: any) {
         setErrorAlert(`No se pudo descargar el detalle del árbol.${error?.message ? ` ${error.message}` : ''}`);
-        markChecked(treeId, false);
+        await checkReadiness(treeId);
       } finally {
         setPreparingTreeId(null);
       }
     },
-    [isEditable, markChecked],
+    [isEditable, markChecked, checkReadiness],
   );
 
   // Adopta el árbol synced como edición y abre el formulario con todos los datos (offline).
@@ -118,8 +120,13 @@ export function useMapTreeEdit(
           return;
         }
 
-        // /feature no devuelve los códigos; se reponen desde el espejo tb_arbol (igual que Mis Registros).
-        const codeSource = await getServerTreeCodePayloadById(treeId);
+        // /feature no devuelve códigos ni estado de revisión; se reponen desde el espejo tb_arbol
+        // (igual que Mis Registros). El estado/observaciones permiten al admin ver 'En revisión' y
+        // las correcciones de la web al editar desde el mapa.
+        const [codeSource, registration] = await Promise.all([
+          getServerTreeCodePayloadById(treeId),
+          getServerTreeRegistrationById(treeId),
+        ]);
         const initialData: RegisterTreeForm = {
           ...cache.detalleForm,
           codigoTemporal: codeSource?.codigoTemporal ?? '',
@@ -127,6 +134,12 @@ export function useMapTreeEdit(
           googleCode: codeSource?.googleCode ?? '',
           googleCodeSuffix: codeSource?.googleCodeSuffix ?? '',
           codeMode: codeSource?.codeMode || cache.detalleForm.codeMode || 'PLUS_CODE',
+          ...(registration
+            ? {
+                estadoRegistro: registration.estadoRegistro,
+                observacionesRevision: registration.observacionesRevision,
+              }
+            : {}),
         };
 
         const codePayload = {
