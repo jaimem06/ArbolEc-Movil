@@ -500,16 +500,16 @@ interface TabBarProps {
   isTablet: boolean
 }
 
-const TABS: { key: TabKey; label: string; icon: any }[] = [
-  { key: 'synced', label: 'Sincronizados', icon: 'cloud-done' },
+const TABS: { key: TabKey; label: string; shortLabel?: string; icon: any }[] = [
+  { key: 'synced', label: 'Sincronizados', shortLabel: 'Sincron.', icon: 'cloud-done' },
   { key: 'pending', label: 'Pendientes', icon: 'schedule' },
   { key: 'draft', label: 'Borradores', icon: 'edit-note' },
-  { key: 'disabled', label: 'Deshabilitados', icon: 'block' },
+  { key: 'disabled', label: 'Deshabilitados', shortLabel: 'Deshab.', icon: 'block' },
 ]
 
 const TabBar = ({ activeTab, counts, onSelect, isTablet }: TabBarProps) => (
   <View style={[tabBarStyles.container, isTablet && tabBarStyles.containerTablet]}>
-    {TABS.map(({ key, label, icon }) => {
+    {TABS.map(({ key, label, shortLabel, icon }) => {
       const isActive = activeTab === key
       const count = counts[key]
       const badgeStyle =
@@ -552,7 +552,7 @@ const TabBar = ({ activeTab, counts, onSelect, isTablet }: TabBarProps) => (
               isActive && tabBarStyles.tabLabelActive,
             ]}
             numberOfLines={1}>
-            {label}
+            {isTablet ? label : (shortLabel ?? label)}
           </Text>
         </TouchableOpacity>
       )
