@@ -7,6 +7,7 @@ import {
   Modal,
   PanResponder,
   Platform,
+  ScrollView,
   SectionList,
   TouchableOpacity,
   View,
@@ -253,8 +254,15 @@ export default function SelectModal({
   // (ej. Estado de Copa con optionLayout 'grid3'). Comparten el mismo renderer de filas.
   const isColumnGrid =
     isTaxonomyField || picker.optionLayout === 'grid3' || picker.optionLayout === 'grid4'
+  // Grids finitos con icono (Copa, Rectitud, Madurez, Floración, Fructificación, Espacio):
+  // pocas opciones fijas, sin búsqueda. Se renderizan con flujo natural (flex-wrap) en vez de
+  // la SectionList de altura fija, que recortaba las opciones en celulares Android.
+  const isIconGrid = picker.optionLayout === 'grid3' || picker.optionLayout === 'grid4'
   const gridColumnCount = picker.optionLayout === 'grid4' ? 4 : TAXONOMY_COLUMN_COUNT
   const gridCellMaxWidth = gridColumnCount === 4 ? '23.5%' : '32%'
+  // Ancho de celda para el grid con wrap: relativo al contenedor (responsive) con holgura para
+  // que el columnGap no fuerce un wrap por redondeo.
+  const iconGridCellWidth = gridColumnCount === 4 ? '23%' : '31.5%'
   const currentFieldValue = useMemo(() => {
     const directValue = getValueByPath(form, picker.field)
     return picker.field === 'sitio' ? (form?.sitioLabel || directValue) : directValue
@@ -1015,61 +1023,73 @@ export default function SelectModal({
     )
   }
 
+  // Celda compartida por la taxonomía (fila de ancho fijo) y el grid con icono (wrap). El sizing
+  // se inyecta por parámetro porque difiere: taxonomía usa flex:1 + maxWidth; el wrap usa width.
+  const renderGridCell = (
+    option: SelectOption,
+    index: number,
+    sizeStyle: any,
+  ) => {
+    const isPending = option.estadoValidacion === 'pendiente'
+    const optionIcon = option.icon
+    const isRecommended = option.guidanceTone === 'recommended'
+    const isUsual = option.guidanceTone === 'usual'
+    const isUnusual = option.guidanceTone === 'unusual'
+    const isSelected = picker.markOptionsSelected ? !isPending : isSelectedOption(option)
+
+    return (
+      <TouchableOpacity
+        key={optionKey(option, index)}
+        onPress={() => handleSelect(option)}
+        style={[
+          styles.optionItem,
+          sizeStyle,
+          optionIcon ? styles.iconOptionItem : null,
+          isRecommended && styles.optionItemRecommended,
+          isUsual && styles.optionItemUsual,
+          isUnusual && styles.optionItemUnusual,
+          isSelected && styles.optionItemSelected,
+        ]}
+        activeOpacity={0.7}>
+        {optionIcon ? (
+          <View
+            style={[
+              styles.iconOptionIconWrap,
+              isUnusual && !isSelected && styles.iconOptionIconMuted,
+            ]}>
+            {optionIcon}
+          </View>
+        ) : null}
+        <View style={styles.taxonomyHeaderRow}>
+          <Text
+            style={[
+              styles.optionText,
+              styles.taxonomyOptionText,
+              isUnusual && !isSelected && styles.optionTextUnusual,
+              isSelected && styles.optionTextSelected,
+            ]}
+            numberOfLines={optionIcon ? 2 : 3}>
+            {option.label}
+          </Text>
+          {renderPendingActions(option)}
+        </View>
+        {isPending && (
+          <View style={styles.pendingBadge}>
+            <Text style={styles.pendingBadgeText}>Nuevo</Text>
+          </View>
+        )}
+      </TouchableOpacity>
+    )
+  }
+
   const renderTaxonomyRow = ({ item: row }: { item: SelectOption[] }) => (
     <View style={styles.taxonomyGridRow}>
-      {row.map((option, index) => {
-        const isPending = option.estadoValidacion === 'pendiente'
-        const optionIcon = option.icon
-        const isRecommended = option.guidanceTone === 'recommended'
-        const isUsual = option.guidanceTone === 'usual'
-        const isUnusual = option.guidanceTone === 'unusual'
-        const isSelected = picker.markOptionsSelected ? !isPending : isSelectedOption(option)
-
-        return (
-          <TouchableOpacity
-            key={optionKey(option, index)}
-            onPress={() => handleSelect(option)}
-            style={[
-              styles.optionItem,
-              styles.taxonomyOptionItem,
-              { maxWidth: gridCellMaxWidth },
-              optionIcon ? styles.iconOptionItem : null,
-              isRecommended && styles.optionItemRecommended,
-              isUsual && styles.optionItemUsual,
-              isUnusual && styles.optionItemUnusual,
-              isSelected && styles.optionItemSelected,
-            ]}
-            activeOpacity={0.7}>
-            {optionIcon ? (
-              <View
-                style={[
-                  styles.iconOptionIconWrap,
-                  isUnusual && !isSelected && styles.iconOptionIconMuted,
-                ]}>
-                {optionIcon}
-              </View>
-            ) : null}
-            <View style={styles.taxonomyHeaderRow}>
-              <Text
-                style={[
-                  styles.optionText,
-                  styles.taxonomyOptionText,
-                  isUnusual && !isSelected && styles.optionTextUnusual,
-                  isSelected && styles.optionTextSelected,
-                ]}
-                numberOfLines={optionIcon ? 2 : 3}>
-                {option.label}
-              </Text>
-              {renderPendingActions(option)}
-            </View>
-            {isPending && (
-              <View style={styles.pendingBadge}>
-                <Text style={styles.pendingBadgeText}>Nuevo</Text>
-              </View>
-            )}
-          </TouchableOpacity>
-        )
-      })}
+      {row.map((option, index) =>
+        renderGridCell(option, index, [
+          styles.taxonomyOptionItem,
+          { maxWidth: gridCellMaxWidth },
+        ]),
+      )}
       {row.length < gridColumnCount &&
         Array.from({ length: gridColumnCount - row.length }).map((_, index) => (
           <View
@@ -1217,6 +1237,30 @@ export default function SelectModal({
                         onCancel={() => setEditingOption(null)}
                       />
                     </View>
+                  ) : isIconGrid ? (
+                    // Grid finito con icono: flujo natural (flex-wrap). maxHeight solo acota
+                    // (nunca oculta como hacía la altura fija); el ScrollView salva el caso raro
+                    // de desborde (landscape o más opciones que columnas).
+                    <ScrollView
+                      style={{ maxHeight: Math.max(optionRowHeight, availableListHeight) }}
+                      contentContainerStyle={styles.iconGridWrap}
+                      showsVerticalScrollIndicator={false}
+                      keyboardShouldPersistTaps="handled">
+                      {filteredOptions.length === 0 ? (
+                        <View style={styles.emptyContainer}>
+                          <Text style={styles.emptyText}>
+                            No hay opciones disponibles
+                          </Text>
+                        </View>
+                      ) : (
+                        filteredOptions.map((option, index) =>
+                          renderGridCell(option, index, [
+                            styles.iconGridCell,
+                            { width: iconGridCellWidth },
+                          ]),
+                        )
+                      )}
+                    </ScrollView>
                   ) : isColumnGrid ? (
                     <SectionList
                       sections={taxonomyGridSections}

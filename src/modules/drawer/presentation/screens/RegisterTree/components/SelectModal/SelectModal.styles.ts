@@ -263,6 +263,26 @@ export const createSelectModalStyles = (
       gap: spacing.sm,
       justifyContent: 'space-between',
     },
+    // Grid finito con icono (Copa, Rectitud, Madurez, Floración, Fructificación, Espacio):
+    // flujo natural que se envuelve y se dimensiona al ancho real del dispositivo.
+    iconGridWrap: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      justifyContent: 'flex-start',
+      columnGap: spacing.sm,
+      rowGap: spacing.sm,
+      paddingBottom: isTablet ? spacing.xl : spacing.lg,
+    },
+    // Celda del grid con wrap: ancho relativo (se pasa inline), sin flex:1 (en wrap no reparte
+    // por fila). Apila icono sobre texto centrado.
+    iconGridCell: {
+      flexDirection: 'column',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      minWidth: 0,
+      paddingHorizontal: spacing.xs,
+    },
     sectionHeader: {
       paddingTop: spacing.xs,
       paddingBottom: spacing.xs,
