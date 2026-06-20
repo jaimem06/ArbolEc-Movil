@@ -86,6 +86,20 @@ export const tb_arbol_local = sqliteTable("tb_arbol_local", {
   // heurística implícita (obs sin cambios). Solo cuando es true se marca la corrección aplicada en
   // backend y se saca el árbol de "Por Corregir". Lo gobierna el toggle del editor (no-admin).
   correccionRealizada: integer("correccionRealizada", { mode: 'boolean' }).default(false),
+  // ── Resiliencia de envío (política de reintentos) ───────────────────────────────────────────
+  // Evitan el reintento infinito de un árbol que el backend rechaza y dan salida al usuario
+  // (reintento manual → exportar JSON → descartar). Las agrega runtime migration con ALTER TABLE
+  // ADD COLUMN; integer() plano → afinidad INTEGER (SQLiteInteger), text → TEXT. NO usar
+  // mode:'timestamp' (SQLiteTimestamp) aquí: nextRetryAt es epoch ms numérico y se compara con CAST.
+  // Reintentos automáticos consecutivos fallidos. NULL en filas viejas = 0 (usar COALESCE al leer).
+  retryCount: integer("retryCount").default(0),
+  // JSON { status, code, kind, message, at }: último error de sync para clasificar y mostrar motivo.
+  lastSyncError: text("lastSyncError"),
+  // epoch ms: no reintentar automáticamente antes de este instante (backoff). Un centinela muy
+  // grande marca "sin auto-retry" (terminal o reintentos agotados); el reintento manual lo limpia.
+  nextRetryAt: integer("nextRetryAt"),
+  // ISO: marca de última exportación JSON. Habilita el descarte manual (nunca automático).
+  exportedAt: text("exportedAt"),
 });
 
 // Cache de DETALLE COMPLETO de un árbol sincronizado, descargado bajo demanda desde

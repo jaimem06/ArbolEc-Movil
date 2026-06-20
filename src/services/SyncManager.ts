@@ -5,6 +5,7 @@ import {
   getPendingOtherTenantCount,
 } from '../modules/drawer/presentation/screens/RegisterTree/data/localTreeService';
 import { processTreeStatusChangeQueue } from '../modules/drawer/presentation/screens/RegisterTree/data/treeStatusService';
+import { recordSyncSuccess, recordSyncFailure, resetForManualRetry } from './treeSyncRetryService';
 import { hasInternetConnection } from '@utils/networkService';
 import { getTenantIdFromToken } from '../modules/auth/data/authService';
 import { StorageService } from '@utils/storage';
@@ -139,9 +140,13 @@ class SyncManagerClass {
 
         try {
           await syncLocalTree(id);
+          await recordSyncSuccess(id);
           syncedCount++;
           this.emit({ type: 'syncItemEnd', treeId: id });
         } catch (error: any) {
+          // Clasifica y aplica la política (backoff/contador o "necesita atención") para que el
+          // árbol no se reintente indefinidamente y la UI pueda ofrecer salida al usuario.
+          await recordSyncFailure(id, error);
           const msg = error?.message || 'Unknown sync error';
           console.warn(`[SyncManager] Failed to sync tree ${id}: ${msg}`);
           this.emit({ type: 'syncError', treeId: id, error: msg });
@@ -155,6 +160,45 @@ class SyncManagerClass {
     }
 
     return syncedCount;
+  }
+
+  /**
+   * Reintento manual de un árbol específico desde "Mis Registros": limpia backoff/contador y fuerza
+   * un intento inmediato, incluso si estaba en "necesita atención" (terminal o reintentos agotados).
+   * Devuelve true si quedó sincronizado. Respeta el mutex para no solaparse con un ciclo en curso.
+   */
+  async retryTreeNow(id: number): Promise<{ ok: boolean; error?: string }> {
+    if (this._isSyncing) {
+      return { ok: false, error: 'Hay una sincronización en curso. Intenta de nuevo en un momento.' };
+    }
+
+    const isOnline = await hasInternetConnection();
+    if (!isOnline) {
+      this.emit({ type: 'syncError', treeId: id, error: 'offline' });
+      return { ok: false, error: 'Sin conexión a internet.' };
+    }
+
+    this._isSyncing = true;
+    this._syncingId = id;
+    this.emit({ type: 'syncStart', totalPending: 1 });
+    this.emit({ type: 'syncItemStart', treeId: id });
+    try {
+      await resetForManualRetry(id);
+      await syncLocalTree(id);
+      await recordSyncSuccess(id);
+      this.emit({ type: 'syncItemEnd', treeId: id });
+      return { ok: true };
+    } catch (error: any) {
+      await recordSyncFailure(id, error);
+      const msg = error?.message || 'Error al sincronizar el árbol.';
+      console.warn(`[SyncManager] Manual retry failed for tree ${id}: ${msg}`);
+      this.emit({ type: 'syncError', treeId: id, error: msg });
+      return { ok: false, error: msg };
+    } finally {
+      this._syncingId = null;
+      this._isSyncing = false;
+      this.emit({ type: 'syncEnd', syncedCount: 0, totalPending: 1 });
+    }
   }
 
   /**

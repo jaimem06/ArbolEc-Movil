@@ -3,7 +3,6 @@ import { useFocusEffect } from '@react-navigation/native';
 import {
   getLocalTrees,
   deleteLocalTree,
-  syncLocalTree,
   markCodeChangeReviewed,
 } from '../screens/RegisterTree/data/localTreeService';
 import {
@@ -29,6 +28,8 @@ import {
 } from '../screens/RegisterTree/data/treeStatusService';
 import { StorageService } from '@utils/storage';
 import { useSyncContext } from '../../../../services/SyncProvider';
+import { SyncManager } from '../../../../services/SyncManager';
+import { exportLocalTreeToJson } from '../../../../services/treeExportService';
 import { SyncEventBus } from '../../../../sync/SyncEventBus';
 import { compareRecordDatesDesc } from '../utils/dateFilterUtils';
 import { getMyRecordsCounts, PENDING_STATUSES } from '../utils/myRecordsCount';
@@ -378,16 +379,36 @@ export function useMyRecords(initialTab: TabKey = 'synced') {
     }
   }, [loadRecords]);
 
+  // Reintento manual: vía SyncManager.retryTreeNow (resetea backoff/contador, sincroniza y registra el
+  // resultado con la política). Funciona también para árboles en "necesita atención" (terminal o
+  // reintentos agotados), dándoles un intento de cortesía.
   const handleSync = useCallback(async (id: number) => {
     setManualSyncingId(id);
     try {
-      await syncLocalTree(id);
-      await loadRecords();
-    } catch (error: any) {
-      const details = error?.message ? ` ${error.message}` : '';
-      setErrorAlert(`Error al sincronizar el árbol.${details}`);
+      const result = await SyncManager.retryTreeNow(id);
+      if (!result.ok && result.error) {
+        setErrorAlert(`Error al sincronizar el árbol. ${result.error}`);
+      }
     } finally {
+      await loadRecords();
       setManualSyncingId(null);
+    }
+  }, [loadRecords]);
+
+  // Exporta el registro a JSON portable (salida cuando el backend lo sigue rechazando). Marca la fila
+  // como exportada → habilita el descarte manual. No borra nada.
+  const handleExport = useCallback(async (id: number) => {
+    try {
+      const result = await exportLocalTreeToJson(id);
+      if (!result.ok) {
+        setErrorAlert(result.message || 'No se pudo exportar el registro.');
+      } else if (!result.shared && result.message) {
+        setErrorAlert(result.message);
+      }
+    } catch (error: any) {
+      setErrorAlert(`No se pudo exportar el registro.${error?.message ? ` ${error.message}` : ''}`);
+    } finally {
+      await loadRecords();
     }
   }, [loadRecords]);
 
@@ -472,6 +493,7 @@ export function useMyRecords(initialTab: TabKey = 'synced') {
     handleDelete,
     handleEnable,
     handleSync,
+    handleExport,
     handleMarkReviewed,
     loadRecords,
     autoSync,
