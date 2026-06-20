@@ -22,6 +22,14 @@ import {
   isStandardSatelliteStyle,
 } from '@utils/mapStyles';
 import { MapComponentStyles as styles } from './MapComponentStyles';
+import {
+  TREE_CODE_LABEL_FILTER,
+  TREE_CODE_LABEL_MIN_ZOOM,
+  TREE_CODE_LABEL_STYLE,
+  TREE_FIXED_CIRCLE_VIEWPORT_STYLE,
+  TREE_HIGH_ZOOM_FILTERS,
+  TREE_HIGH_ZOOM_STYLE_BY_KIND,
+} from './treeLayerStyles';
 
 const TREE_MODEL = require('../../assets/models/tree.glb');
 
@@ -91,59 +99,85 @@ interface MapComponentProps {
 }
 
 // ---- estilos memoizados para layers (evita objetos nuevos cada render)
-const useTreePointStyle = () =>
+const useTreePointStyles = () =>
   useMemo(
-    () => ({
-      circleColor: [
-        'case',
-        // Único registro nuevo más reciente (verde) y borrador incompleto (gris): prioridad.
-        ['==', ['get', 'isLastFinished'], true],
-        colors.treeMarkers.newRegistration,
-        ['==', ['get', 'isRegisterDraft'], true],
-        colors.treeMarkers.registerDraft,
-        // El resto — por estadoRegistro (mismo orden que la web).
-        [
-          'all',
+    () => {
+      const baseStyle = {
+        circleColor: [
+          'case',
+          // Único registro nuevo más reciente (verde) y borrador incompleto (gris): prioridad.
+          ['==', ['get', 'isLastFinished'], true],
+          colors.treeMarkers.newRegistration,
+          ['==', ['get', 'isRegisterDraft'], true],
+          colors.treeMarkers.registerDraft,
+          // El resto — por estadoRegistro (mismo orden que la web).
+          [
+            'all',
+            ['==', ['get', 'estadoRegistro'], 'en_revision'],
+            ['==', ['get', 'correccionAplicada'], true],
+          ],
+          colors.treeMarkers.corrected,
           ['==', ['get', 'estadoRegistro'], 'en_revision'],
-          ['==', ['get', 'correccionAplicada'], true],
-        ],
-        colors.treeMarkers.corrected,
-        ['==', ['get', 'estadoRegistro'], 'en_revision'],
-        colors.treeMarkers.toCorrect,
-        ['==', ['get', 'estadoRegistro'], 'verificado'],
-        colors.treeMarkers.verified,
-        ['==', ['get', 'estadoRegistro'], 'no_verificado'],
-        colors.treeMarkers.unverified,
-        // Fallback si no llega estado (p. ej. path online): por verificación.
-        ['==', ['get', 'treeVerified'], true],
-        colors.treeMarkers.verified,
-        colors.treeMarkers.unverified,
-      ] as any,
-      circleRadius: [
-        'case',
-        ['==', ['get', 'isLastFinished'], true],
-        7,
-        ['==', ['get', 'isRegisterDraft'], true],
-        6,
-        4,
-      ] as any,
-      circleStrokeWidth: [
-        'case',
-        ['==', ['get', 'isLastFinished'], true],
-        3,
-        ['==', ['get', 'isRegisterDraft'], true],
-        2.5,
-        0.8,
-      ] as any,
-      circleStrokeColor: [
-        'case',
-        ['==', ['get', 'isLastFinished'], true],
-        colors.primary.white,
-        ['==', ['get', 'isRegisterDraft'], true],
-        colors.primary.white,
-        colors.treeMarkers.stroke,
-      ] as any,
-    }),
+          colors.treeMarkers.toCorrect,
+          ['==', ['get', 'estadoRegistro'], 'verificado'],
+          colors.treeMarkers.verified,
+          ['==', ['get', 'estadoRegistro'], 'no_verificado'],
+          colors.treeMarkers.unverified,
+          // Fallback si no llega estado (p. ej. path online): por verificación.
+          ['==', ['get', 'treeVerified'], true],
+          colors.treeMarkers.verified,
+          colors.treeMarkers.unverified,
+        ] as any,
+        circleRadius: [
+          'case',
+          ['==', ['get', 'isLastFinished'], true],
+          7,
+          ['==', ['get', 'isRegisterDraft'], true],
+          6,
+          4,
+        ] as any,
+        circleStrokeWidth: [
+          'case',
+          ['==', ['get', 'isLastFinished'], true],
+          3,
+          ['==', ['get', 'isRegisterDraft'], true],
+          2.5,
+          0.8,
+        ] as any,
+        circleStrokeColor: [
+          'case',
+          ['==', ['get', 'isLastFinished'], true],
+          colors.primary.white,
+          ['==', ['get', 'isRegisterDraft'], true],
+          colors.primary.white,
+          colors.treeMarkers.stroke,
+        ] as any,
+      };
+
+      return {
+        baseStyle,
+        fixedStyles: {
+          lastFinished: {
+            circleColor: colors.treeMarkers.newRegistration,
+            circleStrokeColor: colors.primary.white,
+            ...TREE_FIXED_CIRCLE_VIEWPORT_STYLE,
+            ...TREE_HIGH_ZOOM_STYLE_BY_KIND.lastFinished,
+          },
+          registerDraft: {
+            circleColor: colors.treeMarkers.registerDraft,
+            circleStrokeColor: colors.primary.white,
+            ...TREE_FIXED_CIRCLE_VIEWPORT_STYLE,
+            ...TREE_HIGH_ZOOM_STYLE_BY_KIND.registerDraft,
+          },
+          default: {
+            circleColor: baseStyle.circleColor,
+            circleStrokeColor: colors.treeMarkers.stroke,
+            ...TREE_FIXED_CIRCLE_VIEWPORT_STYLE,
+            ...TREE_HIGH_ZOOM_STYLE_BY_KIND.default,
+          },
+        },
+      };
+    },
     []
   );
 
@@ -415,7 +449,7 @@ export default function MapComponent({
         : null,
     [userLocation]
   );
-  const treePointStyle = useTreePointStyle();
+  const { baseStyle: treePointStyle, fixedStyles: fixedTreePointStyles } = useTreePointStyles();
   const userPointStyle = useUserLocationStyle(userLocationOpacity);
 
   const is3DStyle = useMemo(() => is3DMapStyle(mapStyle), [mapStyle]);
@@ -634,7 +668,40 @@ export default function MapComponent({
                 <MapboxGL.CircleLayer
                   id="treePoints"
                   key="treePoints"
+                  maxZoomLevel={TREE_CODE_LABEL_MIN_ZOOM}
                   style={treePointStyle}
+                  {...overlaySlotProps}
+                />
+                <MapboxGL.CircleLayer
+                  id="treePointsFixedDefault"
+                  key="treePointsFixedDefault"
+                  minZoomLevel={TREE_CODE_LABEL_MIN_ZOOM}
+                  filter={TREE_HIGH_ZOOM_FILTERS.default}
+                  style={fixedTreePointStyles.default}
+                  {...overlaySlotProps}
+                />
+                <MapboxGL.CircleLayer
+                  id="treePointsFixedDraft"
+                  key="treePointsFixedDraft"
+                  minZoomLevel={TREE_CODE_LABEL_MIN_ZOOM}
+                  filter={TREE_HIGH_ZOOM_FILTERS.registerDraft}
+                  style={fixedTreePointStyles.registerDraft}
+                  {...overlaySlotProps}
+                />
+                <MapboxGL.CircleLayer
+                  id="treePointsFixedLast"
+                  key="treePointsFixedLast"
+                  minZoomLevel={TREE_CODE_LABEL_MIN_ZOOM}
+                  filter={TREE_HIGH_ZOOM_FILTERS.lastFinished}
+                  style={fixedTreePointStyles.lastFinished}
+                  {...overlaySlotProps}
+                />
+                <MapboxGL.SymbolLayer
+                  id="treeCodeLabels"
+                  key="treeCodeLabels"
+                  minZoomLevel={TREE_CODE_LABEL_MIN_ZOOM}
+                  filter={TREE_CODE_LABEL_FILTER}
+                  style={TREE_CODE_LABEL_STYLE}
                   {...overlaySlotProps}
                 />
               </MapboxGL.ShapeSource>
