@@ -34,6 +34,7 @@ import { spacing, globalComponentStyles, colors } from '@styles/theme';
 import { RegisterTreeForm, PickerState } from './types';
 import { REGISTRATION_STATUS, labelToEnum, hasRevisionObservations } from './utils/registrationStatus';
 import { useNestedSetter } from './useNestedSetter';
+import { findLiveTreeAtCoordinate } from './data/duplicateCoordinateService';
 
 import * as Location from 'expo-location';
 import {
@@ -376,6 +377,8 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
   const [warningAlert, setWarningAlert] = useState<{ title: string; message: string } | null>(null);
   const [successAlert, setSuccessAlert] = useState<{ title: string; message: string; navigateTo?: 'MyRecords'; navigateParams?: { initialTab?: 'synced' | 'pending' | 'draft' } } | null>(null);
   const [confirmRegister, setConfirmRegister] = useState(false);
+  // Diálogo de "punto ya ocupado por un árbol vivo": ofrece editar el existente o ajustar la ubicación.
+  const [duplicateDialog, setDuplicateDialog] = useState<{ code: string | null } | null>(null);
 
   const [mapVisible, setMapVisible] = useState(false);
   const [isLocating, setIsLocating] = useState(false);
@@ -615,6 +618,24 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
         return;
       }
 
+      // Guard de punto ocupado: no permitir dos árboles vivos en la coordenada exacta. Solo en
+      // registro nuevo (en edición el árbol conserva su propia coordenada). Fail-open: si la consulta
+      // local falla, se continúa — el backend es la autoridad final del guard.
+      if (!isEditMode) {
+        try {
+          const currentTreeUuid = activeDraftId != null ? await getLocalTreeUuid(activeDraftId) : null;
+          const occupied = await findLiveTreeAtCoordinate(formToSubmit.lat, formToSubmit.lng, {
+            excludeTreeIds: [currentTreeUuid],
+          });
+          if (occupied) {
+            setDuplicateDialog({ code: occupied.code });
+            return;
+          }
+        } catch (guardError) {
+          console.warn('[handleRegister] Pre-check de coordenada falló; se continúa:', guardError);
+        }
+      }
+
       if (isEditMode && activeDraftId) {
         // Local edit mode: resolver código fresco excluyendo el borrador actual
         const freshCode = await resolveFreshCode(activeDraftId);
@@ -733,7 +754,15 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
 
           // No reintentable (4xx de validación): no guardar como pendiente para no reintentar en bucle.
           if (isApiError(apiError) && !apiError.retryable) {
-            setErrorAlert(apiError.body?.userMessage || apiError.message || 'No se pudo registrar el árbol. Revisa los datos e inténtalo de nuevo.');
+            // Punto ocupado por un árbol vivo (guard autoritativo del backend): mismo diálogo de
+            // alternativas que el pre-check local, en vez de un error plano.
+            if (apiError.body?.error === 'duplicateLiveCoordinate') {
+              setDuplicateDialog({ code: apiError.body?.existingCodigo ?? null });
+              return;
+            }
+            // No exponer el mensaje crudo del API (p. ej. "Error de API (400) al subir fotos…"):
+            // usar el userMessage amable del backend o un fallback claro para el usuario.
+            setErrorAlert(apiError.body?.userMessage || 'No se pudo registrar el árbol. Revisa los datos e inténtalo de nuevo.');
             return;
           }
           // Reintentable / outcome ambiguo (timeout, 5xx): persistir con la MISMA clave (clientRequestId)
@@ -1495,6 +1524,22 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
           onConfirm={handleRegister}
           cancelText="Cancelar"
           confirmText={isEditMode ? 'Sí, Guardar' : 'Sí, Registrar'}
+          variant="warning"
+        />
+      )}
+      {/* Punto geográfico ya ocupado por un árbol vivo */}
+      {duplicateDialog && (
+        <ConfirmationAlert
+          visible={!!duplicateDialog}
+          title="Punto ya ocupado"
+          message={`Ya existe un árbol vivo en esta misma coordenada${duplicateDialog.code ? ` (código ${duplicateDialog.code})` : ''}. No es posible registrar dos árboles en el mismo punto geográfico mientras el otro está vivo. Puedes editar el árbol existente o ajustar la ubicación de este registro.`}
+          onCancel={() => setDuplicateDialog(null)}
+          onConfirm={() => {
+            setDuplicateDialog(null);
+            navigation.navigate('MyRecords', { initialTab: 'synced' });
+          }}
+          cancelText="Ajustar ubicación"
+          confirmText="Editar existente"
           variant="warning"
         />
       )}
