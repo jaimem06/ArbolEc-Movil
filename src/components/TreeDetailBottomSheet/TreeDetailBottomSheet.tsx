@@ -1,10 +1,10 @@
-import React, { useRef, useEffect, useState, useCallback } from 'react';
-import { Modal, View, Text, TouchableOpacity, ScrollView, Animated, Dimensions, PanResponder, Platform, ActivityIndicator } from 'react-native';
+import React, { useRef, useEffect, useState, useCallback, useMemo } from 'react';
+import { Modal, View, Text, TouchableOpacity, ScrollView, Animated, PanResponder, Platform, ActivityIndicator, useWindowDimensions } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { treeDetailBottomSheetStyles as styles } from './TreeDetailBottomSheetStyles';
 import { colors } from '@styles/theme';
 import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
-import { scale } from '@styles/utils';
+import { moderateScale, scale } from '@styles/utils';
 
 const COPIED_FEEDBACK_DURATION = 1500;
 
@@ -38,9 +38,8 @@ interface TreeDetailProps {
   editControl?: TreeEditControl;
 }
 
-const DRAG_HANDLE_HEIGHT = scale(40);
-const CLOSE_THRESHOLD = scale(120);
-const VELOCITY_THRESHOLD = 0.8;
+const PHONE_BREAKPOINT = 768;
+const VELOCITY_THRESHOLD = 0.55;
 
 const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({
   visible,
@@ -49,11 +48,17 @@ const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({
   loadingDetail,
   editControl,
 }) => {
-  const { height: screenHeight } = Dimensions.get('window');
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+  const isTablet = screenWidth >= PHONE_BREAKPOINT;
+  const dragHandleHeight = isTablet ? 112 : 88;
+  const closeThreshold = isTablet ? 108 : 72;
+  const closeButtonSize = isTablet ? 56 : 48;
+  const closeButtonIconSize = isTablet ? moderateScale(28, 0.25) : moderateScale(24, 0.25);
+  const dragIndicatorWidth = isTablet ? 76 : 64;
+  const dragIndicatorHeight = isTablet ? 6 : 5;
   const translateY = useRef(new Animated.Value(0)).current;
   const opacity = useRef(new Animated.Value(0)).current;
   const scaleAnim = useRef(new Animated.Value(0.95)).current;
-  const [isScrollAtTop, setIsScrollAtTop] = useState(true);
   const [codeCopied, setCodeCopied] = useState(false);
   const scrollViewRef = useRef<ScrollView>(null);
   const copiedTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -87,7 +92,6 @@ const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({
   useEffect(() => {
     if (visible) {
       scrollViewRef.current?.scrollTo({ y: 0, animated: false });
-      setIsScrollAtTop(true);
       Animated.parallel([
         Animated.timing(opacity, { toValue: 1, duration: 300, useNativeDriver: true }),
         Animated.spring(translateY, { toValue: 0, tension: 100, friction: 8, useNativeDriver: true }),
@@ -127,22 +131,18 @@ const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({
     }
   }, [getHealthStatus]);
 
-  const panResponder = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: (evt, gestureState) =>
-        evt.nativeEvent.locationY <= DRAG_HANDLE_HEIGHT &&
-        isScrollAtTop &&
-        gestureState.numberActiveTouches === 1,
-      onMoveShouldSetPanResponder: (evt, gestureState) =>
-        evt.nativeEvent.locationY <= DRAG_HANDLE_HEIGHT &&
-        isScrollAtTop &&
+  const panResponder = useMemo(
+    () => PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onStartShouldSetPanResponderCapture: () => false,
+      onMoveShouldSetPanResponder: (_, gestureState) =>
         gestureState.numberActiveTouches === 1 &&
-        gestureState.dy > 10 &&
+        gestureState.dy > 4 &&
         Math.abs(gestureState.dy) > Math.abs(gestureState.dx),
       onPanResponderMove: (_, gestureState) => {
         if (gestureState.numberActiveTouches !== 1) return;
 
-        if (gestureState.dy > 0 && isScrollAtTop) {
+        if (gestureState.dy > 0) {
           translateY.setValue(gestureState.dy);
           opacity.setValue(1 - Math.min(gestureState.dy / screenHeight, 0.4));
         }
@@ -150,7 +150,7 @@ const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({
       onPanResponderRelease: (_, gestureState) => {
         if (gestureState.numberActiveTouches > 1) return;
 
-        if (gestureState.dy > CLOSE_THRESHOLD || gestureState.vy > VELOCITY_THRESHOLD) {
+        if (gestureState.dy > closeThreshold || gestureState.vy > VELOCITY_THRESHOLD) {
           closeModal();
         } else {
           Animated.parallel([
@@ -166,18 +166,13 @@ const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({
         ]).start();
       },
     })
-  ).current;
-
-  const handleScroll = useCallback((event: any) => {
-    setIsScrollAtTop(event.nativeEvent.contentOffset.y <= 5);
-  }, []);
+  , [closeModal, closeThreshold, opacity, screenHeight, translateY]);
 
   // Responsive sizes
   const getIconSize = () => scale(38);
   const getSecondaryIconSize = () => scale(22);
   const getSuperscriptSize = () => {
-    const { width } = Dimensions.get('window');
-    return width >= 768 ? scale(8) : scale(10);
+    return isTablet ? scale(8) : scale(10);
   };
 
   if (!visible) return null;
@@ -200,10 +195,38 @@ const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({
         >
           {/* Drag Handle */}
           <View
-            style={[styles.dragHandle, { height: DRAG_HANDLE_HEIGHT }]}
+            style={[styles.dragHandle, { height: dragHandleHeight }]}
             {...panResponder.panHandlers}
           >
-            <View style={styles.dragIndicator} />
+            <View
+              pointerEvents="none"
+              style={[
+                styles.dragIndicator,
+                {
+                  width: dragIndicatorWidth,
+                  height: dragIndicatorHeight,
+                  borderRadius: dragIndicatorHeight / 2,
+                },
+              ]}
+            />
+            <TouchableOpacity
+              style={[
+                styles.closeButton,
+                {
+                  width: closeButtonSize,
+                  height: closeButtonSize,
+                  borderRadius: closeButtonSize / 2,
+                  marginTop: -closeButtonSize / 2,
+                },
+              ]}
+              activeOpacity={0.75}
+              hitSlop={{ top: 16, bottom: 16, left: 16, right: 16 }}
+              accessibilityRole="button"
+              accessibilityLabel="Cerrar detalle del árbol"
+              onPress={closeModal}
+            >
+              <MaterialIcons name="close" size={closeButtonIconSize} color={colors.primary.green} />
+            </TouchableOpacity>
           </View>
 
           {/* ScrollView */}
@@ -213,8 +236,6 @@ const TreeDetailBottomSheet: React.FC<TreeDetailProps> = ({
             bounces={Platform.OS === 'ios'}
             contentContainerStyle={styles.scrollContent}
             scrollEnabled
-            onScroll={handleScroll}
-            scrollEventThrottle={16}
             keyboardShouldPersistTaps="handled"
           >
             {loadingDetail ? (

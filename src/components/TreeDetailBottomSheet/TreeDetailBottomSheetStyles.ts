@@ -40,22 +40,33 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
 
   // Handle de arrastre
   dragHandle: {
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    alignSelf: 'center',
-    marginTop: 4,
-    marginBottom: 4,
+    width: '100%',
+    alignSelf: 'stretch',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: spacing.sm,
+    position: 'relative',
   },
 
   dragIndicator: {
-    width: 40,
-    height: 4,
+    width: 56,
+    height: 5,
     backgroundColor: 'rgba(160, 230, 126, 0.4)',
-    borderRadius: 2,
+    borderRadius: 3,
     alignSelf: 'center',
-    marginTop: 4,
-    marginBottom: 4,
+  },
+
+  closeButton: {
+    position: 'absolute',
+    right: spacing.xs,
+    top: '50%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(160, 230, 126, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(160, 230, 126, 0.25)',
+    zIndex: 5,
+    elevation: 5,
   },
 
   // Contenido del scroll
