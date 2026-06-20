@@ -77,4 +77,8 @@ export const styles = StyleSheet.create({
     color: colors.text.medium,
     fontStyle: 'italic',
   },
+  readOnlyObservation: {
+    color: colors.text.primary,
+    paddingVertical: 2,
+  },
 });

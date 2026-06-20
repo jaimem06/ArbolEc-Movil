@@ -11,7 +11,7 @@ import { StorageService } from '@utils/storage';
 import { isAdmin, canCreateTaxonomy, decodeJWT } from '@modules/auth/data/authService';
 import { RegisterTreeForm } from '../types';
 import RegistrationStatusField from '../components/RegistrationStatusField/RegistrationStatusField';
-import { REGISTRATION_STATUS, labelToEnum, cleanRevisionObservations } from '../utils/registrationStatus';
+import { REGISTRATION_STATUS, labelToEnum, cleanRevisionObservations, hasRevisionObservations } from '../utils/registrationStatus';
 import type { RevisionObservation } from '../utils/registrationStatus';
 import { MAX_TREE_PHOTOS, MIN_TREE_PHOTOS } from '../data/registerService';
 import { resolvePrincipalIndex } from '../data/photoPrincipal';
@@ -30,6 +30,9 @@ interface StepGeneralProps {
   onRequestPhotoMenu: (index: number) => void;
   onRequestPhotoView: (index: number) => void;
   onFieldLayout?: (fieldKey: string, y: number) => void;
+  // Edición de un árbol que ya existe en el servidor (tiene estado de registro autoritativo). Gobierna
+  // que el investigador vea el panel de estado en solo lectura + el checklist de aceptación.
+  isServerBackedEdit: boolean;
   // El modo del toggle vive en RegisterTreeScreen: el gate de catálogos (catalogStatus !== 'ready')
   // desmonta este step al refrescar, así que un estado local se perdería tras crear un catálogo.
   searchMode: TaxonomySearchMode;
@@ -45,6 +48,7 @@ export default function StepGeneral({
   onRequestPhotoMenu,
   onRequestPhotoView,
   onFieldLayout,
+  isServerBackedEdit,
   searchMode,
   setSearchMode,
 }: StepGeneralProps) {
@@ -657,29 +661,25 @@ export default function StepGeneral({
           />
         )}
 
-        {/* Correcciones para el personal de campo (no-admin): lista de observaciones en SOLO LECTURA
-            + un único toggle "Corregido". El técnico no edita ni elimina las correcciones; solo las
-            marca como realizadas. Marcar el toggle confirma la corrección (sale de "Por Corregir" y el
-            mapa la pinta como corregida tras sincronizar). Sin marcarlo, los datos se guardan pero el
-            árbol permanece pendiente. Solo se muestra para árboles 'En revisión'. */}
-        {!isUserAdmin &&
-          labelToEnum(form.estadoRegistro) === REGISTRATION_STATUS.EN_REVISION && (
-            <View style={{ marginTop: spacing.md, gap: spacing.sm }}>
-              <Label text="Correcciones a realizar" help="Indicadas por el revisor; corrígelas y marca Corregido" />
-              {cleanRevisionObservations(form.observacionesRevision || []).length === 0 ? (
-                <Text style={[globalTextStyles.caption, { color: colors.text.secondary }]}>
-                  No hay correcciones registradas.
-                </Text>
-              ) : (
-                cleanRevisionObservations(form.observacionesRevision || []).map((item, index) => (
-                  <Text
-                    key={item.id || index}
-                    style={[globalTextStyles.bodyMedium, { color: colors.text.primary }]}>
-                    {index + 1}. {item.texto}
-                  </Text>
-                ))
-              )}
+        {/* Investigador / no-admin en edición de un árbol del servidor: ve el MISMO panel de estado
+            de registro que el admin, pero en SOLO LECTURA (estado del backend + correcciones visibles,
+            no editables). Debajo, si el árbol está 'En revisión' y hay correcciones, un único checkbox
+            de aceptación es la forma manual y centralizada de confirmar al backend que se corrigieron
+            (mueve correccionRealizada). Sin correcciones se trata como actualización común. */}
+        {!isUserAdmin && isServerBackedEdit && (
+          <RegistrationStatusField
+            readOnly
+            estadoRegistro={form.estadoRegistro || 'No verificado'}
+            observaciones={cleanRevisionObservations(form.observacionesRevision || [])}
+          />
+        )}
 
+        {!isUserAdmin &&
+          isServerBackedEdit &&
+          labelToEnum(form.estadoRegistro) === REGISTRATION_STATUS.EN_REVISION &&
+          hasRevisionObservations(form.observacionesRevision) && (
+            <View style={{ marginTop: spacing.md, gap: spacing.xs }}>
+              <Label text="Confirmación de correcciones" />
               <TouchableOpacity
                 activeOpacity={0.8}
                 onPress={() => setF('correccionRealizada', !(form.correccionRealizada === true))}
@@ -687,9 +687,8 @@ export default function StepGeneral({
                 accessibilityState={{ checked: form.correccionRealizada === true }}
                 style={{
                   flexDirection: 'row',
-                  alignItems: 'center',
+                  alignItems: 'flex-start',
                   gap: spacing.sm,
-                  marginTop: spacing.xs,
                   paddingVertical: spacing.sm,
                   paddingHorizontal: spacing.md,
                   borderRadius: 8,
@@ -706,12 +705,12 @@ export default function StepGeneral({
                   style={[
                     globalTextStyles.bodyMedium,
                     {
-                      fontWeight: '700',
+                      flex: 1,
                       color: form.correccionRealizada === true ? '#0f766e' : colors.text.primary,
                       fontSize: isTablet ? 16 : 14,
                     },
                   ]}>
-                  Corregido
+                  Acepto haber realizado todas las correcciones indicadas por el revisor.
                 </Text>
               </TouchableOpacity>
             </View>

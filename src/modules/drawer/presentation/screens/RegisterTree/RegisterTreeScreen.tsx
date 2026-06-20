@@ -585,8 +585,11 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
   const handleRegister = async () => {
     setConfirmRegister(false);
     // Validación admin: 'En revisión' exige al menos una observación (paridad con el backend,
-    // que responde 400 si no hay observaciones).
+    // que responde 400 si no hay observaciones). Acotada a admin: el investigador no edita el estado
+    // ni las observaciones (panel read-only), así que un árbol 'En revisión' sin observaciones no
+    // debe dejarlo bloqueado sin salida.
     if (
+      isUserAdmin &&
       labelToEnum(form.estadoRegistro) === REGISTRATION_STATUS.EN_REVISION &&
       !hasRevisionObservations(form.observacionesRevision)
     ) {
@@ -624,9 +627,13 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
         // Excepción: una corrección de campo (no-admin, árbol en_revision) solo se "envía" si el
         // usuario marcó el toggle "Corregido". Sin marcarlo, el árbol PERMANECE en "Por Corregir"
         // (no se confirma ni se oculta), aunque los datos editados sí se sincronicen.
+        // Solo es una corrección de campo pendiente si además HAY correcciones: un árbol 'En revisión'
+        // sin observaciones se trata como actualización común (se revela normalmente, sin exigir el
+        // checkbox de aceptación, que tampoco se muestra en ese caso).
         const isFieldCorrectionPending =
           !isUserAdmin &&
-          labelToEnum(formToSubmit.estadoRegistro) === REGISTRATION_STATUS.EN_REVISION;
+          labelToEnum(formToSubmit.estadoRegistro) === REGISTRATION_STATUS.EN_REVISION &&
+          hasRevisionObservations(formToSubmit.observacionesRevision);
         if (!isFieldCorrectionPending || formToSubmit.correccionRealizada === true) {
           await markCorrectionSubmitted(activeDraftId);
         }
@@ -1276,6 +1283,7 @@ function RegisterTreeScreenInner({ navigation, onToggleDrawer, route }: any) {
                 onRequestPhotoMenu={(index: number) => setPhotoMenuIndex(index)}
                 onRequestPhotoView={(index: number) => setPhotoViewerIndex(index)}
                 onFieldLayout={(fieldKey: string, y: number) => registerFieldLayout(1, fieldKey, y)}
+                isServerBackedEdit={isServerBackedEdit}
                 searchMode={searchMode}
                 setSearchMode={setSearchMode}
               />

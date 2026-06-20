@@ -17,6 +17,7 @@ import { fetchTreeData, TreeDataItem, TreeFilters } from './data/treeListService
 import { getTreeById, transformServerToForm } from './data/TreeApiService';
 import { getTreePhotos, isPrincipalFlag } from '../RegisterTree/data/registerService';
 import { adoptRemoteTreeForEdit } from '../RegisterTree/data/localTreeService';
+import { getServerTreeRegistrationById } from '../RegisterTree/data/serverTreeService';
 import TreeCard from './components/TreeCard';
 import FilterModal from './components/FilterModal';
 import ScreenHeader from '@components/ScreenHeader';
@@ -194,11 +195,23 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
           codigo: item.code ?? undefined,
         };
 
+        // Estado de revisión autoritativo desde el espejo tb_arbol (3 estados + observaciones de la
+        // web): ni /feature ni transformServerToForm lo garantizan. Sin esto, al editar un árbol
+        // 'En revisión' desde "Árboles" el investigador no vería el estado read-only ni el checklist,
+        // y la adopción no lo clasificaría como corrección. Mismo patrón que MyRecords/Mapa/Corrections.
+        const registration = await getServerTreeRegistrationById(serverTreeId);
+
         const initialData = {
           ...serverForm,
           photoUris,
           principalPhotoIndex,
           codigoFinal: item.code ?? serverForm.codigoFinal,
+          ...(registration
+            ? {
+                estadoRegistro: registration.estadoRegistro,
+                observacionesRevision: registration.observacionesRevision,
+              }
+            : {}),
         };
 
         const localTreeId = await adoptRemoteTreeForEdit(
