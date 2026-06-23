@@ -211,6 +211,25 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
 
         const activeIds = activeRecords.map(r => r.id_a)
 
+        // ── LIBERAR SLOT codigo_UNIQUE ──
+        // codigo tiene índice UNIQUE GLOBAL. El upsert mergea por id_a, pero un codigo entrante
+        // puede estar ocupado por OTRA fila local (fantasma deshabilitado, sobrante de otro tenant,
+        // o codigo reasignado en el servidor). Sin liberar, el UPDATE/INSERT de abajo choca con
+        // "UNIQUE constraint failed: tb_arbol.codigo" y aborta toda la transacción.
+        // Se libera con NULL (no DELETE: tb_arbol.id_a tiene FKs entrantes). Cada fila cuyo codigo
+        // se nulea aquí o (a) se reescribe en este mismo chunk con su codigo correcto, o (b) es un
+        // fantasma que el reconcile ya marcó habilitado=false y queda sin codigo (correcto).
+        const incomingCodigos = activeRecords
+          .map(r => r.codigo)
+          .filter((c): c is string => c != null)
+
+        if (incomingCodigos.length > 0) {
+          await tx
+            .update(tb_arbol)
+            .set({ codigo: null })
+            .where(inArray(tb_arbol.codigo, incomingCodigos))
+        }
+
         if (activeRecords.length > 0) {
           const existingInternalIds = await tx
             .select({
