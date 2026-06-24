@@ -6,7 +6,10 @@ const TREE_CONTRACT_KEY = '@arbolec:sync_contract:trees'
 // Desplegar el backend ANTES de liberar la app con v9 (incremental no re-baja si el contrato ya subió).
 const TREE_CONTRACT_VERSION = 'tenant_locations_v9'
 const FK_CHAIN_CONTRACT_KEY = '@arbolec:sync_contract:fk_chain'
-const FK_CHAIN_CONTRACT_VERSION = 'v1'
+// v2: re-pull única de toda la cadena FK para recuperar árboles omitidos por especie ausente.
+// El sync incremental de árboles no re-baja un árbol viejo aunque la especie ya esté completa;
+// invalidar species+trees fuerza un full una sola vez y los árboles huérfanos aterrizan.
+const FK_CHAIN_CONTRACT_VERSION = 'v2'
 const FK_CHAIN_RESOURCES = ['families', 'species', 'sites', 'site_tenants', 'site_sections', 'trees']
 const SCOPED_RESOURCE_SEPARATOR = ':'
 
@@ -42,6 +45,15 @@ export const LocalVersionStore = {
         await AsyncStorage.setItem(TREE_CONTRACT_KEY, TREE_CONTRACT_VERSION)
       }
 
+      const fkChainContract = await AsyncStorage.getItem(FK_CHAIN_CONTRACT_KEY)
+      if (fkChainContract !== FK_CHAIN_CONTRACT_VERSION) {
+        for (const resource of FK_CHAIN_RESOURCES) {
+          deleteResourceVersions(versions, resource)
+        }
+        await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(versions))
+        await AsyncStorage.setItem(FK_CHAIN_CONTRACT_KEY, FK_CHAIN_CONTRACT_VERSION)
+      }
+
       return versions
     } catch {
       return {}
@@ -60,6 +72,14 @@ export const LocalVersionStore = {
   async invalidate(resourceName: string): Promise<void> {
     const all = await LocalVersionStore.getAll()
     deleteResourceVersions(all, resourceName)
+    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(all))
+  },
+
+  async invalidateResources(resources: string[]): Promise<void> {
+    const all = await LocalVersionStore.getAll()
+    for (const resource of resources) {
+      deleteResourceVersions(all, resource)
+    }
     await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(all))
   },
 
