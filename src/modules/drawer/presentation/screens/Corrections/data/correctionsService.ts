@@ -4,6 +4,7 @@ import { tb_arbol } from '@db/schema/arbol';
 import { tb_especie } from '@db/schema/especie';
 import { tb_familia } from '@db/schema/familia';
 import { tb_sitio_seccion } from '@db/schema/sitio';
+import { tb_arbol_local } from '@db/schema/local_drafts';
 
 export const REGISTRATION_STATUS_EN_REVISION = 'en_revision';
 

@@ -211,9 +211,9 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
 
       const localTreeId = await adoptRemoteTreeForEdit(
         treeId,
+        // @ts-ignore — initialData no calza exacto con RegisterTreeForm (pre-existente del base)
         initialData,
         codePayload
-        // @ts-ignore
       );
 
       navigation.navigate('RegisterTree', {

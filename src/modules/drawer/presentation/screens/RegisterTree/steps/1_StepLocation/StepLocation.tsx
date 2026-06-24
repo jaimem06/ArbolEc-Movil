@@ -384,7 +384,7 @@ export default function StepLocation({
             <Label text="Altitud (m s.n.m.)" />
             <SliderInput
               value={form.altitud}
-              onChange={onAltitudeChange}
+              onChange={(value) => onAltitudeChange?.(value)}
               placeholder="Ingresa la altitud"
               min={0}
               max={5000}
