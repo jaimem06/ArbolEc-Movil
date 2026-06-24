@@ -188,6 +188,50 @@ export const cardStyles = StyleSheet.create({
     fontSize: 12,
     color: colors.text.secondary,
   },
+  // Banner de salud de envío (resiliencia de sync): reintentos en curso o error terminal que requiere
+  // acción. El color de fondo/borde se aplica inline según el estado (ámbar/rojo/azul).
+  syncHealthBanner: {
+    marginTop: spacing.sm,
+    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    borderRadius: borderRadius.sm,
+    borderLeftWidth: 3,
+  },
+  syncHealthHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  syncHealthTitle: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  syncHealthMessage: {
+    fontSize: 12,
+    color: colors.text.secondary,
+    marginTop: 2,
+  },
+  syncHealthActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+    marginTop: spacing.sm,
+  },
+  syncHealthActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 5,
+    paddingHorizontal: spacing.sm,
+    borderRadius: borderRadius.sm,
+    borderWidth: 1,
+  },
+  syncHealthActionText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
   draftObservationsBox: {
     marginTop: spacing.sm,
     paddingVertical: spacing.xs,

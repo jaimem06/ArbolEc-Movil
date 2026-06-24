@@ -20,6 +20,7 @@ import {
 } from './registerService';
 import { updateTree } from '../../TreeList/data/TreeApiService';
 import { getLocalZoneTypes, getLocalSiteTypes, findLocalSpecieByName } from './localSelectService';
+import { deriveSyncHealth } from '@services/treeSyncRetryService';
 import { desc, eq, sql, lt, and, ne, or, isNull, isNotNull } from 'drizzle-orm';
 import * as FileSystem from 'expo-file-system/legacy';
 import { StorageService } from '@utils/storage';
@@ -630,6 +631,10 @@ export const getLocalTrees = async (tenantId?: number | null) => {
       remoteTreeId: tb_arbol_local.remoteTreeId,
       syncStatus: tb_arbol_local.syncStatus,
       codigoAnterior: tb_arbol_local.codigoAnterior,
+      // Metadata de resiliencia para derivar la salud de envío (chip + acciones de la card).
+      retryCount: tb_arbol_local.retryCount,
+      lastSyncError: tb_arbol_local.lastSyncError,
+      exportedAt: tb_arbol_local.exportedAt,
       especie: tb_especie.nombre_cientifico,
       familia: tb_familia.nombre,
       featuresJson: tb_caracteristica_local.contenido,
@@ -703,6 +708,9 @@ export const getLocalTrees = async (tenantId?: number | null) => {
         riesgoOtros: inconveniences.riesgoOtros,
       };
 
+      // Salud de envío derivada (no es un syncStatus nuevo): alimenta el chip y las acciones de la card.
+      const syncHealthInfo = deriveSyncHealth({ retryCount: t.retryCount, lastSyncError: t.lastSyncError });
+
       const storedCode = cleanCode(t.acronimo);
       const storedDisplayCode = storedCode && !isTechnicalUuidCode(storedCode) ? storedCode : null;
       const canTreatStoredAsFinal = syncStatus === SYNC_STATUS_SYNCED || syncStatus === SYNC_STATUS_PENDING_PHOTOS || syncStatus === SYNC_STATUS_PENDING_UPDATE;
@@ -738,6 +746,14 @@ export const getLocalTrees = async (tenantId?: number | null) => {
         emplazamiento: t.idTipoSitio != null ? (siteNameById.get(t.idTipoSitio) || '') : '',
         emplazamientoId: t.idTipoSitio ?? undefined,
         codigoAnterior: t.codigoAnterior ?? null,
+        // Salud de envío derivada para el chip y las acciones de la card (el JSON crudo de
+        // lastSyncError no se expone a la UI).
+        syncHealth: syncHealthInfo.health,
+        syncRetryCount: syncHealthInfo.retryCount,
+        syncMaxRetries: syncHealthInfo.maxRetries,
+        syncErrorMessage: syncHealthInfo.message,
+        exported: Boolean(t.exportedAt),
+        lastSyncError: undefined,
         featuresJson: undefined,
         inconveniencesJson: undefined,
         nombreComunLocal: undefined,
@@ -780,6 +796,73 @@ export const deleteLocalTree = async (id: number): Promise<void> => {
       await tx.delete(tb_sitio_local).where(eq(tb_sitio_local.idArbol, tree.id_a));
     });
   }
+};
+
+/**
+ * Datos crudos completos de un árbol local para exportarlo a JSON portable (reconstruible en web u
+ * otro dispositivo). A diferencia de getLocalTrees NO aplica el filtro de visibilidad ni el mapeo de
+ * UI: devuelve los campos tal como están en SQLite + las URIs de fotos parseadas. Consumido por
+ * treeExportService cuando un árbol queda en "necesita atención" y el usuario decide exportarlo.
+ */
+export const getLocalTreeForExport = async (idInterno: number) => {
+  try {
+    const [row] = await getDb().select({
+      idInterno: tb_arbol_local.idInterno,
+      id_a: tb_arbol_local.id_a,
+      codigo: tb_arbol_local.codigo,
+      colector: tb_arbol_local.colectorRegistro,
+      comentario: tb_arbol_local.comentario,
+      vivo: tb_arbol_local.vivo,
+      arbolVerificado: tb_arbol_local.arbolVerificado,
+      prioridadAtencion: tb_arbol_local.prioridadAtencion,
+      referencia_ubicacion: tb_arbol_local.referencia_ubicacion,
+      codigoTemporal: tb_arbol_local.codigoTemporal,
+      codigoFinal: tb_arbol_local.codigoFinal,
+      googleCode: tb_arbol_local.googleCode,
+      googleCodeSuffix: tb_arbol_local.googleCodeSuffix,
+      codeMode: tb_arbol_local.codeMode,
+      tenantId: tb_arbol_local.tenantId,
+      remoteTreeId: tb_arbol_local.remoteTreeId,
+      syncStatus: tb_arbol_local.syncStatus,
+      fechaRegistro: tb_arbol_local.fechaRegistro,
+      idEspecie: tb_arbol_local.idEspecie,
+      nombreComun: tb_arbol_local.nombre_comun,
+      familiaNombreLocal: tb_arbol_local.familia_nombre,
+      especieNombreLocal: tb_arbol_local.especie_nombre,
+      especieCientifico: tb_especie.nombre_cientifico,
+      familiaNombre: tb_familia.nombre,
+      sitioNombre: tb_sitio_local.nombre,
+      idTipoZona: tb_sitio_local.idTipoZona,
+      idTipoSitio: tb_sitio_local.idTipoSitio,
+      featuresJson: tb_caracteristica_local.contenido,
+      inconveniencesJson: tb_inconveniente_local.contenido,
+      retryCount: tb_arbol_local.retryCount,
+      lastSyncError: tb_arbol_local.lastSyncError,
+      principalPhotoUri: tb_arbol_local.principalPhotoUri,
+      foto: tb_arbol_local.foto,
+    })
+      .from(tb_arbol_local)
+      .leftJoin(tb_sitio_local, eq(tb_arbol_local.idSitio, tb_sitio_local.id_s))
+      .leftJoin(tb_especie, eq(tb_arbol_local.idEspecie, tb_especie.id_e))
+      .leftJoin(tb_familia, eq(tb_especie.idFamilia, tb_familia.id_f))
+      .leftJoin(tb_caracteristica_local, eq(tb_arbol_local.id_a, tb_caracteristica_local.idArbol))
+      .leftJoin(tb_inconveniente_local, eq(tb_arbol_local.id_a, tb_inconveniente_local.idArbol))
+      .where(eq(tb_arbol_local.idInterno, idInterno));
+
+    if (!row) return null;
+    const { foto, ...rest } = row;
+    return { ...rest, photoUris: parseStoredPhotoUris(foto) };
+  } catch (error) {
+    console.error('[getLocalTreeForExport] query failed', error);
+    return null;
+  }
+};
+
+/** Marca la fila como exportada (ISO now): habilita el descarte manual. */
+export const markLocalTreeExported = async (idInterno: number): Promise<void> => {
+  await getDb().update(tb_arbol_local)
+    .set({ exportedAt: new Date().toISOString() })
+    .where(eq(tb_arbol_local.idInterno, idInterno));
 };
 
 /**
@@ -1471,6 +1554,7 @@ export const getPendingLocalTreeIds = async (): Promise<number[]> => {
 
 export const getPendingLocalTreeIdsByTenant = async (tenantId: number): Promise<number[]> => {
   try {
+    const now = Date.now();
     const rows = await getDb().select({ id: tb_arbol_local.idInterno })
       .from(tb_arbol_local)
       .where(and(
@@ -1482,6 +1566,10 @@ export const getPendingLocalTreeIdsByTenant = async (tenantId: number): Promise<
           eq(tb_arbol_local.syncStatus, SYNC_STATUS_PENDING_PHOTOS),
           eq(tb_arbol_local.syncStatus, SYNC_STATUS_PENDING_UPDATE),
         ),
+        // Backoff/centinela: excluir los que aún no vencen su próxima ventana de reintento. Un
+        // centinela grande (terminal o reintentos agotados) los mantiene fuera del auto-retry hasta
+        // un reintento manual. CAST por robustez de afinidad (columna creada en runtime).
+        sql`CAST(COALESCE(${tb_arbol_local.nextRetryAt}, 0) AS INTEGER) <= ${now}`,
       ))
       .orderBy(
         sql`CASE WHEN ${tb_arbol_local.syncStatus} = 'pending_full' THEN 0 WHEN ${tb_arbol_local.syncStatus} = 'pending_update' THEN 1 ELSE 2 END`,
