@@ -10,8 +10,12 @@ import { SpeciesRepository } from './repositories/SpeciesRepository'
 import { FamilyRepository } from './repositories/FamilyRepository'
 import { PseudonymRepository } from './repositories/PseudonymRepository'
 import { SiteRepository } from './repositories/SiteRepository'
+import { SiteTenantRepository } from './repositories/SiteTenantRepository'
+import { SiteSectionRepository } from './repositories/SiteSectionRepository'
 import { CategoryRepository } from './repositories/CategoryRepository'
 import { CategoryTypeRepository } from './repositories/CategoryTypeRepository'
+import { ZoneTypeRepository } from './repositories/ZoneTypeRepository'
+import { SiteTypeRepository } from './repositories/SiteTypeRepository'
 import { TenantTreeRepository } from './repositories/TenantTreeRepository'
 import NetInfo from '@react-native-community/netinfo'
 
@@ -20,10 +24,25 @@ const repositories = [
   new SpeciesRepository(),
   new PseudonymRepository(),
   new SiteRepository(),
+  new ZoneTypeRepository(),
+  new SiteTypeRepository(),
+  new SiteTenantRepository(),
+  new SiteSectionRepository(),
   new CategoryRepository(),
   new CategoryTypeRepository(),
   new TenantTreeRepository(),
 ]
+
+const RESOURCE_DEPENDENCIES: Record<string, string[]> = {
+  species:        ['families'],
+  pseudonyms:     ['species'],
+  zone_types:     [],
+  site_types:     [],
+  site_tenants:   ['sites', 'zone_types', 'site_types'],
+  site_sections:  ['site_tenants'],
+  category_types: ['categories'],
+  trees:          ['species', 'sites', 'site_tenants', 'site_sections'],
+}
 
 interface SyncTarget {
   repo: SyncableRepository<any, any>
@@ -81,6 +100,7 @@ export const SyncCoordinator = {
       return []
     }
 
+
     const manifestStartedAt = Date.now()
     options.onProgress?.({ phase: 'manifest' })
     const manifest = await fetchSyncManifest()
@@ -92,6 +112,49 @@ export const SyncCoordinator = {
       return []
     }
     options.onProgress?.({ phase: 'planning', ms: Date.now() - manifestStartedAt })
+
+    // ── EXPANSIÓN DE SCOPE: incluir dependencias transitivas ──
+    // Si alguien llama sync(['trees']), expandir automáticamente para incluir prereqs.
+    // El orden de ejecución lo define el array repositories, no el scope expandido.
+    if (scope) {
+      const expanded = new Set(scope)
+      let changed = true
+      while (changed) {
+        changed = false
+        for (const resource of [...expanded]) {
+          const deps = RESOURCE_DEPENDENCIES[resource] ?? []
+          for (const dep of deps) {
+            if (!expanded.has(dep)) {
+              expanded.add(dep)
+              changed = true
+            }
+          }
+        }
+      }
+      scope = [...expanded]
+    }
+
+    // ── VALIDACIÓN TEMPRANA: prereqs de trees deben estar en el manifest ──
+    const syncIncludesTrees = !scope || scope.includes('trees')
+    if (syncIncludesTrees) {
+      const TREES_REQUIRED_IN_MANIFEST = [
+        'families',
+        'species',
+        'sites',
+        'zone_types',
+        'site_types',
+        'site_tenants',
+        'site_sections',
+        'trees',
+      ]
+      const missingFromManifest = TREES_REQUIRED_IN_MANIFEST.filter(r => !manifest.resources[r])
+      if (missingFromManifest.length > 0) {
+        const errMsg = `Manifest incompleto: faltan recursos ${missingFromManifest.join(', ')}. Sync abortado.`
+        options.onProgress?.({ phase: 'manifest-error', error: errMsg })
+        if (options.throwOnUnavailable) throw new Error(errMsg)
+        return []
+      }
+    }
 
     const localVersions = await LocalVersionStore.getAll()
 
@@ -106,6 +169,51 @@ export const SyncCoordinator = {
         targets.push({ repo, versionKey, remote, local })
       }
     }
+
+    // ── GUARDIA FK PARA trees ──────────────────────────────────────────────
+    // Si trees va a sincronizarse, forzar re-sync FULL de sus deps FK críticos
+    // (species, site_tenants → site_sections). Se hace FULL (local: null) y no incremental
+    // porque el incremental solo trae registros modificados después del último sync:
+    // una especie/sección VIEJA que un árbol referencia (o que se perdió en un sync
+    // parcial previo) nunca se re-descargaría → el árbol se OMITE por FK ausente en
+    // TenantTreeRepository (ver tb_arbol_sync_skip) y no aparece en "Árboles".
+    // site_tenants/site_sections son pocos (baratos). species es catálogo GLOBAL: el full
+    // re-baja todo el catálogo cuando trees sincroniza; aceptable por ser payload escalar
+    // (sin geometría) y solo cuando hay árboles que validar. Garantiza la completitud FK.
+    if (targets.some(t => t.repo.resourceName === 'trees')) {
+      const FK_PREREQS_FOR_TREES = ['species', 'site_tenants', 'site_sections']
+      let changed = false
+      for (const depName of FK_PREREQS_FOR_TREES) {
+        const existing = targets.find(t => t.repo.resourceName === depName)
+        if (existing) {
+          // Ya es target (su versión cambió): forzarlo a FULL para no quedarnos en incremental.
+          if (existing.local !== null) {
+            existing.local = null
+            changed = true
+          }
+          continue
+        }
+        const depRepo = repositories.find(r => r.resourceName === depName)
+        const depRemote = manifest.resources[depName]
+        if (depRepo && depRemote) {
+          const depVersionKey = await depRepo.getVersionKey()
+          targets.push({
+            repo: depRepo,
+            versionKey: depVersionKey,
+            remote: depRemote,
+            local: null, // full sync: trae todas las secciones/tenants del tenant
+          })
+          changed = true
+        }
+      }
+      if (changed) {
+        const repoOrder = new Map(repositories.map((r, i) => [r.resourceName, i]))
+        targets.sort((a, b) =>
+          (repoOrder.get(a.repo.resourceName) ?? 999) - (repoOrder.get(b.repo.resourceName) ?? 999),
+        )
+      }
+    }
+    // ──────────────────────────────────────────────────────────────────────
 
     if (targets.length === 0) {
       options.onProgress?.({ phase: 'skipped', total: 0 })
@@ -129,6 +237,28 @@ export const SyncCoordinator = {
       }
 
       try {
+        // ── BLOQUEO DE PREREQS: no ejecutar si un dep falló ──
+        const deps = RESOURCE_DEPENDENCIES[target.repo.resourceName] ?? []
+        const failedDep = deps
+          .map(dep => syncResults.find(r => r.resource === dep))
+          .find(r => r?.error)
+
+        if (failedDep) {
+          syncResults.push({
+            resource: target.repo.resourceName,
+            synced: 0,
+            skipped: false,
+            error: `Prereq fallido: ${failedDep.resource} — ${failedDep.error}`,
+          })
+          options.onProgress?.({
+            phase: 'resource-error',
+            ...progressBase,
+            error: `No se puede sincronizar ${target.repo.resourceName}: ${failedDep.resource} falló.`,
+          })
+          SyncEventBus.emit('sync:progress', { resource: target.repo.resourceName, done: index, total: targets.length })
+          continue
+        }
+
         options.onProgress?.({ phase: 'resource-start', ...progressBase })
         SyncEventBus.emit('sync:progress', {
           resource: target.repo.resourceName,

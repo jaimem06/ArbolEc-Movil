@@ -171,6 +171,8 @@ const TENANT_PRELOAD_SYNC_RESOURCES = [
   'species',
   'pseudonyms',
   'sites',
+  'zone_types',
+  'site_types',
   'categories',
   'category_types',
   'trees',
