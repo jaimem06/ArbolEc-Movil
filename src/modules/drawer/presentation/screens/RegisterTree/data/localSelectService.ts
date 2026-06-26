@@ -14,6 +14,14 @@ import {
 import { eq, and, isNotNull, sql } from 'drizzle-orm';
 import { Family, Specie, Parish, CommonName, Site, MetaFeature, Category, CategoryType, SelectData } from './selectService';
 
+/**
+ * Sonda de salud de la DB local: lee 1 fila de tb_familia. Lanza si SQLite/schema es ilegible.
+ * El RegisterCatalogsProvider la usa para distinguir "DB rota" de "sin datos" (gate de tenant).
+ */
+export const probeLocalDb = async (): Promise<void> => {
+  await getDb().select({ id: tb_familia.id_f }).from(tb_familia).limit(1);
+};
+
 // --- Local Fetchers ---
 
 export const getLocalFamilies = async (): Promise<Family[]> => {
