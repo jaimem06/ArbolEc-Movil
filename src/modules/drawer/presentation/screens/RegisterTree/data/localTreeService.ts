@@ -20,6 +20,7 @@ import {
 } from './registerService';
 import { updateTree } from '../../TreeList/data/TreeApiService';
 import { getLocalZoneTypes, getLocalSiteTypes, findLocalSpecieByName } from './localSelectService';
+import { isUnconfirmedCatalogId } from './selectService';
 import { deriveSyncHealth } from '@services/treeSyncRetryService';
 import { desc, eq, sql, lt, and, ne, or, isNull, isNotNull } from 'drizzle-orm';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -416,7 +417,9 @@ const saveLocalTreeWithSyncStatus = async (
         id_a: treeUUID,
         codigo: resolvedCodes.codigoFinal || resolvedCodes.codigoTemporal || treeUUID,
         colectorRegistro: form.colector,
-        idEspecie: form.especieId || 0,
+        // Una especie pendiente (id reservado negativo) o sin id se persiste como nueva (idEspecie=0
+        // + nombres), para que el push la recree por nombre y nunca empuje un id local (FK 400).
+        idEspecie: isUnconfirmedCatalogId(form.especieId) ? 0 : form.especieId!,
         idSitio: site.id,
         comentario: form.comentario,
         foto: storedPhotoValue,
@@ -427,8 +430,11 @@ const saveLocalTreeWithSyncStatus = async (
         nombre_comun: form.nombreComun || null,
         sincronizado: synced,
         fechaSincronizacion: synced ? sql`(datetime('now', 'localtime'))` : null,
-        familia_nombre: !form.familiaId ? form.familia : null,
-        especie_nombre: !form.especieId ? form.especie : null,
+        // El nombre de familia se persiste tambien cuando la especie es nueva/pendiente: al
+        // sincronizar (idEspecie=0) la familia se resuelve por nombre (crear-o-encontrar), asi una
+        // especie nueva bajo una familia EXISTENTE no se queda sin familia.
+        familia_nombre: (isUnconfirmedCatalogId(form.especieId) || isUnconfirmedCatalogId(form.familiaId)) ? form.familia : null,
+        especie_nombre: isUnconfirmedCatalogId(form.especieId) ? form.especie : null,
         referencia_ubicacion: form.referencia_ubicacion || null,
         prioridadAtencion: form.prioridadAtencion || null,
         modoCodigoPlusCode: true,
@@ -1387,7 +1393,9 @@ export const updateLocalTree = async (
     await tx.update(tb_arbol_local)
       .set({
         colectorRegistro: form.colector,
-        idEspecie: form.especieId || 0,
+        // Una especie pendiente (id reservado negativo) o sin id se persiste como nueva (idEspecie=0
+        // + nombres), para que el push la recree por nombre y nunca empuje un id local (FK 400).
+        idEspecie: isUnconfirmedCatalogId(form.especieId) ? 0 : form.especieId!,
         comentario: form.comentario,
         foto: storedPhotoValue,
         vivo: form.estadoActual === 'Vivo',
@@ -1400,8 +1408,11 @@ export const updateLocalTree = async (
         photoOnlyUpdate: false,
         fechaSincronizacion: wasSynced ? undefined : null,
         fechaActualizacion: sql`(datetime('now', 'localtime'))`,
-        familia_nombre: !form.familiaId ? form.familia : null,
-        especie_nombre: !form.especieId ? form.especie : null,
+        // El nombre de familia se persiste tambien cuando la especie es nueva/pendiente: al
+        // sincronizar (idEspecie=0) la familia se resuelve por nombre (crear-o-encontrar), asi una
+        // especie nueva bajo una familia EXISTENTE no se queda sin familia.
+        familia_nombre: (isUnconfirmedCatalogId(form.especieId) || isUnconfirmedCatalogId(form.familiaId)) ? form.familia : null,
+        especie_nombre: isUnconfirmedCatalogId(form.especieId) ? form.especie : null,
         referencia_ubicacion: form.referencia_ubicacion || null,
         prioridadAtencion: form.prioridadAtencion || null,
         // Si preserveCode, no tocar los campos de código (ya asignados por backend)

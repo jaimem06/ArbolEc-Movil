@@ -3,7 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { hasInternetConnection } from '../../../../../../utils/networkService';
 import { RegisterTreeForm } from '../../RegisterTree/types';
 
-import { reconcileTreePhotos } from '../../RegisterTree/data/registerService';
+import { reconcileTreePhotos, resolveServerTaxonomy, registerNewPseudonymIfNeeded, getAuthHeaders } from '../../RegisterTree/data/registerService';
 
 export interface TreeApiResponse {
   success: boolean;
@@ -625,7 +625,10 @@ const transformFormToTreeTable = (
   options?: { preserveRegistrationStatus?: boolean }
 ): Record<string, any> => {
   const base: Record<string, any> = {
-    especieId: form.especieId,
+    // El backend PUT /tree/update-tree desestructura `specieId` (no `especieId`). Con el nombre
+    // equivocado el campo llegaba undefined y Sequelize lo omitia -> la especie nunca se actualizaba
+    // en el servidor aunque cambiara localmente (portado de source 99f3ac6).
+    specieId: form.especieId,
     alive: form.estadoActual === 'Vivo',
     commit: form.comentario,
   };
@@ -745,9 +748,18 @@ export const updateTree = async (
     const headers = await buildHeaders();
     const results: TreeApiResponse[] = [];
 
+    // 0. Resolver taxonomia nueva/pendiente a ids del servidor antes de actualizar: editar un arbol
+    //    y asignarle familia/especie/nombre comun nuevos debe crearlos (el backend no lo hace inline)
+    //    y nunca enviar un id local. Cubre edicion online y la sync de pending_update (ambas pasan
+    //    por aqui). Para taxonomia ya existente (ids positivos) no hace llamadas de red.
+    const authHeaders = await getAuthHeaders();
+    const { specieId: resolvedSpecieId } = await resolveServerTaxonomy(form, authHeaders);
+    const resolvedForm: RegisterTreeForm = { ...form, especieId: resolvedSpecieId };
+    await registerNewPseudonymIfNeeded(resolvedForm, resolvedSpecieId, authHeaders);
+
     // 1. Update tree table (species, alive, verified)
     const treeData = {
-      ...transformFormToTreeTable(form, options),
+      ...transformFormToTreeTable(resolvedForm, options),
       version: originalVersion,
       // Confirmación de corrección aplicada (solo "Por Corregir"): el snapshot deja que el backend
       // valide que la corrección corresponde a las observaciones vigentes.

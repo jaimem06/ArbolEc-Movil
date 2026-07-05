@@ -147,6 +147,22 @@ export const getLocalCategoryTypes = async (categoryId: number): Promise<Categor
 
 // --- Local Catalog Inserters (persist new offline values for future dropdowns) ---
 
+/**
+ * Reserva un id negativo unico para una fila de catalogo creada offline.
+ * Los ids del servidor son positivos, asi que un id negativo nunca colisiona con el
+ * `onConflictDoUpdate(target: id)` de los repos de sync (no se sobrescriben entre si).
+ * Monotonicamente decreciente: min(existente, 0) - 1.
+ */
+const allocateReservedCatalogId = async (
+  db: any,
+  minExpr: ReturnType<typeof sql<number | null>>,
+  table: any,
+): Promise<number> => {
+  const [row] = await db.select({ minId: minExpr }).from(table);
+  const minId = Number(row?.minId ?? 0);
+  return Math.min(0, Number.isFinite(minId) ? minId : 0) - 1;
+};
+
 export const insertLocalFamily = async (
   name: string,
   estadoValidacion: 'pendiente' | 'verificado' = 'pendiente',
@@ -156,12 +172,16 @@ export const insertLocalFamily = async (
       .from(tb_familia)
       .where(eq(tb_familia.nombre, name.trim()));
     if (existing.length > 0) return existing[0].id;
-    const result = await getDb().insert(tb_familia).values({
+    const reservedId = await allocateReservedCatalogId(
+      getDb() as any, sql<number | null>`MIN(${tb_familia.id_f})`, tb_familia,
+    );
+    await getDb().insert(tb_familia).values({
+      id_f: reservedId,
       nombre: name.trim(),
       habilitado: true,
       estado_validacion: estadoValidacion,
     });
-    return result.lastInsertRowId as number | undefined;
+    return reservedId;
   } catch (e) {
     console.warn('insertLocalFamily error:', e);
     return undefined;
@@ -178,13 +198,17 @@ export const insertLocalSpecie = async (
       .from(tb_especie)
       .where(eq(tb_especie.nombre_cientifico, name.trim()));
     if (existing.length > 0) return existing[0].id;
-    const result = await getDb().insert(tb_especie).values({
+    const reservedId = await allocateReservedCatalogId(
+      getDb() as any, sql<number | null>`MIN(${tb_especie.id_e})`, tb_especie,
+    );
+    await getDb().insert(tb_especie).values({
+      id_e: reservedId,
       nombre_cientifico: name.trim(),
       idFamilia: familyId,
       habilitado: true,
       estado_validacion: estadoValidacion,
     });
-    return result.lastInsertRowId as number | undefined;
+    return reservedId;
   } catch (e) {
     console.warn('insertLocalSpecie error:', e);
     return undefined;
@@ -197,7 +221,11 @@ export const insertLocalCommonName = async (
   estadoValidacion: 'pendiente' | 'verificado' = 'pendiente',
 ): Promise<void> => {
   try {
+    const reservedId = await allocateReservedCatalogId(
+      getDb() as any, sql<number | null>`MIN(${tb_pseudonimo.id_ps})`, tb_pseudonimo,
+    );
     await getDb().insert(tb_pseudonimo).values({
+      id_ps: reservedId,
       nombre_comun: name.trim(),
       idEspecie: specieId,
       habilitado: true,
@@ -238,7 +266,12 @@ export const insertLocalSite = async (name: string): Promise<void> => {
       .from(tb_sitio)
       .where(eq(tb_sitio.nombre, name.trim()));
     if (existing.length > 0) return;
-    await getDb().insert(tb_sitio).values({ nombre: name.trim(), habilitado: true });
+    // Id reservado negativo: un sitio creado offline no debe colisionar con un id_s del servidor
+    // en el proximo sync (SiteRepository hace upsert por id_s).
+    const reservedId = await allocateReservedCatalogId(
+      getDb() as any, sql<number | null>`MIN(${tb_sitio.id_s})`, tb_sitio,
+    );
+    await getDb().insert(tb_sitio).values({ id_s: reservedId, nombre: name.trim(), habilitado: true });
   } catch (e) {
     console.warn('insertLocalSite error:', e);
   }
