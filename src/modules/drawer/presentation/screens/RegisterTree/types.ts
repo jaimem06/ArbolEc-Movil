@@ -1,3 +1,5 @@
+import type { RevisionObservation } from './utils/registrationStatus';
+
 export type Fitosanitario = {
   raiz: string; fuste: string; corteza: string; ramas: string; hojas: string; cima: string; copa: string;
 };
@@ -15,8 +17,10 @@ export type RegisterTreeForm = {
   ejeVerde?: string; ejeVerdeId?: number;
   emplazamiento?: string; emplazamientoId?: number;
   estadoActual: string; estadoRegistro: string;
+  observacionesRevision?: RevisionObservation[];
   colector: string; comentario: string;
   photoUris?: string[];
+  principalPhotoIndex?: number;
   referencia_ubicacion?: string;
   prioridadAtencion?: string;
   codigoTemporal?: string;
@@ -65,4 +69,8 @@ export type PickerState = {
   optionLayout?: 'auto' | 'grid' | 'list'; // Controla si las opciones se muestran en columnas o filas
   hideSearch?: boolean; // Oculta el buscador en el modal
   extraData?: Record<string, any>; // Datos extra necesarios para crear el elemento (ej: tipo de sitio)
+  searchPlaceholder?: string; // Placeholder del buscador (p.ej. "Crear nuevo")
+  markOptionsSelected?: boolean; // Marca las opciones ya asociadas como seleccionadas (informativo)
+  onSelectOption?: (option: { label: string; value: any }) => void; // Handler custom al seleccionar (desambiguacion)
+  addNewIcon?: string;
 };
