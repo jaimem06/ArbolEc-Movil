@@ -188,6 +188,14 @@ export default function OptionSelectModal({
     if (!picker.field) return;
     if (option.value === '__ADD_NEW__') return setShowAddNew(true);
 
+    // Handler custom de seleccion (desambiguacion modo Comun): delega y cierra sin la cascada por
+    // defecto, para que el step fije especie/familia/nombreComun con su propia logica (portado 7b4f313).
+    if (picker.onSelectOption) {
+      picker.onSelectOption(option);
+      handleClose();
+      return;
+    }
+
     setField(picker.field, option.label);
     
     if (picker.field === 'familia') {

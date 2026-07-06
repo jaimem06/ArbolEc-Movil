@@ -62,7 +62,8 @@
         }
       ],
       "expo-background-task",
-      "expo-sharing"
+      "expo-sharing",
+      "expo-image"
     ],
     "extra": {
       "eas": {

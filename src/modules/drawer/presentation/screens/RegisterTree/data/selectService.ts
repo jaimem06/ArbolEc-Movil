@@ -33,6 +33,7 @@ export interface Site {
   acronym: string;
   section: string;
   parishId: number;
+  estadoValidacion?: string;
 }
 
 export interface MetaFeature {
