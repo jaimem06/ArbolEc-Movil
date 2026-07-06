@@ -329,7 +329,7 @@ export default function OptionSelectModal({
         <View style={styles.searchContainer}>
           <MaterialIcons name="search" size={20} color={colors.text.medium} style={{ marginRight: 8 }} />
           <TextInput
-            placeholder="Buscar..."
+            placeholder={picker.searchPlaceholder || 'Buscar...'}
             placeholderTextColor={colors.text.medium}
             value={query}
             onChangeText={setQuery}
@@ -414,7 +414,7 @@ export default function OptionSelectModal({
                   return (
                     <OptionItem
                       option={item}
-                      isSelected={item.label === getFieldValue(picker.field)}
+                      isSelected={picker.markOptionsSelected || item.label === getFieldValue(picker.field)}
                       onPress={handleSelectSingle}
                       style={styles.optionItem}
                       textStyle={styles.optionText}
