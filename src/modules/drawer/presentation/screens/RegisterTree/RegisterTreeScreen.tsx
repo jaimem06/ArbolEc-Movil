@@ -37,7 +37,13 @@ import { TreeQueueItem } from '@modules/collab/treeQueue';
 
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
-import { saveLocalTree, saveSyncedLocalTree, updateLocalTree } from './data/localTreeService';
+import { saveLocalTree, saveSyncedLocalTree, updateLocalTree, markCorrectionSubmitted } from './data/localTreeService';
+import { isAdmin } from '@modules/auth/data/authService';
+import {
+  REGISTRATION_STATUS,
+  labelToEnum,
+  hasRevisionObservations,
+} from './utils/registrationStatus';
 import { submitFullRegistration } from './data/registerService';
 import { hasInternetConnection } from '../../../../../utils/networkService';
 import { useScreenDimensions } from '../../hooks/useScreenDimensions';
@@ -117,7 +123,26 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
   const fromCorrection: boolean = route?.params?.fromCorrection ?? false;
   const [activeDraftId, setActiveDraftId] = useState<number | undefined>(localTreeId);
   const isEditMode = !!activeDraftId;
+  // Edición de un árbol respaldado por el servidor (estado de registro autoritativo). Las entradas de
+  // edición server-backed (MyRecords/Árboles/Por Corregir) navegan con editSyncStatus='synced'.
+  const isServerBackedEdit = editSyncStatus === 'synced';
+  const [isUserAdmin, setIsUserAdmin] = useState(false);
   const [isReady, setIsReady] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const token = await StorageService.getToken();
+        if (active) setIsUserAdmin(token ? isAdmin(token) : false);
+      } catch {
+        if (active) setIsUserAdmin(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -605,6 +630,20 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
         // Local edit mode: update existing record
         await updateLocalTree(localTreeId, formToSubmit, freshCode, { preserveCode });
         didSave = true;
+        // Adopción desde "Por Corregir": marcarla como enviada al presionar Registrar (online u
+        // offline) para sacarla de "Por Corregir" y mostrarla en "Mis Registros". El guard interno
+        // hace no-op si la fila no es una adopción (fromCorrection).
+        // Excepción: una corrección de campo pendiente (no-admin, 'En revisión' CON correcciones) solo
+        // se "envía" si el técnico marcó el checkbox de aceptación. Sin marcarlo, los datos editados sí
+        // se sincronizan pero el árbol PERMANECE en "Por Corregir". Un árbol 'En revisión' sin
+        // correcciones se trata como actualización común (se envía normalmente).
+        const isFieldCorrectionPending =
+          !isUserAdmin &&
+          labelToEnum(formToSubmit.estadoRegistro) === REGISTRATION_STATUS.EN_REVISION &&
+          hasRevisionObservations(formToSubmit.observacionesRevision);
+        if (!isFieldCorrectionPending || formToSubmit.correccionRealizada === true) {
+          await markCorrectionSubmitted(localTreeId);
+        }
         if (isOnline) {
           try {
             await submitFullRegistration(formToSubmit, freshCode);
@@ -1196,6 +1235,7 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
             onDeletePhoto={handleDeletePhoto}
             onMarkPhoto={enqueuePhotoReplacement}
             hideRegistrationStatus={fromCorrection}
+            isServerBackedEdit={isServerBackedEdit}
             searchMode={searchMode}
             setSearchMode={setSearchMode}
             onFieldLayout={(fieldKey: string, y: number) => registerFieldLayout(1, fieldKey, y)}

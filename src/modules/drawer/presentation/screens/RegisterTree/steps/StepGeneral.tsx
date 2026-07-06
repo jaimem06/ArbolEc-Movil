@@ -10,6 +10,12 @@ import { StorageService } from '@utils/storage';
 import { isAdmin, canCreateTaxonomy, decodeJWT } from '@modules/auth/data/authService';
 import { RegisterTreeForm } from '../types';
 import RegistrationStatusField from '../components/RegistrationStatusField/RegistrationStatusField';
+import {
+  REGISTRATION_STATUS,
+  labelToEnum,
+  cleanRevisionObservations,
+  hasRevisionObservations,
+} from '../utils/registrationStatus';
 import type { RevisionObservation } from '../utils/registrationStatus';
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
 import CustomToggle from '@components/CustomToggle';
@@ -26,6 +32,9 @@ interface StepGeneralProps {
   onMarkPhoto?: (uri: string) => void;
   /** Modo corrección: oculta el control de estado (lo gobierna el admin en backend). */
   hideRegistrationStatus?: boolean;
+  // Edición de un árbol que ya existe en el servidor (estado de registro autoritativo). Gobierna que
+  // el investigador vea el panel de estado en solo lectura + el checklist de aceptación.
+  isServerBackedEdit?: boolean;
   onFieldLayout?: (fieldKey: string, y: number) => void;
   // El modo del toggle vive en RegisterTreeScreen para sobrevivir al remonte del step.
   searchMode: TaxonomySearchMode;
@@ -41,6 +50,7 @@ export default function StepGeneral({
   onDeletePhoto,
   onMarkPhoto,
   hideRegistrationStatus = false,
+  isServerBackedEdit = false,
   onFieldLayout,
   searchMode,
   setSearchMode,
@@ -576,6 +586,61 @@ export default function StepGeneral({
             onChangeObservaciones={(obs: RevisionObservation[]) => setF('observacionesRevision', obs)}
           />
         )}
+
+        {/* Investigador / no-admin en edición de un árbol del servidor: ve el MISMO panel de estado
+            de registro que el admin, pero en SOLO LECTURA (estado del backend + correcciones visibles,
+            no editables). Debajo, si el árbol está 'En revisión' y hay correcciones, un único checkbox
+            de aceptación es la forma manual y centralizada de confirmar que se corrigieron (mueve
+            correccionRealizada). Sin correcciones se trata como actualización común. */}
+        {!isUserAdmin && isServerBackedEdit && (
+          <RegistrationStatusField
+            readOnly
+            estadoRegistro={form.estadoRegistro || 'No verificado'}
+            observaciones={cleanRevisionObservations(form.observacionesRevision || [])}
+          />
+        )}
+
+        {!isUserAdmin &&
+          isServerBackedEdit &&
+          labelToEnum(form.estadoRegistro) === REGISTRATION_STATUS.EN_REVISION &&
+          hasRevisionObservations(form.observacionesRevision) && (
+            <View style={{ marginTop: spacing.md, gap: spacing.xs }}>
+              <Label text="Confirmación de correcciones" />
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={() => setF('correccionRealizada', !(form.correccionRealizada === true))}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: form.correccionRealizada === true }}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'flex-start',
+                  gap: spacing.sm,
+                  paddingVertical: spacing.sm,
+                  paddingHorizontal: spacing.md,
+                  borderRadius: 8,
+                  borderWidth: 1,
+                  borderColor: form.correccionRealizada === true ? '#14b8a6' : colors.border?.medium ?? '#cbd5e1',
+                  backgroundColor: form.correccionRealizada === true ? 'rgba(20,184,166,0.10)' : 'transparent',
+                }}>
+                <MaterialCommunityIcons
+                  name={form.correccionRealizada === true ? 'checkbox-marked' : 'checkbox-blank-outline'}
+                  size={isTablet ? 28 : 24}
+                  color={form.correccionRealizada === true ? '#14b8a6' : (colors.text.secondary as string)}
+                />
+                <Text
+                  style={[
+                    globalTextStyles.bodyMedium,
+                    {
+                      flex: 1,
+                      color: form.correccionRealizada === true ? '#0f766e' : colors.text.primary,
+                      fontSize: isTablet ? 16 : 14,
+                    },
+                  ]}>
+                  Acepto haber realizado todas las correcciones indicadas por el revisor.
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
       </SectionCard>
     </View>
   );

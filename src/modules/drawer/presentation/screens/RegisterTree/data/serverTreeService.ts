@@ -6,6 +6,11 @@ import { tb_familia } from '../../../../../../db/schema/familia';
 import { tb_sitio_seccion } from '../../../../../../db/schema/sitio';
 import { StorageService } from '@utils/storage';
 import { decodeJWT } from '../../../../../auth/data/authService';
+import {
+  enumToLabel,
+  parseObservaciones,
+  type RevisionObservation,
+} from '../utils/registrationStatus';
 
 // Debe coincidir con el reason que escribe el reconcile del full sync (TenantTreeRepository).
 // Esos árboles los auto-deshabilita el sync porque no vinieron en el full sync del tenant, NO los
@@ -83,6 +88,36 @@ export const getCurrentUserId = async (): Promise<string | null> => {
   if (!token) return null;
   const decoded = decodeJWT(token);
   return decoded?.user?.id ?? null;
+};
+
+/**
+ * Estado de registro autoritativo (3 estados + observaciones de revisión) desde el espejo tb_arbol,
+ * por id remoto. Ni /feature ni transformServerToForm lo garantizan: transformServerToForm aplana el
+ * estado y no trae observaciones. Se usa para hidratar el formulario al editar un árbol del servidor,
+ * de modo que el investigador vea el panel de estado en solo lectura y (si aplica) el checklist de
+ * aceptación de correcciones. Devuelve labels ES para mínima churn con el formulario.
+ */
+export const getServerTreeRegistrationById = async (
+  remoteTreeId: string,
+): Promise<{ estadoRegistro: string; observacionesRevision: RevisionObservation[] } | null> => {
+  if (!remoteTreeId) return null;
+  try {
+    const [row] = await getDb()
+      .select({
+        estadoRegistro: tb_arbol.estadoRegistro,
+        observacionesRevision: tb_arbol.observacionesRevision,
+      })
+      .from(tb_arbol)
+      .where(eq(tb_arbol.id_a, remoteTreeId));
+    if (!row) return null;
+    return {
+      estadoRegistro: enumToLabel(row.estadoRegistro),
+      observacionesRevision: parseObservaciones(row.observacionesRevision),
+    };
+  } catch (error) {
+    console.warn('[serverTreeService] getServerTreeRegistrationById error:', error);
+    return null;
+  }
 };
 
 export const getMyServerTrees = async (

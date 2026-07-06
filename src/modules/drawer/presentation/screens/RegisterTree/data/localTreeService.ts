@@ -526,6 +526,42 @@ export const adoptRemoteTreeForEdit = async (
   );
 };
 
+/**
+ * Marca una adopción desde "Por Corregir" como enviada al presionar Registrar (online u offline).
+ *
+ * - Setea `correccionGuardadaAt` para que el árbol salga de "Por Corregir" y aparezca en "Mis
+ *   Registros" (lado escritura del mecanismo que ya leen `correccionPendienteFilter` y myRecordsCount).
+ * - Guarda un snapshot del CONTENIDO de las observaciones de revisión actuales del espejo tb_arbol; si
+ *   el revisor del servidor cambia las observaciones después (incluido borrar+agregar), el snapshot
+ *   difiere y el árbol reaparece en "Por Corregir".
+ *
+ * No-op si la fila no es una adopción (`fromCorrection`) o no tiene `remoteTreeId`.
+ */
+export const markCorrectionSubmitted = async (idInterno: number): Promise<void> => {
+  const [row] = await getDb()
+    .select({
+      remoteTreeId: tb_arbol_local.remoteTreeId,
+      fromCorrection: tb_arbol_local.fromCorrection,
+    })
+    .from(tb_arbol_local)
+    .where(eq(tb_arbol_local.idInterno, idInterno));
+
+  if (!row?.remoteTreeId || row.fromCorrection !== true) return;
+
+  await getDb()
+    .update(tb_arbol_local)
+    .set({
+      correccionGuardadaAt: sql`(datetime('now', 'localtime'))`,
+      // Snapshot del contenido (no del conteo): permite detectar borrar+agregar del revisor.
+      correccionObsSnapshot: sql<string | null>`(
+        SELECT ${tb_arbol.observacionesRevision}
+        FROM ${tb_arbol}
+        WHERE ${tb_arbol.id_a} = ${row.remoteTreeId}
+      )`,
+    })
+    .where(eq(tb_arbol_local.idInterno, idInterno));
+};
+
 export const saveLocalTree = async (
   form: RegisterTreeForm,
   freshCode?: ResolvedTreeCode,
@@ -1400,6 +1436,9 @@ export const updateLocalTree = async (
         foto: storedPhotoValue,
         vivo: form.estadoActual === 'Vivo',
         arbolVerificado: form.estadoRegistro === 'Verificado',
+        // Confirmación explícita del técnico no-admin (checkbox de aceptación). Gobierna, junto con
+        // markCorrectionSubmitted, si la corrección de campo sale de "Por Corregir" al enviar.
+        correccionRealizada: form.correccionRealizada === true,
         nombre_comun: form.nombreComun || null,
         sincronizado: false,
         // Preservar remoteTreeId si era synced para poder hacer update en el backend

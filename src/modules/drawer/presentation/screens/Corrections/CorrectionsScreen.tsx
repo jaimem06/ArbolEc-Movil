@@ -18,6 +18,7 @@ import {
   transformServerToForm,
 } from '../TreeList/data/TreeApiService';
 import { adoptRemoteTreeForEdit } from '../RegisterTree/data/localTreeService';
+import { getServerTreeRegistrationById } from '../RegisterTree/data/serverTreeService';
 import { getTreePhotos } from '../RegisterTree/data/registerService';
 import type { CorrectionTreeItem } from './data/correctionsService';
 import { styles } from './CorrectionsScreen.styles';
@@ -85,6 +86,11 @@ export default function CorrectionsScreen({ navigation, onToggleDrawer }: Correc
             codeMode: item.codeMode ?? undefined,
           };
 
+          // Estado de revisión autoritativo (3 estados + observaciones de la web) desde el espejo
+          // tb_arbol: transformServerToForm aplana el estado y no trae observaciones. Sin esto el
+          // investigador no vería el panel read-only ni el checklist de aceptación al corregir.
+          const registration = await getServerTreeRegistrationById(item.remoteTreeId);
+
           // El detalle del servidor no incluye googleCode/suffix; preservamos los códigos locales.
           // photoUris viene de /tree-photos (URLs reales del servidor).
           const initialData = {
@@ -94,6 +100,12 @@ export default function CorrectionsScreen({ navigation, onToggleDrawer }: Correc
             googleCode: item.googleCode ?? serverForm.googleCode,
             googleCodeSuffix: item.googleCodeSuffix ?? serverForm.googleCodeSuffix,
             codeMode: item.codeMode ?? serverForm.codeMode,
+            ...(registration
+              ? {
+                  estadoRegistro: registration.estadoRegistro,
+                  observacionesRevision: registration.observacionesRevision,
+                }
+              : {}),
           };
 
           const localTreeId = await adoptRemoteTreeForEdit(
