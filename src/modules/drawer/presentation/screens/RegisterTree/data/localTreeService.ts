@@ -978,6 +978,8 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       syncedPhotoUris: tb_arbol_local.syncedPhotoUris,
       photoOnlyUpdate: tb_arbol_local.photoOnlyUpdate,
       fromCorrection: tb_arbol_local.fromCorrection,
+      correccionRealizada: tb_arbol_local.correccionRealizada,
+      correccionObsSnapshot: tb_arbol_local.correccionObsSnapshot,
       sitioNombre: tb_sitio_local.nombre,
       especieNombre: tb_especie.nombre_cientifico,
       familiaNombre: tb_familia.nombre,
@@ -1115,9 +1117,20 @@ export const syncLocalTree = async (id: number): Promise<void> => {
         duracionRegistroSeg: tree.duracionRegistroSeg ?? undefined,
       };
 
+      // Corrección técnica confirmada: el técnico marcó el checkbox de aceptación (correccionRealizada)
+      // sobre una adopción de "Por Corregir" (fromCorrection). Solo entonces se confirma al backend que
+      // la corrección fue aplicada, adjuntando el snapshot de observaciones con que se corrigió para que
+      // el backend valide anti-stale. Si el revisor cambió las observaciones después, el snapshot no
+      // coincide y el backend no la aplica (y el árbol reaparece en "Por Corregir" localmente vía
+      // correccionPendienteFilter).
+      const isConfirmedFieldCorrection =
+        tree.fromCorrection === true && tree.correccionRealizada === true;
+
       const updateResult = await updateTree(tree.remoteTreeId, updateFormData, undefined, false, {
         // Correcciones: no enviar campos de verificación para preservar 'en_revision' en backend.
         preserveRegistrationStatus: tree.fromCorrection === true,
+        markCorrectionApplied: isConfirmedFieldCorrection,
+        correctionObservationSnapshot: tree.correccionObsSnapshot ?? null,
       });
       if (!updateResult.success) {
         throw new Error(updateResult.message || 'Error al actualizar el árbol en el servidor.');
