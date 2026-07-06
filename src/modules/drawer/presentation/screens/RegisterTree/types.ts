@@ -18,6 +18,7 @@ export type RegisterTreeForm = {
   emplazamiento?: string; emplazamientoId?: number;
   estadoActual: string; estadoRegistro: string;
   observacionesRevision?: RevisionObservation[];
+  correccionRealizada?: boolean;
   colector: string; comentario: string;
   photoUris?: string[];
   principalPhotoIndex?: number;

@@ -77,6 +77,10 @@ export const tb_arbol_local = sqliteTable("tb_arbol_local", {
   // y el árbol reaparece en "Por Corregir". Se usa contenido y no conteo: un borrar+agregar deja el
   // conteo igual pero cambia el texto.
   correccionObsSnapshot: text("correccionObsSnapshot"),
+  // Checkbox "Correcciones aplicadas" del técnico no-admin: confirma que aplicó las observaciones de
+  // revisión antes de reenviar (gate del ciclo "Por Corregir"). runtimeMigration la crea con afinidad
+  // INTEGER vía el mapper SQLiteBoolean→INTEGER; Drizzle la lee/escribe como boolean.
+  correccionRealizada: integer("correccionRealizada", { mode: 'boolean' }).default(false),
   // ── Resiliencia de envío (política de reintentos) ───────────────────────────────────────────
   // Evitan el reintento infinito de un árbol que el backend rechaza y dan salida al usuario
   // (reintento manual → exportar JSON → descartar). Las agrega runtime migration con ALTER TABLE
