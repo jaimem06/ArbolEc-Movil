@@ -108,6 +108,25 @@ const stripConfirmedCodeCoordinates = (code: ConfirmedOnlineTreeCode): ResolvedT
   return resolvedCode;
 };
 
+/**
+ * Congela el subárbol de un step keep-alive montado-oculto: mientras `active` es false, React.memo
+ * OMITE su re-render (no vuelve a renderizar al tipear en otro step → cero costo de fondo). Al
+ * reactivarse recibe `children` frescos (con el form actual) y se re-renderiza una vez, en el mismo
+ * commit del cambio de step. Esto aligera ese commit (los steps ocultos no participan), reduciendo el
+ * parpadeo en blanco al navegar, sin tocar los componentes de step.
+ */
+const FrozenStep = React.memo(
+  ({ children }: { active: boolean; children: React.ReactNode }) => <>{children}</>,
+  (prev, next) => !prev.active && !next.active,
+);
+
+// Steps LIVIANOS con keep-alive + pre-montaje en segundo plano. NO incluye location (mapa Mapbox) ni
+// info (fotos): esos siguen condicionales para no retener contexto GL ni bitmaps decodificados.
+const KEEP_ALIVE_STEP_IDS = ['measure', 'phyto', 'risk'];
+// Separación entre pre-montajes: cada step se monta en su propio frame de reposo para no encadenar el
+// costo en un solo salto (evita jank mientras el usuario llena el primer step).
+const WARMUP_STAGGER_MS = 350;
+
 type RequiredFieldConfig = {
   keyPath: string;
   label: string;
@@ -1111,6 +1130,42 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
 
   const currentStepId = stepItems[step]?.id;
 
+  // Keep-alive de steps LIVIANOS (medición/fitosanitario/riesgos): quedan montados ocultos
+  // (display:none) para que navegar a ellos sea instantáneo (sin unmount+mount del árbol) y frozen
+  // mientras están inactivos (React.memo).
+  const [mountedLightSteps, setMountedLightSteps] = useState<Set<string>>(() => new Set());
+  const markStepMounted = useCallback((id: string) => {
+    setMountedLightSteps(prev => (prev.has(id) ? prev : new Set(prev).add(id)));
+  }, []);
+
+  // Fallback: si el usuario llega a un step liviano antes de que el pre-montaje lo alcance, se monta ya.
+  useEffect(() => {
+    if (KEEP_ALIVE_STEP_IDS.includes(currentStepId)) markStepMounted(currentStepId);
+  }, [currentStepId, markStepMounted]);
+
+  // Pre-montaje EN SEGUNDO PLANO: el usuario suele tardar segundos/minutos en avanzar del step 1, así
+  // que cuando el hilo JS queda libre (requestIdleCallback) se montan los steps livianos de a uno,
+  // escalonados, para que ya estén listos y "no se sientan" al llegar. No bloquea el arranque: el primer
+  // step ya se pintó.
+  useEffect(() => {
+    if (!isReady) return;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    // requestIdleCallback (con timeout de respaldo) en vez de InteractionManager (deprecado): arranca el
+    // pre-montaje cuando el hilo JS queda libre, o a los 800ms como máximo si nunca queda del todo ocioso.
+    const idle = requestIdleCallback(
+      () => {
+        KEEP_ALIVE_STEP_IDS.forEach((id, i) => {
+          timers.push(setTimeout(() => markStepMounted(id), i * WARMUP_STAGGER_MS));
+        });
+      },
+      { timeout: 800 },
+    );
+    return () => {
+      cancelIdleCallback(idle);
+      timers.forEach(clearTimeout);
+    };
+  }, [isReady, markStepMounted]);
+
   const handleSelectTreeQueue = (queueId: string) => {
     useCollabStore.getState().setActiveQueueId(queueId);
     const item = useCollabStore.getState().treeQueue.find(i => i.queueId === queueId);
@@ -1241,20 +1296,32 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
             onFieldLayout={(fieldKey: string, y: number) => registerFieldLayout(1, fieldKey, y)}
           />
         )}
-        {currentStepId === 'measure' && (
-          <StepAdvanceMeasurement
-            form={form}
-            setF={setF}
-            setPicker={setPicker}
-            useOnlineCatalogs={useOnlineCatalogs === true}
-            onFieldLayout={(fieldKey: string, y: number) => registerFieldLayout(2, fieldKey, y)}
-          />
+        {mountedLightSteps.has('measure') && (
+          <View style={{ display: currentStepId === 'measure' ? 'flex' : 'none' }}>
+            <FrozenStep active={currentStepId === 'measure'}>
+              <StepAdvanceMeasurement
+                form={form}
+                setF={setF}
+                setPicker={setPicker}
+                useOnlineCatalogs={useOnlineCatalogs === true}
+                onFieldLayout={(fieldKey: string, y: number) => registerFieldLayout(2, fieldKey, y)}
+              />
+            </FrozenStep>
+          </View>
         )}
-        {currentStepId === 'phyto' && (
-          <StepPhytosanitary form={form} setF={setF} setPicker={setPicker} setForm={setForm} useOnlineCatalogs={useOnlineCatalogs === true} />
+        {mountedLightSteps.has('phyto') && (
+          <View style={{ display: currentStepId === 'phyto' ? 'flex' : 'none' }}>
+            <FrozenStep active={currentStepId === 'phyto'}>
+              <StepPhytosanitary form={form} setF={setF} setPicker={setPicker} setForm={setForm} useOnlineCatalogs={useOnlineCatalogs === true} />
+            </FrozenStep>
+          </View>
         )}
-        {currentStepId === 'risk' && (
-          <StepRisks form={form} setF={setF} setPicker={setPicker} setForm={setForm} useOnlineCatalogs={useOnlineCatalogs === true} />
+        {mountedLightSteps.has('risk') && (
+          <View style={{ display: currentStepId === 'risk' ? 'flex' : 'none' }}>
+            <FrozenStep active={currentStepId === 'risk'}>
+              <StepRisks form={form} setF={setF} setPicker={setPicker} setForm={setForm} useOnlineCatalogs={useOnlineCatalogs === true} />
+            </FrozenStep>
+          </View>
         )}
         {currentStepId === 'review' && (
           pipelineMode && specializedRole ? (

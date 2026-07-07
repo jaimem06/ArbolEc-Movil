@@ -1,11 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useMemo } from 'react';
 import { View, Text, ActivityIndicator, TouchableOpacity, LayoutChangeEvent } from 'react-native';
 import SectionCard from '../components/SectionCard';
 import { Row, Col, Label, Input, Select } from '../components/FormPrimitives';
 import { globalTextStyles, spacing, colors } from '@styles/theme';
 import { beginBatch, endBatch } from '@legendapp/state';
-import { fetchCategoryTypes, groupCategoryTypesByKey, getCategoryOptionsFromDescriptions, hasMultipleFields } from '../data/selectService';
-import { getLocalCategoryTypes } from '../data/localSelectService';
+import { groupCategoryTypesByKey, getCategoryOptionsFromDescriptions, hasMultipleFields } from '../data/selectService';
+import { useRegisterCatalogs } from '../context/RegisterCatalogsContext';
 import { PickerState } from '../types';
 import TrafficLightSelector from '../components/TrafficLightSelector';
 import { getTrafficTone } from '../components/trafficLightUtils';
@@ -70,57 +70,29 @@ const MOBILE_RISK_LAYOUT = [
 
 
 export default function StepRisks({ form, setF, setPicker, setForm, useOnlineCatalogs = false, onFieldLayout }: any) {
-  const [categoryData, setCategoryData] = useState<Record<number, { isMultiField: boolean; data: any }>>({});
-  const [loading, setLoading] = useState(true);
+  // Catálogos precargados por RegisterCatalogsProvider (offline-first, en memoria): navegar a este
+  // step no dispara fetch ni spinner. Se derivan las categorías de riesgos sincrónicamente.
+  const { categoryTypesById, status } = useRegisterCatalogs();
+  const loading = status === 'loading';
   const { isTablet } = useScreenDimensions();
 
   const handleFieldLayout = (fieldKey: string) => (event: LayoutChangeEvent) => {
     onFieldLayout?.(fieldKey, event.nativeEvent.layout.y);
   };
 
-  useEffect(() => {
-    const loadCategoryTypes = async () => {
-      setLoading(true);
-      try {
-        const loadCategoryById = async (categoryId: number) => {
-          if (useOnlineCatalogs) {
-            try {
-              return await fetchCategoryTypes(categoryId);
-            } catch {
-              return await getLocalCategoryTypes(categoryId);
-            }
-          }
-
-          return await getLocalCategoryTypes(categoryId);
-        };
-
-        const results = await Promise.all(
-          CATEGORIES.map((cat) => loadCategoryById(cat.id))
-        );
-
-        const data = results.reduce((acc, result, index) => {
-          const categoryId = CATEGORIES[index].id;
-          const isMulti = hasMultipleFields(result);
-
-          acc[categoryId] = {
-            isMultiField: isMulti,
-            data: isMulti
-              ? groupCategoryTypesByKey(result)
-              : getCategoryOptionsFromDescriptions(result)
-          };
-          return acc;
-        }, {} as Record<number, { isMultiField: boolean; data: any }>);
-
-        setCategoryData(data);
-      } catch (error) {
-        setCategoryData({});
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    loadCategoryTypes();
-  }, [useOnlineCatalogs]);
+  const categoryData = useMemo(() => {
+    return CATEGORIES.reduce((acc, cat) => {
+      const result = categoryTypesById[cat.id] || [];
+      const isMulti = hasMultipleFields(result);
+      acc[cat.id] = {
+        isMultiField: isMulti,
+        data: isMulti
+          ? groupCategoryTypesByKey(result)
+          : getCategoryOptionsFromDescriptions(result),
+      };
+      return acc;
+    }, {} as Record<number, { isMultiField: boolean; data: any }>);
+  }, [categoryTypesById]);
 
   const createOptions = (options: string[]) =>
     (options || []).map(opt => ({ label: opt, value: opt }));

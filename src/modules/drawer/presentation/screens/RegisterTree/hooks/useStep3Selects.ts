@@ -1,69 +1,39 @@
-import { useState, useEffect } from 'react';
-import { fetchMetaFeatures, MetaFeature, fetchCategoryTypes, groupCategoryTypesByKey } from '../data/selectService';
-import { getLocalMetaFeatures, getLocalCategoryTypes } from '../data/localSelectService';
+import { useMemo } from 'react';
+import { MetaFeature, groupCategoryTypesByKey } from '../data/selectService';
+import { useRegisterCatalogs } from '../context/RegisterCatalogsContext';
 
-export const useStep3Selects = (preferOnlineCatalogs: boolean = false) => {
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [metaFeatures, setMetaFeatures] = useState<MetaFeature[]>([]);
-  const [estadoCopa, setEstadoCopa] = useState<{ description: string; options: string[] }>({
-    description: 'Estado de Copa',
-    options: []
-  });
+// Categoría fitosanitaria que aporta el estado de copa (grupo calidadCopa).
+const FITOSANITARIO_CATEGORY_ID = 1;
 
-  useEffect(() => {
-    const loadData = async () => {
-      try {
-        setLoading(true);
-        const [data, fitosanitarioTypes] = preferOnlineCatalogs
-          ? await Promise.all([fetchMetaFeatures(), fetchCategoryTypes(1)])
-          : await Promise.all([getLocalMetaFeatures(), getLocalCategoryTypes(1)]);
+/**
+ * Selects del step de medición avanzada. Lee los catálogos precargados por
+ * RegisterCatalogsProvider (offline-first, en memoria) en vez de consultar SQLite por montaje:
+ * así la navegación entre steps es instantánea (sin spinner). El parámetro se conserva por
+ * compatibilidad de firma; el provider es la única fuente y no hace fetch online.
+ */
+export const useStep3Selects = (_preferOnlineCatalogs: boolean = false) => {
+  const { metaFeatures, categoryTypesById, status } = useRegisterCatalogs();
+  const loading = status === 'loading';
+  const error = status === 'error' ? 'Error al cargar características' : null;
 
-        const fitosanitarioGrouped = groupCategoryTypesByKey(fitosanitarioTypes);
-        const copaData = fitosanitarioGrouped.calidadCopa;
-
-        setMetaFeatures(data);
-        setEstadoCopa({
-          description: copaData?.description || 'Estado de Copa',
-          options: copaData?.options || []
-        });
-        setError(null);
-      } catch (err: any) {
-        try {
-          const [fallback, fitosanitarioTypesFallback] = await Promise.all([
-            getLocalMetaFeatures(),
-            getLocalCategoryTypes(1)
-          ]);
-
-          const fitosanitarioGroupedFallback = groupCategoryTypesByKey(fitosanitarioTypesFallback);
-          const copaDataFallback = fitosanitarioGroupedFallback.calidadCopa;
-
-          setMetaFeatures(fallback);
-          setEstadoCopa({
-            description: copaDataFallback?.description || 'Estado de Copa',
-            options: copaDataFallback?.options || []
-          });
-          setError(null);
-        } catch (fallbackError: any) {
-          setError(fallbackError.message || err.message || 'Error al cargar características');
-        }
-      } finally {
-        setLoading(false);
-      }
+  const estadoCopa = useMemo(() => {
+    const grouped = groupCategoryTypesByKey(categoryTypesById[FITOSANITARIO_CATEGORY_ID] || []);
+    const copaData = grouped.calidadCopa;
+    return {
+      description: copaData?.description || 'Estado de Copa',
+      options: copaData?.options || [],
     };
-
-    loadData();
-  }, [preferOnlineCatalogs]);
+  }, [categoryTypesById]);
 
   // Helper para obtener opciones por key
   const getOptionsByKey = (key: string) => {
-    const feature = metaFeatures.find(mf => mf.key === key);
+    const feature = metaFeatures.find((mf: MetaFeature) => mf.key === key);
     return feature?.options.map(opt => ({ label: opt, value: opt })) || [];
   };
 
   // Helper para verificar si un campo es de tipo texto (select) o numérico (input)
   const isSelectField = (key: string) => {
-    const feature = metaFeatures.find(mf => mf.key === key);
+    const feature = metaFeatures.find((mf: MetaFeature) => mf.key === key);
     return feature?.dataType === 'texto';
   };
 

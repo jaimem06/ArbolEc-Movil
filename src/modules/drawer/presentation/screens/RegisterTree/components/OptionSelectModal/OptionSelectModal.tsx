@@ -348,8 +348,10 @@ export default function OptionSelectModal({
   return (
     <Modal
       visible={picker.open}
+      // 'fade' abre más seco que 'slide': la data ya está en memoria (RegisterCatalogsProvider), así
+      // que la demora percibida era la animación de presentación del Modal nativo, no la lista.
       transparent
-      animationType="slide"
+      animationType="fade"
       onRequestClose={handleClose}
     >
       <View style={{ flex: 1, paddingBottom: keyboardHeight }}>
