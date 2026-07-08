@@ -6,6 +6,12 @@ import { Row, Col, Label, Input, Select } from '../components/FormPrimitives';
 import BifurcacionesField from '../components/BifurcacionesField';
 import SliderInput from '../components/SliderInput';
 import { useStep3Selects } from '../hooks/useStep3Selects';
+import { getSuggestedCrownVariantByMeasurements, matchCrownVariantFromLabel } from '../utils/crownSuggestion';
+import {
+  getDefaultFruitingVariantForFlowering,
+  matchFloweringVariantFromLabel,
+  matchFruitingVariantFromLabel,
+} from '../utils/phenologySuggestion';
 import { globalTextStyles, spacing, colors } from '@styles/theme';
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
 
@@ -33,7 +39,24 @@ export default function StepAdvanceMeasurement({
     onFieldLayout?.(fieldKey, event.nativeEvent.layout.y);
   };
 
-  const handleChangeCircunferencia = (text: string) => {
+  // Normaliza texto numérico: coma → punto, descarta no-numéricos y colapsa múltiples puntos. Estandariza
+  // el separador decimal (el backend y los cálculos esperan punto).
+  const normalizeDecimalText = (text: string) => {
+    const normalized = text.replace(',', '.').replace(/[^0-9.]/g, '');
+    const [integerPart, ...decimalParts] = normalized.split('.');
+    if (decimalParts.length === 0) return integerPart;
+    return `${integerPart}.${decimalParts.join('')}`;
+  };
+
+  const parsePositiveDecimal = (value: unknown): number | null => {
+    const normalized = String(value ?? '').trim().replace(',', '.');
+    if (!normalized) return null;
+    const parsed = Number(normalized);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  };
+
+  const handleChangeCircunferencia = (raw: string) => {
+    const text = normalizeDecimalText(raw);
     setF('circunferencia', text);
     const val = parseFloat(text);
     if (!isNaN(val) && val !== 0) {
@@ -45,7 +68,8 @@ export default function StepAdvanceMeasurement({
     }
   };
 
-  const handleChangeDiametro = (text: string) => {
+  const handleChangeDiametro = (raw: string) => {
+    const text = normalizeDecimalText(raw);
     setF('diametro', text);
     const val = parseFloat(text);
     if (!isNaN(val) && val !== 0) {
@@ -56,6 +80,90 @@ export default function StepAdvanceMeasurement({
       setF('circunferencia', '');
     }
   };
+
+  // Copa-auto: sugiere el estado de copa según la asimetría copa N-S vs E-O y lo aplica mientras el
+  // usuario no lo cambie manualmente. El guard (ref) solo pisa el campo vacío o su propia sugerencia
+  // anterior; si el usuario elige otra opción, no se sobreescribe.
+  const lastAutoCopaSuggestionRef = React.useRef('');
+  const suggestedCopaValue = React.useMemo(() => {
+    const variant = getSuggestedCrownVariantByMeasurements(form.copaNS, form.copaEO);
+    if (!variant) return undefined;
+    // Cada opción se casa con su variante por keyword (sin tildes, orden poco→simetr); se elige la que
+    // corresponde a la variante sugerida, evitando la colisión "Poco simétrica" ↔ "Simétrica".
+    const option = estadoCopaOptions.find(
+      (o: { label: string; value: any }) => matchCrownVariantFromLabel(o.label) === variant,
+    );
+    return typeof option?.value === 'string' ? option.value : undefined;
+  }, [estadoCopaOptions, form.copaNS, form.copaEO]);
+
+  React.useEffect(() => {
+    const currentValue = form.fitosanitario?.copa || '';
+    const lastAutoSuggestion = lastAutoCopaSuggestionRef.current;
+    if (typeof suggestedCopaValue !== 'string' || suggestedCopaValue.trim() === '') {
+      // Sin sugerencia (falta alguna medida): si el valor actual venía de la sugerencia automática, lo
+      // limpiamos; si es manual, se respeta.
+      if (lastAutoSuggestion && currentValue === lastAutoSuggestion) {
+        lastAutoCopaSuggestionRef.current = '';
+        setF('fitosanitario.copa', '');
+      }
+      return;
+    }
+    if (currentValue === suggestedCopaValue) {
+      lastAutoCopaSuggestionRef.current = suggestedCopaValue;
+      return;
+    }
+    if (currentValue === '' || currentValue === lastAutoSuggestion) {
+      lastAutoCopaSuggestionRef.current = suggestedCopaValue;
+      setF('fitosanitario.copa', suggestedCopaValue);
+    }
+  }, [form.fitosanitario?.copa, setF, suggestedCopaValue]);
+
+  // Fructificación-auto: según la floración seleccionada sugiere la fructificación por defecto (p.ej.
+  // "Iniciando"/"En floración" → "Sin fructificación") sin pisar una elección manual. Mismo guard por ref.
+  const lastAutoFructificacionRef = React.useRef('');
+  const suggestedFructificacionValue = React.useMemo(() => {
+    const floweringVariant = matchFloweringVariantFromLabel(form.floracion);
+    const defaultFruiting = getDefaultFruitingVariantForFlowering(floweringVariant);
+    if (!defaultFruiting) return undefined;
+    const option = fructificacionOptions.find(
+      (o: { label: string; value: any }) => matchFruitingVariantFromLabel(o.label) === defaultFruiting,
+    );
+    return typeof option?.value === 'string' ? option.value : undefined;
+  }, [fructificacionOptions, form.floracion]);
+
+  React.useEffect(() => {
+    const currentValue = form.fructificacion || '';
+    const lastAutoSuggestion = lastAutoFructificacionRef.current;
+    if (typeof suggestedFructificacionValue !== 'string' || suggestedFructificacionValue.trim() === '') {
+      return;
+    }
+    if (currentValue === suggestedFructificacionValue) {
+      lastAutoFructificacionRef.current = suggestedFructificacionValue;
+      return;
+    }
+    if (currentValue === '' || currentValue === lastAutoSuggestion) {
+      lastAutoFructificacionRef.current = suggestedFructificacionValue;
+      setF('fructificacion', suggestedFructificacionValue);
+    }
+  }, [form.fructificacion, setF, suggestedFructificacionValue]);
+
+  // Relación de alturas: la comercial no puede superar la total. Se avisa aquí y se bloquea el avance
+  // en RegisterTreeScreen. null si falta alguna o no son positivas → no se valida hasta tener ambas.
+  const alturaTotalValue = parsePositiveDecimal(form.alturaTotal);
+  const alturaComercialValue = parsePositiveDecimal(form.alturaComercial);
+  const hasInvalidHeightRelation =
+    alturaTotalValue !== null &&
+    alturaComercialValue !== null &&
+    alturaComercialValue > alturaTotalValue;
+
+  const heightRelationAlert = hasInvalidHeightRelation ? (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs, marginTop: spacing.xs }}>
+      <MaterialIcons name="warning" size={16} color={colors.status.warning} />
+      <Text style={[globalTextStyles.caption, { color: colors.status.warning, flex: 1 }]}>
+        La altura total debe ser mayor o igual a la altura comercial.
+      </Text>
+    </View>
+  ) : null;
 
   // ... (keep loading/error checks)
   if (loading) {
@@ -112,7 +220,7 @@ export default function StepAdvanceMeasurement({
                 <Label text="Altura total (m)" required={true} />
                 <Input
                   value={form.alturaTotal}
-                  onChangeText={(t: string) => setF('alturaTotal', t)}
+                  onChangeText={(t: string) => setF('alturaTotal', normalizeDecimalText(t))}
                   placeholder="Ingresar Altura Total"
                   keyboardType="numeric"
                 />
@@ -121,12 +229,13 @@ export default function StepAdvanceMeasurement({
                 <Label text="Alt. comercial (m)" required={true} />
                 <Input
                   value={form.alturaComercial}
-                  onChangeText={(t: string) => setF('alturaComercial', t)}
+                  onChangeText={(t: string) => setF('alturaComercial', normalizeDecimalText(t))}
                   placeholder="Ingresar Altura Comercial"
                   keyboardType="numeric"
                 />
               </Col>
             </Row>
+            {heightRelationAlert}
 
             <Row style={styles.row}>
               <Col style={styles.colFull} onLayout={handleFieldLayout('bifurcaciones')}>
@@ -144,7 +253,7 @@ export default function StepAdvanceMeasurement({
                 <Label text="Copa N-S (m)" required={true} />
                 <Input
                   value={form.copaNS}
-                  onChangeText={(t: string) => setF('copaNS', t)}
+                  onChangeText={(t: string) => setF('copaNS', normalizeDecimalText(t))}
                   placeholder="Ingresar Copa N-S"
                   keyboardType="numeric"
                 />
@@ -153,7 +262,7 @@ export default function StepAdvanceMeasurement({
                 <Label text="Copa E-O (m)" required={true} />
                 <Input
                   value={form.copaEO}
-                  onChangeText={(t: string) => setF('copaEO', t)}
+                  onChangeText={(t: string) => setF('copaEO', normalizeDecimalText(t))}
                   placeholder="Ingresar Copa E-O"
                   keyboardType="numeric"
                 />
@@ -290,7 +399,7 @@ export default function StepAdvanceMeasurement({
                 <Label text="Altura total (m)" required={true} />
                 <Input
                   value={form.alturaTotal}
-                  onChangeText={(t: string) => setF('alturaTotal', t)}
+                  onChangeText={(t: string) => setF('alturaTotal', normalizeDecimalText(t))}
                   placeholder="Ingresar en metros"
                   keyboardType="numeric"
                 />
@@ -299,12 +408,13 @@ export default function StepAdvanceMeasurement({
                 <Label text="Alt. comercial (m)" required={true} />
                 <Input
                   value={form.alturaComercial}
-                  onChangeText={(t: string) => setF('alturaComercial', t)}
+                  onChangeText={(t: string) => setF('alturaComercial', normalizeDecimalText(t))}
                   placeholder="Ingresar en metros"
                   keyboardType="numeric"
                 />
               </Col>
             </Row>
+            {heightRelationAlert}
             <Row style={styles.row}>
               <Col style={styles.colFull} onLayout={handleFieldLayout('bifurcaciones')}>
                 <BifurcacionesField
@@ -320,7 +430,7 @@ export default function StepAdvanceMeasurement({
                 <Label text="Copa N-S (m)" required={true} />
                 <Input
                   value={form.copaNS}
-                  onChangeText={(t: string) => setF('copaNS', t)}
+                  onChangeText={(t: string) => setF('copaNS', normalizeDecimalText(t))}
                   placeholder="Ingresar en metros"
                   keyboardType="numeric"
                 />
@@ -329,7 +439,7 @@ export default function StepAdvanceMeasurement({
                 <Label text="Copa E-O (m)" required={true} />
                 <Input
                   value={form.copaEO}
-                  onChangeText={(t: string) => setF('copaEO', t)}
+                  onChangeText={(t: string) => setF('copaEO', normalizeDecimalText(t))}
                   placeholder="Ingresar en metros"
                   keyboardType="numeric"
                 />

@@ -1,5 +1,5 @@
 import React, { useMemo, useEffect, useState, useRef, useCallback } from 'react'
-import { View, Text, TouchableOpacity, StyleSheet, LayoutChangeEvent, ActivityIndicator } from 'react-native'
+import { View, Text, TouchableOpacity, StyleSheet, LayoutChangeEvent, ActivityIndicator, Platform } from 'react-native'
 import { useFocusEffect } from '@react-navigation/native'
 import { useMapStore } from '@store/index'
 import { MaterialIcons } from '@expo/vector-icons'
@@ -17,6 +17,7 @@ import {
   getUnresolvedTenantMapConfig,
   syncTenantBoundaryFromApi,
 } from '@utils/tenantMapConfig'
+import { isValidLngLat, isPointInsideBoundary } from '@utils/geoBoundaryUtils'
 import { RegisterTreeForm } from '../../types'
 import SliderInput from '../../components/SliderInput'
 import { useStepLocationSelects } from '../../hooks/useStepLocationSelects'
@@ -191,9 +192,41 @@ export default function StepLocation({
   const previewCenter = useMemo((): [number, number] | undefined => {
     const lat = parseFloat(debouncedLat)
     const lng = parseFloat(debouncedLng)
-    if (!isNaN(lat) && !isNaN(lng) && lat !== 0 && lng !== 0) return [lng, lat]
-    return undefined
+    if (isNaN(lat) || isNaN(lng) || lat === 0 || lng === 0) return undefined
+    // Guard de rango (lng ∈ [-180,180], lat ∈ [-90,90]): una coordenada malformada (p.ej. un decimal
+    // perdido: -4.03 → -40352185) haría crashear el flyTo del mapa nativo (Mapbox valida el rango).
+    // Al no ser válida, se trata como "sin ubicación" y no se pasa al mapa.
+    if (!isValidLngLat([lng, lat])) return undefined
+    return [lng, lat]
   }, [debouncedLat, debouncedLng])
+
+  // Center de fallback validado para el mapa: nunca pasar una coordenada fuera de rango a la cámara
+  // (inventoryCameraState o tenantMapConfig podrían venir corruptos). Solo se usa cuando no hay preview.
+  const fallbackMapCenter = useMemo((): [number, number] | undefined => {
+    const candidates = [inventoryCameraState?.center, tenantMapConfig.center]
+    return candidates.find(c => isValidLngLat(c)) as [number, number] | undefined
+  }, [inventoryCameraState?.center, tenantMapConfig.center])
+
+  // Validación de límites: avisa si la coordenada (válida) cae fuera del boundary del tenant. No bloquea
+  // aquí (el registro valida contra el boundary al enviar); es una señal temprana para el técnico.
+  const isOutsideTenantBoundary = useMemo(() => {
+    if (!previewCenter || !tenantMapConfig.boundaryGeoJson) return false
+    return !isPointInsideBoundary(previewCenter, tenantMapConfig.boundaryGeoJson)
+  }, [previewCenter, tenantMapConfig.boundaryGeoJson])
+
+  // Normaliza la entrada de coordenadas: coma → punto, solo dígitos y punto, colapsa puntos dobles y
+  // preserva el signo. Evita caracteres inválidos y coordenadas malformadas (paridad con el source).
+  const normalizeCoordinateText = (text: string) => {
+    const compact = text.replace(/\s+/g, '').replace(/,/g, '.')
+    const sign = compact.startsWith('-') ? '-' : ''
+    const unsigned = compact.replace(/-/g, '').replace(/[^0-9.]/g, '')
+    const [integerPart, ...decimalParts] = unsigned.split('.')
+    if (decimalParts.length === 0) return `${sign}${integerPart}`
+    return `${sign}${integerPart}.${decimalParts.join('')}`
+  }
+
+  // iOS 'numeric' no ofrece punto/menos con fiabilidad; 'numbers-and-punctuation' sí. Android 'numeric' ok.
+  const coordinateKeyboardType = Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'numeric'
 
   const miniMapHeight = isTablet ? 250 : 200
 
@@ -260,7 +293,7 @@ export default function StepLocation({
                 <MapComponent
                   mapStyle={OFFLINE_MAP_CONFIG.STYLE_URL}
                   boundaryGeoJson={tenantMapConfig.boundaryGeoJson}
-                  initialCenter={previewCenter ?? inventoryCameraState?.center ?? tenantMapConfig.center}
+                  initialCenter={previewCenter ?? fallbackMapCenter}
                   initialZoom={inventoryCameraState?.zoom ?? (previewCenter ? 18 : 14)}
                   initialBearing={inventoryCameraState?.bearing}
                   initialPitch={previewCenter ? inventoryCameraState?.pitch : undefined}
@@ -362,11 +395,11 @@ export default function StepLocation({
             <Input
               value={form.lat}
               onChangeText={(t: string) => {
-                setF('lat', t)
+                setF('lat', normalizeCoordinateText(t))
                 onCoordinateManualChange?.()
               }}
               placeholder="Ingresa la latitud"
-              keyboardType="numeric"
+              keyboardType={coordinateKeyboardType}
             />
           </Col>
           <Col onLayout={handleFieldLayout('lng')}>
@@ -374,14 +407,22 @@ export default function StepLocation({
             <Input
               value={form.lng}
               onChangeText={(t: string) => {
-                setF('lng', t)
+                setF('lng', normalizeCoordinateText(t))
                 onCoordinateManualChange?.()
               }}
               placeholder="Ingresa la longitud"
-              keyboardType="numeric"
+              keyboardType={coordinateKeyboardType}
             />
           </Col>
         </Row>
+        {isOutsideTenantBoundary ? (
+          <View style={styles.coordinateBoundaryAlert}>
+            <MaterialIcons name="warning" size={16} color={colors.status.warning || '#e67e22'} />
+            <Text style={styles.coordinateBoundaryAlertText}>
+              Fuera de límites permitidos.
+            </Text>
+          </View>
+        ) : null}
         <Row>
           <Col>
             <Label text="Altitud (m s.n.m.)" />

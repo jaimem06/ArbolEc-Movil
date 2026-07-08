@@ -108,6 +108,25 @@ const stripConfirmedCodeCoordinates = (code: ConfirmedOnlineTreeCode): ResolvedT
   return resolvedCode;
 };
 
+// Índice del step de medición avanzada (donde viven altura total/comercial). Coincide con el orden de
+// stepItems (location=0, info=1, measure=2...).
+const MEASURE_STEP_INDEX = 2;
+
+const parsePositiveDecimalValue = (value: unknown): number | null => {
+  const normalized = String(value ?? '').trim().replace(',', '.');
+  if (!normalized) return null;
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+};
+
+// Regla del backend: la altura comercial no puede superar la total. Solo valida cuando ambas están
+// presentes y son positivas (mientras falte alguna, no bloquea).
+const isCommercialHeightAboveTotal = (form: RegisterTreeForm): boolean => {
+  const total = parsePositiveDecimalValue(form.alturaTotal);
+  const comercial = parsePositiveDecimalValue(form.alturaComercial);
+  return total !== null && comercial !== null && comercial > total;
+};
+
 /**
  * Congela el subárbol de un step keep-alive montado-oculto: mientras `active` es false, React.memo
  * OMITE su re-render (no vuelve a renderizar al tipear en otro step → cero costo de fondo). Al
@@ -506,8 +525,18 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
       }
     }
 
+    // Al salir del step de medición: bloquear si la altura comercial supera la total.
+    if (step === MEASURE_STEP_INDEX && isCommercialHeightAboveTotal(form)) {
+      showAlert({
+        variant: 'error',
+        title: 'Altura inválida',
+        message: 'La altura total debe ser mayor o igual a la altura comercial. Corrige las alturas para continuar.',
+      });
+      return;
+    }
+
     setStep(s => Math.min(s + 1, total - 1));
-  }, [step, total, validateCurrentFormLocation]);
+  }, [step, total, validateCurrentFormLocation, form]);
 
   const handleStepPress = useCallback(async (targetStep: number) => {
     if (step === 0 && targetStep > 0) {
@@ -518,8 +547,18 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
       }
     }
 
+    // Bloquear el salto hacia adelante desde medición si la altura comercial supera la total.
+    if (step === MEASURE_STEP_INDEX && targetStep > MEASURE_STEP_INDEX && isCommercialHeightAboveTotal(form)) {
+      showAlert({
+        variant: 'error',
+        title: 'Altura inválida',
+        message: 'La altura total debe ser mayor o igual a la altura comercial. Corrige las alturas para continuar.',
+      });
+      return;
+    }
+
     setStep(targetStep);
-  }, [step, validateCurrentFormLocation]);
+  }, [step, validateCurrentFormLocation, form]);
 
   useFocusEffect(
     useCallback(() => {
