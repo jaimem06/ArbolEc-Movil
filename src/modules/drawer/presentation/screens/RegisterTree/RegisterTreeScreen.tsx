@@ -38,6 +38,7 @@ import { TreeQueueItem } from '@modules/collab/treeQueue';
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
 import { saveLocalTree, saveSyncedLocalTree, updateLocalTree, markCorrectionSubmitted } from './data/localTreeService';
+import { findLiveTreeAtCoordinate } from './data/duplicateCoordinateService';
 import { isAdmin } from '@modules/auth/data/authService';
 import {
   REGISTRATION_STATUS,
@@ -683,6 +684,26 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
       formToSubmit.googleCode = freshCode.googleCode;
       formToSubmit.googleCodeSuffix = freshCode.googleCodeSuffix || undefined;
       formToSubmit.codigoFinal = freshCode.codigoFinal;
+
+      // Guard de punto ocupado: no permitir dos árboles VIVOS en la coordenada exacta. Solo en registro
+      // nuevo (en edición el árbol conserva su propia coordenada; !isEditMode ⇒ no hay fila local que
+      // auto-excluir). Fail-open: si la consulta local falla, se continúa — el backend es la autoridad
+      // final del guard y responde 400 si el punto está ocupado.
+      if (!isEditMode) {
+        try {
+          const occupied = await findLiveTreeAtCoordinate(formToSubmit.lat, formToSubmit.lng);
+          if (occupied) {
+            showAlert({
+              variant: 'error',
+              title: 'Punto ya ocupado',
+              message: `Ya hay un árbol vivo registrado en esta coordenada exacta${occupied.code ? ` (código ${occupied.code})` : ''}. Ajusta la ubicación para registrar un árbol nuevo.`,
+            });
+            return;
+          }
+        } catch (guardError) {
+          console.warn('[handleRegister] Pre-check de coordenada falló; se continúa:', guardError);
+        }
+      }
 
       if (isEditMode && localTreeId) {
         // Local edit mode: update existing record
