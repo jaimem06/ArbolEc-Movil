@@ -39,7 +39,7 @@ import MapComponent from '@components/MapComponent/MapComponent';
 import Loader from '@components/Loader/Loader';
 import Mapbox from '@rnmapbox/maps';
 import { createStyles, lightStyles } from './InicioScreen.styles';
-import { useMapStore, CameraState } from '@store/index';
+import { useMapStore, CameraState, useMeasureStore } from '@store/index';
 import StatsDonutSection from '@components/StatsDonutSection';
 // Removed react-native-reanimated
 
@@ -197,6 +197,16 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
       })();
       return () => { mounted = false; };
     }, [loadData, loadPublicSelectorData])
+  );
+
+  // La medición de distancia es efímera: se limpia al salir de la pantalla para
+  // no arrastrarla entre navegaciones ni al mapa del tab.
+  useFocusEffect(
+    useCallback(() => {
+      return () => {
+        useMeasureStore.getState().clearMeasurement();
+      };
+    }, [])
   );
 
   const handlePublicCountrySelect = useCallback((country: PublicCountryOption) => {
@@ -483,6 +493,8 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
                 initialPitch={modalInitialCameraRef.current?.pitch}
                 animationMode={modalInitialCameraRef.current ? 'none' : 'flyTo'}
                 onCameraIdle={setInventoryCameraState}
+                showMeasureButton
+                measureContext="inventory"
                 loadingEnabled={false}
                 scrollEnabled={true}
                 zoomEnabled={true}

@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
-import { View, Text } from 'react-native';
+import { View, Text, StyleProp, ViewStyle } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Mapbox from '@rnmapbox/maps';
 import { fetchTrees, fetchTreeDetailById } from '@utils/mapService';
 import TreeDetailBottomSheet from '@components/TreeDetailBottomSheet/TreeDetailBottomSheet';
@@ -13,6 +14,14 @@ import {
   syncTenantBoundaryFromApi,
   TENANT_BOUNDARY_LAYER_STYLES,
 } from '@utils/tenantMapConfig';
+import { useMeasurement, useMeasureStore, type MeasureContext } from '@store/index';
+import { haversineMeters } from '@utils/distanceUtils';
+import {
+  MeasureLayer,
+  MeasureCrosshair,
+  DistanceBadge,
+  MeasureToggleButton,
+} from '@components/MapMeasure';
 import { MapComponentStyles as styles } from './MapComponentStyles';
 
 const TREE_MODEL = require('../../assets/models/tree.glb');
@@ -64,6 +73,15 @@ interface MapComponentProps {
   rotateEnabled?: boolean;
   minZoomLevel?: number;
   maxZoomLevel?: number;
+  // Medición de distancia. `showMeasureButton` muestra el FAB de medir (solo
+  // mapas completos). En minimapas se omite el botón pero la etiqueta aparece si
+  // hay una medición activa y `measureCapturePoint` (= coordenada del formulario).
+  showMeasureButton?: boolean;
+  measureContext?: MeasureContext;
+  measureCapturePoint?: [number, number] | null;
+  // Override de posición del FAB de medir para evitar choques con otros controles
+  // del host (p. ej. GeolocationButton/leyenda).
+  measureButtonStyle?: StyleProp<ViewStyle>;
 }
 
 // ---- estilos memoizados para layers (evita objetos nuevos cada render)
@@ -144,6 +162,10 @@ export default function MapComponent({
   rotateEnabled = true,
   minZoomLevel,
   maxZoomLevel,
+  showMeasureButton = false,
+  measureContext = 'inventory',
+  measureCapturePoint,
+  measureButtonStyle,
 }: MapComponentProps) {
   const [trees, setTrees] = useState<TreeLocation[]>([]);
   const [loading, setLoading] = useState(true);
@@ -171,6 +193,43 @@ export default function MapComponent({
   useEffect(() => {
     onTreeCountChangeRef.current = onTreeCountChange;
   }, [onTreeCountChange]);
+
+  // --- Medición de distancia ---
+  const insets = useSafeAreaInsets();
+  const { enabled: measureEnabled, references: measureReferences } =
+    useMeasurement(measureContext);
+  const toggleMeasure = useMeasureStore((s) => s.toggleMeasure);
+  const addReferencePoint = useMeasureStore((s) => s.addReferencePoint);
+  const removeReferencePoint = useMeasureStore((s) => s.removeReferencePoint);
+  const clearMeasurement = useMeasureStore((s) => s.clearMeasurement);
+  // Centro vivo del mapa (= punto B en mapas completos).
+  const [measureCenter, setMeasureCenter] = useState<[number, number] | null>(
+    initialCenter ?? null
+  );
+  const treePressGuardRef = useRef(0);
+  const cameraThrottleRef = useRef(0);
+
+  // Punto B: centro vivo en mapas completos; coordenada del formulario en minimapas.
+  const measureCapture: [number, number] | null = showMeasureButton
+    ? measureCenter
+    : measureCapturePoint ?? null;
+
+  // Una fila por punto: su distancia al centro y su acción de remover.
+  const measureItems = useMemo(
+    () =>
+      measureReferences.map((ref) => ({
+        id: ref.id,
+        label:
+          ref.kind === 'tree'
+            ? ref.code
+              ? `Árbol ${ref.code}`
+              : 'Árbol de referencia'
+            : 'Punto libre',
+        meters: measureCapture ? haversineMeters(ref.coord, measureCapture) : null,
+        onRemove: () => removeReferencePoint(ref.id),
+      })),
+    [measureReferences, measureCapture, removeReferencePoint]
+  );
 
   // Animar la cámara cuando initialCenter cambia, pero solo después del primer render
   useEffect(() => {
@@ -224,6 +283,32 @@ export default function MapComponent({
       if (feature?.properties?.id) {
         const treeId = feature.properties.id;
 
+        // Modo medición: el toque sobre un árbol agrega un punto de referencia
+        // en su coordenada exacta (toggle si ya estaba), en vez de abrir el detalle.
+        if (showMeasureButton && measureEnabled) {
+          if (Date.now() - treePressGuardRef.current < 300) return;
+          const treeIdStr = String(treeId);
+          const tree = trees.find((t) => t.id === treeIdStr);
+          const coordsFromEvent = feature?.geometry?.coordinates;
+          const coord: [number, number] | null = tree
+            ? [tree.lng, tree.lat]
+            : Array.isArray(coordsFromEvent) &&
+              Number.isFinite(coordsFromEvent[0]) &&
+              Number.isFinite(coordsFromEvent[1])
+            ? [Number(coordsFromEvent[0]), Number(coordsFromEvent[1])]
+            : null;
+          if (coord) {
+            addReferencePoint({
+              coord,
+              kind: 'tree',
+              treeId: treeIdStr,
+              code: tree?.code ?? feature?.properties?.code,
+            });
+            treePressGuardRef.current = Date.now();
+          }
+          return;
+        }
+
         if (onTreePress) {
           onTreePress(treeId);
           return;
@@ -243,8 +328,69 @@ export default function MapComponent({
         }
       }
     },
-    [onTreePress, showTreeDetails]
+    [onTreePress, showTreeDetails, showMeasureButton, measureEnabled, trees, addReferencePoint]
   );
+
+  // Toque sobre el mapa vacío en modo medición: agrega un punto de referencia
+  // libre. El guard evita doble-disparo con el tap de árbol o el de remoción.
+  const handleMapPress = useCallback(
+    (e: any) => {
+      if (!showMeasureButton || !measureEnabled) return;
+      if (Date.now() - treePressGuardRef.current < 300) return;
+      const coords = e?.geometry?.coordinates;
+      if (
+        Array.isArray(coords) &&
+        Number.isFinite(coords[0]) &&
+        Number.isFinite(coords[1])
+      ) {
+        addReferencePoint({ coord: [Number(coords[0]), Number(coords[1])], kind: 'free' });
+      }
+    },
+    [showMeasureButton, measureEnabled, addReferencePoint]
+  );
+
+  // Centro vivo durante el desplazamiento (solo en modo medición, con throttle).
+  const handleCameraChanged = useCallback(
+    (event: any) => {
+      if (!showMeasureButton || !measureEnabled) return;
+      const now = Date.now();
+      if (now - cameraThrottleRef.current < 80) return;
+      cameraThrottleRef.current = now;
+      const center = event?.properties?.center;
+      if (
+        Array.isArray(center) &&
+        Number.isFinite(center[0]) &&
+        Number.isFinite(center[1])
+      ) {
+        setMeasureCenter([Number(center[0]), Number(center[1])]);
+      }
+    },
+    [showMeasureButton, measureEnabled]
+  );
+
+  // Tap sobre un marcador de medición lo quita; el guard evita que el press de
+  // mapa/árbol vuelva a agregar un punto en el mismo gesto.
+  const handleRemoveMeasurePoint = useCallback(
+    (id: string) => {
+      treePressGuardRef.current = Date.now();
+      removeReferencePoint(id);
+    },
+    [removeReferencePoint]
+  );
+
+  // Dibuja líneas + puntos cuando hay referencias y captura. En mapas completos
+  // exige modo activo; en minimapas basta con que exista la medición.
+  const showMeasureLayer =
+    measureReferences.length > 0 &&
+    !!measureCapture &&
+    (showMeasureButton ? measureEnabled : true);
+
+  // Semilla del centro (B) al activar el modo si aún no hay lectura de cámara.
+  useEffect(() => {
+    if (measureEnabled && !measureCenter) {
+      setMeasureCenter(initialCenter ?? tenantCenter ?? null);
+    }
+  }, [measureEnabled]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!loadTrees) {
@@ -429,6 +575,18 @@ export default function MapComponent({
 
     setIsMapReady(true);
 
+    const idleCenter = event?.properties?.center;
+    if (
+      showMeasureButton &&
+      Array.isArray(idleCenter) &&
+      Number.isFinite(idleCenter[0]) &&
+      Number.isFinite(idleCenter[1])
+    ) {
+      // Asienta el centro (B) al detener el desplazamiento. Solo en mapas con
+      // botón de medir.
+      setMeasureCenter([Number(idleCenter[0]), Number(idleCenter[1])]);
+    }
+
     if (onCameraIdle && event?.properties) {
       const { center, heading, pitch } = event.properties;
       if (Array.isArray(center) && typeof zoom === 'number') {
@@ -440,7 +598,7 @@ export default function MapComponent({
         });
       }
     }
-  }, [maxZoomLevel, minZoomLevel, onCameraIdle]);
+  }, [maxZoomLevel, minZoomLevel, onCameraIdle, showMeasureButton]);
 
   return (
     <View style={[styles.container, containerStyle]} onLayout={() => setLayoutReady(true)}>
@@ -487,6 +645,8 @@ export default function MapComponent({
             logoEnabled={false}
             attributionEnabled={false}
             onMapIdle={handleMapIdle}
+            onPress={showMeasureButton ? handleMapPress : undefined}
+            onCameraChanged={showMeasureButton ? handleCameraChanged : undefined}
             onDidFinishRenderingMapFully={() => {
               if (!mapReadyOnceRef.current) {
                 setIsMapReady(true);
@@ -583,7 +743,41 @@ export default function MapComponent({
                 />
               </Mapbox.ShapeSource>
             )}
+
+            {showMeasureLayer && (
+              <MeasureLayer
+                references={measureReferences}
+                capture={measureCapture}
+                onRemovePoint={measureEnabled ? handleRemoveMeasurePoint : undefined}
+                showLabels={showMeasureButton && measureEnabled}
+              />
+            )}
           </Mapbox.MapView>
+        )}
+
+        {showMeasureButton && measureEnabled && <MeasureCrosshair />}
+
+        {showMeasureButton
+          ? measureEnabled && (
+              <DistanceBadge
+                items={measureItems}
+                hint="Toca árboles o el mapa para fijar puntos"
+                onClear={clearMeasurement}
+                topInset={insets.top}
+              />
+            )
+          : measureItems.length > 0 &&
+            measureCapture &&
+            measureItems[0].meters != null && (
+              <DistanceBadge meters={measureItems[0].meters} compact topInset={0} />
+            )}
+
+        {showMeasureButton && (
+          <MeasureToggleButton
+            active={measureEnabled}
+            onPress={() => toggleMeasure(measureContext)}
+            style={measureButtonStyle}
+          />
         )}
       </View>
 

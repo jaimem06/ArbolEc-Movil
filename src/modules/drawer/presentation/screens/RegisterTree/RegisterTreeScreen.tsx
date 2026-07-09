@@ -53,7 +53,7 @@ import { getCurrentTenantMapConfig, syncTenantBoundaryFromApi } from '@utils/ten
 import { isPointInsideBoundary, isValidLngLat } from '@utils/geoBoundaryUtils';
 import { invalidateDashboardCache } from '@utils/mapService';
 import { StorageService } from '@utils/storage';
-import { useMapStore } from '@store/index';
+import { useMapStore, useMeasureStore } from '@store/index';
 import { resolveLocalTreeCode, type ResolvedTreeCode } from '@utils/treeCodeResolver';
 import { validateCodeOnline } from '@utils/treeCodeValidator';
 import { getAuthHeaders } from '@utils/apiUtils';
@@ -188,6 +188,14 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
       setIsReady(true);
     }, 250);
     return () => clearTimeout(timer);
+  }, []);
+
+  // La medición de distancia es efímera a la sesión de registro/edición: se limpia
+  // al desmontar para no arrastrar la referencia a la siguiente sesión.
+  useEffect(() => {
+    return () => {
+      useMeasureStore.getState().clearMeasurement();
+    };
   }, []);
 
   const { setInventoryCameraState } = useMapStore();

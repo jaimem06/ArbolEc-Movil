@@ -16,7 +16,9 @@ import {
 } from '@utils/tenantMapConfig';
 import { isPointInsideBoundary, isValidLngLat } from '@utils/geoBoundaryUtils';
 import { getRegisterMapTreeLocations } from '../data/registerMapTreeLocationService';
-import { useMapStore, CameraState } from '@store/index';
+import { useMapStore, CameraState, useMeasureStore, useMeasurement } from '@store/index';
+import { haversineMeters } from '@utils/distanceUtils';
+import { MeasureLayer, DistanceBadge, MeasureToggleButton } from '@components/MapMeasure';
 
 interface MapModalProps {
   visible: boolean;
@@ -48,6 +50,71 @@ export default function MapModal({
   }, [visible, everOpened]);
 
   const defaultCenter: [number, number] = tenantMapConfig.center;
+
+  // --- Medición de distancia (B = currentCenter, ya vivo por pan/GPS/coordenada) ---
+  const { enabled: measureEnabled, references: measureReferences } = useMeasurement('register');
+  const toggleMeasure = useMeasureStore((s) => s.toggleMeasure);
+  const addReferencePoint = useMeasureStore((s) => s.addReferencePoint);
+  const removeReferencePoint = useMeasureStore((s) => s.removeReferencePoint);
+  const clearMeasurement = useMeasureStore((s) => s.clearMeasurement);
+  const treePressGuardRef = useRef(0);
+
+  // Una fila por punto: su distancia al centro vivo y su acción de remover.
+  const measureItems = useMemo(
+    () =>
+      measureReferences.map((ref) => ({
+        id: ref.id,
+        label:
+          ref.kind === 'tree'
+            ? ref.code
+              ? `Árbol ${ref.code}`
+              : 'Árbol de referencia'
+            : 'Punto libre',
+        meters: currentCenter ? haversineMeters(ref.coord, currentCenter) : null,
+        onRemove: () => removeReferencePoint(ref.id),
+      })),
+    [measureReferences, currentCenter, removeReferencePoint]
+  );
+
+  // Tap sobre un marcador lo quita; el guard evita un re-add en el mismo gesto.
+  const handleRemoveMeasurePoint = useCallback(
+    (id: string) => {
+      treePressGuardRef.current = Date.now();
+      removeReferencePoint(id);
+    },
+    [removeReferencePoint]
+  );
+
+  const handleMeasureMapPress = useCallback(
+    (e: any) => {
+      if (!measureEnabled) return;
+      if (Date.now() - treePressGuardRef.current < 300) return;
+      const coords = e?.geometry?.coordinates;
+      if (Array.isArray(coords) && Number.isFinite(coords[0]) && Number.isFinite(coords[1])) {
+        addReferencePoint({ coord: [Number(coords[0]), Number(coords[1])], kind: 'free' });
+      }
+    },
+    [measureEnabled, addReferencePoint]
+  );
+
+  const handleMeasureTreePress = useCallback(
+    (e: any) => {
+      if (!measureEnabled) return;
+      if (Date.now() - treePressGuardRef.current < 300) return;
+      const feature = e?.features?.[0];
+      const coords = feature?.geometry?.coordinates;
+      if (Array.isArray(coords) && Number.isFinite(coords[0]) && Number.isFinite(coords[1])) {
+        addReferencePoint({
+          coord: [Number(coords[0]), Number(coords[1])],
+          kind: 'tree',
+          treeId: String(feature?.properties?.id ?? ''),
+          code: feature?.properties?.code,
+        });
+        treePressGuardRef.current = Date.now();
+      }
+    },
+    [measureEnabled, addReferencePoint]
+  );
 
   useEffect(() => {
     if (!visible) return;
@@ -426,6 +493,7 @@ export default function MapModal({
           styleURL={OFFLINE_MAP_CONFIG.STYLE_URL}
           onMapIdle={handleMapIdle}
           onCameraChanged={handleCameraChanged}
+          onPress={handleMeasureMapPress}
           logoEnabled={false}
           attributionEnabled={false}
           scaleBarEnabled={false}
@@ -463,7 +531,11 @@ export default function MapModal({
           )}
 
           {mapTreesGeoJSON && mapTreesGeoJSON.features.length > 0 && (
-            <Mapbox.ShapeSource id="register-trees-modal" shape={mapTreesGeoJSON}>
+            <Mapbox.ShapeSource
+              id="register-trees-modal"
+              shape={mapTreesGeoJSON}
+              onPress={handleMeasureTreePress}
+            >
               <Mapbox.CircleLayer
                 id="registerTreesCircleModal"
                 {...overlaySlotProps}
@@ -506,7 +578,37 @@ export default function MapModal({
               />
             </Mapbox.ShapeSource>
           )}
+
+          {measureEnabled && measureReferences.length > 0 && currentCenter && (
+            <MeasureLayer
+              references={measureReferences}
+              capture={currentCenter}
+              idPrefix="measure-modal"
+              onRemovePoint={handleRemoveMeasurePoint}
+              showLabels
+            />
+          )}
         </Mapbox.MapView>}
+
+        {/* --- Etiqueta de distancia (top-center, debajo del botón atrás) --- */}
+        {everOpened && measureEnabled && (
+          <DistanceBadge
+            items={measureItems}
+            hint="Toca árboles o el mapa para fijar puntos"
+            onClear={clearMeasurement}
+            topInset={insets.top + spacing['3xl']}
+          />
+        )}
+
+        {/* --- FAB Medir distancia (arriba-izquierda, bajo el botón atrás; el
+                bottom-sheet ocupa todo el borde inferior) --- */}
+        {everOpened && (
+          <MeasureToggleButton
+            active={measureEnabled}
+            onPress={() => toggleMeasure('register')}
+            style={{ top: insets.top + spacing['4xl'] + spacing.lg, left: spacing.lg, bottom: undefined }}
+          />
+        )}
 
         {/* --- Floating Back Button --- */}
         <SafeAreaView style={styles.headerContainer} pointerEvents="box-none">

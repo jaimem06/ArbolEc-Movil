@@ -70,6 +70,17 @@ export const colors = {
     blue: '#3498DB',  // Accent blue for location icons
     orange: '#F39C12',  // Accent orange for warnings
   },
+
+  // Medición de distancia en mapas. Paleta de alto contraste sobre satélite:
+  // A (referencia) ámbar, B (captura) cian, línea blanca punteada. Los halos
+  // dan la "sombra clara" de cada punto.
+  measure: {
+    reference: '#FFB020',                  // Punto A (referencia)
+    referenceHalo: 'rgba(255, 176, 32, 0.30)',
+    capture: '#22D3EE',                    // Punto B (captura / centro vivo)
+    captureHalo: 'rgba(34, 211, 238, 0.30)',
+    line: 'rgba(255, 255, 255, 0.85)',     // Línea de medición
+  },
 };
 
 // Sistema tipográfico:
