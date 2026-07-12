@@ -19,6 +19,18 @@ export const colors = {
     circleStroke: '#052c65', // Color del borde de los círculos en el mapa
   },
 
+  // Marcadores del mapa por estado de registro (paleta alineada con la web). Fuente única de la
+  // paleta de marcadores del mapa de inventario y su leyenda.
+  treeMarkers: {
+    verified: '#1e00ff',           // Azul: estadoRegistro = verificado
+    unverified: '#DC143C',         // Carmesí: estadoRegistro = no_verificado
+    toCorrect: '#f59e0b',          // Naranja: en_revision (por corregir)
+    corrected: '#14b8a6',          // Teal: en_revision + corrección aplicada
+    newRegistration: '#00C853',    // Verde: último registro nuevo (resaltado)
+    registerDraft: '#9E9E9E',      // Gris: borrador incompleto con coordenadas
+    stroke: '#052c65',             // Borde de los círculos
+  },
+
   // Colores secundarios
   secondary: {
     darkOverlay: 'rgba(30, 59, 79, 0.85)',

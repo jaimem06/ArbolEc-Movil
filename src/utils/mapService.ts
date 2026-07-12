@@ -48,6 +48,11 @@ export type TreeLocation = {
   id: string;
   code: string;
   treeVerified: boolean;
+  // Estado de revisión para colorear el marcador: verificado / no_verificado / en_revision (por
+  // corregir). `correccionAplicada` se infiere de `correccionAplicadaAt != null`. Ausente en el mapa
+  // público (backend) → el marcador cae al color por `treeVerified`.
+  estadoRegistro?: string | null;
+  correccionAplicada?: boolean;
   lat: number;
   lng: number;
   isNewRegistration?: boolean;
@@ -222,6 +227,8 @@ interface LocalTreeRow {
   id_a: string;
   codigo: string | null;
   arbolVerificado: boolean | number | null;
+  estadoRegistro: string | null;
+  correccionAplicadaAt: Date | number | null;
   vivo: boolean | number | null;
   biomasaCalculada: number | null;
   biomasaValida: boolean | number | null;
@@ -262,6 +269,8 @@ const fetchLocalTreeRows = async (tenantId: number | null): Promise<LocalTreeRow
       id_a: tb_arbol.id_a,
       codigo: tb_arbol.codigo,
       arbolVerificado: tb_arbol.arbolVerificado,
+      estadoRegistro: tb_arbol.estadoRegistro,
+      correccionAplicadaAt: tb_arbol.correccionAplicadaAt,
       vivo: tb_arbol.vivo,
       biomasaCalculada: tb_arbol.biomasaCalculada,
       biomasaValida: tb_arbol.biomasaValida,
@@ -284,6 +293,8 @@ const fetchLocalTreeRows = async (tenantId: number | null): Promise<LocalTreeRow
       tb_arbol.id_a,
       tb_arbol.codigo,
       tb_arbol.arbolVerificado,
+      tb_arbol.estadoRegistro,
+      tb_arbol.correccionAplicadaAt,
       tb_arbol.vivo,
       tb_arbol.biomasaCalculada,
       tb_arbol.biomasaValida,
@@ -309,6 +320,8 @@ const mapRowsToLocations = (rows: LocalTreeRow[]): TreeLocation[] =>
       id: row.id_a,
       code: row.codigo || '',
       treeVerified: isEnabledBool(row.arbolVerificado),
+      estadoRegistro: row.estadoRegistro,
+      correccionAplicada: row.correccionAplicadaAt != null,
       lat: Number(row.lat),
       lng: Number(row.lng),
     }));

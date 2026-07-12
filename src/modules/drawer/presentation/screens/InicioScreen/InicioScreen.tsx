@@ -516,6 +516,7 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
                 onCameraIdle={setInventoryCameraState}
                 showMeasureButton
                 measureContext="inventory"
+                showLegend
                 userLocation={userLocation}
                 userLocationOpacity={dotOpacity}
                 flyToLocation={flyToUser}

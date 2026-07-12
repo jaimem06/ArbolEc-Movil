@@ -27,6 +27,7 @@ import {
   TREE_CODE_LABEL_FILTER,
   TREE_CODE_LABEL_STYLE,
 } from './treeLayerStyles';
+import MapLegend from '@components/MapLegend/MapLegend';
 import { MapComponentStyles as styles } from './MapComponentStyles';
 
 const TREE_MODEL = require('../../assets/models/tree.glb');
@@ -40,6 +41,8 @@ type TreeLocation = {
   id: string;
   code: string;
   treeVerified: boolean;
+  estadoRegistro?: string | null;
+  correccionAplicada?: boolean;
   lat: number;
   lng: number;
   isNewRegistration?: boolean;
@@ -89,6 +92,8 @@ interface MapComponentProps {
   // Override de posición del FAB de medir para evitar choques con otros controles
   // del host (p. ej. GeolocationButton/leyenda).
   measureButtonStyle?: StyleProp<ViewStyle>;
+  /** Muestra el cuadro de leyenda de colores (overlay colapsable) sobre el mapa. */
+  showLegend?: boolean;
 }
 
 // ---- estilos memoizados para layers (evita objetos nuevos cada render)
@@ -97,13 +102,29 @@ const useTreePointStyle = () =>
     () => ({
       circleColor: [
         'case',
+        // Marcadores de registro (prioridad): último registro nuevo y borrador con coords.
         ['==', ['get', 'isNewRegistration'], true],
-        colors.status.warning,
+        colors.treeMarkers.newRegistration,
         ['==', ['get', 'isLocalDraft'], true],
-        colors.pointsMap.localDraft,
+        colors.treeMarkers.registerDraft,
+        // Sincronizados — por estadoRegistro (paleta web): en_revision + corrección aplicada → corregido;
+        // en_revision → por corregir; verificado / no_verificado.
+        [
+          'all',
+          ['==', ['get', 'estadoRegistro'], 'en_revision'],
+          ['==', ['get', 'correccionAplicada'], true],
+        ],
+        colors.treeMarkers.corrected,
+        ['==', ['get', 'estadoRegistro'], 'en_revision'],
+        colors.treeMarkers.toCorrect,
+        ['==', ['get', 'estadoRegistro'], 'verificado'],
+        colors.treeMarkers.verified,
+        ['==', ['get', 'estadoRegistro'], 'no_verificado'],
+        colors.treeMarkers.unverified,
+        // Fallback (mapa público sin estadoRegistro): por el booleano treeVerified.
         ['==', ['get', 'treeVerified'], true],
-        colors.pointsMap.verified,
-        colors.pointsMap.unverified,
+        colors.treeMarkers.verified,
+        colors.treeMarkers.unverified,
       ] as any,
       circleRadius: [
         'case',
@@ -174,6 +195,7 @@ export default function MapComponent({
   measureContext = 'inventory',
   measureCapturePoint,
   measureButtonStyle,
+  showLegend = false,
 }: MapComponentProps) {
   const [trees, setTrees] = useState<TreeLocation[]>([]);
   const [loading, setLoading] = useState(true);
@@ -274,6 +296,8 @@ export default function MapComponent({
           id: String(t.id),
           code: t.code ?? '',
           treeVerified: !!t.treeVerified,
+          estadoRegistro: t.estadoRegistro ?? null,
+          correccionAplicada: !!t.correccionAplicada,
           lat,
           lng,
           isNewRegistration: !!t.isNewRegistration,
@@ -490,6 +514,8 @@ export default function MapComponent({
             id: tree.id,
             code: tree.code,
             treeVerified: tree.treeVerified,
+            estadoRegistro: tree.estadoRegistro ?? '',
+            correccionAplicada: !!tree.correccionAplicada,
             isNewRegistration: !!tree.isNewRegistration,
             isLocalDraft: !!tree.isLocalDraft,
           },
@@ -798,6 +824,8 @@ export default function MapComponent({
             style={measureButtonStyle}
           />
         )}
+
+        {showLegend && <MapLegend />}
       </View>
 
       {showTreeDetails && !onTreePress && (
