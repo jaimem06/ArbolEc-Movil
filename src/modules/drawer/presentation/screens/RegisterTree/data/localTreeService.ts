@@ -13,6 +13,8 @@ import { RegisterTreeForm } from '../types';
 import { resolvePrincipalIndex } from './photoPrincipal';
 import {
   isPendingPhotoUploadError,
+  PendingPhotoUploadError,
+  getTreePhotos,
   MIN_TREE_PHOTOS,
   reconcileTreePhotos,
   registerTreePhotos,
@@ -999,6 +1001,7 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       tenantId: tb_arbol_local.tenantId,
       syncedPhotoUris: tb_arbol_local.syncedPhotoUris,
       photoOnlyUpdate: tb_arbol_local.photoOnlyUpdate,
+      photoUploadState: tb_arbol_local.photoUploadState,
       fromCorrection: tb_arbol_local.fromCorrection,
       correccionRealizada: tb_arbol_local.correccionRealizada,
       correccionObsSnapshot: tb_arbol_local.correccionObsSnapshot,
@@ -1173,8 +1176,34 @@ export const syncLocalTree = async (id: number): Promise<void> => {
             await registerTreePhotos(tree.remoteTreeId, newPhotoUris);
           }
         }
-      } catch {
-        // Fallo de fotos no es fatal en update — metadata ya se actualizó
+      } catch (photoError) {
+        // La metadata ya se actualizó en el servidor, pero las fotos no subieron. NO marcar synced:
+        // dejar el árbol como pending_update photo-only para reintentar solo el paso de fotos desde
+        // "Mis Registros" (sin repetir updateTree), y propagar el error para avisar al usuario. Antes
+        // esto se tragaba el error y marcaba synced: el móvil mostraba las fotos locales pero el
+        // backend quedaba sin ellas.
+        console.warn('[localTreeService] Falló la sincronización de fotos en edición (pending_update):', photoError);
+
+        await getDb().update(tb_arbol_local)
+          .set({
+            sincronizado: false,
+            syncStatus: SYNC_STATUS_PENDING_UPDATE,
+            photoOnlyUpdate: true,
+            fechaActualizacion: sql`(datetime('now', 'localtime'))`,
+          })
+          .where(eq(tb_arbol_local.idInterno, id));
+
+        if (isPendingPhotoUploadError(photoError)) {
+          throw photoError;
+        }
+        throw new PendingPhotoUploadError({
+          treeId: tree.remoteTreeId,
+          expectedPhotoCount: photoUris.length,
+          confirmedPhotoCount: 0,
+          pendingPhotoUris: photoUris.filter(uri => uri.startsWith('file://')),
+          message: 'El árbol se actualizó, pero falta subir las fotos. Reintenta desde Mis Registros.',
+          cause: photoError,
+        });
       }
 
       await getDb().update(tb_arbol_local)
@@ -1200,13 +1229,44 @@ export const syncLocalTree = async (id: number): Promise<void> => {
         throw new Error('No hay fotos locales disponibles para completar la sincronización.');
       }
 
+      // Total esperado del intento original (sobrevive aunque `foto` se haya reducido a pendientes).
+      const prevUploadState = safeJsonParse<{ expectedPhotoCount?: number }>(tree.photoUploadState);
+      const expectedPhotoCount = prevUploadState?.expectedPhotoCount ?? photoUris.length;
+
+      // Idempotencia ante respuesta perdida: si el server YA tiene la cantidad esperada, NO re-subir
+      // (el backend hace append sin dedup → duplicaría fotos / chocaría con "máximo 6 fotos").
+      try {
+        const serverPhotos = await getTreePhotos(tree.remoteTreeId);
+        if (serverPhotos.length >= expectedPhotoCount) {
+          await getDb().update(tb_arbol_local)
+            .set({
+              sincronizado: true,
+              syncStatus: SYNC_STATUS_SYNCED,
+              photoUploadState: null,
+              fechaSincronizacion: sql`(datetime('now', 'localtime'))`,
+              fechaActualizacion: sql`(datetime('now', 'localtime'))`,
+              totalSincronizaciones: sql`COALESCE(${tb_arbol_local.totalSincronizaciones}, 0) + 1`,
+            })
+            .where(eq(tb_arbol_local.idInterno, id));
+          return;
+        }
+      } catch (precheckError) {
+        // No subir a ciegas: sin confirmar el conteo del servidor, re-subir duplicaría o chocaría con
+        // "máximo 6 fotos". Re-lanzar para que el reintento con backoff lo maneje; el árbol permanece
+        // en pending_photos hasta poder confirmar.
+        console.warn('[localTreeService] pre-check de idempotencia falló; no se sube a ciegas:', precheckError);
+        throw precheckError;
+      }
+
       try {
         await registerTreePhotos(tree.remoteTreeId, photoUris);
       } catch (error) {
         if (isPendingPhotoUploadError(error)) {
+          const pending = error.pendingPhotoUris.length > 0 ? error.pendingPhotoUris : photoUris;
           await getDb().update(tb_arbol_local)
             .set({
-              foto: stringifyPhotoUris(error.pendingPhotoUris.length > 0 ? error.pendingPhotoUris : photoUris),
+              foto: stringifyPhotoUris(pending),
+              photoUploadState: JSON.stringify({ expectedPhotoCount, pendingPhotoUris: pending }),
               fechaActualizacion: sql`(datetime('now', 'localtime'))`,
             })
             .where(eq(tb_arbol_local.idInterno, id));
@@ -1218,6 +1278,7 @@ export const syncLocalTree = async (id: number): Promise<void> => {
         .set({
           sincronizado: true,
           syncStatus: SYNC_STATUS_SYNCED,
+          photoUploadState: null,
           fechaSincronizacion: sql`(datetime('now', 'localtime'))`,
           fechaActualizacion: sql`(datetime('now', 'localtime'))`,
           totalSincronizaciones: sql`COALESCE(${tb_arbol_local.totalSincronizaciones}, 0) + 1`
@@ -1350,6 +1411,10 @@ export const syncLocalTree = async (id: number): Promise<void> => {
         await getDb().update(tb_arbol_local)
           .set({
             foto: stringifyPhotoUris(error.pendingPhotoUris.length > 0 ? error.pendingPhotoUris : photoUris),
+            photoUploadState: JSON.stringify({
+              expectedPhotoCount: photoUris.length,
+              pendingPhotoUris: error.pendingPhotoUris.length > 0 ? error.pendingPhotoUris : photoUris,
+            }),
             remoteTreeId: error.treeId,
             codigo: error.codigoFinal || error.codigoTemporal || tree.codigo,
             codigoTemporal: error.codigoTemporal || formData.codigoTemporal || null,
