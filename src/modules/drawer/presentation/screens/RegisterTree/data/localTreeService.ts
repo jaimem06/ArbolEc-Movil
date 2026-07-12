@@ -41,6 +41,16 @@ const SYNC_STATUS_PENDING_UPDATE: LocalTreeSyncStatus = 'pending_update';
 const SYNC_STATUS_SYNCED: LocalTreeSyncStatus = 'synced';
 
 /**
+ * True si el estado local implica que el árbol ya existe en el servidor (tiene remoteTreeId): synced,
+ * edición pendiente o solo-fotos pendiente. Se usa para decidir si un marcador `local:` del mapa se
+ * edita como árbol del servidor (adopción) o como borrador local puro.
+ */
+export const isServerBackedSyncStatus = (status?: string | null): boolean =>
+  status === SYNC_STATUS_SYNCED ||
+  status === SYNC_STATUS_PENDING_UPDATE ||
+  status === SYNC_STATUS_PENDING_PHOTOS;
+
+/**
  * Se lanza cuando se intenta persistir un árbol local sin un tenant activo.
  * Evita crear filas huérfanas con tenantId=null que luego quedan invisibles en
  * "Mis Registros" (getLocalTrees filtra por tenant). La UI debe mapearlo a un
@@ -547,6 +557,54 @@ export const adoptRemoteTreeForEdit = async (
     codePayload,
     { fromCorrection: true },
   );
+};
+
+export interface LocalEditTarget {
+  idInterno: number;
+  id_a: string;
+  syncStatus: LocalTreeSyncStatus;
+  remoteTreeId: string | null;
+}
+
+/**
+ * Resuelve, para un marcador `local:<id_a>` del mapa, la fila local que hay que editar. Devuelve el
+ * idInterno, el estado normalizado y el remoteTreeId (si ya existe en el servidor). Filtra por tenant
+ * activo y excluye árboles cuyo dueño es OTRO tenant (mismo guard NOT EXISTS que getLocalTrees). Null si
+ * no hay tenant activo, no existe la fila, o ante error.
+ */
+export const getLocalEditTargetByIdA = async (idA: string): Promise<LocalEditTarget | null> => {
+  if (!idA) return null;
+  try {
+    const resolvedTenantId = await resolveTenantId();
+    if (!resolvedTenantId) return null;
+
+    const [row] = await getDb()
+      .select({
+        idInterno: tb_arbol_local.idInterno,
+        id_a: tb_arbol_local.id_a,
+        syncStatus: tb_arbol_local.syncStatus,
+        sincronizado: tb_arbol_local.sincronizado,
+        remoteTreeId: tb_arbol_local.remoteTreeId,
+      })
+      .from(tb_arbol_local)
+      .where(and(
+        eq(tb_arbol_local.id_a, idA),
+        eq(tb_arbol_local.tenantId, resolvedTenantId),
+        // Exclusión cross-tenant (mismo criterio que getLocalTrees).
+        sql`NOT EXISTS (SELECT 1 FROM tb_arbol a WHERE a.id_a = ${tb_arbol_local.remoteTreeId} AND CAST(a.tenantId AS INTEGER) <> ${resolvedTenantId})`,
+      ));
+
+    if (!row) return null;
+    return {
+      idInterno: row.idInterno,
+      id_a: row.id_a,
+      syncStatus: normalizeSyncStatus(row.syncStatus, row.sincronizado),
+      remoteTreeId: row.remoteTreeId || null,
+    };
+  } catch (error) {
+    console.warn('[localTreeService] getLocalEditTargetByIdA error:', error);
+    return null;
+  }
 };
 
 /**

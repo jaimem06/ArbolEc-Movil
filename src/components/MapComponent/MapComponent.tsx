@@ -7,7 +7,7 @@ import TreeDetailBottomSheet from '@components/TreeDetailBottomSheet/TreeDetailB
 import type { FeatureCollection, Point } from 'geojson';
 import { colors } from '@styles/theme';
 import Loader from '@components/Loader/Loader';
-import type { TreeDetailData } from '@components/TreeDetailBottomSheet/TreeDetailBottomSheet';
+import type { TreeDetailData, TreeEditControl, TreeEditControlState } from '@components/TreeDetailBottomSheet/TreeDetailBottomSheet';
 import {
   getCurrentTenantMapConfig,
   getDefaultTenantMapConfig,
@@ -94,6 +94,14 @@ interface MapComponentProps {
   measureButtonStyle?: StyleProp<ViewStyle>;
   /** Muestra el cuadro de leyenda de colores (overlay colapsable) sobre el mapa. */
   showLegend?: boolean;
+  /**
+   * Control opcional de descarga/edición desde el detalle del árbol. Si no se pasan, el bottom sheet
+   * queda en solo lectura (tab Mapa, QR público). La lógica vive en el host (hook useMapTreeEdit).
+   */
+  getTreeEditState?: (treeId: string) => 'hidden' | { state: TreeEditControlState; downloadable: boolean };
+  onPrepareTreeEdit?: (treeId: string) => void;
+  onEditTree?: (treeId: string) => void;
+  onTreeDetailOpened?: (treeId: string) => void;
 }
 
 // ---- estilos memoizados para layers (evita objetos nuevos cada render)
@@ -196,6 +204,10 @@ export default function MapComponent({
   measureCapturePoint,
   measureButtonStyle,
   showLegend = false,
+  getTreeEditState,
+  onPrepareTreeEdit,
+  onEditTree,
+  onTreeDetailOpened,
 }: MapComponentProps) {
   const [trees, setTrees] = useState<TreeLocation[]>([]);
   const [loading, setLoading] = useState(true);
@@ -352,6 +364,9 @@ export default function MapComponent({
             setDetailVisible(true);
             const detail = await fetchTreeDetailById(treeId);
             setTreeDetail(detail);
+            // Con el detalle abierto, avisar al host para que calcule si el árbol es
+            // editable/descargable (mismo treeId → id consistente con getTreeEditState).
+            if (detail) onTreeDetailOpened?.(treeId);
           } catch (err) {
             console.error('Error al cargar detalles del árbol:', err);
           } finally {
@@ -634,6 +649,21 @@ export default function MapComponent({
     }
   }, [maxZoomLevel, minZoomLevel, onCameraIdle, showMeasureButton]);
 
+  // Puente entre el getTreeEditState del host (hook useMapTreeEdit) y el editControl que espera el
+  // bottom sheet. Sin getTreeEditState o si devuelve 'hidden' → undefined (panel solo lectura).
+  const buildTreeEditControl = (): TreeEditControl | undefined => {
+    const treeId = treeDetail?.properties?.id;
+    if (!treeId || !getTreeEditState) return undefined;
+    const result = getTreeEditState(treeId);
+    if (result === 'hidden') return undefined;
+    return {
+      state: result.state,
+      downloadable: result.downloadable,
+      onPrepare: () => onPrepareTreeEdit?.(treeId),
+      onEdit: () => onEditTree?.(treeId),
+    };
+  };
+
   return (
     <View style={[styles.container, containerStyle]} onLayout={() => setLayoutReady(true)}>
       {loadingEnabled && (error || (loading && trees.length === 0)) && (
@@ -837,6 +867,7 @@ export default function MapComponent({
           }}
           data={treeDetail}
           loadingDetail={loadingDetail}
+          editControl={buildTreeEditControl()}
         />
       )}
     </View>

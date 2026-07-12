@@ -718,6 +718,12 @@ async function fetchLocalDraftDetailById(localId: string): Promise<TransformedTr
  * Devuelve un objeto con la respuesta transformada o null si falla.
  */
 export async function fetchTreeDetailById(id: string): Promise<TransformedTreeDetail | null> {
+  // Marcadores de borradores locales (`local:<id_a>`): resolver el detalle desde tb_arbol_local, antes
+  // de intentar el servidor (un id con prefijo `local:` no existe en /feature y daría 404).
+  if (id.startsWith('local:')) {
+    return fetchLocalDraftDetailById(id.slice(6));
+  }
+
   const [netState, publicMode] = await Promise.all([
     NetInfo.fetch(),
     StorageService.getPublicMode(),

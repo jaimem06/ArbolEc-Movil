@@ -37,8 +37,9 @@ import PublicMapSelectorBar from '@modules/map/presentation/components/PublicMap
 import { StorageService } from '@utils/storage';
 import MapComponent from '@components/MapComponent/MapComponent';
 import GeolocationButton from '@components/GeolocationButton/GeolocationButton';
-import { WarningAlert } from '@components/Alerts';
+import { WarningAlert, ErrorAlert } from '@components/Alerts';
 import { useTransientUserLocation } from '../../hooks/useTransientUserLocation';
+import { useMapTreeEdit } from '../../hooks/useMapTreeEdit';
 import Loader from '@components/Loader/Loader';
 import Mapbox from '@rnmapbox/maps';
 import { createStyles, lightStyles } from './InicioScreen.styles';
@@ -93,7 +94,7 @@ function AccordionItem({
   );
 }
 
-export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
+export default function InicioScreen({ onToggleDrawer, navigation }: InicioScreenProps) {
   const { isTablet } = useScreenDimensions();
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -104,6 +105,8 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
   const [localDraftStats, setLocalDraftStats] = useState<LocalDraftStats | null>(null);
   const [currentMapStyle, setCurrentMapStyle] = useState(MAP_STYLES[0].url);
   const [mapInteractive, setMapInteractive] = useState(false);
+  // Modo público (mapa sin tenant/sesión): en ese caso la edición desde el detalle queda deshabilitada.
+  const [publicMode, setPublicMode] = useState(false);
 
   // Punto de ubicación efímero del mapa expandido (botón "mi ubicación"): vuelo + parpadeo + guard
   // de límites del tenant. La lógica de timers/validación vive en el hook (screen delgada).
@@ -140,6 +143,11 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
   const [isMapOpen, setIsMapOpen] = useState(false);
   const styles = useMemo(() => createStyles(isTablet), [isTablet]);
 
+  // Descargar/editar un árbol desde el detalle del mapa (cualquier árbol del tenant). onBeforeEditNavigate
+  // cierra el mapa fullscreen (Modal RN) antes de navegar para que no tape la pantalla de edición.
+  const { getEditState, checkReadiness, prepare, edit, errorAlert, setErrorAlert } =
+    useMapTreeEdit(navigation, publicMode, () => setMapInteractive(false));
+
   const loadData = useCallback(async (showLoader: boolean = true, forceRefresh: boolean = false) => {
     try {
       const [selectedTenant, publicMode] = await Promise.all([
@@ -147,6 +155,7 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
         StorageService.getPublicMode(),
       ]);
       setTenantName(selectedTenant?.tenantName ?? null);
+      setPublicMode(publicMode);
       const tenantId = selectedTenant?.tenantId ?? null;
       const localTenantReady = tenantId ? await isTenantDashboardLocalReady(tenantId) : false;
       const cachedDashboardData = forceRefresh || publicMode || (tenantId && !localTenantReady)
@@ -517,6 +526,10 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
                 showMeasureButton
                 measureContext="inventory"
                 showLegend
+                getTreeEditState={getEditState}
+                onTreeDetailOpened={checkReadiness}
+                onPrepareTreeEdit={prepare}
+                onEditTree={edit}
                 userLocation={userLocation}
                 userLocationOpacity={dotOpacity}
                 flyToLocation={flyToUser}
@@ -541,6 +554,13 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
               title="Fuera de límites"
               message={geoWarning ?? ''}
               onClose={dismissWarning}
+            />
+
+            <ErrorAlert
+              visible={!!errorAlert}
+              title="No se pudo editar"
+              message={errorAlert ?? ''}
+              onClose={() => setErrorAlert(null)}
             />
           </View>
         </Modal>

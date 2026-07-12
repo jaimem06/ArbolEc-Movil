@@ -1,5 +1,5 @@
 import React, { useRef, useEffect, useState, useCallback } from 'react';
-import { Modal, View, Text, TouchableOpacity, ScrollView, Animated, Dimensions, PanResponder, Platform } from 'react-native';
+import { Modal, View, Text, TouchableOpacity, ScrollView, Animated, Dimensions, PanResponder, Platform, ActivityIndicator } from 'react-native';
 import { treeDetailBottomSheetStyles as styles } from './TreeDetailBottomSheetStyles';
 import { colors } from '@styles/theme';
 import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -16,11 +16,23 @@ export interface TreeDetailData {
   };
 }
 
+export type TreeEditControlState = 'checking' | 'download' | 'preparing' | 'ready';
+
+export interface TreeEditControl {
+  state: TreeEditControlState;
+  // false ⇒ solo se muestra Editar (sin Descargar): borrador local sin datos en backend.
+  downloadable: boolean;
+  onPrepare: () => void;
+  onEdit: () => void;
+}
+
 interface TreeDetailProps {
   visible: boolean;
   onClose: () => void;
   data: TreeDetailData | null;
   loadingDetail: boolean;
+  // Botón opcional de descarga/edición en el header. Si no se pasa, el panel es solo lectura.
+  editControl?: TreeEditControl;
 }
 
 const DRAG_HANDLE_HEIGHT = scale(40);
@@ -32,7 +44,8 @@ const TreeDetailBottomSheet = React.memo(({
   visible,
   onClose,
   data,
-  loadingDetail
+  loadingDetail,
+  editControl
 }: TreeDetailProps) => {
   const { height: screenHeight } = Dimensions.get('window');
   const translateY = useRef(new Animated.Value(0)).current;
@@ -235,13 +248,71 @@ const TreeDetailBottomSheet = React.memo(({
                       </Text>
                     </View>
                   </View>
-                  <View style={[styles.healthStatusBadge, { backgroundColor: getHealthColor() }]}>
-                    <MaterialIcons
-                      name="health-and-safety"
-                      size={getSecondaryIconSize()}
-                      color="white"
-                    />
-                    <Text style={styles.healthStatusText}>{getHealthStatus()}</Text>
+                  <View style={styles.statusRow}>
+                    <View style={[styles.healthStatusBadge, { backgroundColor: getHealthColor() }]}>
+                      <MaterialIcons
+                        name="health-and-safety"
+                        size={getSecondaryIconSize()}
+                        color="white"
+                      />
+                      <Text style={styles.healthStatusText}>{getHealthStatus()}</Text>
+                    </View>
+
+                    {editControl && (
+                      <View style={styles.editControlGroup}>
+                        {editControl.state === 'checking' ? (
+                          <View style={styles.editControlButton}>
+                            <ActivityIndicator size="small" color="white" />
+                          </View>
+                        ) : (
+                          <>
+                            {editControl.downloadable && (
+                              <TouchableOpacity
+                                style={styles.editControlButton}
+                                activeOpacity={0.8}
+                                disabled={editControl.state === 'preparing'}
+                                onPress={editControl.onPrepare}
+                                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                                accessibilityRole="button"
+                                accessibilityLabel="Descargar datos del árbol"
+                              >
+                                {editControl.state === 'preparing' ? (
+                                  <ActivityIndicator size="small" color="white" />
+                                ) : (
+                                  <>
+                                    <MaterialIcons
+                                      name="cloud-download"
+                                      size={getSecondaryIconSize()}
+                                      color="white"
+                                    />
+                                    <Text style={styles.editControlText}>Descargar</Text>
+                                  </>
+                                )}
+                              </TouchableOpacity>
+                            )}
+
+                            <TouchableOpacity
+                              style={[
+                                styles.editControlButton,
+                                styles.editControlButtonReady,
+                                editControl.downloadable &&
+                                  editControl.state !== 'ready' &&
+                                  styles.editControlButtonDisabled,
+                              ]}
+                              activeOpacity={0.8}
+                              disabled={editControl.downloadable && editControl.state !== 'ready'}
+                              onPress={editControl.onEdit}
+                              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                              accessibilityRole="button"
+                              accessibilityLabel="Editar árbol"
+                            >
+                              <MaterialIcons name="edit" size={getSecondaryIconSize()} color="white" />
+                              <Text style={styles.editControlText}>Editar</Text>
+                            </TouchableOpacity>
+                          </>
+                        )}
+                      </View>
+                    )}
                   </View>
                 </View>
 

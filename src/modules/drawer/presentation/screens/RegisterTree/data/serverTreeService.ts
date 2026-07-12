@@ -120,6 +120,48 @@ export const getServerTreeRegistrationById = async (
   }
 };
 
+export interface ServerTreeCodePayload {
+  codigoTemporal: string;
+  codigoFinal: string;
+  googleCode: string;
+  googleCodeSuffix: string;
+  codeMode: string;
+}
+
+/**
+ * Repone el payload de códigos (Plus Code + acrónimo/final) desde el espejo tb_arbol por id remoto.
+ * Ni /feature ni transformServerToForm garantizan los códigos: se leen del espejo para preservarlos al
+ * editar un árbol del servidor desde el mapa (sin regenerarlos ni perderlos). Devuelve null si no existe
+ * o ante error (fail-safe: el editor caerá al fallback de la cache/form).
+ */
+export const getServerTreeCodePayloadById = async (
+  treeId: string,
+): Promise<ServerTreeCodePayload | null> => {
+  if (!treeId) return null;
+  try {
+    const [row] = await getDb()
+      .select({
+        codigo: tb_arbol.codigo,
+        googleCode: tb_arbol.googleCode,
+        googleCodeSuffix: tb_arbol.googleCodeSuffix,
+        codeMode: tb_arbol.codeMode,
+      })
+      .from(tb_arbol)
+      .where(eq(tb_arbol.id_a, treeId));
+    if (!row) return null;
+    return {
+      codigoTemporal: '',
+      codigoFinal: buildCodigoFinal(row.googleCode, row.googleCodeSuffix, row.codigo) ?? '',
+      googleCode: row.googleCode ?? '',
+      googleCodeSuffix: row.googleCodeSuffix ?? '',
+      codeMode: row.codeMode ?? '',
+    };
+  } catch (error) {
+    console.warn('[serverTreeService] getServerTreeCodePayloadById error:', error);
+    return null;
+  }
+};
+
 export const getMyServerTrees = async (
   userId: string | null,
   tenantId: number | null,
