@@ -22,6 +22,11 @@ import {
   DistanceBadge,
   MeasureToggleButton,
 } from '@components/MapMeasure';
+import {
+  TREE_CODE_LABEL_MIN_ZOOM,
+  TREE_CODE_LABEL_FILTER,
+  TREE_CODE_LABEL_STYLE,
+} from './treeLayerStyles';
 import { MapComponentStyles as styles } from './MapComponentStyles';
 
 const TREE_MODEL = require('../../assets/models/tree.glb');
@@ -726,6 +731,13 @@ export default function MapComponent({
                   id="treePoints"
                   key="treePoints"
                   style={treePointStyle}
+                />
+                <Mapbox.SymbolLayer
+                  id="treeCodeLabels"
+                  key="treeCodeLabels"
+                  minZoomLevel={TREE_CODE_LABEL_MIN_ZOOM}
+                  filter={TREE_CODE_LABEL_FILTER}
+                  style={TREE_CODE_LABEL_STYLE}
                 />
               </Mapbox.ShapeSource>
             )}
