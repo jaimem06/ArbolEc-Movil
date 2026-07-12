@@ -22,7 +22,8 @@ import PhotoActionsSheet from '@components/photoEditing/PhotoActionsSheet';
 import PhotoViewerModal from '@components/photoEditing/PhotoViewerModal';
 import Loader from '@components/Loader/Loader';
 import StepGeneral, { type TaxonomySearchMode } from './steps/StepGeneral';
-import { RegisterCatalogsProvider } from './context/RegisterCatalogsContext';
+import { RegisterCatalogsProvider, useRegisterCatalogs } from './context/RegisterCatalogsContext';
+import RegisterCatalogsGate from './components/RegisterCatalogsGate';
 import { useStep1Selects } from './hooks/useStep1Selects';
 import { usePhotoMarkerQueue } from './hooks/usePhotoMarkerQueue';
 import { useAutoAltitude } from './hooks/useAutoAltitude';
@@ -209,6 +210,10 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
   } = useStep1Selects({}); // catálogos precargados por RegisterCatalogsProvider (offline-first)
   const { isTablet } = useScreenDimensions();
   const styles = useMemo(() => createRegisterTreeScreenStyles(isTablet), [isTablet]);
+
+  // Estado de los catálogos precargados (offline-first): gatea el formulario con RegisterCatalogsGate
+  // cuando no están listos (empty/error) para guiar a preparar el tenant o reintentar.
+  const { status: catalogStatus, errorDetail: catalogErrorDetail, refreshCatalogs } = useRegisterCatalogs();
   const [step, setStep] = useState(0);
   // Modo del toggle de taxonomía (Común/Especie/Familia) — elevado aquí para sobrevivir al remonte del step.
   const [searchMode, setSearchMode] = useState<TaxonomySearchMode>('comun');
@@ -1344,6 +1349,20 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
         onStepPress={handleStepPress}
       />
 
+      {catalogStatus !== 'ready' ? (
+        // Gate offline-first: bloquea el formulario hasta tener catálogos locales listos. Evita
+        // spinners por step y consultas online; guía a preparar el tenant o reintentar.
+        <View style={{ flex: 1, width: '100%', maxWidth: isTablet ? '90%' : 800, alignSelf: 'center' }}>
+          <RegisterCatalogsGate
+            status={catalogStatus}
+            errorDetail={catalogErrorDetail}
+            onRetry={refreshCatalogs}
+            onPrepareTenant={() => navigation.navigate('Settings', { requiredTenantSetup: true })}
+            isTablet={isTablet}
+          />
+        </View>
+      ) : (
+        <>
       <KeyboardAvoidingView
         style={{ flex: 1, width: '100%', maxWidth: isTablet ? '90%' : 800, alignSelf: 'center', marginTop: isTablet ? spacing.lg : 0 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -1434,6 +1453,8 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
         onSubmit={onFinalSubmit}
         disabled={isSubmitting}
       />
+        </>
+      )}
 
       {/* Modales reutilizables */}
       <OptionSelectModal
