@@ -16,7 +16,10 @@ import Stepper from './components/Stepper';
 import OptionSelectModal from './components/OptionSelectModal';
 import MapModal from './components/MapModal';
 import FooterActions from './components/FooterActions';
-import PhotoMarkerEditorModal from './components/PhotoMarkerEditorModal';
+import PhotoMarkerEditorModal from '@components/photoEditing/PhotoMarkerEditorModal';
+import CropEditorModal from '@components/photoEditing/CropEditorModal';
+import PhotoActionsSheet from '@components/photoEditing/PhotoActionsSheet';
+import PhotoViewerModal from '@components/photoEditing/PhotoViewerModal';
 import Loader from '@components/Loader/Loader';
 import StepGeneral, { type TaxonomySearchMode } from './steps/StepGeneral';
 import { RegisterCatalogsProvider } from './context/RegisterCatalogsContext';
@@ -45,7 +48,7 @@ import {
   labelToEnum,
   hasRevisionObservations,
 } from './utils/registrationStatus';
-import { submitFullRegistration } from './data/registerService';
+import { submitFullRegistration, MAX_TREE_PHOTOS } from './data/registerService';
 import { hasInternetConnection } from '../../../../../utils/networkService';
 import { useScreenDimensions } from '../../hooks/useScreenDimensions';
 import { createRegisterTreeScreenStyles } from './RegisterTreeScreen.styles';
@@ -424,16 +427,48 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
   const [useOnlineCatalogs, setUseOnlineCatalogs] = useState<boolean | null>(null);
   const {
     activePhotoMarker,
-    enqueuePhotoMarkers,
-    enqueuePhotoReplacement,
-    handleSaveMarkedPhoto,
-    handleSaveOriginalPhoto,
+    addPhotos,
+    enqueuePhotoEdit,
+    handleSaveEditedPhoto,
     handleCancelPhotoMarker,
-  } = usePhotoMarkerQueue({ setForm, maxPhotos: 5 });
+  } = usePhotoMarkerQueue({ setForm, maxPhotos: MAX_TREE_PHOTOS });
+
+  // Índice de la foto cuyo menú de acciones (recortar/pin/principal/eliminar) está abierto.
+  const [photoMenuIndex, setPhotoMenuIndex] = useState<number | null>(null);
+  // Índice de la foto abierta en el visor a pantalla completa.
+  const [photoViewerIndex, setPhotoViewerIndex] = useState<number | null>(null);
 
   const handlePhotoMarkerError = useCallback((message: string) => {
     showAlert({ title: 'Foto sin marcar', message, variant: 'warning' });
   }, []);
+
+  // Acción elegida en el menú de una foto. `crop`/`pin` encolan la edición; `principal` fija la
+  // foto principal por índice; `delete` la quita y reajusta el índice principal para que siga
+  // apuntando a la foto correcta. El índice se lee del estado `photoMenuIndex` (foto activa).
+  const handlePhotoMenuAction = useCallback((mode: 'crop' | 'pin' | 'delete' | 'principal') => {
+    setPhotoMenuIndex(prev => {
+      if (prev === null) return null;
+      const uris = form.photoUris || [];
+      const uri = uris[prev];
+      if (!uri) return null; // el array cambió mientras el menú estaba abierto
+      if (mode === 'delete') {
+        setForm(f => {
+          const nextUris = (f.photoUris || []).filter((_, i) => i !== prev);
+          const current = f.principalPhotoIndex ?? 0;
+          let nextPrincipal = current;
+          if (prev < current) nextPrincipal = current - 1;
+          else if (prev === current) nextPrincipal = 0;
+          nextPrincipal = nextUris.length === 0 ? 0 : Math.min(Math.max(nextPrincipal, 0), nextUris.length - 1);
+          return { ...f, photoUris: nextUris, principalPhotoIndex: nextPrincipal };
+        });
+      } else if (mode === 'principal') {
+        setForm(f => ({ ...f, principalPhotoIndex: prev }));
+      } else {
+        enqueuePhotoEdit(uri, prev, mode);
+      }
+      return null; // cierra el menú
+    });
+  }, [enqueuePhotoEdit, form.photoUris, setForm]);
 
   const [collabModalVisible, setCollabModalVisible] = useState(false);
   const { networkRole } = useCollabStore();
@@ -951,7 +986,7 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
     }
   };
 
-  const handleTakePhoto = useCallback(async (askForMarker: boolean = true) => {
+  const handleTakePhoto = useCallback(async () => {
     // Verificar si el módulo nativo está disponible
     if (!ImagePicker.launchCameraAsync) {
       setCameraErrorAlert(true);
@@ -968,26 +1003,17 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
       return;
     }
 
+    // Sin recorte forzado: la foto se agrega tal cual; recortar es opcional vía el menú por foto.
     const result = await ImagePicker.launchCameraAsync({
-      allowsEditing: true,
-      aspect: [3, 4],
       quality: 0.5,
     });
 
     if (!result.canceled && result.assets && result.assets.length > 0) {
-      if (askForMarker) {
-        enqueuePhotoMarkers([result.assets[0].uri]);
-      } else {
-        setForm((prev: RegisterTreeForm) => ({ ...prev, photoUris: [...(prev.photoUris || []), result.assets[0].uri] }));
-      }
+      addPhotos([result.assets[0].uri]);
     }
-  }, [enqueuePhotoMarkers, setForm]);
+  }, [addPhotos]);
 
-  const handleDeletePhoto = useCallback((uri: string) => {
-    setForm((prev: RegisterTreeForm) => ({ ...prev, photoUris: (prev.photoUris || []).filter((item: string) => item !== uri) }));
-  }, []);
-
-  const handlePickImage = useCallback(async (askForMarker: boolean = true) => {
+  const handlePickImage = useCallback(async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== 'granted') {
       showAlert({
@@ -997,20 +1023,17 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
       });
       return;
     }
+    const currentCount = (form.photoUris || []).length;
+    const availableSlots = Math.max(1, MAX_TREE_PHOTOS - currentCount);
     const result = await ImagePicker.launchImageLibraryAsync({
       quality: 0.5,
       allowsMultipleSelection: true,
-      selectionLimit: 5,
+      selectionLimit: availableSlots,
     });
     if (!result.canceled && result.assets && result.assets.length > 0) {
-      const newUris = result.assets.map(asset => asset.uri);
-      if (askForMarker) {
-        enqueuePhotoMarkers(newUris);
-      } else {
-        setForm((prev: RegisterTreeForm) => ({ ...prev, photoUris: [...(prev.photoUris || []), ...newUris] }));
-      }
+      addPhotos(result.assets.map(asset => asset.uri));
     }
-  }, [enqueuePhotoMarkers, setForm]);
+  }, [addPhotos, form.photoUris]);
 
   const handleSaveDraft = useCallback(async () => {
     if (submitLockRef.current) return;
@@ -1355,8 +1378,8 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
             setF={setF}
             onTakePhoto={handleTakePhoto}
             onPickImage={handlePickImage}
-            onDeletePhoto={handleDeletePhoto}
-            onMarkPhoto={enqueuePhotoReplacement}
+            onRequestPhotoMenu={(index: number) => setPhotoMenuIndex(index)}
+            onRequestPhotoView={(index: number) => setPhotoViewerIndex(index)}
             hideRegistrationStatus={fromCorrection}
             isServerBackedEdit={isServerBackedEdit}
             searchMode={searchMode}
@@ -1429,12 +1452,33 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
         form={form}
       />
       <PhotoMarkerEditorModal
-        visible={!!activePhotoMarker}
-        sourceUri={activePhotoMarker?.uri}
-        onSaveMarked={handleSaveMarkedPhoto}
-        onSaveOriginal={handleSaveOriginalPhoto}
+        visible={!!activePhotoMarker && activePhotoMarker.mode === 'pin'}
+        sourceUri={activePhotoMarker?.mode === 'pin' ? activePhotoMarker.uri : null}
+        onSaveMarked={handleSaveEditedPhoto}
         onCancel={handleCancelPhotoMarker}
         onError={handlePhotoMarkerError}
+      />
+      <CropEditorModal
+        visible={!!activePhotoMarker && activePhotoMarker.mode === 'crop'}
+        sourceUri={activePhotoMarker?.mode === 'crop' ? activePhotoMarker.uri : null}
+        onSave={handleSaveEditedPhoto}
+        onCancel={handleCancelPhotoMarker}
+        onError={handlePhotoMarkerError}
+      />
+      <PhotoActionsSheet
+        visible={photoMenuIndex !== null}
+        onCrop={() => handlePhotoMenuAction('crop')}
+        onPin={() => handlePhotoMenuAction('pin')}
+        onDelete={() => handlePhotoMenuAction('delete')}
+        onSetPrincipal={() => handlePhotoMenuAction('principal')}
+        isPrincipal={photoMenuIndex !== null && photoMenuIndex === (form.principalPhotoIndex ?? 0)}
+        onClose={() => setPhotoMenuIndex(null)}
+      />
+      <PhotoViewerModal
+        visible={photoViewerIndex !== null}
+        uris={form.photoUris || []}
+        index={photoViewerIndex ?? 0}
+        onClose={() => setPhotoViewerIndex(null)}
       />
 
       <Modal

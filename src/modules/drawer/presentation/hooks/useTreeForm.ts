@@ -94,12 +94,18 @@ export function useTreeForm(options: UseTreeFormOptions = {}): UseTreeFormReturn
   const setF = useNestedSetter(setForm);
   const {
     activePhotoMarker,
-    enqueuePhotoMarkers,
-    enqueuePhotoReplacement,
-    handleSaveMarkedPhoto,
-    handleSaveOriginalPhoto,
+    addPhotos,
+    enqueuePhotoEdit,
+    handleSaveEditedPhoto,
     handleCancelPhotoMarker,
   } = usePhotoMarkerQueue({ setForm, maxPhotos: 5 });
+
+  // Aliases de compatibilidad: este hook es legacy y no tiene consumidores en runtime, pero su
+  // contrato público expone la API antigua de fotos. Mapear a la nueva API del queue para compilar.
+  const enqueuePhotoMarkers = addPhotos;
+  const enqueuePhotoReplacement = (uri: string) => enqueuePhotoEdit(uri, 0, 'pin');
+  const handleSaveMarkedPhoto = handleSaveEditedPhoto;
+  const handleSaveOriginalPhoto = () => {};
 
   // Modal states
   const [picker, setPicker] = useState<PickerState>({ open: false });

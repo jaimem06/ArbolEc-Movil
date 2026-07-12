@@ -10,6 +10,7 @@ import {
   tb_familia,
 } from '../../../../../../db/schema';
 import { RegisterTreeForm } from '../types';
+import { resolvePrincipalIndex } from './photoPrincipal';
 import {
   isPendingPhotoUploadError,
   MIN_TREE_PHOTOS,
@@ -377,6 +378,24 @@ const normalizeSyncStatus = (
 const stringifyPhotoUris = (photoUris: string[]): string | null =>
   photoUris.length > 0 ? JSON.stringify(photoUris) : null;
 
+/**
+ * URI durable de la foto principal (fuente de verdad para reabrir/editar y exportar). Se calcula
+ * DESPUÉS de persistir las fotos, mapeando el índice de principal del form al array persistido
+ * (mismo orden). Devuelve null si no hay fotos.
+ */
+const derivePrincipalPhotoUri = (
+  persistedPhotoUris: string[],
+  principalPhotoIndex?: number,
+): string | null => {
+  if (persistedPhotoUris.length === 0) return null;
+  const idx = resolvePrincipalIndex(
+    persistedPhotoUris,
+    persistedPhotoUris[principalPhotoIndex ?? 0],
+    principalPhotoIndex ?? 0,
+  );
+  return persistedPhotoUris[idx] ?? null;
+};
+
 const saveLocalTreeWithSyncStatus = async (
   form: RegisterTreeForm,
   syncStatus: LocalTreeSyncStatus,
@@ -391,6 +410,7 @@ const saveLocalTreeWithSyncStatus = async (
     StorageService.getSelectedTenantId(),
   ]);
   const storedPhotoValue = stringifyPhotoUris(persistedPhotoUris);
+  const principalPhotoUri = derivePrincipalPhotoUri(persistedPhotoUris, form.principalPhotoIndex);
 
   const newTreeId = await getDb().transaction(async (tx) => {
       const treeUUID = generateUUID();
@@ -423,6 +443,7 @@ const saveLocalTreeWithSyncStatus = async (
         idSitio: site.id,
         comentario: form.comentario,
         foto: storedPhotoValue,
+        principalPhotoUri,
         idUsuarioHabilito: "local-user",
         habilitado: true,
         vivo: form.estadoActual === 'Vivo',
@@ -656,6 +677,7 @@ export const getLocalTrees = async (tenantId?: number | null) => {
       estadoActual: sql<string>`CASE WHEN ${tb_arbol_local.vivo} THEN 'Vivo' ELSE 'Muerto' END`,
       estadoRegistro: sql<string>`CASE WHEN ${tb_arbol_local.arbolVerificado} THEN 'Verificado' ELSE 'No verificado' END`,
       foto: tb_arbol_local.foto,
+      principalPhotoUri: tb_arbol_local.principalPhotoUri,
       nombreComunLocal: tb_arbol_local.nombre_comun,
       familiaNombreLocal: tb_arbol_local.familia_nombre,
       especieNombreLocal: tb_arbol_local.especie_nombre,
@@ -1416,6 +1438,7 @@ export const updateLocalTree = async (
   const storedPhotoValue = persistedPhotoUris.length > 0
     ? JSON.stringify(persistedPhotoUris)
     : null;
+  const principalPhotoUri = derivePrincipalPhotoUri(persistedPhotoUris, form.principalPhotoIndex);
 
   // Determinar nuevo syncStatus
   let newSyncStatus: LocalTreeSyncStatus;
@@ -1447,6 +1470,7 @@ export const updateLocalTree = async (
         idEspecie: isUnconfirmedCatalogId(form.especieId) ? 0 : form.especieId!,
         comentario: form.comentario,
         foto: storedPhotoValue,
+        principalPhotoUri,
         vivo: form.estadoActual === 'Vivo',
         arbolVerificado: form.estadoRegistro === 'Verificado',
         // Confirmación explícita del técnico no-admin (checkbox de aceptación). Gobierna, junto con

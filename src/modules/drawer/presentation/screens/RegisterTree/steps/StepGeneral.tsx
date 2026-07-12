@@ -1,11 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { View, Text, Image, TouchableOpacity, ScrollView, LayoutChangeEvent } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, LayoutChangeEvent } from 'react-native';
+import { Image } from 'expo-image';
 import SectionCard from '../components/SectionCard';
 import { Label, Input, Select, CommonNameChipSelect, CatalogChip, SegmentedToggle, ChipOptionsSelect, CommonNameInfoChips } from '../components/FormPrimitives';
 import { useStep1Selects } from '../hooks/useStep1Selects';
 import type { Specie } from '../data/selectService';
 import { globalTextStyles, globalComponentStyles, colors, spacing } from '@styles/theme';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { resolvePrincipalIndex } from '../data/photoPrincipal';
+import { MAX_TREE_PHOTOS, MIN_TREE_PHOTOS } from '../data/registerService';
 import { StorageService } from '@utils/storage';
 import { isAdmin, canCreateTaxonomy, decodeJWT } from '@modules/auth/data/authService';
 import { RegisterTreeForm } from '../types';
@@ -18,7 +21,6 @@ import {
 } from '../utils/registrationStatus';
 import type { RevisionObservation } from '../utils/registrationStatus';
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
-import CustomToggle from '@components/CustomToggle';
 
 export type TaxonomySearchMode = 'comun' | 'especie' | 'familia';
 
@@ -26,10 +28,12 @@ interface StepGeneralProps {
   form: RegisterTreeForm;
   setPicker: (config: any) => void;
   setF: (field: string, value: any) => void;
-  onTakePhoto: (askForMarker?: boolean) => void;
-  onPickImage?: (askForMarker?: boolean) => void;
-  onDeletePhoto: (uri: string) => void;
-  onMarkPhoto?: (uri: string) => void;
+  onTakePhoto: () => void;
+  onPickImage?: () => void;
+  /** Abre el menú de acciones (recortar/pin/principal/eliminar) de la foto por índice. */
+  onRequestPhotoMenu: (index: number) => void;
+  /** Abre el visor de fotos en la foto por índice. */
+  onRequestPhotoView: (index: number) => void;
   /** Modo corrección: oculta el control de estado (lo gobierna el admin en backend). */
   hideRegistrationStatus?: boolean;
   // Edición de un árbol que ya existe en el servidor (estado de registro autoritativo). Gobierna que
@@ -47,8 +51,8 @@ export default function StepGeneral({
   setF,
   onTakePhoto,
   onPickImage,
-  onDeletePhoto,
-  onMarkPhoto,
+  onRequestPhotoMenu,
+  onRequestPhotoView,
   hideRegistrationStatus = false,
   isServerBackedEdit = false,
   onFieldLayout,
@@ -67,7 +71,6 @@ export default function StepGeneral({
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   // Especies candidatas cuando un nombre común buscado pertenece a varias especies (desambiguación).
   const [specieCandidates, setSpecieCandidates] = useState<Specie[]>([]);
-  const [askForMarker, setAskForMarker] = useState(false);
 
   // Especies que comparten el nombre común tecleado (modo Común). Derivado para persistir tras elegir.
   const comunSpecieCandidates = useMemo(
@@ -218,118 +221,133 @@ export default function StepGeneral({
     }
   }, [form.especieId, commonNameOptions, searchMode, form.nombreComun]);
 
-  const renderPhotoSection = () => (
-    <SectionCard section="step-1" title="Fotografías del Árbol" icon="photo-camera" subtitle={`${(form.photoUris || []).length} foto(s) agregada(s)`}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: spacing.sm, paddingHorizontal: spacing.xs }}>
-        <Text style={[globalTextStyles.bodySmall, { color: colors.text.medium }]}>Preguntar para marcar fotos</Text>
-        <CustomToggle
-          value={askForMarker}
-          onValueChange={setAskForMarker}
-          activeColor={colors.primary.green}
-          inactiveColor={colors.background.dark}
-          activeIcon="pin"
-          inactiveIcon="pin-off"
-          iconFamily="MaterialCommunityIcons"
-        />
-      </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.md, alignItems: 'center', paddingVertical: spacing.xs }}>
-        {(form.photoUris || []).map((uri: string, index: number) => (
-          <View key={uri} style={{ position: 'relative' }}>
-            <Image
-              source={{ uri }}
-              style={{
-                width: 100,
-                height: 100,
-                borderRadius: spacing.md,
-                backgroundColor: colors.background.dark,
-                borderWidth: 2,
-                borderColor: colors.primary.green,
-              }}
-            />
-            <View style={{
-              position: 'absolute',
-              bottom: 4,
-              left: 4,
-              backgroundColor: 'rgba(160, 230, 126, 0.9)',
-              borderRadius: spacing.sm,
-              paddingHorizontal: spacing.xs,
-              paddingVertical: 2,
-            }}>
-              <Text style={[globalTextStyles.caption, { color: colors.primary.dark, fontWeight: '700', fontSize: 10 }]}>#{index + 1}</Text>
-            </View>
-            {onMarkPhoto && (
+  const renderPhotoSection = () => {
+    const photoUris = form.photoUris || [];
+    const photoCount = photoUris.length;
+    const canAddPhoto = photoCount < MAX_TREE_PHOTOS;
+    const principalIdx = resolvePrincipalIndex(
+      photoUris,
+      photoUris[form.principalPhotoIndex ?? 0],
+      form.principalPhotoIndex ?? 0,
+    );
+
+    return (
+      <View onLayout={handleFieldLayout('photoUris')}>
+        <SectionCard
+          section="step-1"
+          title="Fotografías del Árbol"
+          icon="photo-camera"
+          subtitle={`${photoCount}/${MAX_TREE_PHOTOS} foto(s) agregada(s) · mínimo ${MIN_TREE_PHOTOS}`}
+        >
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.md, alignItems: 'center', paddingVertical: spacing.xs }}>
+            {photoUris.map((uri: string, index: number) => {
+              const isPrincipal = index === principalIdx;
+              return (
+                <View key={`${uri}-${index}`} style={{ position: 'relative' }}>
+                  <TouchableOpacity activeOpacity={0.85} onPress={() => onRequestPhotoView(index)}>
+                    <Image
+                      source={{ uri }}
+                      contentFit="cover"
+                      recyclingKey={uri}
+                      cachePolicy="memory-disk"
+                      style={{
+                        width: 100,
+                        height: 100,
+                        borderRadius: spacing.md,
+                        backgroundColor: colors.background.dark,
+                        borderWidth: 2,
+                        borderColor: isPrincipal ? '#FFC107' : colors.primary.green,
+                      }}
+                    />
+                  </TouchableOpacity>
+                  {/* Badge estrella con el nº de foto: clara = principal, oscura = no principal */}
+                  <View style={{ position: 'absolute', bottom: 2, left: 2, width: 26, height: 26, alignItems: 'center', justifyContent: 'center' }}>
+                    <MaterialCommunityIcons
+                      name="star"
+                      size={26}
+                      color={isPrincipal ? '#FFC107' : 'rgba(30, 59, 79, 0.88)'}
+                      style={{ textShadowColor: 'rgba(0,0,0,0.45)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 2 }}
+                    />
+                    <Text style={[globalTextStyles.caption, {
+                      position: 'absolute',
+                      color: isPrincipal ? colors.primary.dark : '#fff',
+                      fontWeight: '800',
+                      fontSize: 10,
+                    }]}>{index + 1}</Text>
+                  </View>
+                  <TouchableOpacity
+                    onPress={() => onRequestPhotoMenu(index)}
+                    hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                    style={{
+                      position: 'absolute',
+                      top: 4,
+                      right: 4,
+                      backgroundColor: 'rgba(30, 59, 79, 0.92)',
+                      borderRadius: spacing.md,
+                      padding: 3,
+                      borderWidth: 1,
+                      borderColor: 'rgba(255,255,255,0.85)',
+                    }}>
+                    <MaterialCommunityIcons name="dots-vertical" size={18} color="white" />
+                  </TouchableOpacity>
+                </View>
+              );
+            })}
+            {canAddPhoto && (
               <TouchableOpacity
-                onPress={() => onMarkPhoto(uri)}
+                onPress={onTakePhoto}
+                activeOpacity={0.7}
                 style={{
-                  position: 'absolute',
-                  top: 4,
-                  left: 4,
-                  backgroundColor: 'rgba(244, 67, 54, 0.92)',
+                  width: 100,
+                  height: 100,
+                  borderWidth: 2,
+                  borderStyle: 'dashed',
+                  borderColor: colors.primary.green,
                   borderRadius: spacing.md,
-                  padding: 3,
-                  borderWidth: 1,
-                  borderColor: 'rgba(255,255,255,0.85)',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: 'rgba(160, 230, 126, 0.1)',
                 }}>
-                <MaterialCommunityIcons name="map-marker" size={16} color="white" />
+                <Ionicons name="camera" size={32} color={colors.primary.green} />
+                <Text style={[globalTextStyles.bodySmall, { color: colors.primary.green, marginTop: isTablet ? 2 : spacing.xs, fontSize: 11, fontWeight: '600' }]}>
+                  Cámara
+                </Text>
               </TouchableOpacity>
             )}
-            <TouchableOpacity
-              onPress={() => onDeletePhoto(uri)}
-              style={{
-                position: 'absolute',
-                top: 4,
-                right: 4,
-                backgroundColor: 'rgba(176, 0, 32, 0.9)',
-                borderRadius: spacing.md,
-                padding: 3,
-              }}>
-              <Ionicons name="close" size={16} color="white" />
-            </TouchableOpacity>
-          </View>
-        ))}
-        <TouchableOpacity
-          onPress={() => onTakePhoto(askForMarker)}
-          activeOpacity={0.7}
-          style={{
-            width: 100,
-            height: 100,
-            borderWidth: 2,
-            borderStyle: 'dashed',
-            borderColor: colors.primary.green,
-            borderRadius: spacing.md,
-            alignItems: 'center',
-            justifyContent: 'center',
-            backgroundColor: 'rgba(160, 230, 126, 0.1)',
-          }}>
-          <Ionicons name="camera" size={32} color={colors.primary.green} />
-          <Text style={[globalTextStyles.bodySmall, { color: colors.primary.green, marginTop: isTablet ? 2 : spacing.xs, fontSize: 11, fontWeight: '600' }]}>
-            Cámara
-          </Text>
-        </TouchableOpacity>
-        {onPickImage && (
-          <TouchableOpacity
-            onPress={() => onPickImage(askForMarker)}
-            activeOpacity={0.7}
-            style={{
-              width: 100,
-              height: 100,
-              borderWidth: 2,
-              borderStyle: 'dashed',
-              borderColor: colors.accent?.blue || colors.primary.green,
-              borderRadius: spacing.md,
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: 'rgba(33, 150, 243, 0.1)',
-            }}>
-            <Ionicons name="images" size={32} color={colors.accent?.blue || colors.primary.green} />
-            <Text style={[globalTextStyles.bodySmall, { color: colors.accent?.blue || colors.primary.green, marginTop: isTablet ? 2 : spacing.xs, fontSize: 11, fontWeight: '600' }]}>
-              Galería
-            </Text>
-          </TouchableOpacity>
-        )}
-      </ScrollView>
-    </SectionCard>
-  );
+            {canAddPhoto && onPickImage && (
+              <TouchableOpacity
+                onPress={onPickImage}
+                activeOpacity={0.7}
+                style={{
+                  width: 100,
+                  height: 100,
+                  borderWidth: 2,
+                  borderStyle: 'dashed',
+                  borderColor: colors.accent?.blue || colors.primary.green,
+                  borderRadius: spacing.md,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: 'rgba(33, 150, 243, 0.1)',
+                }}>
+                <Ionicons name="images" size={32} color={colors.accent?.blue || colors.primary.green} />
+                <Text style={[globalTextStyles.bodySmall, { color: colors.accent?.blue || colors.primary.green, marginTop: isTablet ? 2 : spacing.xs, fontSize: 11, fontWeight: '600' }]}>
+                  Galería
+                </Text>
+              </TouchableOpacity>
+            )}
+            {!canAddPhoto && (
+              <View style={{ width: 130, alignItems: 'center', justifyContent: 'center' }}>
+                <Ionicons name="checkmark-circle" size={28} color={colors.primary.green} />
+                <Text style={[globalTextStyles.bodySmall, { color: colors.primary.green, marginTop: spacing.xs, textAlign: 'center', fontWeight: '600' }]}>
+                  Máximo alcanzado
+                </Text>
+              </View>
+            )}
+          </ScrollView>
+        </SectionCard>
+      </View>
+    );
+  };
 
   const renderLoadingOrError = (message: string, isError = false) => (
     <View style={{ flex: 1, gap: spacing.lg }}>
