@@ -4,6 +4,7 @@ import { treeDetailBottomSheetStyles as styles } from './TreeDetailBottomSheetSt
 import { colors } from '@styles/theme';
 import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { scale } from '@styles/utils';
+import * as Clipboard from 'expo-clipboard';
 
 export interface TreeDetailData {
   properties: {
@@ -25,6 +26,7 @@ interface TreeDetailProps {
 const DRAG_HANDLE_HEIGHT = scale(40);
 const CLOSE_THRESHOLD = scale(120);
 const VELOCITY_THRESHOLD = 0.8;
+const COPIED_FEEDBACK_DURATION = 1500;
 
 const TreeDetailBottomSheet = React.memo(({
   visible,
@@ -38,6 +40,28 @@ const TreeDetailBottomSheet = React.memo(({
   const scaleAnim = useRef(new Animated.Value(0.95)).current;
   const [isScrollAtTop, setIsScrollAtTop] = useState(true);
   const scrollViewRef = useRef<ScrollView>(null);
+  const [codeCopied, setCodeCopied] = useState(false);
+  const copiedTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Limpia el timeout del feedback "Copiado" al desmontar.
+  useEffect(() => {
+    return () => {
+      if (copiedTimeoutRef.current) clearTimeout(copiedTimeoutRef.current);
+    };
+  }, []);
+
+  const handleCopyCode = useCallback(async () => {
+    const code = data?.properties.code;
+    if (!code) return;
+    try {
+      await Clipboard.setStringAsync(code);
+      setCodeCopied(true);
+      if (copiedTimeoutRef.current) clearTimeout(copiedTimeoutRef.current);
+      copiedTimeoutRef.current = setTimeout(() => setCodeCopied(false), COPIED_FEEDBACK_DURATION);
+    } catch (error) {
+      console.warn('No se pudo copiar el código del árbol:', error);
+    }
+  }, [data]);
 
   useEffect(() => {
     if (visible) {
@@ -50,6 +74,8 @@ const TreeDetailBottomSheet = React.memo(({
       ]).start();
     } else {
       translateY.setValue(screenHeight); opacity.setValue(0); scaleAnim.setValue(0.95);
+      setCodeCopied(false);
+      if (copiedTimeoutRef.current) clearTimeout(copiedTimeoutRef.current);
     }
   }, [visible, screenHeight, opacity, translateY, scaleAnim]);
 
@@ -395,9 +421,28 @@ const TreeDetailBottomSheet = React.memo(({
                       size={getSecondaryIconSize()}
                       color={colors.primary.green}
                     />
-                    <Text style={styles.codeText}>
+                    <Text style={styles.codeText} selectable>
                       {data.properties.code || 'Sin código'}
                     </Text>
+                    {data.properties.code ? (
+                      <TouchableOpacity
+                        style={styles.copyButton}
+                        activeOpacity={0.7}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        accessibilityRole="button"
+                        accessibilityLabel="Copiar código del árbol"
+                        onPress={handleCopyCode}
+                      >
+                        <MaterialIcons
+                          name={codeCopied ? 'check' : 'content-copy'}
+                          size={getSecondaryIconSize()}
+                          color={codeCopied ? colors.status.success : colors.primary.green}
+                        />
+                        {codeCopied && (
+                          <Text style={styles.copyFeedbackText}>Copiado</Text>
+                        )}
+                      </TouchableOpacity>
+                    ) : null}
                   </View>
                   <TouchableOpacity
                     style={styles.actionButton}

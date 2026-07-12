@@ -271,6 +271,21 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
     fontFamily: typography.fontFamily.primary,
   },
 
+  copyButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.xs,
+  },
+
+  copyFeedbackText: {
+    fontSize: typography.fontSize.sm,
+    color: colors.status.success,
+    fontWeight: typography.fontWeight.bold,
+    fontFamily: typography.fontFamily.primary,
+  },
+
   actionButton: {
     flexDirection: 'row',
     alignItems: 'center',
