@@ -65,6 +65,8 @@ interface MapComponentProps {
   onTreeCountChange?: (count: number) => void;
   onCameraIdle?: (state: CameraState) => void;
   userLocation?: [number, number] | null;
+  /** Opacidad del punto de ubicación del usuario (para el parpadeo del punto efímero). Default 1. */
+  userLocationOpacity?: number;
   containerStyle?: any;
   showTreeDetails?: boolean;
   loadTrees?: boolean;
@@ -154,6 +156,7 @@ export default function MapComponent({
   onTreeCountChange,
   onCameraIdle,
   userLocation,
+  userLocationOpacity,
   containerStyle,
   showTreeDetails = true,
   loadTrees = true,
@@ -751,7 +754,11 @@ export default function MapComponent({
                 <Mapbox.CircleLayer
                   id="userLocationPoint"
                   key="userLocationPoint"
-                  style={userPointStyle}
+                  style={{
+                    ...userPointStyle,
+                    circleOpacity: userLocationOpacity ?? 1,
+                    circleStrokeOpacity: userLocationOpacity ?? 1,
+                  }}
                 />
               </Mapbox.ShapeSource>
             )}

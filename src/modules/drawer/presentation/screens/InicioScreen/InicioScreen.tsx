@@ -36,6 +36,9 @@ import {
 import PublicMapSelectorBar from '@modules/map/presentation/components/PublicMapSelectorBar';
 import { StorageService } from '@utils/storage';
 import MapComponent from '@components/MapComponent/MapComponent';
+import GeolocationButton from '@components/GeolocationButton/GeolocationButton';
+import { WarningAlert } from '@components/Alerts';
+import { useTransientUserLocation } from '../../hooks/useTransientUserLocation';
 import Loader from '@components/Loader/Loader';
 import Mapbox from '@rnmapbox/maps';
 import { createStyles, lightStyles } from './InicioScreen.styles';
@@ -101,7 +104,25 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
   const [localDraftStats, setLocalDraftStats] = useState<LocalDraftStats | null>(null);
   const [currentMapStyle, setCurrentMapStyle] = useState(MAP_STYLES[0].url);
   const [mapInteractive, setMapInteractive] = useState(false);
-  
+
+  // Punto de ubicación efímero del mapa expandido (botón "mi ubicación"): vuelo + parpadeo + guard
+  // de límites del tenant. La lógica de timers/validación vive en el hook (screen delgada).
+  const {
+    userLocation,
+    flyTo: flyToUser,
+    dotOpacity,
+    buttonVisible: geoButtonVisible,
+    warning: geoWarning,
+    handleLocationFound,
+    dismissWarning,
+    reset: resetUserLocation,
+  } = useTransientUserLocation();
+
+  // Limpia el punto efímero al cerrar el mapa expandido (no arrastrarlo a la siguiente apertura).
+  useEffect(() => {
+    if (!mapInteractive) resetUserLocation();
+  }, [mapInteractive, resetUserLocation]);
+
   const { inventoryCameraState, setInventoryCameraState } = useMapStore();
   const modalInitialCameraRef = useRef<CameraState | null>(null);
   const dashboardDataRef = useRef<DashboardData | null>(null);
@@ -495,17 +516,31 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
                 onCameraIdle={setInventoryCameraState}
                 showMeasureButton
                 measureContext="inventory"
+                userLocation={userLocation}
+                userLocationOpacity={dotOpacity}
+                flyToLocation={flyToUser}
                 loadingEnabled={false}
                 scrollEnabled={true}
                 zoomEnabled={true}
                 rotateEnabled={true}
                 pitchEnabled={true}
               />
+
+              {geoButtonVisible && (
+                <GeolocationButton onLocationReceived={handleLocationFound} />
+              )}
             </View>
 
             <SafeAreaView edges={['top']} style={lightStyles.mapFullscreenTopBar} pointerEvents="box-none">
               {renderMapStyleSelector(true)}
             </SafeAreaView>
+
+            <WarningAlert
+              visible={!!geoWarning}
+              title="Fuera de límites"
+              message={geoWarning ?? ''}
+              onClose={dismissWarning}
+            />
           </View>
         </Modal>
       </View>
