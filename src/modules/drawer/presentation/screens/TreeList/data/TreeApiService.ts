@@ -2,6 +2,7 @@ import { API_CONFIG } from '../../../../../../config/apiConfig';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { hasInternetConnection } from '../../../../../../utils/networkService';
 import { RegisterTreeForm } from '../../RegisterTree/types';
+import { labelToEnum, cleanRevisionObservations, REGISTRATION_STATUS } from '../../RegisterTree/utils/registrationStatus';
 
 import { reconcileTreePhotos, resolveServerTaxonomy, registerNewPseudonymIfNeeded, getAuthHeaders } from '../../RegisterTree/data/registerService';
 
@@ -632,10 +633,17 @@ const transformFormToTreeTable = (
     alive: form.estadoActual === 'Vivo',
     commit: form.comentario,
   };
-  // En correcciones NO enviamos treeVerified: el backend preserva estadoRegistro='en_revision'
-  // hasta que el admin re-verifique (si lo enviáramos, un admin lo degradaría a no_verificado).
+  // En correcciones NO enviamos estado: el backend preserva estadoRegistro='en_revision' hasta que el
+  // admin re-verifique. En cualquier otro caso enviamos estadoRegistro (3 estados); el backend le da
+  // precedencia sobre treeVerified y solo lo aplica si el usuario es admin (lo ignora para no-admins).
   if (!options?.preserveRegistrationStatus) {
-    base.treeVerified = form.estadoRegistro === 'Verificado' ? 'Y' : 'N';
+    const estadoEnum = labelToEnum(form.estadoRegistro);
+    base.estadoRegistro = estadoEnum;
+    base.treeVerified = estadoEnum === REGISTRATION_STATUS.VERIFICADO ? 'Y' : 'N';
+    // El backend solo persiste observaciones en 'en_revision' (en otros estados las limpia).
+    if (estadoEnum === REGISTRATION_STATUS.EN_REVISION) {
+      base.observacionesRevision = cleanRevisionObservations(form.observacionesRevision);
+    }
   }
   return base;
 };

@@ -30,6 +30,10 @@ export const tb_arbol_local = sqliteTable("tb_arbol_local", {
   habilitado: integer("habilitado", { mode: 'boolean' }).default(true),
   vivo: integer("vivo", { mode: 'boolean' }).default(true),
   arbolVerificado: integer("arbolVerificado", { mode: 'boolean' }).default(false),
+  // Estado de registro (3 estados) autoría móvil (admin): estadoRegistro = enum snake_case,
+  // observacionesRevision = JSON. Complementan arbolVerificado (compat). El backend ya los acepta.
+  estadoRegistro: text("estadoRegistro").default("no_verificado"),
+  observacionesRevision: text("observacionesRevision"),
   // Columnas extra solicitadas
   nombre_comun: text("nombre_comun"),
   sincronizado: integer("sincronizado", { mode: 'boolean' }).default(false),

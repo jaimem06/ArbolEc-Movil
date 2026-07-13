@@ -10,6 +10,12 @@ import {
   tb_familia,
 } from '../../../../../../db/schema';
 import { RegisterTreeForm } from '../types';
+import {
+  labelToEnum,
+  enumToLabel,
+  parseObservaciones,
+  serializeObservaciones,
+} from '../utils/registrationStatus';
 import { resolvePrincipalIndex } from './photoPrincipal';
 import {
   isPendingPhotoUploadError,
@@ -460,6 +466,8 @@ const saveLocalTreeWithSyncStatus = async (
         habilitado: true,
         vivo: form.estadoActual === 'Vivo',
         arbolVerificado: form.estadoRegistro === 'Verificado',
+        estadoRegistro: labelToEnum(form.estadoRegistro),
+        observacionesRevision: serializeObservaciones(form.observacionesRevision),
         nombre_comun: form.nombreComun || null,
         sincronizado: synced,
         fechaSincronizacion: synced ? sql`(datetime('now', 'localtime'))` : null,
@@ -735,7 +743,14 @@ export const getLocalTrees = async (tenantId?: number | null) => {
       colector: tb_arbol_local.colectorRegistro,
       comentario: tb_arbol_local.comentario,
       estadoActual: sql<string>`CASE WHEN ${tb_arbol_local.vivo} THEN 'Vivo' ELSE 'Muerto' END`,
-      estadoRegistro: sql<string>`CASE WHEN ${tb_arbol_local.arbolVerificado} THEN 'Verificado' ELSE 'No verificado' END`,
+      // 3 estados: prioriza estadoRegistro (enum), con fallback a arbolVerificado para filas legacy.
+      estadoRegistro: sql<string>`CASE
+        WHEN ${tb_arbol_local.estadoRegistro} = 'verificado' THEN 'Verificado'
+        WHEN ${tb_arbol_local.estadoRegistro} = 'en_revision' THEN 'En revisión'
+        WHEN ${tb_arbol_local.estadoRegistro} = 'no_verificado' THEN 'No verificado'
+        WHEN ${tb_arbol_local.arbolVerificado} THEN 'Verificado'
+        ELSE 'No verificado' END`,
+      observacionesRevision: tb_arbol_local.observacionesRevision,
       foto: tb_arbol_local.foto,
       principalPhotoUri: tb_arbol_local.principalPhotoUri,
       nombreComunLocal: tb_arbol_local.nombre_comun,
@@ -1042,6 +1057,8 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       comentario: tb_arbol_local.comentario,
       vivo: tb_arbol_local.vivo,
       arbolVerificado: tb_arbol_local.arbolVerificado,
+      estadoRegistro: tb_arbol_local.estadoRegistro,
+      observacionesRevision: tb_arbol_local.observacionesRevision,
       foto: tb_arbol_local.foto,
       nombreComunLocal: tb_arbol_local.nombre_comun,
       familiaNombreLocal: tb_arbol_local.familia_nombre,
@@ -1138,7 +1155,8 @@ export const syncLocalTree = async (id: number): Promise<void> => {
         nombreComun: tree.nombreComunLocal || '',
         sitio: tree.sitioNombre || '',
         estadoActual: tree.vivo ? 'Vivo' : 'Muerto',
-        estadoRegistro: tree.arbolVerificado ? 'Verificado' : 'No verificado',
+        estadoRegistro: tree.estadoRegistro ? enumToLabel(tree.estadoRegistro) : (tree.arbolVerificado ? 'Verificado' : 'No verificado'),
+        observacionesRevision: parseObservaciones(tree.observacionesRevision),
         colector: tree.colector,
         comentario: tree.comentario || '',
         photoUris,
@@ -1363,7 +1381,8 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       nombreComun: tree.nombreComunLocal || '',
       sitio: tree.sitioNombre || '',
       estadoActual: tree.vivo ? 'Vivo' : 'Muerto',
-      estadoRegistro: tree.arbolVerificado ? 'Verificado' : 'No verificado',
+      estadoRegistro: tree.estadoRegistro ? enumToLabel(tree.estadoRegistro) : (tree.arbolVerificado ? 'Verificado' : 'No verificado'),
+      observacionesRevision: parseObservaciones(tree.observacionesRevision),
       colector: tree.colector,
       comentario: tree.comentario || '',
       photoUris,
@@ -1596,6 +1615,8 @@ export const updateLocalTree = async (
         principalPhotoUri,
         vivo: form.estadoActual === 'Vivo',
         arbolVerificado: form.estadoRegistro === 'Verificado',
+        estadoRegistro: labelToEnum(form.estadoRegistro),
+        observacionesRevision: serializeObservaciones(form.observacionesRevision),
         // Confirmación explícita del técnico no-admin (checkbox de aceptación). Gobierna, junto con
         // markCorrectionSubmitted, si la corrección de campo sale de "Por Corregir" al enviar.
         correccionRealizada: form.correccionRealizada === true,

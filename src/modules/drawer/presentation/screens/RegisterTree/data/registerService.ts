@@ -7,6 +7,7 @@ import { type ResolvedTreeCode } from '@utils/treeCodeResolver';
 import { tb_tipo_sitio, tb_tipo_zona } from '@db/schema/sitio';
 import { and, eq } from 'drizzle-orm';
 import { RegisterTreeForm } from '../types';
+import { labelToEnum, cleanRevisionObservations, REGISTRATION_STATUS } from '../utils/registrationStatus';
 import { isUnconfirmedCatalogId } from './selectService';
 
 export { getAuthHeaders, type ApiHeaders };
@@ -933,6 +934,13 @@ export const submitFullRegistration = async (
       comentario: formData.comentario,
       referencia_ubicacion: formData.referencia_ubicacion || null,
       arbolVerificado: formData.estadoRegistro === 'Verificado',
+      // Estado (3 estados) + observaciones para admins; el backend lo aplica solo si el usuario es
+      // admin y persiste observaciones únicamente en 'en_revision'.
+      estadoRegistro: labelToEnum(formData.estadoRegistro),
+      observacionesRevision:
+        labelToEnum(formData.estadoRegistro) === REGISTRATION_STATUS.EN_REVISION
+          ? cleanRevisionObservations(formData.observacionesRevision)
+          : undefined,
       vivo: formData.estadoActual === 'Vivo',
       prioridadAtencion: formData.prioridadAtencion || null,
       inconveniences: Object.keys(inconveniencesBody).length > 0 ? inconveniencesBody : undefined,
