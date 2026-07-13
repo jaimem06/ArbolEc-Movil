@@ -15,6 +15,9 @@ interface RemoteTree {
   arbolVerificado: boolean
   estadoRegistro: string | null
   observacionesRevision: unknown | null
+  googleCode: string | null
+  googleCodeSuffix: string | null
+  codeMode: string | null
   vivo: boolean
   idEspecie: number
   idSitioSeccion: number
@@ -319,6 +322,9 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
                 arbolVerificado: r.arbolVerificado,
                 estadoRegistro: r.estadoRegistro ?? 'no_verificado',
                 observacionesRevision: toObsJson(r.observacionesRevision),
+                googleCode: r.googleCode ?? null,
+                googleCodeSuffix: r.googleCodeSuffix ?? null,
+                codeMode: r.codeMode ?? 'PLUS_CODE',
                 vivo: r.vivo,
                 idEspecie: r.idEspecie,
                 idSitioSeccion: r.idSitioSeccion,
@@ -355,6 +361,9 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
                     arbolVerificado: r.arbolVerificado,
                     estadoRegistro: r.estadoRegistro ?? 'no_verificado',
                     observacionesRevision: toObsJson(r.observacionesRevision),
+                    googleCode: r.googleCode ?? null,
+                    googleCodeSuffix: r.googleCodeSuffix ?? null,
+                    codeMode: r.codeMode ?? 'PLUS_CODE',
                     vivo: r.vivo,
                     idEspecie: r.idEspecie,
                     idSitioSeccion: r.idSitioSeccion,
@@ -378,6 +387,9 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
                   arbolVerificado: sql`excluded.arbolVerificado`,
                   estadoRegistro: sql`excluded.estadoRegistro`,
                   observacionesRevision: sql`excluded.observacionesRevision`,
+                  googleCode: sql`excluded.googleCode`,
+                  googleCodeSuffix: sql`excluded.googleCodeSuffix`,
+                  codeMode: sql`excluded.codeMode`,
                   vivo: sql`excluded.vivo`,
                   idEspecie: sql`excluded.idEspecie`,
                   idSitioSeccion: sql`excluded.idSitioSeccion`,
