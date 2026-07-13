@@ -341,16 +341,25 @@ export const initializeDatabase = async () => {
       const cColumns = expoDb.getAllSync('PRAGMA table_info(tb_caracteristica_local)') as any[];
       const hasContenidoC = cColumns.some(col => col.name === 'contenido');
       if (!hasContenidoC) {
-        expoDb.execSync(`DROP TABLE IF EXISTS tb_caracteristica_local;`);
-        expoDb.execSync(`
-          CREATE TABLE IF NOT EXISTS tb_caracteristica_local (
-            id_c INTEGER PRIMARY KEY AUTOINCREMENT,
-            idArbol TEXT NOT NULL,
-            contenido TEXT NOT NULL,
-            fecha_registro TEXT DEFAULT (datetime('now', 'localtime')),
-            habilitado INTEGER DEFAULT 1
-          );
-        `);
+        // Esquema legacy sin 'contenido'. Solo dropear si está VACÍA; si tiene datos, ALTER preserva
+        // los borradores locales (registros legacy quedan con contenido vacío, no se pierden).
+        const cCountRows = expoDb.getAllSync('SELECT COUNT(*) as c FROM tb_caracteristica_local') as any[];
+        const cRowCount = Number(cCountRows?.[0]?.c ?? 0);
+        if (cRowCount === 0) {
+          expoDb.execSync(`DROP TABLE IF EXISTS tb_caracteristica_local;`);
+          expoDb.execSync(`
+            CREATE TABLE IF NOT EXISTS tb_caracteristica_local (
+              id_c INTEGER PRIMARY KEY AUTOINCREMENT,
+              idArbol TEXT NOT NULL,
+              contenido TEXT NOT NULL,
+              fecha_registro TEXT DEFAULT (datetime('now', 'localtime')),
+              habilitado INTEGER DEFAULT 1
+            );
+          `);
+        } else {
+          expoDb.execSync(`ALTER TABLE tb_caracteristica_local ADD COLUMN contenido TEXT NOT NULL DEFAULT '';`);
+          console.warn('[initializeDatabase] tb_caracteristica_local: columna contenido agregada con ALTER TABLE — registros legacy quedan con contenido vacío (no se pierden borradores)');
+        }
       }
     } catch (_e) { }
 
@@ -369,16 +378,25 @@ export const initializeDatabase = async () => {
       const iColumns = expoDb.getAllSync('PRAGMA table_info(tb_inconveniente_local)') as any[];
       const hasContenidoI = iColumns.some(col => col.name === 'contenido');
       if (!hasContenidoI) {
-        expoDb.execSync(`DROP TABLE IF EXISTS tb_inconveniente_local;`);
-        expoDb.execSync(`
-          CREATE TABLE IF NOT EXISTS tb_inconveniente_local (
-            id_i INTEGER PRIMARY KEY AUTOINCREMENT,
-            idArbol TEXT NOT NULL,
-            contenido TEXT NOT NULL,
-            fecha_registro TEXT DEFAULT (datetime('now', 'localtime')),
-            habilitado INTEGER DEFAULT 1
-          );
-        `);
+        // Esquema legacy sin 'contenido'. Solo dropear si está VACÍA; si tiene datos, ALTER preserva
+        // los borradores locales (registros legacy quedan con contenido vacío, no se pierden).
+        const iCountRows = expoDb.getAllSync('SELECT COUNT(*) as c FROM tb_inconveniente_local') as any[];
+        const iRowCount = Number(iCountRows?.[0]?.c ?? 0);
+        if (iRowCount === 0) {
+          expoDb.execSync(`DROP TABLE IF EXISTS tb_inconveniente_local;`);
+          expoDb.execSync(`
+            CREATE TABLE IF NOT EXISTS tb_inconveniente_local (
+              id_i INTEGER PRIMARY KEY AUTOINCREMENT,
+              idArbol TEXT NOT NULL,
+              contenido TEXT NOT NULL,
+              fecha_registro TEXT DEFAULT (datetime('now', 'localtime')),
+              habilitado INTEGER DEFAULT 1
+            );
+          `);
+        } else {
+          expoDb.execSync(`ALTER TABLE tb_inconveniente_local ADD COLUMN contenido TEXT NOT NULL DEFAULT '';`);
+          console.warn('[initializeDatabase] tb_inconveniente_local: columna contenido agregada con ALTER TABLE — registros legacy quedan con contenido vacío (no se pierden borradores)');
+        }
       }
     } catch (_e) { }
 
