@@ -953,6 +953,8 @@ export const getLocalTreeForExport = async (idInterno: number) => {
       comentario: tb_arbol_local.comentario,
       vivo: tb_arbol_local.vivo,
       arbolVerificado: tb_arbol_local.arbolVerificado,
+      estadoRegistro: tb_arbol_local.estadoRegistro,
+      observacionesRevision: tb_arbol_local.observacionesRevision,
       prioridadAtencion: tb_arbol_local.prioridadAtencion,
       referencia_ubicacion: tb_arbol_local.referencia_ubicacion,
       codigoTemporal: tb_arbol_local.codigoTemporal,

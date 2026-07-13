@@ -753,6 +753,22 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
         }
       }
 
+      // Guard de observación de revisión: el backend exige >=1 observación no vacía cuando un admin
+      // marca 'En revisión' (register-complete/update-tree responden 400). Espejamos la regla aquí para
+      // no dejar el árbol atascado en needs_attention (offline mostraría "Guardado" pero nunca subiría).
+      if (
+        isUserAdmin &&
+        labelToEnum(formToSubmit.estadoRegistro) === REGISTRATION_STATUS.EN_REVISION &&
+        !hasRevisionObservations(formToSubmit.observacionesRevision)
+      ) {
+        showAlert({
+          variant: 'error',
+          title: 'Falta observación',
+          message: 'Agrega al menos una observación para marcar el registro como "En revisión".',
+        });
+        return;
+      }
+
       if (isEditMode && localTreeId) {
         // Local edit mode: update existing record
         await updateLocalTree(localTreeId, formToSubmit, freshCode, { preserveCode });

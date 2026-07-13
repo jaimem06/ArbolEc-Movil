@@ -28,6 +28,7 @@ import { colors, spacing } from '@styles/theme'
 import * as ImagePicker from 'expo-image-picker'
 import { adoptRemoteTreeForEdit, updateLocalTreePhotos } from './RegisterTree/data/localTreeService'
 import { resolvePrincipalIndex } from './RegisterTree/data/photoPrincipal'
+import { enumToLabel, parseObservaciones } from './RegisterTree/utils/registrationStatus'
 import { getTreeDetailCache, resolveDetailCacheId, resolveServerTreeId } from './RegisterTree/data/treeDetailService'
 import { DEFAULT_DISABLE_REASON } from './RegisterTree/data/treeStatusService'
 import { RegisterTreeForm } from './RegisterTree/types'
@@ -1674,7 +1675,9 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
     emplazamiento: item.emplazamiento || '',
     emplazamientoId: item.emplazamientoId,
     estadoActual: item.estadoActual || 'Vivo',
-    estadoRegistro: item.estadoRegistro === 'Verificado' ? 'Verificado' : 'No verificado',
+    // 3 estados: no colapsar 'En revisión' a 'No verificado' (perdía estado+observaciones al reeditar).
+    estadoRegistro: enumToLabel(item.estadoRegistro),
+    observacionesRevision: parseObservaciones(item.observacionesRevision),
     colector: item.colector || '',
     comentario: item.comentario || '',
     photoUris: item.photoUris || [],

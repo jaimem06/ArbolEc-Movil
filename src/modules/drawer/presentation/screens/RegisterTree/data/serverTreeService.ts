@@ -195,7 +195,15 @@ export const getMyServerTrees = async (
         familia: tb_familia.nombre,
         sitio: tb_sitio_seccion.nombre,
         estadoActual: sql<string>`CASE WHEN ${tb_arbol.vivo} THEN 'Vivo' ELSE 'Muerto' END`,
-        estadoRegistro: sql<string>`CASE WHEN ${tb_arbol.arbolVerificado} THEN 'Verificado' ELSE 'No verificado' END`,
+        // 3 estados desde el espejo (el backend lo baja en tenant-locations); fallback a arbolVerificado
+        // para filas legacy. Sin esto, un árbol 'en_revision' se mostraba 'No verificado' en la card.
+        estadoRegistro: sql<string>`CASE
+          WHEN ${tb_arbol.estadoRegistro} = 'verificado' THEN 'Verificado'
+          WHEN ${tb_arbol.estadoRegistro} = 'en_revision' THEN 'En revisión'
+          WHEN ${tb_arbol.estadoRegistro} = 'no_verificado' THEN 'No verificado'
+          WHEN ${tb_arbol.arbolVerificado} THEN 'Verificado'
+          ELSE 'No verificado' END`,
+        observacionesRevision: tb_arbol.observacionesRevision,
       })
       .from(tb_arbol)
       .leftJoin(tb_especie, eq(tb_arbol.idEspecie, tb_especie.id_e))
@@ -240,6 +248,7 @@ export const getMyServerTrees = async (
         nombreComun: null,
         estadoActual: t.estadoActual,
         estadoRegistro: t.estadoRegistro,
+        observacionesRevision: t.observacionesRevision,
         syncStatus: 'synced' as const,
         sincronizado: true,
         remoteTreeId: t.id_a,

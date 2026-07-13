@@ -5,6 +5,7 @@ import {
   markLocalTreeExported,
 } from '@modules/drawer/presentation/screens/RegisterTree/data/localTreeService';
 import { parseStoredSyncError } from './treeSyncRetryService';
+import { enumToLabel, parseObservaciones } from '../modules/drawer/presentation/screens/RegisterTree/utils/registrationStatus';
 
 /**
  * Exporta un árbol local a un JSON portable y autocontenido. Salida del flujo de resiliencia cuando
@@ -120,7 +121,12 @@ export const exportLocalTreeToJson = async (idInterno: number): Promise<TreeExpo
         codeMode: row.codeMode,
         colector: row.colector,
         comentario: row.comentario,
-        estadoRegistro: row.arbolVerificado ? 'Verificado' : 'No verificado',
+        // 3 estados (fallback a arbolVerificado para filas legacy) + observaciones, para no degradar
+        // el estado de revisión al exportar/reconstruir un árbol 'en_revision'.
+        estadoRegistro: row.estadoRegistro
+          ? enumToLabel(row.estadoRegistro)
+          : (row.arbolVerificado ? 'Verificado' : 'No verificado'),
+        observacionesRevision: parseObservaciones(row.observacionesRevision),
         vivo: row.vivo,
         arbolVerificado: row.arbolVerificado,
         prioridadAtencion: row.prioridadAtencion,
