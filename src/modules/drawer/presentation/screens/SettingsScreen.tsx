@@ -44,6 +44,9 @@ interface SettingsScreenProps {
   onToggleDrawer?: () => void;
 }
 
+// Ámbar de la estrella de "principal". Mismo amarillo que la estrella de "foto principal" del registro,
+// para que el concepto se lea igual en toda la app.
+const PRIMARY_STAR_COLOR = '#FFC107';
 
 export default function SettingsScreen({ navigation, route, onToggleDrawer }: SettingsScreenProps) {
   const insets = useSafeAreaInsets();
@@ -162,7 +165,10 @@ export default function SettingsScreen({ navigation, route, onToggleDrawer }: Se
         const preparationMeta = await TenantPreparationService.getPreparationMeta(tenant.tenantId);
         setLastPreparedAt(preparationMeta?.preparedAt ?? null);
         setPreparationProgress(null);
-        navigation.navigate('Inicio');
+        // No se navega a Inicio automáticamente: el usuario suele encadenar acciones aquí (preparar el
+        // tenant para campo, fijarlo como principal). Para ir a Inicio está el botón de la card
+        // "Tenant activo". El banner de "tenant requerido" se limpia solo (mustSetupTenant deriva de
+        // activeTenantId), así que no queda atrapado.
       } else {
         showAlert({
           variant: 'error',
@@ -263,6 +269,7 @@ export default function SettingsScreen({ navigation, route, onToggleDrawer }: Se
           ) : null}
           {item.isPrimary && !isPublicMode ? (
             <View style={styles.primaryBadge}>
+              <MaterialIcons name="star" size={13} color={PRIMARY_STAR_COLOR} />
               <Text style={styles.primaryBadgeText}>Principal</Text>
             </View>
           ) : null}
@@ -342,6 +349,20 @@ export default function SettingsScreen({ navigation, route, onToggleDrawer }: Se
               <MaterialIcons name="cloud-off" size={14} color={colors.status.warning} />
               <Text style={styles.offlineBadgeText}>Offline</Text>
             </View>
+          )}
+
+          {/* Ir a Inicio con el tenant activo. Reemplaza la navegación automática que antes ocurría al
+              seleccionar un tenant, para no sacar al usuario de Configuración a mitad de sus ajustes. */}
+          {activeTenant && !isPublicMode && (
+            <TouchableOpacity
+              style={styles.goToHomeButton}
+              onPress={() => navigation.navigate('Inicio')}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              accessibilityRole="button"
+              accessibilityLabel="Ir a Inicio del tenant activo"
+            >
+              <MaterialIcons name="arrow-forward" size={22} color={colors.primary.green} />
+            </TouchableOpacity>
           )}
         </View>
 
@@ -494,6 +515,14 @@ const styles = StyleSheet.create({
     flex: 1,
     marginLeft: spacing.md,
   },
+  // Botón "ir a Inicio" de la card de tenant activo. La card es row + alignItems:center y el bloque de
+  // info tiene flex:1, así que queda a la derecha y centrado verticalmente.
+  goToHomeButton: {
+    marginLeft: spacing.md,
+    padding: spacing.sm,
+    borderRadius: borderRadius.full,
+    backgroundColor: `${colors.primary.green}1A`,
+  },
   activeTenantLabel: {
     fontSize: typography.fontSize.xs,
     color: colors.text.secondary,
@@ -605,6 +634,9 @@ const styles = StyleSheet.create({
   },
   primaryBadge: {
     alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
     backgroundColor: `${colors.status.info}33`,
     paddingHorizontal: spacing.base,
     paddingVertical: 2,
@@ -620,7 +652,9 @@ const styles = StyleSheet.create({
     marginLeft: spacing.md,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
+    // Separación amplia: la estrella (fijar principal) y el radio (seleccionar) son acciones distintas
+    // y pegadas se tocaban por error.
+    gap: spacing.lg,
   },
   setPrimaryButton: {
     padding: spacing.xs,

@@ -1488,20 +1488,27 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
         onConfirm={confirmMapLocation}
         form={form}
       />
-      <PhotoMarkerEditorModal
-        visible={!!activePhotoMarker && activePhotoMarker.mode === 'pin'}
-        sourceUri={activePhotoMarker?.mode === 'pin' ? activePhotoMarker.uri : null}
-        onSaveMarked={handleSaveEditedPhoto}
-        onCancel={handleCancelPhotoMarker}
-        onError={handlePhotoMarkerError}
-      />
-      <CropEditorModal
-        visible={!!activePhotoMarker && activePhotoMarker.mode === 'crop'}
-        sourceUri={activePhotoMarker?.mode === 'crop' ? activePhotoMarker.uri : null}
-        onSave={handleSaveEditedPhoto}
-        onCancel={handleCancelPhotoMarker}
-        onError={handlePhotoMarkerError}
-      />
+      {/* Los editores/visor de foto usan Reanimated (worklets + gestos). Se montan SOLO cuando se usan:
+          antes se renderizaban siempre y sus hooks corrían en cada entrada a la pantalla aunque no
+          hubiera ninguna foto abierta. Al desmontarlos se resetea zoom/recorte, que es lo deseable. */}
+      {activePhotoMarker?.mode === 'pin' && (
+        <PhotoMarkerEditorModal
+          visible
+          sourceUri={activePhotoMarker.uri}
+          onSaveMarked={handleSaveEditedPhoto}
+          onCancel={handleCancelPhotoMarker}
+          onError={handlePhotoMarkerError}
+        />
+      )}
+      {activePhotoMarker?.mode === 'crop' && (
+        <CropEditorModal
+          visible
+          sourceUri={activePhotoMarker.uri}
+          onSave={handleSaveEditedPhoto}
+          onCancel={handleCancelPhotoMarker}
+          onError={handlePhotoMarkerError}
+        />
+      )}
       <PhotoActionsSheet
         visible={photoMenuIndex !== null}
         onCrop={() => handlePhotoMenuAction('crop')}
@@ -1511,12 +1518,14 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
         isPrincipal={photoMenuIndex !== null && photoMenuIndex === (form.principalPhotoIndex ?? 0)}
         onClose={() => setPhotoMenuIndex(null)}
       />
-      <PhotoViewerModal
-        visible={photoViewerIndex !== null}
-        uris={form.photoUris || []}
-        index={photoViewerIndex ?? 0}
-        onClose={() => setPhotoViewerIndex(null)}
-      />
+      {photoViewerIndex !== null && (
+        <PhotoViewerModal
+          visible
+          uris={form.photoUris || []}
+          index={photoViewerIndex}
+          onClose={() => setPhotoViewerIndex(null)}
+        />
+      )}
 
       <Modal
         transparent
