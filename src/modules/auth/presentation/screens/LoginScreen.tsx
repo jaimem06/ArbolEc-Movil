@@ -22,6 +22,7 @@ import {
   getTenantIdFromRawToken,
   verifyToken,
 } from '@modules/auth/data/authService'
+import { TenantPreparationService } from '@modules/auth/data/tenantPreparationService'
 import { StorageService } from '@utils/storage'
 import { SyncCoordinator } from '@sync/SyncCoordinator'
 import { registerForPushNotifications } from '@services/NotificationService'
@@ -114,9 +115,16 @@ export default function LoginScreen() {
 
       // 6. Guardar token
       await StorageService.saveToken(loginResponse.token)
+
+      // 6b. Tenant activo. El backend embebe el tenant PRINCIPAL en el JWT del login, así que aquí se
+      // resuelve y persiste su OBJETO (no solo el id): Inicio, el mapa y Mis Registros leen el objeto, y
+      // dejarlo ausente/desactualizado haría que Inicio caiga al selector público o muestre el tenant
+      // anterior. Si no se puede resolver, NO entramos a Inicio: guiamos a Configuración.
       const tokenTenantId = getTenantIdFromRawToken(loginResponse.token)
+      let activeTenantReady = false
       if (tokenTenantId) {
-        await StorageService.saveSelectedTenantId(tokenTenantId)
+        const activeTenant = await TenantPreparationService.resolveAndSaveActiveTenant(tokenTenantId)
+        activeTenantReady = activeTenant !== null
       }
 
       // 7. Obtener datos del usuario usando el ID del token decodificado
@@ -138,11 +146,12 @@ export default function LoginScreen() {
       // 11. Mostrar mensaje de bienvenida personalizado
       const { nombre, apellido } = userDataResponse.user
       const offlineMessage = verifyResponse.isOffline ? '\n(Modo offline)' : ''
-      const tenantMessage = tokenTenantId
+      const tenantMessage = activeTenantReady
         ? ''
         : '\nDebes activar un tenant en Configuración antes de usar el modo operativo.'
 
-      setRequiresTenantSetup(!tokenTenantId)
+      // Solo se entra a Inicio si el tenant activo quedó completamente persistido (id + objeto).
+      setRequiresTenantSetup(!activeTenantReady)
 
       setSuccessAlert({
         visible: true,

@@ -18,13 +18,17 @@ import { showAlert } from '@components/Alerts';
 import {
   activateTenant,
   fetchMyTenants,
+  setPrimaryTenant,
   Tenant,
 } from '@modules/auth/data/authService';
 import {
   TenantPreparationProgress,
   TenantPreparationService,
 } from '@modules/auth/data/tenantPreparationService';
-import { TenantLocalRepository, TenantSelectorOption } from '@modules/auth/data/tenantLocalRepository';
+import {
+  TenantLocalRepository,
+  mapLocalSelectorOptionToTenant,
+} from '@modules/auth/data/tenantLocalRepository';
 import HeaderBar from './RegisterTree/components/HeaderBar';
 import { hasInternetConnection } from '../../../../utils/networkService';
 import { TenantPreparationProgressView } from './SettingsScreen/components/TenantPreparationProgressView';
@@ -40,18 +44,6 @@ interface SettingsScreenProps {
   onToggleDrawer?: () => void;
 }
 
-const mapLocalSelectorOptionToTenant = (item: TenantSelectorOption): Tenant => ({
-  tenantId: item.tenantId,
-  tenantSlug: item.tenantSlug,
-  tenantName: item.tenantName,
-  cantonName: item.cantonName,
-  isPrimary: item.isPrimary,
-  center: item.center ?? null,
-  zoom: item.zoom ?? null,
-  bounds: item.bounds ?? null,
-  boundaryGeoJson: item.boundaryGeoJson ?? null,
-  mapVersion: item.mapVersion ?? null,
-});
 
 export default function SettingsScreen({ navigation, route, onToggleDrawer }: SettingsScreenProps) {
   const insets = useSafeAreaInsets();
@@ -61,6 +53,7 @@ export default function SettingsScreen({ navigation, route, onToggleDrawer }: Se
   const [activeTenantId, setActiveTenantId] = useState<number | null>(null);
   const [activating, setActivating] = useState<number | null>(null);
   const [preparing, setPreparing] = useState<number | null>(null);
+  const [settingPrimary, setSettingPrimary] = useState<number | null>(null);
   const [preparationProgress, setPreparationProgress] = useState<TenantPreparationProgress | null>(null);
   const [loading, setLoading] = useState(true);
   const [isOffline, setIsOffline] = useState(false);
@@ -191,10 +184,57 @@ export default function SettingsScreen({ navigation, route, onToggleDrawer }: Se
   
   const mustSetupTenant = requiredTenantSetup && !activeTenantId;
 
+  /**
+   * Fija el tenant como PRINCIPAL: es el que el backend embebe en el JWT al iniciar sesión, así que
+   * define en cuál entra el usuario la próxima vez. NO cambia el tenant activo de la sesión actual
+   * (eso es "seleccionar" el tenant, más arriba).
+   */
+  const handleSetPrimary = async (tenant: Tenant) => {
+    if (isOffline) {
+      showAlert({
+        variant: 'warning',
+        title: 'Sin conexión',
+        message: 'Necesitas conexión a internet para cambiar el tenant principal.',
+      });
+      return;
+    }
+
+    setSettingPrimary(tenant.tenantId);
+    try {
+      const ok = await setPrimaryTenant(tenant.tenantId);
+      if (!ok) {
+        showAlert({
+          variant: 'error',
+          title: 'Error',
+          message: 'No se pudo establecer el tenant principal. Verifica tus permisos.',
+        });
+        return;
+      }
+      await loadTenants();
+      showAlert({
+        variant: 'success',
+        title: 'Tenant principal actualizado',
+        message: `"${tenant.tenantName}" será tu tenant al iniciar sesión.`,
+      });
+    } catch (error: any) {
+      showAlert({
+        variant: 'error',
+        title: 'Error',
+        message: error?.message || 'No se pudo establecer el tenant principal.',
+      });
+    } finally {
+      setSettingPrimary(null);
+    }
+  };
+
   const renderTenantItem = ({ item }: { item: Tenant }) => {
     const isActive = item.tenantId === activeTenantId;
     const isActivatingThis = activating === item.tenantId;
     const isBlocked = (activating !== null || preparing !== null) && !isActivatingThis;
+    const isSettingPrimaryThis = settingPrimary === item.tenantId;
+    // El botón de "principal" solo tiene sentido en modo operativo, con conexión y si aún no lo es.
+    const canSetPrimary =
+      !item.isPrimary && !isPublicMode && !isOffline && settingPrimary === null;
 
     return (
       <TouchableOpacity
@@ -228,6 +268,22 @@ export default function SettingsScreen({ navigation, route, onToggleDrawer }: Se
           ) : null}
         </View>
         <View style={styles.tenantRight}>
+          {/* Fijar como principal. TouchableOpacity propio: el row completo ya captura el press
+              (seleccionar tenant), así que este botón no debe propagarlo. */}
+          {isSettingPrimaryThis ? (
+            <ActivityIndicator size="small" color={colors.status.warning} />
+          ) : canSetPrimary ? (
+            <TouchableOpacity
+              style={styles.setPrimaryButton}
+              onPress={() => handleSetPrimary(item)}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              accessibilityRole="button"
+              accessibilityLabel={`Establecer ${item.tenantName} como tenant principal`}
+            >
+              <MaterialIcons name="star-outline" size={22} color={colors.text.secondary} />
+            </TouchableOpacity>
+          ) : null}
+
           {isActivatingThis ? (
             <ActivityIndicator size="small" color={colors.primary.green} />
           ) : isActive ? (
@@ -562,6 +618,12 @@ const styles = StyleSheet.create({
   },
   tenantRight: {
     marginLeft: spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  setPrimaryButton: {
+    padding: spacing.xs,
   },
   separator: {
     height: 1,

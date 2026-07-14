@@ -1,4 +1,5 @@
-import { Tenant } from './authService';
+import { Tenant, activateTenant, fetchMyTenants, getTenantIdFromToken } from './authService';
+import { TenantLocalRepository, mapLocalSelectorOptionToTenant } from './tenantLocalRepository';
 import { SelectedTenant, StorageService, TenantPreparationMeta } from '@utils/storage';
 import { hasInternetConnection } from '@utils/networkService';
 import {
@@ -240,6 +241,50 @@ export const TenantPreparationService = {
     await StorageService.saveSelectedTenant(normalizeTenantForStorage(tenant));
   },
 
+  /**
+   * Resuelve y persiste el tenant activo a partir del `tenantId` embebido en el JWT (login).
+   *
+   * REGLA DURA: nunca dejar `selectedTenantId` sin su objeto `selectedTenant`. Varias pantallas leen el
+   * OBJETO (InicioScreen para nombre/dashboard/mapa, tenantMapConfig, useMyRecords, SettingsScreen); si
+   * falta, Inicio cae al selector público y si está desactualizado muestra el tenant anterior. Por eso
+   * este método escribe objeto + id atómicamente (`saveSelectedTenant`) y limpia los caches de
+   * mapa/dashboard, igual que hace Configuración al cambiar de tenant.
+   *
+   * Devuelve el Tenant, o `null` si no se pudo resolver por ninguna vía: en ese caso el caller NO debe
+   * entrar a Inicio, sino guiar a Configuración.
+   */
+  async resolveAndSaveActiveTenant(tenantId: number): Promise<Tenant | null> {
+    let tenant: Tenant | null = null;
+
+    // 1) Fuente autoritativa (el login siempre es online).
+    try {
+      const tenants = await fetchMyTenants();
+      tenant = tenants.find(t => t.tenantId === tenantId) ?? null;
+      if (tenants.length > 0) {
+        await TenantLocalRepository.saveCurrentUserAssignments(tenants).catch(() => {});
+      }
+    } catch (error) {
+      console.warn('[TenantPreparation] No se pudo obtener /user-tenants/me:', error);
+    }
+
+    // 2) Fallback: snapshot local de asignaciones (por si la red falló justo aquí).
+    if (!tenant) {
+      try {
+        const local = await TenantLocalRepository.listSelectorTenants();
+        const match = local.find(t => t.tenantId === tenantId);
+        tenant = match ? mapLocalSelectorOptionToTenant(match) : null;
+      } catch (error) {
+        console.warn('[TenantPreparation] No se pudo leer el snapshot local de tenants:', error);
+      }
+    }
+
+    if (!tenant) return null;
+
+    await StorageService.clearMapDataCaches();
+    await this.saveActiveTenant(tenant);
+    return tenant;
+  },
+
   async getPreparationMeta(tenantId: number): Promise<TenantPreparationMeta | null> {
     return StorageService.getTenantPreparationMeta(tenantId);
   },
@@ -297,6 +342,33 @@ export const TenantPreparationService = {
           percentage: 5,
         });
         throw new Error('Necesitas conexión a internet para preparar el tenant.');
+      }
+
+      // El claim de tenant vive SOLO en el JWT y lo inserta /auth/activate-tenant. La selección local
+      // (StorageService) sobrevive al re-login, pero el token NO: al volver a iniciar sesión el JWT
+      // llega sin tenantId aunque la UI muestre el tenant ya seleccionado. Preparar sin re-activar
+      // hacía fallar los recursos con scope de tenant (/sync/site-tenants, /sync/site-sections) con
+      // 400 "Token sin tenantId activo". Idempotente: si el token ya trae el tenant correcto, no llama
+      // a la API.
+      const tokenTenantId = await getTenantIdFromToken();
+      if (tokenTenantId !== tenant.tenantId) {
+        report({
+          stage: 'connection',
+          label: 'Activando tenant',
+          percentage: 8,
+        });
+        const activated = await activateTenant(tenant.tenantId);
+        if (!activated?.token) {
+          const message =
+            'No se pudo activar el tenant en el servidor. Vuelve a seleccionarlo o inicia sesión de nuevo.';
+          report({
+            stage: 'error',
+            label: 'Tenant no activado',
+            detail: message,
+            percentage: 8,
+          });
+          throw new Error(message);
+        }
       }
 
       report({
