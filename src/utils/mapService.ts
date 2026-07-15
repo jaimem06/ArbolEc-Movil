@@ -986,6 +986,13 @@ export async function fetchLocalDraftLocations(tenantId: number | null): Promise
         codigo: tb_arbol_local.codigo,
         arbolVerificado: tb_arbol_local.arbolVerificado,
         fechaRegistro: tb_arbol_local.fechaRegistro,
+        syncStatus: tb_arbol_local.syncStatus,
+        remoteTreeId: tb_arbol_local.remoteTreeId,
+        // ¿Existe ya el espejo (tb_arbol) de esta fila synced? Una fila 'synced' solo se cede al espejo
+        // cuando éste realmente la contiene; mientras tanto el marcador local es la única fuente y debe
+        // pintarse (si no, el árbol recién registrado desaparece del mapa hasta el próximo full sync).
+        // CAST por afinidad TEXT/INTEGER de tenantId creado en runtime.
+        mirrorExists: sql<number>`CASE WHEN EXISTS (SELECT 1 FROM tb_arbol a WHERE a.id_a = ${tb_arbol_local.remoteTreeId} AND CAST(a.tenantId AS INTEGER) = ${tenantId}) THEN 1 ELSE 0 END`,
         featuresJson: tb_caracteristica_local.contenido,
       })
       .from(tb_arbol_local)
@@ -1008,6 +1015,11 @@ export async function fetchLocalDraftLocations(tenantId: number | null): Promise
         const lat = Number(features?.lat);
         const lng = Number(features?.lng);
         if (!isValidCoordinate(lat, lng)) return acc;
+
+        // Fila 'synced' cuyo espejo (tb_arbol) ya existe: se omite porque el mirror la pinta como
+        // fuente autoritativa (evita marcador duplicado tras el full sync). Las pendientes y las
+        // 'synced' sin espejo todavía sí las pinta el marcador local.
+        if (row.syncStatus === 'synced' && Number(row.mirrorExists) === 1) return acc;
 
         acc.push({
           id: `local:${row.id_a}`,
