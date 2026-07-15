@@ -1556,7 +1556,7 @@ export const updateLocalTree = async (
   id: number,
   form: RegisterTreeForm,
   codePayload: ResolvedTreeCode,
-  options?: { isDraft?: boolean; preserveCode?: boolean },
+  options?: { isDraft?: boolean; preserveCode?: boolean; writeCode?: boolean },
 ): Promise<void> => {
   const [tree] = await getDb().select({
     id_a: tb_arbol_local.id_a,
@@ -1574,6 +1574,9 @@ export const updateLocalTree = async (
   const currentStatus = normalizeSyncStatus(tree.syncStatus, tree.sincronizado);
   const wasSynced = currentStatus === SYNC_STATUS_SYNCED || currentStatus === SYNC_STATUS_PENDING_UPDATE;
   const preserveCode = options?.preserveCode ?? false;
+  // Por defecto: escribir código salvo en edición synced (preserveCode). El caller puede forzar la
+  // escritura (writeCode=true) cuando la ubicación cruzó a otra celda Plus Code y el código cambió.
+  const writeCode = options?.writeCode ?? !preserveCode;
 
   const mappedFeatures = mapFormToFeatures(form);
   const mappedInconveniences = mapFormToInconveniences(form);
@@ -1637,15 +1640,17 @@ export const updateLocalTree = async (
         especie_nombre: isUnconfirmedCatalogId(form.especieId) ? form.especie : null,
         referencia_ubicacion: form.referencia_ubicacion || null,
         prioridadAtencion: form.prioridadAtencion || null,
-        // Si preserveCode, no tocar los campos de código (ya asignados por backend)
-        ...(preserveCode ? {} : {
+        // Escribir columnas de código solo cuando corresponde: registro/borrador (writeCode por
+        // defecto) o edición synced cuya ubicación cruzó a otra celda Plus Code (writeCode=true). En
+        // edición synced sin cambio de celda se preservan (las asignó el backend).
+        ...(writeCode ? {
           codigoTemporal: codePayload.googleCode ?? null,
           codigoFinal: codePayload.codigoFinal ?? null,
           googleCode: codePayload.googleCode ?? null,
           googleCodeSuffix: codePayload.googleCodeSuffix ?? null,
           codeMode: 'PLUS_CODE',
           codigo: codePayload.codigoFinal ?? resolvedCodes.codigoTemporal ?? null,
-        }),
+        } : {}),
         duracionRegistroSeg: form.duracionRegistroSeg ?? null,
       })
       .where(eq(tb_arbol_local.idInterno, id));

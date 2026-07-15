@@ -59,6 +59,7 @@ import { invalidateDashboardCache } from '@utils/mapService';
 import { StorageService } from '@utils/storage';
 import { useMapStore, useMeasureStore } from '@store/index';
 import { resolveLocalTreeCode, type ResolvedTreeCode } from '@utils/treeCodeResolver';
+import { generatePlusCodeFromStrings } from '@utils/plusCode';
 import { validateCodeOnline } from '@utils/treeCodeValidator';
 import { getAuthHeaders } from '@utils/apiUtils';
 
@@ -158,6 +159,39 @@ type RequiredFieldConfig = {
   isMissing?: (source: RegisterTreeForm) => boolean;
 };
 
+// Baseline del código del servidor para edición synced. Los entry points no siempre hidratan
+// `googleCode` en initialData (p. ej. "Árboles" solo trae `codigoFinal`=item.code), así que la celda
+// Plus Code original se deriva de las coordenadas y, si hace falta, se reconstruyen googleCode/sufijo
+// desde codigoFinal. `cell` sirve para detectar si la ubicación cruzó a otra celda; el resto para
+// preservar/restaurar el código sin re-resolver (que auto-colisionaría en la misma celda).
+type OriginalTreeCode = {
+  cell: string;
+  googleCode: string;
+  googleCodeSuffix: string | null;
+  codigoFinal: string;
+};
+
+const deriveOriginalTreeCode = (initialData?: Partial<RegisterTreeForm> | null): OriginalTreeCode => {
+  if (!initialData) return { cell: '', googleCode: '', googleCodeSuffix: null, codigoFinal: '' };
+  const hydratedGoogle = String(initialData.googleCode ?? '').trim().toUpperCase();
+  const codigoFinal = String(initialData.codigoFinal ?? '');
+  const derivedCell = generatePlusCodeFromStrings(initialData.lat, initialData.lng) || '';
+  const cell = hydratedGoogle || derivedCell;
+  const googleCode = hydratedGoogle || (cell && codigoFinal.startsWith(cell) ? cell : '');
+  let googleCodeSuffix: string | null = initialData.googleCodeSuffix
+    ? String(initialData.googleCodeSuffix)
+    : null;
+  if (
+    googleCodeSuffix === null &&
+    googleCode &&
+    codigoFinal.startsWith(googleCode) &&
+    codigoFinal.length > googleCode.length
+  ) {
+    googleCodeSuffix = codigoFinal.slice(googleCode.length);
+  }
+  return { cell, googleCode, googleCodeSuffix, codigoFinal };
+};
+
 function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
   const localTreeId: number | undefined = route?.params?.localTreeId;
   const initialData = route?.params?.initialData;
@@ -248,6 +282,11 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
   const [confirmedOnlineCode, setConfirmedOnlineCode] = useState<ConfirmedOnlineTreeCode | null>(null);
   const codeResolveRequestRef = useRef(0);
   const [codeResolveSession, setCodeResolveSession] = useState(0);
+  // Baseline del código del servidor (solo edición synced): decide si la ubicación cruzó a otra celda
+  // Plus Code (recalcular) o sigue en la original (preservar/restaurar el código asignado por backend).
+  const originalCodeRef = useRef<OriginalTreeCode>(
+    deriveOriginalTreeCode(localTreeId && initialData ? initialData : null)
+  );
   const submitLockRef = useRef(false);
   const startedAtRef = useRef<number>(Date.now());
 
@@ -272,11 +311,31 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
   }, [activeDraftId]);
 
   useEffect(() => {
-    // Para registros synced en modo edición: el código ya fue asignado por el backend, no recalcular
-    if (preserveCode) return;
-
     const lat = form.lat;
     const lng = form.lng;
+
+    // Edición de árbol synced: preservar el código asignado por el backend salvo que la ubicación
+    // cruce a otra celda Plus Code. Si sigue en la celda original (o el usuario regresó a ella),
+    // restaurar en el formulario el código original del servidor.
+    if (preserveCode && !computeMovedCell(form)) {
+      const original = originalCodeRef.current;
+      if ((form.codeMode ?? 'PLUS_CODE') === 'PLUS_CODE' && original.codigoFinal) {
+        setForm(prev =>
+          prev.codigoFinal === original.codigoFinal &&
+          prev.googleCode === original.googleCode &&
+          (prev.googleCodeSuffix || null) === original.googleCodeSuffix
+            ? prev
+            : {
+                ...prev,
+                googleCode: original.googleCode,
+                googleCodeSuffix: original.googleCodeSuffix ?? undefined,
+                codigoFinal: original.codigoFinal,
+                codigoTemporal: original.googleCode || original.codigoFinal,
+              });
+      }
+      return;
+    }
+
     const latSnapshot = normalizeCoordinateText(lat);
     const lngSnapshot = normalizeCoordinateText(lng);
 
@@ -633,13 +692,28 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
     }
   }, []);
 
+  // Determina si, en edición synced (PLUS_CODE), la ubicación cruzó a otra celda Plus Code respecto a
+  // la original del servidor. Solo entonces se recalcula el código; si sigue en la misma celda se
+  // preserva el código asignado por el backend (que además él mismo re-deriva al mover coordenadas).
+  const computeMovedCell = (source: RegisterTreeForm): boolean => {
+    if (!preserveCode) return false;
+    if ((source.codeMode ?? 'PLUS_CODE') !== 'PLUS_CODE') return false;
+    const currentCell = generatePlusCodeFromStrings(source.lat, source.lng);
+    const originalCell = originalCodeRef.current.cell;
+    return !!currentCell && !!originalCell && currentCell !== originalCell;
+  };
+
   const resolveFreshCode = async (localId?: number): Promise<ResolvedTreeCode> => {
-    // Para registros synced: el código final ya fue asignado por el backend, preservarlo
-    if (preserveCode && form.codigoFinal && form.googleCode) {
+    // Para registros synced: el código final ya fue asignado por el backend, preservarlo —salvo que la
+    // ubicación haya cruzado a otra celda Plus Code, donde se recalcula desde las coordenadas nuevas.
+    // Se devuelve el baseline original (no valores del form) para no re-resolver en la misma celda
+    // (auto-colisionaría con la propia fila del árbol) ni arrastrar un código de una celda intermedia.
+    if (preserveCode && originalCodeRef.current.codigoFinal && !computeMovedCell(form)) {
+      const original = originalCodeRef.current;
       return {
-        googleCode: form.googleCode,
-        googleCodeSuffix: (form.googleCodeSuffix || null) as string | null,
-        codigoFinal: form.codigoFinal,
+        googleCode: original.googleCode,
+        googleCodeSuffix: original.googleCodeSuffix,
+        codigoFinal: original.codigoFinal,
         allLocalOccupiedSuffixes: [],
         pendingLocalOccupiedSuffixes: [],
       };
@@ -771,7 +845,13 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
 
       if (isEditMode && localTreeId) {
         // Local edit mode: update existing record
-        await updateLocalTree(localTreeId, formToSubmit, freshCode, { preserveCode });
+        // Escribir las columnas de código en el espejo local cuando la ubicación cruzó a otra celda
+        // Plus Code (o es registro/borrador normal); si no cambió de celda, se preservan las del backend.
+        const codeChanged = computeMovedCell(formToSubmit);
+        await updateLocalTree(localTreeId, formToSubmit, freshCode, {
+          preserveCode,
+          writeCode: !preserveCode || codeChanged,
+        });
         didSave = true;
         // Adopción desde "Por Corregir": marcarla como enviada al presionar Registrar (online u
         // offline) para sacarla de "Por Corregir" y mostrarla en "Mis Registros". El guard interno
