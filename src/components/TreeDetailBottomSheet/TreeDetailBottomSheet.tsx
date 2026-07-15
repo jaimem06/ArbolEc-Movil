@@ -13,6 +13,7 @@ export interface TreeDetailData {
     site: { name: string; section: string; };
     diameter: string; totalHeight: string; carbonStored: string;
     health: { disease: number; pest: number; physicalProblem: number; risks: string; };
+    corrections?: { id?: string; texto: string }[];
   };
 }
 
@@ -352,6 +353,26 @@ const TreeDetailBottomSheet = React.memo(({
                     </Text>
                   </View>
                 </View>
+
+                {/* Correcciones por aplicar (solo logueados, árboles en revisión) */}
+                {data.properties.corrections && data.properties.corrections.length > 0 && (
+                  <View style={styles.infoSection}>
+                    <Text style={styles.sectionTitle}>Correcciones por aplicar</Text>
+                    {data.properties.corrections.map((correction, index) => (
+                      <View
+                        key={correction.id ?? `correction-${index}`}
+                        style={styles.correctionItem}
+                      >
+                        <MaterialIcons
+                          name="error-outline"
+                          size={getSecondaryIconSize()}
+                          color={colors.status.warning}
+                        />
+                        <Text style={styles.correctionText}>{correction.texto}</Text>
+                      </View>
+                    ))}
+                  </View>
+                )}
 
                 {/* Info */}
                 <View style={styles.infoSection}>

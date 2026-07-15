@@ -242,6 +242,24 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
     textAlign: 'right',
   },
 
+  // Item de corrección por aplicar: ícono de advertencia + texto multilínea alineado a la izquierda.
+  correctionItem: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    paddingVertical: spacing.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(160, 230, 126, 0.1)',
+    gap: spacing.sm,
+  },
+
+  correctionText: {
+    fontSize: typography.fontSize.base,
+    color: colors.text.secondary,
+    fontFamily: typography.fontFamily.primary,
+    flex: 1,
+    lineHeight: 20,
+  },
+
   // Sección de salud
   healthSection: {
     marginBottom: spacing.xl,
