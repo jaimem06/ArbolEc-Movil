@@ -765,6 +765,8 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
     useCollabStore.getState().clearObservations();
     setForm(createDefaultForm());
     setStep(0);
+    // Reiniciar el cronómetro de duración: el siguiente árbol no debe heredar el tiempo del anterior.
+    startedAtRef.current = Date.now();
   }, [setForm]);
 
   const handleNextTreeCancel = useCallback(() => {
@@ -791,7 +793,10 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
       }
 
       const formToSubmit = { ...form };
-      formToSubmit.duracionRegistroSeg = Math.floor((Date.now() - startedAtRef.current) / 1000);
+      // Cap de 20 min (1200 s): por encima se descarta como sesión abandonada (formulario dejado abierto).
+      const MAX_DURATION_SEC = 1200;
+      const rawDuracion = Math.max(0, Math.floor((Date.now() - startedAtRef.current) / 1000));
+      formToSubmit.duracionRegistroSeg = rawDuracion <= MAX_DURATION_SEC ? rawDuracion : undefined;
 
       const obs = useCollabStore.getState().observations;
       if (obs && obs.length > 0) {
@@ -1137,6 +1142,9 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
   }, [addPhotos, form.photoUris]);
 
   const handleSaveDraft = useCallback(async () => {
+    // Árbol respaldado por servidor: no se guarda borrador (botón oculto). Guard defensivo antes del
+    // lock para no dejar el formulario bloqueado si una ruta futura invoca esto igual.
+    if (isServerBackedEdit) return;
     if (submitLockRef.current) return;
     submitLockRef.current = true;
     setIsSubmitting(true);
@@ -1176,7 +1184,7 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
       submitLockRef.current = false;
       setIsSubmitting(false);
     }
-  }, [isEditMode, localTreeId, form, activeDraftId, preserveCode]);
+  }, [isEditMode, localTreeId, form, activeDraftId, preserveCode, isServerBackedEdit]);
 
   const handleSubmit = async () => {
     const requiredFields: RequiredFieldConfig[] = [
@@ -1548,6 +1556,7 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
         onSaveDraft={handleSaveDraft}
         onSubmit={onFinalSubmit}
         disabled={isSubmitting}
+        allowSaveDraft={!isServerBackedEdit}
       />
         </>
       )}
