@@ -744,7 +744,10 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
     };
   };
 
-  const handlePostSave = useCallback(() => {
+  const handlePostSave = useCallback((landingTab?: 'pending' | 'draft') => {
+    // Guarda: onClose de las alertas puede invocar sin argumento (o con un evento). Solo aceptamos los
+    // tabs válidos; cualquier otra cosa cae a undefined (tab por defecto de MyRecords).
+    const tab = landingTab === 'pending' || landingTab === 'draft' ? landingTab : undefined;
     const store = useCollabStore.getState();
     if (store.sessionActive && store.networkRole === 'master') {
       setShowNextTreePrompt(true);
@@ -755,7 +758,7 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
       }
       setForm(createDefaultForm());
       setStep(0);
-      navigation.navigate('MyRecords');
+      navigation.navigate('MyRecords', tab ? { initialTab: tab } : undefined);
     }
   }, [setForm, navigation]);
 
@@ -928,7 +931,7 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
             variant: 'success',
             title: 'Guardado Localmente',
             message: `Error del servidor: ${apiError.message}. El árbol se sincronizará cuando haya conexión.`,
-            onClose: handlePostSave,
+            onClose: () => handlePostSave('pending'),
           });
         }
       } else {
@@ -939,7 +942,7 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
           variant: 'success',
           title: 'Guardado Localmente',
           message: 'Sin conexión a internet. El árbol se sincronizará cuando haya conexión.',
-          onClose: handlePostSave,
+          onClose: () => handlePostSave('pending'),
         });
       }
     } catch (error: any) {
@@ -1163,6 +1166,7 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
           variant: 'success',
           title: 'Cambios Guardados',
           message: 'Los cambios se han guardado localmente.',
+          onClose: () => navigation.navigate('MyRecords', { initialTab: 'draft' }),
         });
       } else {
         const newId = await saveLocalTree(form, freshCode, { isDraft: true });
@@ -1171,6 +1175,7 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
           variant: 'success',
           title: 'Borrador Guardado',
           message: 'Los datos se han guardado localmente.',
+          onClose: () => navigation.navigate('MyRecords', { initialTab: 'draft' }),
         });
       }
     } catch (error) {
