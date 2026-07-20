@@ -52,6 +52,8 @@ const SYNC_RESOURCE_LABELS: Record<string, string> = {
   sites: 'sitios',
   categories: 'categorías',
   category_types: 'tipos de categoría',
+  zone_types: 'tipos de eje verde',
+  site_types: 'tipos de emplazamiento',
   trees: 'árboles',
 };
 
