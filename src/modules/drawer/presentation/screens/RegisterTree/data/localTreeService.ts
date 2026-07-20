@@ -789,7 +789,10 @@ export const getLocalTrees = async (tenantId?: number | null) => {
         eq(tb_arbol_local.tenantId, resolvedTenantId),
         // Excluir filas adoptadas para corrección (viven en "Por Corregir", no en Mis Registros).
         // COALESCE: filas previas a la migración tienen fromCorrection NULL.
-        sql`COALESCE(${tb_arbol_local.fromCorrection}, 0) = 0`,
+        // CAST por afinidad TEXT/INTEGER: en instalaciones viejas la migración runtime pudo crear
+        // fromCorrection como TEXT ('0'/'1'); COALESCE(col,0)=0 (TEXT vs INTEGER) nunca da igualdad y
+        // dejaría "Mis Registros" vacío. CAST(... AS INTEGER) es robusto ante cualquier afinidad.
+        sql`CAST(COALESCE(${tb_arbol_local.fromCorrection}, 0) AS INTEGER) = 0`,
         // Ocultar adopciones cruzadas: árbol cuyo remoto pertenece a otro tenant en el espejo. Así no
         // aparecen en Mis Registros ni se intentan sincronizar (el backend las rechaza con 403).
         sql`NOT EXISTS (SELECT 1 FROM tb_arbol a WHERE a.id_a = ${tb_arbol_local.remoteTreeId} AND CAST(a.tenantId AS INTEGER) <> ${resolvedTenantId})`,
@@ -914,7 +917,10 @@ export const getLocalTreeCount = async (tenantId?: number | null): Promise<numbe
       .from(tb_arbol_local)
       .where(and(
         eq(tb_arbol_local.tenantId, resolvedTenantId),
-        sql`COALESCE(${tb_arbol_local.fromCorrection}, 0) = 0`,
+        // CAST por afinidad TEXT/INTEGER: en instalaciones viejas la migración runtime pudo crear
+        // fromCorrection como TEXT ('0'/'1'); COALESCE(col,0)=0 (TEXT vs INTEGER) nunca da igualdad y
+        // dejaría "Mis Registros" vacío. CAST(... AS INTEGER) es robusto ante cualquier afinidad.
+        sql`CAST(COALESCE(${tb_arbol_local.fromCorrection}, 0) AS INTEGER) = 0`,
       ));
     return result[0]?.count || 0;
   } catch {
