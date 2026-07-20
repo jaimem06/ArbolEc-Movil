@@ -13,7 +13,11 @@ interface TreeCardProps {
 const TreeCard = React.memo(({ item, onPress, onEdit }: TreeCardProps) => {
   const [expanded, setExpanded] = useState(false);
 
-  const hasIssues = item.diseaseIssues > 0 || item.pestIssues > 0 || item.physicalIssues;
+  // `!!` obligatorio: physicalIssues es string y isLocal llega como 0/1 desde SQL (el `sql<boolean>` del
+  // servicio solo es una aserción de tipo, no convierte). Sin coerción, `{'' && ...}` o `{0 && ...}`
+  // devuelven '' / 0 y React Native los intenta pintar como texto suelto → "Text strings must be
+  // rendered within a <Text> component".
+  const hasIssues = item.diseaseIssues > 0 || item.pestIssues > 0 || !!item.physicalIssues;
 
   return (
     <View style={[
@@ -34,7 +38,7 @@ const TreeCard = React.memo(({ item, onPress, onEdit }: TreeCardProps) => {
             <Text style={styles.familyName} numberOfLines={1}>
               {item.familyName || 'Familia no registrada'}
             </Text>
-            {item.isLocal && (
+            {!!item.isLocal && (
               <View style={styles.localBadge}>
                 <Text style={styles.localBadgeText}>Local</Text>
               </View>
@@ -56,6 +60,16 @@ const TreeCard = React.memo(({ item, onPress, onEdit }: TreeCardProps) => {
               </Text>
             </View>
           </View>
+
+          {/* Comentario/observación visible sin expandir (al expandir se ve completo abajo). */}
+          {!expanded && !!item.commit && (
+            <View style={styles.cardCommentRow}>
+              <MaterialIcons name="notes" size={12} color={colors.text.medium} />
+              <Text style={styles.cardCommentText} numberOfLines={2}>
+                {item.commit}
+              </Text>
+            </View>
+          )}
         </View>
 
         {/* Derecha: Métricas y acciones */}
@@ -122,12 +136,12 @@ const TreeCard = React.memo(({ item, onPress, onEdit }: TreeCardProps) => {
               <View style={styles.issuesList}>
                 {item.diseaseIssues > 0 && <IssueBadge label="Enfermedades" count={item.diseaseIssues} type="error" />}
                 {item.pestIssues > 0 && <IssueBadge label="Plagas" count={item.pestIssues} type="warning" />}
-                {item.physicalIssues && <IssueBadge label="Físicos" type="info" />}
+                {!!item.physicalIssues && <IssueBadge label="Físicos" type="info" />}
               </View>
             </View>
           )}
 
-          {item.commit && (
+          {!!item.commit && (
             <View style={styles.observationArea}>
               <View style={styles.observationHeader}>
                 <MaterialIcons name="notes" size={14} color={colors.primary.green} />
@@ -250,6 +264,19 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.text.secondary,
     fontWeight: '500',
+  },
+  cardCommentRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 4,
+    marginTop: 6,
+  },
+  cardCommentText: {
+    flex: 1,
+    fontSize: 12,
+    color: colors.text.medium,
+    fontStyle: 'italic',
+    lineHeight: 16,
   },
   rightCol: {
     alignItems: 'flex-end',
