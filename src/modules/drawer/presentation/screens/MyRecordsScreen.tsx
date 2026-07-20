@@ -1007,8 +1007,8 @@ const RecordItem = React.memo(
               </View>
             </View>
 
-            {/* Observaciones visibles en borradores (sin desplegar "Más info") */}
-            {isPendingDraft && item.comentario ? (
+            {/* Observaciones/comentario visibles en la card sin desplegar "Más info" (todas las cards). */}
+            {item.comentario ? (
               <View style={cardStyles.draftObservationsBox}>
                 <View style={cardStyles.draftObservationsHeader}>
                   <MaterialIcons
@@ -1138,9 +1138,10 @@ const RecordItem = React.memo(
                     <>
                       <TouchableOpacity
                         onPress={() => onDelete(item)}
+                        accessibilityRole="button"
+                        accessibilityLabel="Eliminar registro"
                         style={[cardStyles.actionPill, cardStyles.actionDelete]}>
                         <MaterialIcons name="delete-outline" size={16} color={colors.status.errorDark} />
-                        <Text style={[cardStyles.actionText, cardStyles.actionDeleteText]}>Eliminar</Text>
                       </TouchableOpacity>
                       
                       {!isPendingPhotos && (
@@ -1148,31 +1149,32 @@ const RecordItem = React.memo(
                           <TouchableOpacity
                             onPress={() => onPrepare(item)}
                             disabled={isPreparing}
+                            accessibilityRole="button"
+                            accessibilityLabel={isPreparing ? 'Descargando datos para editar' : 'Descargar para editar'}
                             style={[cardStyles.actionPill, cardStyles.actionEdit, isPreparing && { opacity: 0.6 }]}>
                             {isPreparing ? (
                               <ActivityIndicator size="small" color={colors.status.infoDark} />
                             ) : (
                               <MaterialIcons name="cloud-download" size={16} color={colors.status.infoDark} />
                             )}
-                            <Text style={[cardStyles.actionText, cardStyles.actionEditText]}>
-                              {isPreparing ? 'Descargando...' : 'Descargar para editar'}
-                            </Text>
                           </TouchableOpacity>
                         ) : (
                           <TouchableOpacity
                             onPress={() => onEdit(item)}
+                            accessibilityRole="button"
+                            accessibilityLabel="Editar árbol"
                             style={[cardStyles.actionPill, cardStyles.actionEdit]}>
                             <MaterialIcons name="edit" size={16} color={colors.status.infoDark} />
-                            <Text style={[cardStyles.actionText, cardStyles.actionEditText]}>Editar</Text>
                           </TouchableOpacity>
                         )
                       )}
 
                       <TouchableOpacity
                         onPress={() => onManagePhotos(item)}
+                        accessibilityRole="button"
+                        accessibilityLabel="Gestionar fotos"
                         style={[cardStyles.actionPill, cardStyles.actionPhotos]}>
                         <MaterialIcons name="photo-library" size={16} color={colors.primary.dark} />
-                        <Text style={[cardStyles.actionText, cardStyles.actionPhotosText]}>Fotos</Text>
                       </TouchableOpacity>
 
                       {!isSynced && !isPendingUpdate && !isPendingDraft && (
@@ -2062,26 +2064,35 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
             }}
             onError={msg => setErrorAlert(msg)}
           />
-          <PhotoMarkerEditorModal
-            visible={photoEdit?.mode === 'pin'}
-            sourceUri={photoEdit?.mode === 'pin' ? managedPhotos[photoEdit.index] : null}
-            onSaveMarked={replaceManagedPhoto}
-            onCancel={() => setPhotoEdit(null)}
-            onError={(msg: string) => setErrorAlert(msg)}
-          />
-          <CropEditorModal
-            visible={photoEdit?.mode === 'crop'}
-            sourceUri={photoEdit?.mode === 'crop' ? managedPhotos[photoEdit.index] : null}
-            onSave={replaceManagedPhoto}
-            onCancel={() => setPhotoEdit(null)}
-            onError={(msg: string) => setErrorAlert(msg)}
-          />
-          <PhotoViewerModal
-            visible={photoViewer !== null}
-            uris={managedPhotos}
-            index={photoViewer ?? 0}
-            onClose={() => setPhotoViewer(null)}
-          />
+          {/* Los editores/visor usan Reanimated (worklets). Se montan SOLO cuando se usan: montarlos
+              siempre (visible=false) hacía correr sus mappers durante el picker externo (pausa/reanuda
+              Activity) y disparaba el crash de worklets al re-adjuntar/soltar listeners. */}
+          {photoEdit?.mode === 'pin' && (
+            <PhotoMarkerEditorModal
+              visible
+              sourceUri={managedPhotos[photoEdit.index] ?? null}
+              onSaveMarked={replaceManagedPhoto}
+              onCancel={() => setPhotoEdit(null)}
+              onError={(msg: string) => setErrorAlert(msg)}
+            />
+          )}
+          {photoEdit?.mode === 'crop' && (
+            <CropEditorModal
+              visible
+              sourceUri={managedPhotos[photoEdit.index] ?? null}
+              onSave={replaceManagedPhoto}
+              onCancel={() => setPhotoEdit(null)}
+              onError={(msg: string) => setErrorAlert(msg)}
+            />
+          )}
+          {photoViewer !== null && (
+            <PhotoViewerModal
+              visible
+              uris={managedPhotos}
+              index={photoViewer ?? 0}
+              onClose={() => setPhotoViewer(null)}
+            />
+          )}
         </>
       )}
       {isPreparingEdit && (
