@@ -117,6 +117,7 @@ export const API_CONFIG = {
     PHOTO_UPLOAD: (treeId: string) => `${API_BASE_URL}/tree-photos/upload/${treeId}`,
     PHOTO_LIST: (treeId: string) => `${API_BASE_URL}/tree-photos/${treeId}`,
     PHOTO_DELETE: (photoId: number | string) => `${API_BASE_URL}/tree-photos/${photoId}`,
+    PHOTO_SET_PRINCIPAL: (photoId: number | string) => `${API_BASE_URL}/tree-photos/${photoId}/principal`,
 
     // Locations
     LOCATIONS: `${API_BASE_URL}/feature/locations`,

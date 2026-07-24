@@ -24,6 +24,8 @@ import {
   MIN_TREE_PHOTOS,
   reconcileTreePhotos,
   registerTreePhotos,
+  setPrincipalTreePhoto,
+  isPrincipalFlag,
   submitFullRegistration,
   type SubmitFullRegistrationResult,
 } from './registerService';
@@ -1085,6 +1087,7 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       syncedPhotoUris: tb_arbol_local.syncedPhotoUris,
       photoOnlyUpdate: tb_arbol_local.photoOnlyUpdate,
       photoUploadState: tb_arbol_local.photoUploadState,
+      principalPhotoUri: tb_arbol_local.principalPhotoUri,
       fromCorrection: tb_arbol_local.fromCorrection,
       correccionRealizada: tb_arbol_local.correccionRealizada,
       correccionObsSnapshot: tb_arbol_local.correccionObsSnapshot,
@@ -1126,6 +1129,10 @@ export const syncLocalTree = async (id: number): Promise<void> => {
 
     const photoUris = (await resolveSyncPhotoUris(tree.foto)).slice(0, MAX_LOCAL_PHOTOS);
     const syncStatus = normalizeSyncStatus(tree.syncStatus, tree.sincronizado);
+    // URI durable de la principal marcada localmente (offline-first): si es foto nueva del batch va
+    // como principalIndex al subir; si ya está en el server, el reconcile la fija vía PATCH. `undefined`
+    // cuando no hay principal explícita → el backend conserva/define la suya.
+    const principalUriForSync = tree.principalPhotoUri || undefined;
 
     if (syncStatus === SYNC_STATUS_PENDING_UPDATE) {
       if (!tree.remoteTreeId) {
@@ -1136,7 +1143,7 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       // desde PhotoManagerModal — no llamar a updateTree (que dispara los 4 endpoints
       // de edición completa). Reconciliar el set de fotos del servidor con el local.
       if (tree.photoOnlyUpdate) {
-        await reconcileTreePhotos(tree.remoteTreeId, photoUris);
+        await reconcileTreePhotos(tree.remoteTreeId, photoUris, principalUriForSync);
 
         await getDb().update(tb_arbol_local)
           .set({
@@ -1252,12 +1259,15 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       // Resto: subir solo las fotos nuevas respecto a la última sincronización.
       try {
         if (tree.fromCorrection) {
-          await reconcileTreePhotos(tree.remoteTreeId, photoUris);
+          await reconcileTreePhotos(tree.remoteTreeId, photoUris, principalUriForSync);
         } else {
           const prevSyncedUris = parseStoredPhotoUris(tree.syncedPhotoUris);
           const newPhotoUris = photoUris.filter(uri => !prevSyncedUris.includes(uri));
           if (newPhotoUris.length > 0) {
-            await registerTreePhotos(tree.remoteTreeId, newPhotoUris);
+            await registerTreePhotos(tree.remoteTreeId, newPhotoUris, { principalUri: principalUriForSync });
+          } else if (principalUriForSync) {
+            // Sin fotos nuevas: solo cambió la principal (entre las ya subidas) → reconciliar el flag.
+            await reconcileTreePhotos(tree.remoteTreeId, photoUris, principalUriForSync);
           }
         }
       } catch (photoError) {
@@ -1322,6 +1332,20 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       try {
         const serverPhotos = await getTreePhotos(tree.remoteTreeId);
         if (serverPhotos.length >= expectedPhotoCount) {
+          // La subida original ya fijó la principal vía principalIndex. Si la principal se cambió
+          // localmente después (sobre una foto YA en el server), asegurarla con un PATCH idempotente.
+          // NO se reconcilia el set completo aquí: `photoUris` puede ser solo el subconjunto pendiente
+          // y reconciliar borraría del server las demás. Solo se toca el flag de principal.
+          if (principalUriForSync) {
+            const fileNameOf = (uri: string) => uri.split('?')[0].split('/').pop() || '';
+            const targetName = fileNameOf(principalUriForSync);
+            const target = serverPhotos.find(
+              (p) => p.url === principalUriForSync || fileNameOf(p.url) === targetName,
+            );
+            if (target && !isPrincipalFlag(target.es_principal)) {
+              await setPrincipalTreePhoto(target.id_tp);
+            }
+          }
           await getDb().update(tb_arbol_local)
             .set({
               sincronizado: true,
@@ -1343,7 +1367,7 @@ export const syncLocalTree = async (id: number): Promise<void> => {
       }
 
       try {
-        await registerTreePhotos(tree.remoteTreeId, photoUris);
+        await registerTreePhotos(tree.remoteTreeId, photoUris, { principalUri: principalUriForSync });
       } catch (error) {
         if (isPendingPhotoUploadError(error)) {
           const pending = error.pendingPhotoUris.length > 0 ? error.pendingPhotoUris : photoUris;
@@ -1829,6 +1853,7 @@ export const getPendingLocalTreeIdsByTenant = async (tenantId: number): Promise<
 export const updateLocalTreePhotos = async (
   id: number,
   newPhotoUris: string[],
+  principalPhotoIndex?: number,
 ): Promise<void> => {
   const [tree] = await getDb().select({
     syncStatus: tb_arbol_local.syncStatus,
@@ -1840,6 +1865,9 @@ export const updateLocalTreePhotos = async (
 
   const persistedUris = await persistLocalPhotoUris(newPhotoUris);
   const storedPhotoValue = stringifyPhotoUris(persistedUris);
+  // URI durable de la principal elegida en el gestor de fotos: fuente de verdad para el sync
+  // (register/reconcile) y para reabrir/exportar. Sin esto, la principal marcada offline se perdía.
+  const principalPhotoUri = derivePrincipalPhotoUri(persistedUris, principalPhotoIndex);
 
   const currentStatus = normalizeSyncStatus(tree.syncStatus, tree.sincronizado);
   const wasSynced = currentStatus === SYNC_STATUS_SYNCED || currentStatus === SYNC_STATUS_PENDING_UPDATE;
@@ -1847,6 +1875,7 @@ export const updateLocalTreePhotos = async (
   await getDb().update(tb_arbol_local)
     .set({
       foto: storedPhotoValue,
+      principalPhotoUri,
       fechaActualizacion: sql`(datetime('now', 'localtime'))`,
       ...(wasSynced ? {
         sincronizado: false,

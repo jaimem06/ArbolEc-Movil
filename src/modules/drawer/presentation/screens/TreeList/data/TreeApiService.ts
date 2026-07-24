@@ -839,7 +839,13 @@ export const updateTree = async (
     // reconcilePhotos garantiza que el caller cargó el set actual del servidor.
     if (reconcilePhotos) {
       try {
-        await reconcileTreePhotos(treeId, form.photoUris || []);
+        // URI de la principal (marcada o, por defecto, la primera) para que el reconcile la fije
+        // en el server: si es foto nueva va como principalIndex al subir; si es remota, vía PATCH.
+        const photoUris = form.photoUris || [];
+        const principalUri = photoUris.length > 0
+          ? photoUris[Math.min(Math.max(form.principalPhotoIndex ?? 0, 0), photoUris.length - 1)]
+          : undefined;
+        await reconcileTreePhotos(treeId, photoUris, principalUri);
       } catch (photoError) {
         console.error('Error reconciling tree photos:', photoError);
         return {

@@ -25,7 +25,7 @@ import { ErrorAlert, ConfirmationAlert } from '@components/Alerts'
 import { styles as alertStyles } from '@components/Alerts/CustomAlerts.styles'
 import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons'
 import { colors, spacing } from '@styles/theme'
-import * as ImagePicker from 'expo-image-picker'
+import { pickPhotosFromGallery, capturePhotoFromCamera } from '@services/treePhotoPicker'
 import { adoptRemoteTreeForEdit, updateLocalTreePhotos } from './RegisterTree/data/localTreeService'
 import { resolvePrincipalIndex } from './RegisterTree/data/photoPrincipal'
 import { enumToLabel, parseObservaciones } from './RegisterTree/utils/registrationStatus'
@@ -2163,28 +2163,26 @@ function PhotoManagerModal({
   }
 
   const pickFromGallery = async () => {
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsMultipleSelection: true,
-      quality: 0.85,
-    })
-    if (!result.canceled && result.assets.length > 0) {
-      addUris(result.assets.map(a => a.uri))
+    // Selección múltiple blindada + resize/recompresión (OOM) vía servicio compartido.
+    const availableSlots = Math.max(1, 6 - photos.length)
+    const result = await pickPhotosFromGallery(availableSlots)
+    if (result.status === 'ok') {
+      addUris(result.uris)
+      return
     }
+    if (result.status === 'canceled') return
+    onError(result.message ?? 'No se pudieron cargar las fotos.')
   }
 
   const pickFromCamera = async () => {
-    const permission = await ImagePicker.requestCameraPermissionsAsync()
-    if (!permission.granted) {
-      onError('Se necesita permiso para acceder a la cámara.')
+    // Captura blindada + resize/recompresión (OOM) vía servicio compartido.
+    const result = await capturePhotoFromCamera()
+    if (result.status === 'ok') {
+      addUris(result.uris)
       return
     }
-    const result = await ImagePicker.launchCameraAsync({
-      quality: 0.85,
-    })
-    if (!result.canceled && result.assets.length > 0) {
-      addUris([result.assets[0].uri])
-    }
+    if (result.status === 'canceled') return
+    onError(result.message ?? 'No se pudo tomar la foto.')
   }
 
   const handleMenuAction = (mode: 'crop' | 'pin' | 'delete' | 'principal') => {
@@ -2218,7 +2216,6 @@ function PhotoManagerModal({
         onError('No se encontró la copia local para guardar las fotos de este árbol.')
         return
       }
-      // @ts-ignore
       await updateLocalTreePhotos(localTreeId, photos, principalIndex ?? 0)
       onSaved()
     } catch {

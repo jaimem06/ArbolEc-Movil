@@ -1,5 +1,5 @@
 import React, { useMemo, useState, useEffect, useCallback, useRef } from 'react';
-import { View, Text, TouchableOpacity, ImageBackground, useWindowDimensions, Modal, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, TouchableOpacity, ImageBackground, useWindowDimensions, Modal, ScrollView, KeyboardAvoidingView, Platform, InteractionManager } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { CollabProvider, useCollabForm } from '../../../../../services/CollabProvider';
 import CollabSessionModal from './components/CollabSessionModal';
@@ -41,6 +41,13 @@ import { TreeQueueItem } from '@modules/collab/treeQueue';
 
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
+import {
+  pickPhotosFromGallery,
+  capturePhotoFromCamera,
+  consumePendingPickerPhotos,
+  hasRecentPendingPicker,
+  NATIVE_UNAVAILABLE_MESSAGE,
+} from '@services/treePhotoPicker';
 import { saveLocalTree, saveSyncedLocalTree, updateLocalTree, markCorrectionSubmitted } from './data/localTreeService';
 import { findLiveTreeAtCoordinate } from './data/duplicateCoordinateService';
 import { isAdmin } from '@modules/auth/data/authService';
@@ -1096,53 +1103,75 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
   };
 
   const handleTakePhoto = useCallback(async () => {
-    // Verificar si el módulo nativo está disponible
-    if (!ImagePicker.launchCameraAsync) {
+    // Captura blindada + resize/recompresión (OOM) vía servicio compartido. Recortar es opcional
+    // luego vía el menú por foto; aquí la foto entra tal cual (ya redimensionada).
+    const result = await capturePhotoFromCamera();
+    if (result.status === 'ok') {
+      addPhotos(result.uris);
+      return;
+    }
+    if (result.status === 'canceled') return;
+    if (result.status === 'error' && result.message === NATIVE_UNAVAILABLE_MESSAGE) {
       setCameraErrorAlert(true);
       return;
     }
-
-    const { status } = await ImagePicker.requestCameraPermissionsAsync();
-    if (status !== 'granted') {
-      showAlert({
-        variant: 'error',
-        title: 'Permiso denegado',
-        message: 'Se necesita permiso para acceder a la cámara.',
-      });
-      return;
-    }
-
-    // Sin recorte forzado: la foto se agrega tal cual; recortar es opcional vía el menú por foto.
-    const result = await ImagePicker.launchCameraAsync({
-      quality: 0.5,
+    showAlert({
+      variant: 'error',
+      title: result.status === 'permission-denied' ? 'Permiso denegado' : 'Error',
+      message: result.message ?? 'No se pudo tomar la foto.',
     });
-
-    if (!result.canceled && result.assets && result.assets.length > 0) {
-      addPhotos([result.assets[0].uri]);
-    }
   }, [addPhotos]);
 
   const handlePickImage = useCallback(async () => {
-    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== 'granted') {
-      showAlert({
-        variant: 'error',
-        title: 'Permiso denegado',
-        message: 'Se necesita permiso para acceder a la galería.',
-      });
-      return;
-    }
     const currentCount = (form.photoUris || []).length;
     const availableSlots = Math.max(1, MAX_TREE_PHOTOS - currentCount);
-    const result = await ImagePicker.launchImageLibraryAsync({
-      quality: 0.5,
-      allowsMultipleSelection: true,
-      selectionLimit: availableSlots,
-    });
-    if (!result.canceled && result.assets && result.assets.length > 0) {
-      addPhotos(result.assets.map(asset => asset.uri));
+    // Selección múltiple blindada + resize/recompresión (OOM) vía servicio compartido.
+    const result = await pickPhotosFromGallery(availableSlots);
+    if (result.status === 'ok') {
+      addPhotos(result.uris);
+      return;
     }
+    if (result.status === 'canceled') return;
+    showAlert({
+      variant: 'error',
+      title: result.status === 'permission-denied' ? 'Permiso denegado' : 'Error',
+      message: result.message ?? 'No se pudieron cargar las fotos.',
+    });
   }, [addPhotos, form.photoUris]);
+
+  // Recupera el resultado pendiente de CUALQUIER picker (cámara o galería) tras recreación de la
+  // MainActivity en Android (memoria baja al volver de WhatsApp): al remontar la pantalla se drena
+  // el resultado con `getPendingResultAsync` y se agregan las fotos que se hubieran perdido.
+  // El ref evita reentradas mientras la recuperación async está en curso.
+  const isConsumingPendingRef = useRef(false);
+  const consumePendingPickerOnFocus = useCallback(async () => {
+    if (isConsumingPendingRef.current) return;
+    if (!(await hasRecentPendingPicker())) return;
+    isConsumingPendingRef.current = true;
+    try {
+      const result = await consumePendingPickerPhotos();
+      if (result.status === 'ok') {
+        addPhotos(result.uris);
+      } else if (result.status !== 'canceled' && result.message) {
+        showAlert({ variant: 'error', title: 'Error', message: result.message });
+      }
+    } finally {
+      isConsumingPendingRef.current = false;
+    }
+  }, [addPhotos]);
+
+  useFocusEffect(
+    useCallback(() => {
+      let isActive = true;
+      const task = InteractionManager.runAfterInteractions(() => {
+        if (isActive) consumePendingPickerOnFocus();
+      });
+      return () => {
+        isActive = false;
+        task.cancel?.();
+      };
+    }, [consumePendingPickerOnFocus]),
+  );
 
   const handleSaveDraft = useCallback(async () => {
     // Árbol respaldado por servidor: no se guarda borrador (botón oculto). Guard defensivo antes del
