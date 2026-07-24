@@ -15,6 +15,7 @@ interface RemoteTree {
   arbolVerificado: boolean
   estadoRegistro: string | null
   observacionesRevision: unknown | null
+  comentario: string | null
   googleCode: string | null
   googleCodeSuffix: string | null
   codeMode: string | null
@@ -329,6 +330,7 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
                 arbolVerificado: r.arbolVerificado,
                 estadoRegistro: r.estadoRegistro ?? 'no_verificado',
                 observacionesRevision: toObsJson(r.observacionesRevision),
+                comentario: r.comentario ?? null,
                 googleCode: r.googleCode ?? null,
                 googleCodeSuffix: r.googleCodeSuffix ?? null,
                 codeMode: r.codeMode ?? 'PLUS_CODE',
@@ -368,6 +370,7 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
                     arbolVerificado: r.arbolVerificado,
                     estadoRegistro: r.estadoRegistro ?? 'no_verificado',
                     observacionesRevision: toObsJson(r.observacionesRevision),
+                    comentario: r.comentario ?? null,
                     googleCode: r.googleCode ?? null,
                     googleCodeSuffix: r.googleCodeSuffix ?? null,
                     codeMode: r.codeMode ?? 'PLUS_CODE',
@@ -394,6 +397,7 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
                   arbolVerificado: sql`excluded.arbolVerificado`,
                   estadoRegistro: sql`excluded.estadoRegistro`,
                   observacionesRevision: sql`excluded.observacionesRevision`,
+                  comentario: sql`excluded.comentario`,
                   googleCode: sql`excluded.googleCode`,
                   googleCodeSuffix: sql`excluded.googleCodeSuffix`,
                   codeMode: sql`excluded.codeMode`,
