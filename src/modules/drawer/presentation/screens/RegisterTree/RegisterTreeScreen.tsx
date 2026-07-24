@@ -16,7 +16,7 @@ import Stepper from './components/Stepper';
 import OptionSelectModal from './components/OptionSelectModal';
 import MapModal from './components/MapModal';
 import FooterActions from './components/FooterActions';
-import PhotoMarkerEditorModal from '@components/photoEditing/PhotoMarkerEditorModal';
+import PhotoMarkerEditorModal from './components/PhotoMarkerEditorModal';
 import CropEditorModal from '@components/photoEditing/CropEditorModal';
 import PhotoActionsSheet from '@components/photoEditing/PhotoActionsSheet';
 import PhotoViewerModal from '@components/photoEditing/PhotoViewerModal';

@@ -16,7 +16,7 @@ import {
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import PhotoCarousel from '@components/PhotoCarousel/PhotoCarousel'
-import PhotoMarkerEditorModal from '@components/photoEditing/PhotoMarkerEditorModal'
+import PhotoMarkerEditorModal from './RegisterTree/components/PhotoMarkerEditorModal'
 import CropEditorModal from '@components/photoEditing/CropEditorModal'
 import PhotoActionsSheet from '@components/photoEditing/PhotoActionsSheet'
 import PhotoViewerModal from '@components/photoEditing/PhotoViewerModal'
@@ -2164,7 +2164,7 @@ function PhotoManagerModal({
 
   const pickFromGallery = async () => {
     const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      mediaTypes: ['images'],
       allowsMultipleSelection: true,
       quality: 0.85,
     })

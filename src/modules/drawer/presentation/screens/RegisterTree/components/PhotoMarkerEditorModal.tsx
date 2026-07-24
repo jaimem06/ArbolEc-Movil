@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  GestureResponderEvent,
   Image,
   LayoutChangeEvent,
   Modal,
@@ -13,6 +12,10 @@ import {
 import * as FileSystem from 'expo-file-system/legacy';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+// Gestos con react-native-gesture-handler (misma libreria que el source). `.runOnJS(true)` corre los
+// callbacks en el hilo JS en vez de como worklets: evita reanimated (que crashea aqui) conservando la
+// deteccion multi-touch nativa.
+import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import { captureRef } from 'react-native-view-shot';
 import { borderRadius, colors, globalTextStyles, shadows, spacing } from '@styles/theme';
 
@@ -30,13 +33,17 @@ interface PhotoMarkerEditorModalProps {
   visible: boolean;
   sourceUri?: string | null;
   onSaveMarked: (uri: string) => void;
-  onSaveOriginal: () => void;
+  /** Opcional: solo se muestra "Sin marca" si se provee (flujo legacy de apertura automática). */
+  onSaveOriginal?: () => void;
   onCancel: () => void;
   onError?: (message: string) => void;
 }
 
 const MARKER_HALO_SIZE = 62;
 const MARKER_SIZE = 52;
+const MIN_MARKER_SCALE = 0.45;
+const MAX_MARKER_SCALE = 1.6;
+const MARKER_HIT_SLOP = 18;
 const MAX_CAPTURE_SIDE = 1600;
 const FALLBACK_IMAGE_SIZE: Size = { width: 3, height: 4 };
 
@@ -91,6 +98,7 @@ export default function PhotoMarkerEditorModal({
   const [naturalSize, setNaturalSize] = useState<Size>(FALLBACK_IMAGE_SIZE);
   const [stageSize, setStageSize] = useState<Size>({ width: 0, height: 0 });
   const [marker, setMarker] = useState<MarkerPosition>({ x: 0.5, y: 0.5 });
+  const [markerScale, setMarkerScale] = useState(1);
   const [isPreparing, setIsPreparing] = useState(false);
   const [isImageLoaded, setIsImageLoaded] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -110,6 +118,7 @@ export default function PhotoMarkerEditorModal({
       setIsPreparing(true);
       setIsImageLoaded(false);
       setMarker({ x: 0.5, y: 0.5 });
+      setMarkerScale(1);
 
       try {
         const nextUri = isRemoteUri(cleanUri) ? await downloadRemoteImage(cleanUri) : cleanUri;
@@ -172,15 +181,69 @@ export default function PhotoMarkerEditorModal({
     imageFrame.height > 0,
   );
 
-  const updateMarkerFromEvent = useCallback((event: GestureResponderEvent) => {
-    if (imageFrame.width <= 0 || imageFrame.height <= 0) return;
-
-    const { locationX, locationY } = event.nativeEvent;
-    setMarker({
-      x: clamp(locationX / imageFrame.width, 0, 1),
-      y: clamp(locationY / imageFrame.height, 0, 1),
-    });
+  // Espejos sincronos de estado/medidas para leerlos dentro de los callbacks de gesto.
+  const markerRef = useRef(marker);
+  const markerScaleRef = useRef(markerScale);
+  const frameWRef = useRef(0);
+  const frameHRef = useRef(0);
+  useEffect(() => { markerRef.current = marker; }, [marker]);
+  useEffect(() => { markerScaleRef.current = markerScale; }, [markerScale]);
+  useEffect(() => {
+    frameWRef.current = imageFrame.width;
+    frameHRef.current = imageFrame.height;
   }, [imageFrame]);
+
+  // Snapshot al iniciar cada gesto (igual que el source).
+  const isOnMarkerRef = useRef(false);
+  const dragStartXRef = useRef(0.5);
+  const dragStartYRef = useRef(0.5);
+  const pinchStartScaleRef = useRef(1);
+
+  // Gestos identicos al source: arrastrar el PIN (solo si el toque empieza sobre el) + pinch para
+  // agrandarlo/achicarlo. `.runOnJS(true)` => callbacks en hilo JS, sin worklets.
+  const markerGesture = useMemo(() => {
+    const panGesture = Gesture.Pan()
+      .maxPointers(1)
+      .runOnJS(true)
+      .onBegin((event) => {
+        // Hit-test: el toque debe empezar sobre el pin (con holgura) para arrastrarlo.
+        const haloSizeNow = MARKER_HALO_SIZE * markerScaleRef.current;
+        const tipX = markerRef.current.x * frameWRef.current;
+        const tipY = markerRef.current.y * frameHRef.current;
+        const halfWidth = haloSizeNow / 2 + MARKER_HIT_SLOP;
+        const withinX = event.x >= tipX - halfWidth && event.x <= tipX + halfWidth;
+        const withinY =
+          event.y >= tipY - haloSizeNow - MARKER_HIT_SLOP && event.y <= tipY + MARKER_HIT_SLOP;
+        isOnMarkerRef.current = withinX && withinY;
+        dragStartXRef.current = markerRef.current.x;
+        dragStartYRef.current = markerRef.current.y;
+      })
+      .onUpdate((event) => {
+        if (!isOnMarkerRef.current) return;
+        if (frameWRef.current <= 0 || frameHRef.current <= 0) return;
+        const nextX = clamp(dragStartXRef.current + event.translationX / frameWRef.current, 0, 1);
+        const nextY = clamp(dragStartYRef.current + event.translationY / frameHRef.current, 0, 1);
+        markerRef.current = { x: nextX, y: nextY };
+        setMarker({ x: nextX, y: nextY });
+      });
+
+    const pinchGesture = Gesture.Pinch()
+      .runOnJS(true)
+      .onStart(() => {
+        pinchStartScaleRef.current = markerScaleRef.current;
+      })
+      .onUpdate((event) => {
+        const raw = pinchStartScaleRef.current * event.scale;
+        const next = clamp(raw, MIN_MARKER_SCALE, MAX_MARKER_SCALE);
+        const rounded = Math.round(next * 100) / 100;
+        if (rounded !== markerScaleRef.current) {
+          markerScaleRef.current = rounded;
+          setMarkerScale(rounded);
+        }
+      });
+
+    return Gesture.Simultaneous(panGesture, pinchGesture);
+  }, []);
 
   const handleStageLayout = useCallback((event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
@@ -208,10 +271,15 @@ export default function PhotoMarkerEditorModal({
     }
   }, [captureSize, isReadyToCapture, onError, onSaveMarked]);
 
+  const haloSize = MARKER_HALO_SIZE * markerScale;
+  const iconSize = MARKER_SIZE * markerScale;
   const markerStyle = {
-    left: marker.x * imageFrame.width - MARKER_HALO_SIZE / 2,
-    top: marker.y * imageFrame.height - MARKER_HALO_SIZE + 3,
+    width: haloSize,
+    height: haloSize,
+    left: marker.x * imageFrame.width - haloSize / 2,
+    top: marker.y * imageFrame.height - haloSize + 3 * markerScale,
   };
+  const markerIconStyle = { left: (haloSize - iconSize) / 2 };
 
   const originalSaveDisabled = isSaving || !sourceUri;
   const markedSaveDisabled = !isReadyToCapture || isPreparing || isSaving;
@@ -224,7 +292,7 @@ export default function PhotoMarkerEditorModal({
       statusBarTranslucent
       onRequestClose={onCancel}
     >
-      <View style={styles.overlay}>
+      <GestureHandlerRootView style={styles.overlay}>
         <View style={[styles.header, { paddingTop: Math.max(insets.top, spacing.lg) }]}>
           <Text style={styles.title}>Señalar árbol</Text>
           <TouchableOpacity style={styles.iconButton} onPress={onCancel} activeOpacity={0.8}>
@@ -241,14 +309,11 @@ export default function PhotoMarkerEditorModal({
           )}
 
           {workingUri && imageFrame.width > 0 && imageFrame.height > 0 && (
+            <GestureDetector gesture={markerGesture}>
             <View
               ref={captureContainerRef}
               collapsable={false}
               style={[styles.captureContainer, { width: imageFrame.width, height: imageFrame.height }]}
-              onStartShouldSetResponder={() => true}
-              onMoveShouldSetResponder={() => true}
-              onResponderGrant={updateMarkerFromEvent}
-              onResponderMove={updateMarkerFromEvent}
             >
               <Image
                 source={{ uri: workingUri }}
@@ -268,18 +333,19 @@ export default function PhotoMarkerEditorModal({
               <View pointerEvents="none" style={[styles.markerContainer, markerStyle]}>
                 <MaterialCommunityIcons
                   name="map-marker"
-                  size={MARKER_HALO_SIZE}
+                  size={haloSize}
                   color={colors.text.white}
                   style={styles.markerHalo}
                 />
                 <MaterialCommunityIcons
                   name="map-marker"
-                  size={MARKER_SIZE}
+                  size={iconSize}
                   color={colors.status.error}
-                  style={styles.markerIcon}
+                  style={[styles.markerIcon, markerIconStyle]}
                 />
               </View>
             </View>
+            </GestureDetector>
           )}
         </View>
 
@@ -292,14 +358,16 @@ export default function PhotoMarkerEditorModal({
           >
             <Text style={styles.cancelButtonText}>Cancelar</Text>
           </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.button, styles.secondaryButton, originalSaveDisabled && styles.disabledButton]}
-            onPress={onSaveOriginal}
-            activeOpacity={0.85}
-            disabled={originalSaveDisabled}
-          >
-            <Text style={styles.secondaryButtonText}>Sin marca</Text>
-          </TouchableOpacity>
+          {onSaveOriginal && (
+            <TouchableOpacity
+              style={[styles.button, styles.secondaryButton, originalSaveDisabled && styles.disabledButton]}
+              onPress={onSaveOriginal}
+              activeOpacity={0.85}
+              disabled={originalSaveDisabled}
+            >
+              <Text style={styles.secondaryButtonText}>Sin marca</Text>
+            </TouchableOpacity>
+          )}
           <TouchableOpacity
             style={[styles.button, styles.primaryButton, markedSaveDisabled && styles.disabledButton]}
             onPress={handleSaveMarked}
@@ -310,7 +378,7 @@ export default function PhotoMarkerEditorModal({
             <Text style={styles.primaryButtonText}>{isSaving ? 'Guardando' : 'Guardar pin'}</Text>
           </TouchableOpacity>
         </View>
-      </View>
+      </GestureHandlerRootView>
     </Modal>
   );
 }
