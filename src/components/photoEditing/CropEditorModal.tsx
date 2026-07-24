@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
   LayoutChangeEvent,
   Modal,
   StyleSheet,
@@ -8,10 +9,12 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+// Gestos con react-native-gesture-handler (misma libreria que el source, deteccion multi-touch
+// nativa). `.runOnJS(true)` hace que los callbacks corran en el hilo JS en vez de como worklets:
+// asi evitamos reanimated (que crashea en este binario) sin perder el gesto nativo.
+import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
-import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { captureRef } from 'react-native-view-shot';
 import { borderRadius, colors, globalTextStyles, shadows, spacing } from '@styles/theme';
 import {
@@ -35,6 +38,8 @@ interface CropEditorModalProps {
 const FRAME_ASPECT = 3 / 4; // width / height
 const MAX_ZOOM = 4;
 
+const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
+
 export default function CropEditorModal({
   visible,
   sourceUri,
@@ -51,16 +56,27 @@ export default function CropEditorModal({
   const [isImageLoaded, setIsImageLoaded] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
-  const scale = useSharedValue(1);
-  const tx = useSharedValue(0);
-  const ty = useSharedValue(0);
-  const startScale = useSharedValue(1);
-  const startTx = useSharedValue(0);
-  const startTy = useSharedValue(0);
-  const baseWShared = useSharedValue(0);
-  const baseHShared = useSharedValue(0);
-  const frameWShared = useSharedValue(0);
-  const frameHShared = useSharedValue(0);
+  // Refs numericos espejo para el calculo sincrono de gestos (pan/pinch + clamp).
+  const scaleRef = useRef(1);
+  const panTxRef = useRef(0); // desplazamiento del usuario (sin el offset de centrado)
+  const panTyRef = useRef(0);
+  // Snapshot al iniciar cada gesto (igual que el source: startTx/startTy/startScale).
+  const startPanTxRef = useRef(0);
+  const startPanTyRef = useRef(0);
+  const startScaleRef = useRef(1);
+
+  // Dimensiones vigentes de marco/base para leerlas dentro de los callbacks de gesto (estable).
+  const baseWRef = useRef(0);
+  const baseHRef = useRef(0);
+  const frameWRef = useRef(0);
+  const frameHRef = useRef(0);
+
+  // Animated.Value para el render. El zoom se aplica con transform:scale (solo compositor → fluido),
+  // NO animando width/height (que dispararia recalculo de layout por frame = jank). El centrado del
+  // marco es estatico (left/top de la imagen), asi que aca solo van pan (px de pantalla) + escala.
+  const scaleAnim = useRef(new Animated.Value(1)).current;
+  const txAnim = useRef(new Animated.Value(0)).current; // pan del usuario (px de pantalla)
+  const tyAnim = useRef(new Animated.Value(0)).current;
 
   // Marco 3:4 centrado, ajustado al escenario disponible.
   const frame = useMemo<Size>(() => {
@@ -86,11 +102,30 @@ export default function CropEditorModal({
     };
   }, [frame, naturalSize]);
 
+  // Empuja los refs numericos a los Animated.Value para el render (solo escala + pan; el centrado
+  // del cover en el marco lo hace el left/top estatico de la imagen).
+  const applyTransform = useCallback(() => {
+    scaleAnim.setValue(scaleRef.current);
+    txAnim.setValue(panTxRef.current);
+    tyAnim.setValue(panTyRef.current);
+  }, [scaleAnim, txAnim, tyAnim]);
+
+  // Aplica el clamp de traslacion (mismos limites que antes: segun displayed vs frame).
+  const clampPan = useCallback(() => {
+    const displayedW = baseWRef.current * scaleRef.current;
+    const displayedH = baseHRef.current * scaleRef.current;
+    const maxTx = Math.max(0, (displayedW - frameWRef.current) / 2);
+    const maxTy = Math.max(0, (displayedH - frameHRef.current) / 2);
+    panTxRef.current = clamp(panTxRef.current, -maxTx, maxTx);
+    panTyRef.current = clamp(panTyRef.current, -maxTy, maxTy);
+  }, []);
+
   const resetTransform = useCallback(() => {
-    scale.value = 1;
-    tx.value = 0;
-    ty.value = 0;
-  }, [scale, tx, ty]);
+    scaleRef.current = 1;
+    panTxRef.current = 0;
+    panTyRef.current = 0;
+    applyTransform();
+  }, [applyTransform]);
 
   useEffect(() => {
     let cancelled = false;
@@ -136,67 +171,46 @@ export default function CropEditorModal({
     };
   }, [onError, resetTransform, sourceUri, visible]);
 
+  // Mantiene refs de marco/base sincronizados y reaplica el transform (recentra).
   useEffect(() => {
-    baseWShared.value = base.width;
-    baseHShared.value = base.height;
-    frameWShared.value = frame.width;
-    frameHShared.value = frame.height;
-  }, [base, frame]);
+    baseWRef.current = base.width;
+    baseHRef.current = base.height;
+    frameWRef.current = frame.width;
+    frameHRef.current = frame.height;
+    clampPan();
+    applyTransform();
+  }, [base, frame, applyTransform, clampPan]);
 
+  // Gestos identicos al source (Pan + Pinch simultaneos), pero con `.runOnJS(true)` para que los
+  // callbacks corran en el hilo JS (sin worklets/reanimated). La deteccion multi-touch la hace
+  // gesture-handler de forma nativa, que es fiable (a diferencia de un PanResponder hecho a mano).
   const gesture = useMemo(() => {
-    // Definida DENTRO del memo: como función suelta se recreaba en cada render y, al estar en las deps,
-    // reconstruía el objeto Gesture y lo re-serializaba al UI thread en cada render.
-    const clampTranslation = () => {
-      'worklet';
-      const displayedW = baseWShared.value * scale.value;
-      const displayedH = baseHShared.value * scale.value;
-      const maxTx = Math.max(0, (displayedW - frameWShared.value) / 2);
-      const maxTy = Math.max(0, (displayedH - frameHShared.value) / 2);
-      tx.value = Math.min(Math.max(tx.value, -maxTx), maxTx);
-      ty.value = Math.min(Math.max(ty.value, -maxTy), maxTy);
-    };
-
     const pan = Gesture.Pan()
+      .runOnJS(true)
       .onStart(() => {
-        'worklet';
-        startTx.value = tx.value;
-        startTy.value = ty.value;
+        startPanTxRef.current = panTxRef.current;
+        startPanTyRef.current = panTyRef.current;
       })
       .onUpdate((event) => {
-        'worklet';
-        tx.value = startTx.value + event.translationX;
-        ty.value = startTy.value + event.translationY;
-        clampTranslation();
+        panTxRef.current = startPanTxRef.current + event.translationX;
+        panTyRef.current = startPanTyRef.current + event.translationY;
+        clampPan();
+        applyTransform();
       });
 
     const pinch = Gesture.Pinch()
+      .runOnJS(true)
       .onStart(() => {
-        'worklet';
-        startScale.value = scale.value;
+        startScaleRef.current = scaleRef.current;
       })
       .onUpdate((event) => {
-        'worklet';
-        const next = Math.min(Math.max(startScale.value * event.scale, 1), MAX_ZOOM);
-        scale.value = next;
-        clampTranslation();
+        scaleRef.current = clamp(startScaleRef.current * event.scale, 1, MAX_ZOOM);
+        clampPan();
+        applyTransform();
       });
 
     return Gesture.Simultaneous(pan, pinch);
-    // Los shared values (scale/tx/ty/base*/frame*/start*) son refs estables: no van en deps.
-  }, []);
-
-  const imageStyle = useAnimatedStyle(() => {
-    const displayedW = baseWShared.value * scale.value;
-    const displayedH = baseHShared.value * scale.value;
-    return {
-      width: displayedW,
-      height: displayedH,
-      transform: [
-        { translateX: (frameWShared.value - displayedW) / 2 + tx.value },
-        { translateY: (frameHShared.value - displayedH) / 2 + ty.value },
-      ],
-    };
-  });
+  }, [applyTransform, clampPan]);
 
   const handleStageLayout = useCallback((event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
@@ -271,24 +285,39 @@ export default function CropEditorModal({
 
           {workingUri && frame.width > 0 && base.width > 0 && (
             <GestureDetector gesture={gesture}>
-              <Animated.View
-                ref={frameRef}
-                collapsable={false}
-                style={[styles.frame, { width: frame.width, height: frame.height }]}
-              >
-                <Animated.Image
-                  source={{ uri: workingUri }}
-                  style={[styles.image, imageStyle]}
-                  resizeMode="stretch"
-                  onLoad={(event) => {
-                    const loadedSource = event.nativeEvent.source;
-                    if (loadedSource?.width && loadedSource?.height) {
-                      setNaturalSize({ width: loadedSource.width, height: loadedSource.height });
-                    }
-                    setIsImageLoaded(true);
-                  }}
-                />
-              </Animated.View>
+            <Animated.View
+              ref={frameRef}
+              collapsable={false}
+              style={[styles.frame, { width: frame.width, height: frame.height }]}
+            >
+              <Animated.Image
+                source={{ uri: workingUri }}
+                style={[
+                  styles.image,
+                  {
+                    // Cover: tamaño base fijo + centrado estatico en el marco (no se anima → sin jank).
+                    width: base.width,
+                    height: base.height,
+                    left: (frame.width - base.width) / 2,
+                    top: (frame.height - base.height) / 2,
+                    // Zoom/pan solo por transform (compositor → fluido).
+                    transform: [
+                      { translateX: txAnim },
+                      { translateY: tyAnim },
+                      { scale: scaleAnim },
+                    ],
+                  },
+                ]}
+                resizeMode="stretch"
+                onLoad={(event) => {
+                  const loadedSource = event.nativeEvent.source;
+                  if (loadedSource?.width && loadedSource?.height) {
+                    setNaturalSize({ width: loadedSource.width, height: loadedSource.height });
+                  }
+                  setIsImageLoaded(true);
+                }}
+              />
+            </Animated.View>
             </GestureDetector>
           )}
         </View>
