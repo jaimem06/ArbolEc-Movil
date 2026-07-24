@@ -1,7 +1,7 @@
 import type { TreeLocation } from '@components/MapComponent';
 import {
   fetchLocalTreeLocations,
-  fetchLocalDraftLocations,
+  fetchRegisterLocalTreeLocations,
   isTenantDashboardLocalReady,
 } from '@utils/mapService';
 import { StorageService } from '@utils/storage';
@@ -40,7 +40,7 @@ export const getRegisterMapTreeLocations = async (
 
   const [tenantTrees, localDraftTrees] = await Promise.all([
     getTenantTreeLocations(resolvedTenantId).catch(() => []),
-    fetchLocalDraftLocations(resolvedTenantId).catch(() => []),
+    fetchRegisterLocalTreeLocations(resolvedTenantId).catch(() => []),
   ]);
 
   const tenantLocations: RegisterMapTreeLocation[] = tenantTrees.map((tree) => ({

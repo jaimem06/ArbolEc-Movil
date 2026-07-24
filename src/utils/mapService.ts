@@ -2,7 +2,7 @@ import { API_CONFIG } from '../config/apiConfig';
 import { getDb, expoDb } from '../modules/database/config';
 import { tb_arbol, tb_especie, tb_sitio, tb_sitio_seccion, tb_sitio_tenant, tb_caracteristica, tb_inconveniente, tb_tipo_categoria, tb_familia, tb_pseudonimo } from '../db/schema';
 import { tb_arbol_local, tb_caracteristica_local, tb_sitio_local, tb_inconveniente_local } from '../db/schema/local_drafts';
-import { eq, and, inArray, sql } from 'drizzle-orm';
+import { eq, and, inArray, sql, desc } from 'drizzle-orm';
 import NetInfo from '@react-native-community/netinfo';
 import { StorageService } from './storage';
 import { SyncCoordinator, SyncCoordinatorProgress } from '@sync/SyncCoordinator';
@@ -1037,6 +1037,105 @@ export async function fetchLocalDraftLocations(tenantId: number | null): Promise
       }
       return acc;
     }, []);
+  } catch {
+    return [];
+  }
+}
+
+// Estados que representan un REGISTRO NUEVO finalizado (no edición/adopción). `null` cubre filas
+// legacy sin syncStatus. `pending_update` queda fuera a propósito (es edición, no registro nuevo).
+const REGISTER_NEW_FINALIZED_STATUSES = new Set<string>(['pending_full', 'pending_photos', 'synced']);
+
+/**
+ * Ubicaciones locales del tenant para el mapa del REGISTRO. A diferencia de `fetchLocalDraftLocations`
+ * (que usa el mapa de Inicio y resalta TODOS los de hoy), aquí se resalta en verde SOLO el ÚLTIMO
+ * registro nuevo finalizado — para que el mapa coincida con la leyenda "Último registro" (singular).
+ * El resto de filas locales se pintan como borrador (gris). Preserva el guard `mirrorExists`: una
+ * fila 'synced' cuyo espejo (tb_arbol) ya existe se omite (la pinta el marcador autoritativo).
+ *
+ * "Último" = primera fila nueva-finalizada (pending_full/pending_photos/synced o legacy null, SIN
+ * adopción/corrección) por `fechaRegistro` desc. Excluye ediciones, adopciones y `pending_update`.
+ */
+export async function fetchRegisterLocalTreeLocations(
+  tenantId: number | null,
+): Promise<TreeLocation[]> {
+  if (!tenantId) return [];
+
+  try {
+    const rows = await getDb()
+      .select({
+        id_a: tb_arbol_local.id_a,
+        codigo: tb_arbol_local.codigo,
+        arbolVerificado: tb_arbol_local.arbolVerificado,
+        fechaRegistro: tb_arbol_local.fechaRegistro,
+        syncStatus: tb_arbol_local.syncStatus,
+        remoteTreeId: tb_arbol_local.remoteTreeId,
+        // 1 si NO es edición/adopción. CAST por afinidad TEXT/INTEGER de columnas creadas en runtime.
+        adoptionOff: sql<number>`CASE WHEN CAST(COALESCE(${tb_arbol_local.fromCorrection}, 0) AS INTEGER) = 0 AND CAST(COALESCE(${tb_arbol_local.adoptedForEdit}, 0) AS INTEGER) = 0 THEN 1 ELSE 0 END`,
+        // ¿Ya existe el espejo (tb_arbol) de esta fila synced? (mismo guard que fetchLocalDraftLocations).
+        mirrorExists: sql<number>`CASE WHEN EXISTS (SELECT 1 FROM tb_arbol a WHERE a.id_a = ${tb_arbol_local.remoteTreeId} AND CAST(a.tenantId AS INTEGER) = ${tenantId}) THEN 1 ELSE 0 END`,
+        featuresJson: tb_caracteristica_local.contenido,
+      })
+      .from(tb_arbol_local)
+      .leftJoin(
+        tb_caracteristica_local,
+        eq(tb_arbol_local.id_a, tb_caracteristica_local.idArbol)
+      )
+      .where(
+        and(
+          eq(tb_arbol_local.tenantId, tenantId),
+          // CAST por afinidad TEXT/INTEGER de habilitado creado en runtime.
+          sql`CAST(COALESCE(${tb_arbol_local.habilitado}, 1) AS INTEGER) = 1`,
+        )
+      )
+      // Orden determinista: la primera fila nueva-finalizada en este orden es la "más reciente".
+      .orderBy(desc(tb_arbol_local.fechaRegistro), desc(tb_arbol_local.idInterno));
+
+    const locations: TreeLocation[] = [];
+    const seen = new Set<string>();
+    let lastFinishedAssigned = false;
+
+    for (const row of rows) {
+      try {
+        const features = row.featuresJson
+          ? (JSON.parse(row.featuresJson) as { lat?: string; lng?: string })
+          : null;
+        const lat = Number(features?.lat);
+        const lng = Number(features?.lng);
+        if (!isValidCoordinate(lat, lng)) continue;
+
+        // Fila 'synced' con espejo existente: la pinta el marcador autoritativo (evita duplicado).
+        if (row.syncStatus === 'synced' && Number(row.mirrorExists) === 1) continue;
+
+        // Dedupe DESPUÉS de validar coords: una fila duplicada con JSON malo no bloquea una válida.
+        if (seen.has(row.id_a)) continue;
+        seen.add(row.id_a);
+
+        const location: TreeLocation = {
+          id: `local:${row.id_a}`,
+          code: row.codigo || '',
+          treeVerified: isEnabledBool(row.arbolVerificado),
+          lat,
+          lng,
+          // Por defecto, marcador de borrador (gris). El único "último" se resalta abajo.
+          isLocalDraft: true,
+        };
+
+        const isNewFinalized =
+          (row.syncStatus == null || REGISTER_NEW_FINALIZED_STATUSES.has(row.syncStatus)) &&
+          Number(row.adoptionOff) === 1;
+        if (isNewFinalized && !lastFinishedAssigned) {
+          location.isNewRegistration = true; // verde (resaltado): el registro nuevo más reciente
+          lastFinishedAssigned = true;
+        }
+
+        locations.push(location);
+      } catch {
+        // fila con JSON malformado, se ignora
+      }
+    }
+
+    return locations;
   } catch {
     return [];
   }
