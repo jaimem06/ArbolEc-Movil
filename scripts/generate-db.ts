@@ -13,13 +13,13 @@ const sqlite = new Database(DB_OUTPUT);
 const db = drizzle(sqlite, { schema });
 
 async function main() {
-  console.log('✉︎ Iniciando generación de base de datos...');
+  console.log('Iniciando generación de base de datos...');
 
   // 1. Limpiar DB anterior (Recrear archivo)
   if (fs.existsSync(DB_OUTPUT)) {
     sqlite.close();
     fs.unlinkSync(DB_OUTPUT);
-    console.log('🗑️  Base de datos anterior eliminada.');
+    console.log('Base de datos anterior eliminada.');
   }
 
   // Re-abrir
@@ -27,17 +27,17 @@ async function main() {
   const dbNew = drizzle(sqliteNew, { schema });
 
   // 2. Ejecutar Migraciones Drizzle (Crea tablas)
-  console.log('🏗️  Ejecutando migraciones...');
+  console.log('Ejecutando migraciones...');
   try {
     migrate(dbNew, { migrationsFolder: MIGRATIONS_FOLDER });
-    console.log('✔ Tablas creadas correctamente.');
+    console.log('Tablas creadas correctamente.');
   } catch (e) {
-    console.error('❌ Error en migraciones:', e);
+    console.error('Error en migraciones:', e);
     process.exit(1);
   }
 
   // 3. Leer y transformar dump MySQL
-  console.log('✉︎ Leyendo y transformando dump MySQL...');
+  console.log('Leyendo y transformando dump MySQL...');
   let sqlContent = fs.readFileSync(SQL_SOURCE, 'utf8');
 
   // --- TRANSICIÓN DE SINTAXIS (MySQL -> SQLite) ---
@@ -77,7 +77,7 @@ async function main() {
   sqlContent = sqlContent.replace(/^SET .*?;/gm, '');
 
 
-  console.log(`🚀 Ejecutando inserción de datos...`);
+  console.log(`Ejecutando inserción de datos...`);
 
   sqliteNew.exec("PRAGMA foreign_keys = OFF;");
   sqliteNew.exec("BEGIN TRANSACTION;");
@@ -89,11 +89,11 @@ async function main() {
 
     sqliteNew.exec("COMMIT;");
     sqliteNew.exec("PRAGMA foreign_keys = ON;");
-    console.log('✉︎ Base de datos generada exitosamente en: assets/arbolec.db');
+    console.log('Base de datos generada exitosamente en: assets/arbolec.db');
 
   } catch (error) {
     sqliteNew.exec("ROLLBACK;");
-    console.error('❌ Error en la transacción:', error);
+    console.error('Error en la transacción:', error);
     // Intentar mostrar contexto del error
     if (error instanceof Error) {
       console.error('Contexto (primeros 200 chars):', error.message);

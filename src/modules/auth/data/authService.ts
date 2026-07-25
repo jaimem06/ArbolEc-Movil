@@ -350,6 +350,28 @@ export const fetchMyTenants = async (): Promise<Tenant[]> => {
 };
 
 /**
+ * Fija el tenant principal del usuario autenticado.
+ *
+ * NO cambia el tenant activo de la sesión actual (para eso está `activateTenant`): el principal es el que
+ * el backend embebe en el JWT al iniciar sesión, así que aplica desde el PRÓXIMO login.
+ */
+export const setPrimaryTenant = async (tenantId: number): Promise<boolean> => {
+  try {
+    const token = await SecureStorage.getToken();
+    if (!token) return false;
+
+    const response = await fetch(API_CONFIG.AUTH.SET_PRIMARY_TENANT(tenantId), {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    return response.ok;
+  } catch (error) {
+    console.error('Error setting primary tenant:', error);
+    return false;
+  }
+};
+
+/**
  * Obtiene el boundary del tenant solo cuando el flujo de mapa/validacion lo necesita.
  * `/user-tenants/me` debe mantenerse liviano para no cargar GeoJSON grande en el login.
  */

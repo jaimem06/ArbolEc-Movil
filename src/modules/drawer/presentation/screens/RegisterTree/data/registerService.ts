@@ -2,11 +2,13 @@ import { API_CONFIG } from '../../../../../../config/apiConfig';
 import { StorageService } from '@utils/storage';
 import SecureStorage from '@modules/auth/data/secureStorage';
 import { getDb } from '@modules/database/config';
-import { getAuthHeaders, apiFetch, type ApiHeaders } from '@utils/apiUtils';
+import { getAuthHeaders, apiFetch, isApiError, type ApiHeaders } from '@utils/apiUtils';
 import { type ResolvedTreeCode } from '@utils/treeCodeResolver';
 import { tb_tipo_sitio, tb_tipo_zona } from '@db/schema/sitio';
 import { and, eq } from 'drizzle-orm';
 import { RegisterTreeForm } from '../types';
+import { labelToEnum, cleanRevisionObservations, REGISTRATION_STATUS } from '../utils/registrationStatus';
+import { isUnconfirmedCatalogId } from './selectService';
 
 export { getAuthHeaders, type ApiHeaders };
 
@@ -142,22 +144,51 @@ const getDefaultSiteTypeId = async (): Promise<number | null> => {
   }
 };
 
+/** Confirma que un tipo de zona seleccionado sigue existiendo y habilitado en el catalogo local. */
+const isEnabledZoneTypeId = async (id?: number | null): Promise<boolean> => {
+  if (id == null) return false;
+  try {
+    const rows = await getDb().select({ id: tb_tipo_zona.id_tz }).from(tb_tipo_zona)
+      .where(and(eq(tb_tipo_zona.id_tz, id), eq(tb_tipo_zona.habilitado, true))).limit(1);
+    return rows.length > 0;
+  } catch {
+    return false;
+  }
+};
+
+/** Confirma que un tipo de sitio seleccionado sigue existiendo y habilitado en el catalogo local. */
+const isEnabledSiteTypeId = async (id?: number | null): Promise<boolean> => {
+  if (id == null) return false;
+  try {
+    const rows = await getDb().select({ id: tb_tipo_sitio.id_ts }).from(tb_tipo_sitio)
+      .where(and(eq(tb_tipo_sitio.id_ts, id), eq(tb_tipo_sitio.habilitado, true))).limit(1);
+    return rows.length > 0;
+  } catch {
+    return false;
+  }
+};
+
 const resolveSiteClassificationIds = async (formData: RegisterTreeForm): Promise<{
   idTipoZona: number;
   idTipoSitio: number;
 }> => {
+  // Defensa anti FK 400: si el id del form quedo desfasado (catalogo de tipos reorganizado en el
+  // servidor), se descarta y se usa el default local en vez de enviar un id inexistente.
+  const [zoneValid, siteValid] = await Promise.all([
+    isEnabledZoneTypeId(formData.ejeVerdeId),
+    isEnabledSiteTypeId(formData.emplazamientoId),
+  ]);
+  const zoneId = zoneValid ? formData.ejeVerdeId! : null;
+  const siteId = siteValid ? formData.emplazamientoId! : null;
+
   const [defaultZoneTypeId, defaultSiteTypeId] = await Promise.all([
-    formData.ejeVerdeId !== undefined && formData.ejeVerdeId !== null
-      ? Promise.resolve(null)
-      : getDefaultZoneTypeId(),
-    formData.emplazamientoId !== undefined && formData.emplazamientoId !== null
-      ? Promise.resolve(null)
-      : getDefaultSiteTypeId(),
+    zoneId != null ? Promise.resolve(null) : getDefaultZoneTypeId(),
+    siteId != null ? Promise.resolve(null) : getDefaultSiteTypeId(),
   ]);
 
   return {
-    idTipoZona: formData.ejeVerdeId ?? defaultZoneTypeId ?? DEFAULT_ZONE_TYPE_ID,
-    idTipoSitio: formData.emplazamientoId ?? defaultSiteTypeId ?? DEFAULT_SITE_TYPE_ID,
+    idTipoZona: zoneId ?? defaultZoneTypeId ?? DEFAULT_ZONE_TYPE_ID,
+    idTipoSitio: siteId ?? defaultSiteTypeId ?? DEFAULT_SITE_TYPE_ID,
   };
 };
 
@@ -250,6 +281,8 @@ type PendingPhotoUploadErrorArgs = {
   confirmedPhotoCount: number;
   pendingPhotoUris: string[];
   message?: string;
+  /** HTTP status del fallo de subida, para distinguir reintentable (red/5xx) de definitivo (403 tenant). */
+  status?: number;
   cause?: unknown;
 };
 
@@ -264,6 +297,7 @@ export class PendingPhotoUploadError extends Error {
   expectedPhotoCount: number;
   confirmedPhotoCount: number;
   pendingPhotoUris: string[];
+  status?: number;
   cause?: unknown;
 
   constructor({
@@ -278,6 +312,7 @@ export class PendingPhotoUploadError extends Error {
     confirmedPhotoCount,
     pendingPhotoUris,
     message,
+    status,
     cause,
   }: PendingPhotoUploadErrorArgs) {
     super(
@@ -295,6 +330,7 @@ export class PendingPhotoUploadError extends Error {
     this.expectedPhotoCount = expectedPhotoCount;
     this.confirmedPhotoCount = confirmedPhotoCount;
     this.pendingPhotoUris = pendingPhotoUris;
+    this.status = status;
     this.cause = cause;
   }
 }
@@ -389,6 +425,14 @@ export const registerFamily = async (
   if (response.status === 400) {
     try {
       const errorData = JSON.parse(responseText);
+      // El backend devuelve el id de la fila existente en el cuerpo del 400 (familia unica global).
+      const existingId = errorData?.action?.id;
+      if (existingId) {
+        return {
+          message: errorData?.message || 'Familia encontrada',
+          action: { typeAction: 'found', message: 'Found', id: existingId },
+        };
+      }
       if (errorData.message?.includes('ya registrada') || errorData.action === 'notCreated') {
         const familiesResponse = await fetch(API_CONFIG.TAXONOMY.FAMILY, { headers });
         if (familiesResponse.ok) {
@@ -457,6 +501,15 @@ export const registerSpecie = async (
   if (response.status === 400) {
     try {
       const errorData = JSON.parse(responseText);
+      // El 400 trae el id de la especie existente (nombre_cientifico es unico GLOBAL, no por
+      // familia): usarlo evita el re-fetch por familia que falla si existe en otra familia.
+      const existingId = errorData?.action?.id;
+      if (existingId) {
+        return {
+          message: errorData?.message || 'Especie encontrada',
+          action: { typeAction: 'found', message: 'Found', id: existingId },
+        };
+      }
       if (errorData.message?.includes('ya registrada') || errorData.action === 'notCreated') {
         const speciesResponse = await fetch(API_CONFIG.TAXONOMY.SPECIE_BY_FAMILY(familyId), { headers });
         if (speciesResponse.ok) {
@@ -496,6 +549,65 @@ export const registerPseudonyms = (
     },
     headers
   );
+};
+
+type TaxonomyFormFields = Pick<
+  RegisterTreeForm,
+  'familiaId' | 'familia' | 'especieId' | 'especie' | 'nombreComunId' | 'nombreComun'
+>;
+
+/**
+ * Resuelve los ids de servidor de familia/especie para un arbol, creando-o-encontrando por nombre
+ * cuando el id falta o es local/pendiente (id reservado negativo). Idempotente y compartido por el
+ * registro nuevo y la edicion, para que ambos flujos nunca envien un id local.
+ */
+export const resolveServerTaxonomy = async (
+  form: TaxonomyFormFields,
+  headers: ApiHeaders,
+): Promise<{ familyId?: number; specieId?: number }> => {
+  let familyId = isUnconfirmedCatalogId(form.familiaId) ? undefined : form.familiaId;
+  if (!familyId && form.familia) {
+    const familyResponse = await registerFamily(form.familia, headers);
+    familyId = familyResponse.action?.id;
+    if (!familyId) throw new Error('No se pudo crear la familia.');
+  }
+
+  let specieId = isUnconfirmedCatalogId(form.especieId) ? undefined : form.especieId;
+  if (!specieId && form.especie) {
+    if (!familyId) throw new Error('No se puede crear la especie sin una familia valida.');
+    const specieResponse = await registerSpecie(form.especie, familyId, headers);
+    specieId = specieResponse.action?.id;
+    if (!specieId) throw new Error('No se pudo crear la especie.');
+  }
+
+  return { familyId, specieId };
+};
+
+/**
+ * Registra el nombre comun si es nuevo/pendiente, pasando el specieId resuelto (id numerico que el
+ * backend acepta). NO traga el error: un fallo real (especie no encontrada) se reporta; "ya
+ * registrado" es idempotente y se ignora. Compartido por registro nuevo y edicion.
+ */
+export const registerNewPseudonymIfNeeded = async (
+  form: Pick<RegisterTreeForm, 'nombreComunId' | 'nombreComun'>,
+  specieId: number | undefined,
+  headers: ApiHeaders,
+): Promise<void> => {
+  if (!isUnconfirmedCatalogId(form.nombreComunId) || !form.nombreComun || !specieId) return;
+  try {
+    const pseudonymResult = await registerPseudonyms(
+      [{ nombreComun: form.nombreComun, nombreCientifico: String(specieId) }],
+      headers,
+    );
+    const failedAction = Array.isArray(pseudonymResult?.actions)
+      ? pseudonymResult.actions.find((a: any) => a?.typeAction === 'notCreated' && a?.id == null)
+      : undefined;
+    if (failedAction) {
+      console.warn('[Server Registration] Nombre comun no vinculado:', failedAction?.message);
+    }
+  } catch (e: any) {
+    console.warn('[Server Registration] Error registrando nombre comun:', e?.message ?? e);
+  }
 };
 
 export const registerTreePhotos = async (
@@ -545,6 +657,7 @@ export const registerTreePhotos = async (
       confirmedPhotoCount: 0,
       pendingPhotoUris: photosToUpload,
       message: `Error de API (${response.status}) al subir fotos: ${errorBody || response.statusText}`,
+      status: response.status,
     });
   }
 
@@ -789,7 +902,7 @@ export const buildInconveniencesBody = (
 export const submitFullRegistration = async (
   formData: RegisterTreeForm,
   freshCode: ResolvedTreeCode,
-  options?: { requirePhotoUpload?: boolean }
+  options?: { requirePhotoUpload?: boolean; clientRequestId?: string }
 ): Promise<SubmitFullRegistrationResult> => {
   try {
     const headers = await getAuthHeaders();
@@ -799,22 +912,8 @@ export const submitFullRegistration = async (
     const categoryTypesRes = await fetchCategoryTypes(headers);
     const categoryTypes = categoryTypesRes.res;
 
-    // 2. Register Family if new
-    let familyId = formData.familiaId;
-    if (!familyId && formData.familia) {
-      const familyResponse = await registerFamily(formData.familia, headers);
-      familyId = familyResponse.action?.id;
-      if (!familyId) throw new Error('No se pudo crear la familia.');
-    }
-
-    // 3. Register Species if new
-    let specieId = formData.especieId;
-    if (!specieId && formData.especie) {
-      if (!familyId) throw new Error('No se puede crear la especie sin una familia válida.');
-      const specieResponse = await registerSpecie(formData.especie, familyId, headers);
-      specieId = specieResponse.action?.id;
-      if (!specieId) throw new Error('No se pudo crear la especie.');
-    }
+    // 2-3. Resolver Familia/Especie (crear-o-encontrar por nombre si falta o es local/pendiente).
+    const { specieId } = await resolveServerTaxonomy(formData, headers);
 
     // 4. Build inconveniences body
     const inconveniencesBody = buildInconveniencesBody(formData, categoryTypes);
@@ -835,6 +934,13 @@ export const submitFullRegistration = async (
       comentario: formData.comentario,
       referencia_ubicacion: formData.referencia_ubicacion || null,
       arbolVerificado: formData.estadoRegistro === 'Verificado',
+      // Estado (3 estados) + observaciones para admins; el backend lo aplica solo si el usuario es
+      // admin y persiste observaciones únicamente en 'en_revision'.
+      estadoRegistro: labelToEnum(formData.estadoRegistro),
+      observacionesRevision:
+        labelToEnum(formData.estadoRegistro) === REGISTRATION_STATUS.EN_REVISION
+          ? cleanRevisionObservations(formData.observacionesRevision)
+          : undefined,
       vivo: formData.estadoActual === 'Vivo',
       prioridadAtencion: formData.prioridadAtencion || null,
       inconveniences: Object.keys(inconveniencesBody).length > 0 ? inconveniencesBody : undefined,
@@ -861,6 +967,8 @@ export const submitFullRegistration = async (
       codigoFinal: freshCode.codigoFinal,
       codigoTemporal: freshCode.googleCode,  // Plus Code base sin sufijo (backward compat)
       pendingLocalOccupiedSuffixes: freshCode.pendingLocalOccupiedSuffixes,
+      // Clave de idempotencia (id_a estable del borrador): el backend deduplica reenvíos del mismo árbol.
+      ...(options?.clientRequestId ? { clientRequestId: options.clientRequestId } : {}),
     };
 
     const completeResponse = await apiFetch<RegisterCompleteApiResponse>(
@@ -889,15 +997,8 @@ export const submitFullRegistration = async (
     if (!treeId) throw new Error('No se pudo obtener el ID del árbol.');
     const { treeId: _registrationTreeId, codeConflictWarning: _ccw, ...registrationCodePayload } = registrationCodes as typeof registrationCodes & { codeConflictWarning?: string | null };
 
-    // 6. Register Pseudonym (Optional)
-    if (!formData.nombreComunId && formData.nombreComun && formData.especie) {
-      try {
-        await registerPseudonyms(
-          [{ nombreComun: formData.nombreComun, nombreCientifico: formData.especie }],
-          headers
-        );
-      } catch (e) { }
-    }
+    // 6. Registrar el nombre comun si es nuevo/pendiente (idempotente, no rompe si falla).
+    await registerNewPseudonymIfNeeded(formData, specieId, headers);
 
     // 7. Upload photos
     const requirePhotoUpload = options?.requirePhotoUpload === true && uploadablePhotoUris.length > 0;
@@ -948,6 +1049,10 @@ export const submitFullRegistration = async (
   } catch (error: any) {
     console.error('Error en registro de árbol:', error.message);
     if (isPendingPhotoUploadError(error)) {
+      throw error;
+    }
+    // Conservar ApiError (status/retryable/body) para que la pantalla decida reintentar o no.
+    if (isApiError(error)) {
       throw error;
     }
     throw new Error(error.message || 'Ocurrió un error durante el registro.');

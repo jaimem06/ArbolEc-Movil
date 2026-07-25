@@ -6,6 +6,17 @@ import { tb_familia } from '../../../../../../db/schema/familia';
 import { tb_sitio_seccion } from '../../../../../../db/schema/sitio';
 import { StorageService } from '@utils/storage';
 import { decodeJWT } from '../../../../../auth/data/authService';
+import {
+  enumToLabel,
+  parseObservaciones,
+  type RevisionObservation,
+} from '../utils/registrationStatus';
+
+// Debe coincidir con el reason que escribe el reconcile del full sync (TenantTreeRepository).
+// Esos árboles los auto-deshabilita el sync porque no vinieron en el full sync del tenant, NO los
+// eliminó el usuario. El tab "Deshabilitados" es solo para eliminados lógicos del usuario, así que
+// se excluyen de su listado/conteo (evita ver cientos de cards que no pertenecen ahí).
+const RECONCILE_DISABLED_REASON = 'No incluido en la sincronización completa del tenant.';
 
 const safeParsePhotoUris = (foto: string | null | undefined): string[] => {
   try {
@@ -79,16 +90,92 @@ export const getCurrentUserId = async (): Promise<string | null> => {
   return decoded?.user?.id ?? null;
 };
 
+/**
+ * Estado de registro autoritativo (3 estados + observaciones de revisión) desde el espejo tb_arbol,
+ * por id remoto. Ni /feature ni transformServerToForm lo garantizan: transformServerToForm aplana el
+ * estado y no trae observaciones. Se usa para hidratar el formulario al editar un árbol del servidor,
+ * de modo que el investigador vea el panel de estado en solo lectura y (si aplica) el checklist de
+ * aceptación de correcciones. Devuelve labels ES para mínima churn con el formulario.
+ */
+export const getServerTreeRegistrationById = async (
+  remoteTreeId: string,
+): Promise<{ estadoRegistro: string; observacionesRevision: RevisionObservation[] } | null> => {
+  if (!remoteTreeId) return null;
+  try {
+    const [row] = await getDb()
+      .select({
+        estadoRegistro: tb_arbol.estadoRegistro,
+        observacionesRevision: tb_arbol.observacionesRevision,
+      })
+      .from(tb_arbol)
+      .where(eq(tb_arbol.id_a, remoteTreeId));
+    if (!row) return null;
+    return {
+      estadoRegistro: enumToLabel(row.estadoRegistro),
+      observacionesRevision: parseObservaciones(row.observacionesRevision),
+    };
+  } catch (error) {
+    console.warn('[serverTreeService] getServerTreeRegistrationById error:', error);
+    return null;
+  }
+};
+
+export interface ServerTreeCodePayload {
+  codigoTemporal: string;
+  codigoFinal: string;
+  googleCode: string;
+  googleCodeSuffix: string;
+  codeMode: string;
+}
+
+/**
+ * Repone el payload de códigos (Plus Code + acrónimo/final) desde el espejo tb_arbol por id remoto.
+ * Ni /feature ni transformServerToForm garantizan los códigos: se leen del espejo para preservarlos al
+ * editar un árbol del servidor desde el mapa (sin regenerarlos ni perderlos). Devuelve null si no existe
+ * o ante error (fail-safe: el editor caerá al fallback de la cache/form).
+ */
+export const getServerTreeCodePayloadById = async (
+  treeId: string,
+): Promise<ServerTreeCodePayload | null> => {
+  if (!treeId) return null;
+  try {
+    const [row] = await getDb()
+      .select({
+        codigo: tb_arbol.codigo,
+        googleCode: tb_arbol.googleCode,
+        googleCodeSuffix: tb_arbol.googleCodeSuffix,
+        codeMode: tb_arbol.codeMode,
+      })
+      .from(tb_arbol)
+      .where(eq(tb_arbol.id_a, treeId));
+    if (!row) return null;
+    return {
+      codigoTemporal: '',
+      codigoFinal: buildCodigoFinal(row.googleCode, row.googleCodeSuffix, row.codigo) ?? '',
+      googleCode: row.googleCode ?? '',
+      googleCodeSuffix: row.googleCodeSuffix ?? '',
+      codeMode: row.codeMode ?? '',
+    };
+  } catch (error) {
+    console.warn('[serverTreeService] getServerTreeCodePayloadById error:', error);
+    return null;
+  }
+};
+
 export const getMyServerTrees = async (
   userId: string | null,
   tenantId: number | null,
+  options?: { enabled?: boolean },
 ): Promise<any[]> => {
   if (!userId || !tenantId) return [];
+  const enabled = options?.enabled ?? true;
   try {
     const trees = await getDb()
       .select({
         id: tb_arbol.idInterno,
         id_a: tb_arbol.id_a,
+        reason_deleted: tb_arbol.reason_deleted,
+        deleted_at: tb_arbol.deleted_at,
         codigo: tb_arbol.codigo,
         acronimo: tb_arbol.codigo,
         // Usar sql<number> para evitar que Drizzle haga new Date(value*1000) internamente.
@@ -108,7 +195,15 @@ export const getMyServerTrees = async (
         familia: tb_familia.nombre,
         sitio: tb_sitio_seccion.nombre,
         estadoActual: sql<string>`CASE WHEN ${tb_arbol.vivo} THEN 'Vivo' ELSE 'Muerto' END`,
-        estadoRegistro: sql<string>`CASE WHEN ${tb_arbol.arbolVerificado} THEN 'Verificado' ELSE 'No verificado' END`,
+        // 3 estados desde el espejo (el backend lo baja en tenant-locations); fallback a arbolVerificado
+        // para filas legacy. Sin esto, un árbol 'en_revision' se mostraba 'No verificado' en la card.
+        estadoRegistro: sql<string>`CASE
+          WHEN ${tb_arbol.estadoRegistro} = 'verificado' THEN 'Verificado'
+          WHEN ${tb_arbol.estadoRegistro} = 'en_revision' THEN 'En revisión'
+          WHEN ${tb_arbol.estadoRegistro} = 'no_verificado' THEN 'No verificado'
+          WHEN ${tb_arbol.arbolVerificado} THEN 'Verificado'
+          ELSE 'No verificado' END`,
+        observacionesRevision: tb_arbol.observacionesRevision,
       })
       .from(tb_arbol)
       .leftJoin(tb_especie, eq(tb_arbol.idEspecie, tb_especie.id_e))
@@ -118,7 +213,10 @@ export const getMyServerTrees = async (
         and(
           eq(tb_arbol.idUsuarioHabilito, userId),
           eq(tb_arbol.tenantId, tenantId),
-          eq(tb_arbol.habilitado, true),
+          eq(tb_arbol.habilitado, enabled),
+          // En "Deshabilitados" solo eliminados lógicos del usuario: excluir los auto-deshabilitados
+          // por el reconcile del full sync (no son eliminados del usuario y serían cientos de cards).
+          ...(enabled ? [] : [sql`COALESCE(${tb_arbol.reason_deleted}, '') <> ${RECONCILE_DISABLED_REASON}`]),
         ),
       )
       .orderBy(desc(tb_arbol.fechaRegistro));
@@ -150,9 +248,14 @@ export const getMyServerTrees = async (
         nombreComun: null,
         estadoActual: t.estadoActual,
         estadoRegistro: t.estadoRegistro,
+        observacionesRevision: t.observacionesRevision,
         syncStatus: 'synced' as const,
         sincronizado: true,
         remoteTreeId: t.id_a,
+        recordSource: 'server' as const,
+        habilitado: enabled,
+        reasonDeleted: t.reason_deleted,
+        deletedAt: t.deleted_at,
         // Measurements not available without tb_caracteristica join
         lat: null,
         lng: null,

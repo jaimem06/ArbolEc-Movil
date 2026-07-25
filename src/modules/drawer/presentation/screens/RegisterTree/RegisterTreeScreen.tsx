@@ -16,11 +16,17 @@ import Stepper from './components/Stepper';
 import OptionSelectModal from './components/OptionSelectModal';
 import MapModal from './components/MapModal';
 import FooterActions from './components/FooterActions';
-import PhotoMarkerEditorModal from './components/PhotoMarkerEditorModal';
+import PhotoMarkerEditorModal from '@components/photoEditing/PhotoMarkerEditorModal';
+import CropEditorModal from '@components/photoEditing/CropEditorModal';
+import PhotoActionsSheet from '@components/photoEditing/PhotoActionsSheet';
+import PhotoViewerModal from '@components/photoEditing/PhotoViewerModal';
 import Loader from '@components/Loader/Loader';
-import StepGeneral from './steps/StepGeneral';
+import StepGeneral, { type TaxonomySearchMode } from './steps/StepGeneral';
+import { RegisterCatalogsProvider, useRegisterCatalogs } from './context/RegisterCatalogsContext';
+import RegisterCatalogsGate from './components/RegisterCatalogsGate';
 import { useStep1Selects } from './hooks/useStep1Selects';
 import { usePhotoMarkerQueue } from './hooks/usePhotoMarkerQueue';
+import { useAutoAltitude } from './hooks/useAutoAltitude';
 import StepLocation from './steps/1_StepLocation/StepLocation';
 import StepAdvanceMeasurement from './steps/StepAdvanceMeasurement';
 import StepPhytosanitary from './steps/StepPhytosanitary';
@@ -35,8 +41,15 @@ import { TreeQueueItem } from '@modules/collab/treeQueue';
 
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
-import { saveLocalTree, saveSyncedLocalTree, updateLocalTree } from './data/localTreeService';
-import { submitFullRegistration } from './data/registerService';
+import { saveLocalTree, saveSyncedLocalTree, updateLocalTree, markCorrectionSubmitted } from './data/localTreeService';
+import { findLiveTreeAtCoordinate } from './data/duplicateCoordinateService';
+import { isAdmin } from '@modules/auth/data/authService';
+import {
+  REGISTRATION_STATUS,
+  labelToEnum,
+  hasRevisionObservations,
+} from './utils/registrationStatus';
+import { submitFullRegistration, MAX_TREE_PHOTOS } from './data/registerService';
 import { hasInternetConnection } from '../../../../../utils/networkService';
 import { useScreenDimensions } from '../../hooks/useScreenDimensions';
 import { createRegisterTreeScreenStyles } from './RegisterTreeScreen.styles';
@@ -44,8 +57,9 @@ import { getCurrentTenantMapConfig, syncTenantBoundaryFromApi } from '@utils/ten
 import { isPointInsideBoundary, isValidLngLat } from '@utils/geoBoundaryUtils';
 import { invalidateDashboardCache } from '@utils/mapService';
 import { StorageService } from '@utils/storage';
-import { useMapStore } from '@store/index';
+import { useMapStore, useMeasureStore } from '@store/index';
 import { resolveLocalTreeCode, type ResolvedTreeCode } from '@utils/treeCodeResolver';
+import { generatePlusCodeFromStrings } from '@utils/plusCode';
 import { validateCodeOnline } from '@utils/treeCodeValidator';
 import { getAuthHeaders } from '@utils/apiUtils';
 
@@ -100,11 +114,82 @@ const stripConfirmedCodeCoordinates = (code: ConfirmedOnlineTreeCode): ResolvedT
   return resolvedCode;
 };
 
+// Índice del step de medición avanzada (donde viven altura total/comercial). Coincide con el orden de
+// stepItems (location=0, info=1, measure=2...).
+const MEASURE_STEP_INDEX = 2;
+
+const parsePositiveDecimalValue = (value: unknown): number | null => {
+  const normalized = String(value ?? '').trim().replace(',', '.');
+  if (!normalized) return null;
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+};
+
+// Regla del backend: la altura comercial no puede superar la total. Solo valida cuando ambas están
+// presentes y son positivas (mientras falte alguna, no bloquea).
+const isCommercialHeightAboveTotal = (form: RegisterTreeForm): boolean => {
+  const total = parsePositiveDecimalValue(form.alturaTotal);
+  const comercial = parsePositiveDecimalValue(form.alturaComercial);
+  return total !== null && comercial !== null && comercial > total;
+};
+
+/**
+ * Congela el subárbol de un step keep-alive montado-oculto: mientras `active` es false, React.memo
+ * OMITE su re-render (no vuelve a renderizar al tipear en otro step → cero costo de fondo). Al
+ * reactivarse recibe `children` frescos (con el form actual) y se re-renderiza una vez, en el mismo
+ * commit del cambio de step. Esto aligera ese commit (los steps ocultos no participan), reduciendo el
+ * parpadeo en blanco al navegar, sin tocar los componentes de step.
+ */
+const FrozenStep = React.memo(
+  ({ children }: { active: boolean; children: React.ReactNode }) => <>{children}</>,
+  (prev, next) => !prev.active && !next.active,
+);
+
+// Steps LIVIANOS con keep-alive + pre-montaje en segundo plano. NO incluye location (mapa Mapbox) ni
+// info (fotos): esos siguen condicionales para no retener contexto GL ni bitmaps decodificados.
+const KEEP_ALIVE_STEP_IDS = ['measure', 'phyto', 'risk'];
+// Separación entre pre-montajes: cada step se monta en su propio frame de reposo para no encadenar el
+// costo en un solo salto (evita jank mientras el usuario llena el primer step).
+const WARMUP_STAGGER_MS = 350;
+
 type RequiredFieldConfig = {
   keyPath: string;
   label: string;
   step: number;
   isMissing?: (source: RegisterTreeForm) => boolean;
+};
+
+// Baseline del código del servidor para edición synced. Los entry points no siempre hidratan
+// `googleCode` en initialData (p. ej. "Árboles" solo trae `codigoFinal`=item.code), así que la celda
+// Plus Code original se deriva de las coordenadas y, si hace falta, se reconstruyen googleCode/sufijo
+// desde codigoFinal. `cell` sirve para detectar si la ubicación cruzó a otra celda; el resto para
+// preservar/restaurar el código sin re-resolver (que auto-colisionaría en la misma celda).
+type OriginalTreeCode = {
+  cell: string;
+  googleCode: string;
+  googleCodeSuffix: string | null;
+  codigoFinal: string;
+};
+
+const deriveOriginalTreeCode = (initialData?: Partial<RegisterTreeForm> | null): OriginalTreeCode => {
+  if (!initialData) return { cell: '', googleCode: '', googleCodeSuffix: null, codigoFinal: '' };
+  const hydratedGoogle = String(initialData.googleCode ?? '').trim().toUpperCase();
+  const codigoFinal = String(initialData.codigoFinal ?? '');
+  const derivedCell = generatePlusCodeFromStrings(initialData.lat, initialData.lng) || '';
+  const cell = hydratedGoogle || derivedCell;
+  const googleCode = hydratedGoogle || (cell && codigoFinal.startsWith(cell) ? cell : '');
+  let googleCodeSuffix: string | null = initialData.googleCodeSuffix
+    ? String(initialData.googleCodeSuffix)
+    : null;
+  if (
+    googleCodeSuffix === null &&
+    googleCode &&
+    codigoFinal.startsWith(googleCode) &&
+    codigoFinal.length > googleCode.length
+  ) {
+    googleCodeSuffix = codigoFinal.slice(googleCode.length);
+  }
+  return { cell, googleCode, googleCodeSuffix, codigoFinal };
 };
 
 function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
@@ -115,7 +200,26 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
   const fromCorrection: boolean = route?.params?.fromCorrection ?? false;
   const [activeDraftId, setActiveDraftId] = useState<number | undefined>(localTreeId);
   const isEditMode = !!activeDraftId;
+  // Edición de un árbol respaldado por el servidor (estado de registro autoritativo). Las entradas de
+  // edición server-backed (MyRecords/Árboles/Por Corregir) navegan con editSyncStatus='synced'.
+  const isServerBackedEdit = editSyncStatus === 'synced';
+  const [isUserAdmin, setIsUserAdmin] = useState(false);
   const [isReady, setIsReady] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const token = await StorageService.getToken();
+        if (active) setIsUserAdmin(token ? isAdmin(token) : false);
+      } catch {
+        if (active) setIsUserAdmin(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -124,15 +228,29 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
     return () => clearTimeout(timer);
   }, []);
 
+  // La medición de distancia es efímera a la sesión de registro/edición: se limpia
+  // al desmontar para no arrastrar la referencia a la siguiente sesión.
+  useEffect(() => {
+    return () => {
+      useMeasureStore.getState().clearMeasurement();
+    };
+  }, []);
+
   const { setInventoryCameraState } = useMapStore();
   // Para pasar funciones de lookup al modal
   const {
     lookupFamilyBySpecie,
     lookupSpecieByCommonName
-  } = useStep1Selects({}, true); // true: usar online para asegurar catálogo completo
+  } = useStep1Selects({}); // catálogos precargados por RegisterCatalogsProvider (offline-first)
   const { isTablet } = useScreenDimensions();
   const styles = useMemo(() => createRegisterTreeScreenStyles(isTablet), [isTablet]);
+
+  // Estado de los catálogos precargados (offline-first): gatea el formulario con RegisterCatalogsGate
+  // cuando no están listos (empty/error) para guiar a preparar el tenant o reintentar.
+  const { status: catalogStatus, errorDetail: catalogErrorDetail, refreshCatalogs } = useRegisterCatalogs();
   const [step, setStep] = useState(0);
+  // Modo del toggle de taxonomía (Común/Especie/Familia) — elevado aquí para sobrevivir al remonte del step.
+  const [searchMode, setSearchMode] = useState<TaxonomySearchMode>('comun');
   const { sessionActive, pipelineMode, specializedRole } = useCollabStore();
 
   const stepItems = useMemo(() => {
@@ -164,6 +282,11 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
   const [confirmedOnlineCode, setConfirmedOnlineCode] = useState<ConfirmedOnlineTreeCode | null>(null);
   const codeResolveRequestRef = useRef(0);
   const [codeResolveSession, setCodeResolveSession] = useState(0);
+  // Baseline del código del servidor (solo edición synced): decide si la ubicación cruzó a otra celda
+  // Plus Code (recalcular) o sigue en la original (preservar/restaurar el código asignado por backend).
+  const originalCodeRef = useRef<OriginalTreeCode>(
+    deriveOriginalTreeCode(localTreeId && initialData ? initialData : null)
+  );
   const submitLockRef = useRef(false);
   const startedAtRef = useRef<number>(Date.now());
 
@@ -188,11 +311,31 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
   }, [activeDraftId]);
 
   useEffect(() => {
-    // Para registros synced en modo edición: el código ya fue asignado por el backend, no recalcular
-    if (preserveCode) return;
-
     const lat = form.lat;
     const lng = form.lng;
+
+    // Edición de árbol synced: preservar el código asignado por el backend salvo que la ubicación
+    // cruce a otra celda Plus Code. Si sigue en la celda original (o el usuario regresó a ella),
+    // restaurar en el formulario el código original del servidor.
+    if (preserveCode && !computeMovedCell(form)) {
+      const original = originalCodeRef.current;
+      if ((form.codeMode ?? 'PLUS_CODE') === 'PLUS_CODE' && original.codigoFinal) {
+        setForm(prev =>
+          prev.codigoFinal === original.codigoFinal &&
+          prev.googleCode === original.googleCode &&
+          (prev.googleCodeSuffix || null) === original.googleCodeSuffix
+            ? prev
+            : {
+                ...prev,
+                googleCode: original.googleCode,
+                googleCodeSuffix: original.googleCodeSuffix ?? undefined,
+                codigoFinal: original.codigoFinal,
+                codigoTemporal: original.googleCode || original.codigoFinal,
+              });
+      }
+      return;
+    }
+
     const latSnapshot = normalizeCoordinateText(lat);
     const lngSnapshot = normalizeCoordinateText(lng);
 
@@ -275,6 +418,16 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
 
   const setF = useNestedSetter(setForm);
 
+  const {
+    status: altitudeStatus,
+    scheduleAltitudeFetch,
+    onAltitudeManualChange,
+  } = useAutoAltitude({
+    lat: form.lat,
+    lng: form.lng,
+    setAltitude: useCallback((value: string) => setF('altitud', value), [setF]),
+  });
+
   const prev = useCallback(() => setStep(s => Math.max(s - 1, 0)), []);
 
   const scrollToPosition = useCallback((y: number) => {
@@ -338,16 +491,48 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
   const [useOnlineCatalogs, setUseOnlineCatalogs] = useState<boolean | null>(null);
   const {
     activePhotoMarker,
-    enqueuePhotoMarkers,
-    enqueuePhotoReplacement,
-    handleSaveMarkedPhoto,
-    handleSaveOriginalPhoto,
+    addPhotos,
+    enqueuePhotoEdit,
+    handleSaveEditedPhoto,
     handleCancelPhotoMarker,
-  } = usePhotoMarkerQueue({ setForm, maxPhotos: 5 });
+  } = usePhotoMarkerQueue({ setForm, maxPhotos: MAX_TREE_PHOTOS });
+
+  // Índice de la foto cuyo menú de acciones (recortar/pin/principal/eliminar) está abierto.
+  const [photoMenuIndex, setPhotoMenuIndex] = useState<number | null>(null);
+  // Índice de la foto abierta en el visor a pantalla completa.
+  const [photoViewerIndex, setPhotoViewerIndex] = useState<number | null>(null);
 
   const handlePhotoMarkerError = useCallback((message: string) => {
     showAlert({ title: 'Foto sin marcar', message, variant: 'warning' });
   }, []);
+
+  // Acción elegida en el menú de una foto. `crop`/`pin` encolan la edición; `principal` fija la
+  // foto principal por índice; `delete` la quita y reajusta el índice principal para que siga
+  // apuntando a la foto correcta. El índice se lee del estado `photoMenuIndex` (foto activa).
+  const handlePhotoMenuAction = useCallback((mode: 'crop' | 'pin' | 'delete' | 'principal') => {
+    setPhotoMenuIndex(prev => {
+      if (prev === null) return null;
+      const uris = form.photoUris || [];
+      const uri = uris[prev];
+      if (!uri) return null; // el array cambió mientras el menú estaba abierto
+      if (mode === 'delete') {
+        setForm(f => {
+          const nextUris = (f.photoUris || []).filter((_, i) => i !== prev);
+          const current = f.principalPhotoIndex ?? 0;
+          let nextPrincipal = current;
+          if (prev < current) nextPrincipal = current - 1;
+          else if (prev === current) nextPrincipal = 0;
+          nextPrincipal = nextUris.length === 0 ? 0 : Math.min(Math.max(nextPrincipal, 0), nextUris.length - 1);
+          return { ...f, photoUris: nextUris, principalPhotoIndex: nextPrincipal };
+        });
+      } else if (mode === 'principal') {
+        setForm(f => ({ ...f, principalPhotoIndex: prev }));
+      } else {
+        enqueuePhotoEdit(uri, prev, mode);
+      }
+      return null; // cierra el menú
+    });
+  }, [enqueuePhotoEdit, form.photoUris, setForm]);
 
   const [collabModalVisible, setCollabModalVisible] = useState(false);
   const { networkRole } = useCollabStore();
@@ -448,8 +633,18 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
       }
     }
 
+    // Al salir del step de medición: bloquear si la altura comercial supera la total.
+    if (step === MEASURE_STEP_INDEX && isCommercialHeightAboveTotal(form)) {
+      showAlert({
+        variant: 'error',
+        title: 'Altura inválida',
+        message: 'La altura total debe ser mayor o igual a la altura comercial. Corrige las alturas para continuar.',
+      });
+      return;
+    }
+
     setStep(s => Math.min(s + 1, total - 1));
-  }, [step, total, validateCurrentFormLocation]);
+  }, [step, total, validateCurrentFormLocation, form]);
 
   const handleStepPress = useCallback(async (targetStep: number) => {
     if (step === 0 && targetStep > 0) {
@@ -460,8 +655,18 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
       }
     }
 
+    // Bloquear el salto hacia adelante desde medición si la altura comercial supera la total.
+    if (step === MEASURE_STEP_INDEX && targetStep > MEASURE_STEP_INDEX && isCommercialHeightAboveTotal(form)) {
+      showAlert({
+        variant: 'error',
+        title: 'Altura inválida',
+        message: 'La altura total debe ser mayor o igual a la altura comercial. Corrige las alturas para continuar.',
+      });
+      return;
+    }
+
     setStep(targetStep);
-  }, [step, validateCurrentFormLocation]);
+  }, [step, validateCurrentFormLocation, form]);
 
   useFocusEffect(
     useCallback(() => {
@@ -487,13 +692,28 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
     }
   }, []);
 
+  // Determina si, en edición synced (PLUS_CODE), la ubicación cruzó a otra celda Plus Code respecto a
+  // la original del servidor. Solo entonces se recalcula el código; si sigue en la misma celda se
+  // preserva el código asignado por el backend (que además él mismo re-deriva al mover coordenadas).
+  const computeMovedCell = (source: RegisterTreeForm): boolean => {
+    if (!preserveCode) return false;
+    if ((source.codeMode ?? 'PLUS_CODE') !== 'PLUS_CODE') return false;
+    const currentCell = generatePlusCodeFromStrings(source.lat, source.lng);
+    const originalCell = originalCodeRef.current.cell;
+    return !!currentCell && !!originalCell && currentCell !== originalCell;
+  };
+
   const resolveFreshCode = async (localId?: number): Promise<ResolvedTreeCode> => {
-    // Para registros synced: el código final ya fue asignado por el backend, preservarlo
-    if (preserveCode && form.codigoFinal && form.googleCode) {
+    // Para registros synced: el código final ya fue asignado por el backend, preservarlo —salvo que la
+    // ubicación haya cruzado a otra celda Plus Code, donde se recalcula desde las coordenadas nuevas.
+    // Se devuelve el baseline original (no valores del form) para no re-resolver en la misma celda
+    // (auto-colisionaría con la propia fila del árbol) ni arrastrar un código de una celda intermedia.
+    if (preserveCode && originalCodeRef.current.codigoFinal && !computeMovedCell(form)) {
+      const original = originalCodeRef.current;
       return {
-        googleCode: form.googleCode,
-        googleCodeSuffix: (form.googleCodeSuffix || null) as string | null,
-        codigoFinal: form.codigoFinal,
+        googleCode: original.googleCode,
+        googleCodeSuffix: original.googleCodeSuffix,
+        codigoFinal: original.codigoFinal,
         allLocalOccupiedSuffixes: [],
         pendingLocalOccupiedSuffixes: [],
       };
@@ -545,6 +765,8 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
     useCollabStore.getState().clearObservations();
     setForm(createDefaultForm());
     setStep(0);
+    // Reiniciar el cronómetro de duración: el siguiente árbol no debe heredar el tiempo del anterior.
+    startedAtRef.current = Date.now();
   }, [setForm]);
 
   const handleNextTreeCancel = useCallback(() => {
@@ -571,7 +793,10 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
       }
 
       const formToSubmit = { ...form };
-      formToSubmit.duracionRegistroSeg = Math.floor((Date.now() - startedAtRef.current) / 1000);
+      // Cap de 20 min (1200 s): por encima se descarta como sesión abandonada (formulario dejado abierto).
+      const MAX_DURATION_SEC = 1200;
+      const rawDuracion = Math.max(0, Math.floor((Date.now() - startedAtRef.current) / 1000));
+      formToSubmit.duracionRegistroSeg = rawDuracion <= MAX_DURATION_SEC ? rawDuracion : undefined;
 
       const obs = useCollabStore.getState().observations;
       if (obs && obs.length > 0) {
@@ -587,10 +812,66 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
       formToSubmit.googleCodeSuffix = freshCode.googleCodeSuffix || undefined;
       formToSubmit.codigoFinal = freshCode.codigoFinal;
 
+      // Guard de punto ocupado: no permitir dos árboles VIVOS en la coordenada exacta. Solo en registro
+      // nuevo (en edición el árbol conserva su propia coordenada; !isEditMode ⇒ no hay fila local que
+      // auto-excluir). Fail-open: si la consulta local falla, se continúa — el backend es la autoridad
+      // final del guard y responde 400 si el punto está ocupado.
+      if (!isEditMode) {
+        try {
+          const occupied = await findLiveTreeAtCoordinate(formToSubmit.lat, formToSubmit.lng);
+          if (occupied) {
+            showAlert({
+              variant: 'error',
+              title: 'Punto ya ocupado',
+              message: `Ya hay un árbol vivo registrado en esta coordenada exacta${occupied.code ? ` (código ${occupied.code})` : ''}. Ajusta la ubicación para registrar un árbol nuevo.`,
+            });
+            return;
+          }
+        } catch (guardError) {
+          console.warn('[handleRegister] Pre-check de coordenada falló; se continúa:', guardError);
+        }
+      }
+
+      // Guard de observación de revisión: el backend exige >=1 observación no vacía cuando un admin
+      // marca 'En revisión' (register-complete/update-tree responden 400). Espejamos la regla aquí para
+      // no dejar el árbol atascado en needs_attention (offline mostraría "Guardado" pero nunca subiría).
+      if (
+        isUserAdmin &&
+        labelToEnum(formToSubmit.estadoRegistro) === REGISTRATION_STATUS.EN_REVISION &&
+        !hasRevisionObservations(formToSubmit.observacionesRevision)
+      ) {
+        showAlert({
+          variant: 'error',
+          title: 'Falta observación',
+          message: 'Agrega al menos una observación para marcar el registro como "En revisión".',
+        });
+        return;
+      }
+
       if (isEditMode && localTreeId) {
         // Local edit mode: update existing record
-        await updateLocalTree(localTreeId, formToSubmit, freshCode, { preserveCode });
+        // Escribir las columnas de código en el espejo local cuando la ubicación cruzó a otra celda
+        // Plus Code (o es registro/borrador normal); si no cambió de celda, se preservan las del backend.
+        const codeChanged = computeMovedCell(formToSubmit);
+        await updateLocalTree(localTreeId, formToSubmit, freshCode, {
+          preserveCode,
+          writeCode: !preserveCode || codeChanged,
+        });
         didSave = true;
+        // Adopción desde "Por Corregir": marcarla como enviada al presionar Registrar (online u
+        // offline) para sacarla de "Por Corregir" y mostrarla en "Mis Registros". El guard interno
+        // hace no-op si la fila no es una adopción (fromCorrection).
+        // Excepción: una corrección de campo pendiente (no-admin, 'En revisión' CON correcciones) solo
+        // se "envía" si el técnico marcó el checkbox de aceptación. Sin marcarlo, los datos editados sí
+        // se sincronizan pero el árbol PERMANECE en "Por Corregir". Un árbol 'En revisión' sin
+        // correcciones se trata como actualización común (se envía normalmente).
+        const isFieldCorrectionPending =
+          !isUserAdmin &&
+          labelToEnum(formToSubmit.estadoRegistro) === REGISTRATION_STATUS.EN_REVISION &&
+          hasRevisionObservations(formToSubmit.observacionesRevision);
+        if (!isFieldCorrectionPending || formToSubmit.correccionRealizada === true) {
+          await markCorrectionSubmitted(localTreeId);
+        }
         if (isOnline) {
           try {
             await submitFullRegistration(formToSubmit, freshCode);
@@ -811,7 +1092,7 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
     }
   };
 
-  const handleTakePhoto = useCallback(async (askForMarker: boolean = true) => {
+  const handleTakePhoto = useCallback(async () => {
     // Verificar si el módulo nativo está disponible
     if (!ImagePicker.launchCameraAsync) {
       setCameraErrorAlert(true);
@@ -828,26 +1109,17 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
       return;
     }
 
+    // Sin recorte forzado: la foto se agrega tal cual; recortar es opcional vía el menú por foto.
     const result = await ImagePicker.launchCameraAsync({
-      allowsEditing: true,
-      aspect: [3, 4],
       quality: 0.5,
     });
 
     if (!result.canceled && result.assets && result.assets.length > 0) {
-      if (askForMarker) {
-        enqueuePhotoMarkers([result.assets[0].uri]);
-      } else {
-        setForm((prev: RegisterTreeForm) => ({ ...prev, photoUris: [...(prev.photoUris || []), result.assets[0].uri] }));
-      }
+      addPhotos([result.assets[0].uri]);
     }
-  }, [enqueuePhotoMarkers, setForm]);
+  }, [addPhotos]);
 
-  const handleDeletePhoto = useCallback((uri: string) => {
-    setForm((prev: RegisterTreeForm) => ({ ...prev, photoUris: (prev.photoUris || []).filter((item: string) => item !== uri) }));
-  }, []);
-
-  const handlePickImage = useCallback(async (askForMarker: boolean = true) => {
+  const handlePickImage = useCallback(async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== 'granted') {
       showAlert({
@@ -857,22 +1129,22 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
       });
       return;
     }
+    const currentCount = (form.photoUris || []).length;
+    const availableSlots = Math.max(1, MAX_TREE_PHOTOS - currentCount);
     const result = await ImagePicker.launchImageLibraryAsync({
       quality: 0.5,
       allowsMultipleSelection: true,
-      selectionLimit: 5,
+      selectionLimit: availableSlots,
     });
     if (!result.canceled && result.assets && result.assets.length > 0) {
-      const newUris = result.assets.map(asset => asset.uri);
-      if (askForMarker) {
-        enqueuePhotoMarkers(newUris);
-      } else {
-        setForm((prev: RegisterTreeForm) => ({ ...prev, photoUris: [...(prev.photoUris || []), ...newUris] }));
-      }
+      addPhotos(result.assets.map(asset => asset.uri));
     }
-  }, [enqueuePhotoMarkers, setForm]);
+  }, [addPhotos, form.photoUris]);
 
   const handleSaveDraft = useCallback(async () => {
+    // Árbol respaldado por servidor: no se guarda borrador (botón oculto). Guard defensivo antes del
+    // lock para no dejar el formulario bloqueado si una ruta futura invoca esto igual.
+    if (isServerBackedEdit) return;
     if (submitLockRef.current) return;
     submitLockRef.current = true;
     setIsSubmitting(true);
@@ -912,7 +1184,7 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
       submitLockRef.current = false;
       setIsSubmitting(false);
     }
-  }, [isEditMode, localTreeId, form, activeDraftId, preserveCode]);
+  }, [isEditMode, localTreeId, form, activeDraftId, preserveCode, isServerBackedEdit]);
 
   const handleSubmit = async () => {
     const requiredFields: RequiredFieldConfig[] = [
@@ -1058,6 +1330,42 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
 
   const currentStepId = stepItems[step]?.id;
 
+  // Keep-alive de steps LIVIANOS (medición/fitosanitario/riesgos): quedan montados ocultos
+  // (display:none) para que navegar a ellos sea instantáneo (sin unmount+mount del árbol) y frozen
+  // mientras están inactivos (React.memo).
+  const [mountedLightSteps, setMountedLightSteps] = useState<Set<string>>(() => new Set());
+  const markStepMounted = useCallback((id: string) => {
+    setMountedLightSteps(prev => (prev.has(id) ? prev : new Set(prev).add(id)));
+  }, []);
+
+  // Fallback: si el usuario llega a un step liviano antes de que el pre-montaje lo alcance, se monta ya.
+  useEffect(() => {
+    if (KEEP_ALIVE_STEP_IDS.includes(currentStepId)) markStepMounted(currentStepId);
+  }, [currentStepId, markStepMounted]);
+
+  // Pre-montaje EN SEGUNDO PLANO: el usuario suele tardar segundos/minutos en avanzar del step 1, así
+  // que cuando el hilo JS queda libre (requestIdleCallback) se montan los steps livianos de a uno,
+  // escalonados, para que ya estén listos y "no se sientan" al llegar. No bloquea el arranque: el primer
+  // step ya se pintó.
+  useEffect(() => {
+    if (!isReady) return;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    // requestIdleCallback (con timeout de respaldo) en vez de InteractionManager (deprecado): arranca el
+    // pre-montaje cuando el hilo JS queda libre, o a los 800ms como máximo si nunca queda del todo ocioso.
+    const idle = requestIdleCallback(
+      () => {
+        KEEP_ALIVE_STEP_IDS.forEach((id, i) => {
+          timers.push(setTimeout(() => markStepMounted(id), i * WARMUP_STAGGER_MS));
+        });
+      },
+      { timeout: 800 },
+    );
+    return () => {
+      cancelIdleCallback(idle);
+      timers.forEach(clearTimeout);
+    };
+  }, [isReady, markStepMounted]);
+
   const handleSelectTreeQueue = (queueId: string) => {
     useCollabStore.getState().setActiveQueueId(queueId);
     const item = useCollabStore.getState().treeQueue.find(i => i.queueId === queueId);
@@ -1145,6 +1453,20 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
         onStepPress={handleStepPress}
       />
 
+      {catalogStatus !== 'ready' ? (
+        // Gate offline-first: bloquea el formulario hasta tener catálogos locales listos. Evita
+        // spinners por step y consultas online; guía a preparar el tenant o reintentar.
+        <View style={{ flex: 1, width: '100%', maxWidth: isTablet ? '90%' : 800, alignSelf: 'center' }}>
+          <RegisterCatalogsGate
+            status={catalogStatus}
+            errorDetail={catalogErrorDetail}
+            onRetry={refreshCatalogs}
+            onPrepareTenant={() => navigation.navigate('Settings', { requiredTenantSetup: true })}
+            isTablet={isTablet}
+          />
+        </View>
+      ) : (
+        <>
       <KeyboardAvoidingView
         style={{ flex: 1, width: '100%', maxWidth: isTablet ? '90%' : 800, alignSelf: 'center', marginTop: isTablet ? spacing.lg : 0 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -1164,6 +1486,9 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
             setMapVisible={setMapVisible}
             mapVisible={mapVisible}
             getCurrentLocation={getCurrentLocation}
+            onCoordinateManualChange={scheduleAltitudeFetch}
+            onAltitudeChange={onAltitudeManualChange}
+            altitudeStatus={altitudeStatus}
             useOnlineCatalogs={useOnlineCatalogs === true}
             isEditMode={isEditMode}
             onFieldLayout={(fieldKey: string, y: number) => registerFieldLayout(0, fieldKey, y)}
@@ -1176,27 +1501,41 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
             setF={setF}
             onTakePhoto={handleTakePhoto}
             onPickImage={handlePickImage}
-            onDeletePhoto={handleDeletePhoto}
-            onMarkPhoto={enqueuePhotoReplacement}
-            useOnlineCatalogs={useOnlineCatalogs === true}
+            onRequestPhotoMenu={(index: number) => setPhotoMenuIndex(index)}
+            onRequestPhotoView={(index: number) => setPhotoViewerIndex(index)}
             hideRegistrationStatus={fromCorrection}
+            isServerBackedEdit={isServerBackedEdit}
+            searchMode={searchMode}
+            setSearchMode={setSearchMode}
             onFieldLayout={(fieldKey: string, y: number) => registerFieldLayout(1, fieldKey, y)}
           />
         )}
-        {currentStepId === 'measure' && (
-          <StepAdvanceMeasurement
-            form={form}
-            setF={setF}
-            setPicker={setPicker}
-            useOnlineCatalogs={useOnlineCatalogs === true}
-            onFieldLayout={(fieldKey: string, y: number) => registerFieldLayout(2, fieldKey, y)}
-          />
+        {mountedLightSteps.has('measure') && (
+          <View style={{ display: currentStepId === 'measure' ? 'flex' : 'none' }}>
+            <FrozenStep active={currentStepId === 'measure'}>
+              <StepAdvanceMeasurement
+                form={form}
+                setF={setF}
+                setPicker={setPicker}
+                useOnlineCatalogs={useOnlineCatalogs === true}
+                onFieldLayout={(fieldKey: string, y: number) => registerFieldLayout(2, fieldKey, y)}
+              />
+            </FrozenStep>
+          </View>
         )}
-        {currentStepId === 'phyto' && (
-          <StepPhytosanitary form={form} setF={setF} setPicker={setPicker} setForm={setForm} useOnlineCatalogs={useOnlineCatalogs === true} />
+        {mountedLightSteps.has('phyto') && (
+          <View style={{ display: currentStepId === 'phyto' ? 'flex' : 'none' }}>
+            <FrozenStep active={currentStepId === 'phyto'}>
+              <StepPhytosanitary form={form} setF={setF} setPicker={setPicker} setForm={setForm} useOnlineCatalogs={useOnlineCatalogs === true} />
+            </FrozenStep>
+          </View>
         )}
-        {currentStepId === 'risk' && (
-          <StepRisks form={form} setF={setF} setPicker={setPicker} setForm={setForm} useOnlineCatalogs={useOnlineCatalogs === true} />
+        {mountedLightSteps.has('risk') && (
+          <View style={{ display: currentStepId === 'risk' ? 'flex' : 'none' }}>
+            <FrozenStep active={currentStepId === 'risk'}>
+              <StepRisks form={form} setF={setF} setPicker={setPicker} setForm={setForm} useOnlineCatalogs={useOnlineCatalogs === true} />
+            </FrozenStep>
+          </View>
         )}
         {currentStepId === 'review' && (
           pipelineMode && specializedRole ? (
@@ -1217,7 +1556,10 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
         onSaveDraft={handleSaveDraft}
         onSubmit={onFinalSubmit}
         disabled={isSubmitting}
+        allowSaveDraft={!isServerBackedEdit}
       />
+        </>
+      )}
 
       {/* Modales reutilizables */}
       <OptionSelectModal
@@ -1235,14 +1577,44 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
         onConfirm={confirmMapLocation}
         form={form}
       />
-      <PhotoMarkerEditorModal
-        visible={!!activePhotoMarker}
-        sourceUri={activePhotoMarker?.uri}
-        onSaveMarked={handleSaveMarkedPhoto}
-        onSaveOriginal={handleSaveOriginalPhoto}
-        onCancel={handleCancelPhotoMarker}
-        onError={handlePhotoMarkerError}
+      {/* Los editores/visor de foto usan Reanimated (worklets + gestos). Se montan SOLO cuando se usan:
+          antes se renderizaban siempre y sus hooks corrían en cada entrada a la pantalla aunque no
+          hubiera ninguna foto abierta. Al desmontarlos se resetea zoom/recorte, que es lo deseable. */}
+      {activePhotoMarker?.mode === 'pin' && (
+        <PhotoMarkerEditorModal
+          visible
+          sourceUri={activePhotoMarker.uri}
+          onSaveMarked={handleSaveEditedPhoto}
+          onCancel={handleCancelPhotoMarker}
+          onError={handlePhotoMarkerError}
+        />
+      )}
+      {activePhotoMarker?.mode === 'crop' && (
+        <CropEditorModal
+          visible
+          sourceUri={activePhotoMarker.uri}
+          onSave={handleSaveEditedPhoto}
+          onCancel={handleCancelPhotoMarker}
+          onError={handlePhotoMarkerError}
+        />
+      )}
+      <PhotoActionsSheet
+        visible={photoMenuIndex !== null}
+        onCrop={() => handlePhotoMenuAction('crop')}
+        onPin={() => handlePhotoMenuAction('pin')}
+        onDelete={() => handlePhotoMenuAction('delete')}
+        onSetPrincipal={() => handlePhotoMenuAction('principal')}
+        isPrincipal={photoMenuIndex !== null && photoMenuIndex === (form.principalPhotoIndex ?? 0)}
+        onClose={() => setPhotoMenuIndex(null)}
       />
+      {photoViewerIndex !== null && (
+        <PhotoViewerModal
+          visible
+          uris={form.photoUris || []}
+          index={photoViewerIndex}
+          onClose={() => setPhotoViewerIndex(null)}
+        />
+      )}
 
       <Modal
         transparent
@@ -1378,7 +1750,9 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
 export default function RegisterTreeScreen(props: any) {
   return (
     <CollabProvider>
-      <RegisterTreeContent {...props} />
+      <RegisterCatalogsProvider>
+        <RegisterTreeContent {...props} />
+      </RegisterCatalogsProvider>
     </CollabProvider>
   );
 }

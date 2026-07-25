@@ -81,15 +81,17 @@ export default function PhotoViewerModal({
     setIsZoomed(zoomed);
   }, []);
 
-  const clampTranslation = () => {
-    'worklet';
-    const maxTx = (SCREEN_W * (scale.value - 1)) / 2;
-    const maxTy = (IMAGE_H * (scale.value - 1)) / 2;
-    tx.value = Math.min(Math.max(tx.value, -maxTx), maxTx);
-    ty.value = Math.min(Math.max(ty.value, -maxTy), maxTy);
-  };
-
   const gesture = React.useMemo(() => {
+    // Definida DENTRO del memo: como función suelta se recreaba en cada render y, al estar en las deps,
+    // reconstruía el objeto Gesture y lo re-serializaba al UI thread en cada render.
+    const clampTranslation = () => {
+      'worklet';
+      const maxTx = (SCREEN_W * (scale.value - 1)) / 2;
+      const maxTy = (IMAGE_H * (scale.value - 1)) / 2;
+      tx.value = Math.min(Math.max(tx.value, -maxTx), maxTx);
+      ty.value = Math.min(Math.max(ty.value, -maxTy), maxTy);
+    };
+
     const pan = Gesture.Pan()
       .onStart(() => {
         'worklet';
@@ -133,7 +135,8 @@ export default function PhotoViewerModal({
       });
 
     return Gesture.Simultaneous(Gesture.Exclusive(doubleTap), pan, pinch);
-  }, [clampTranslation, syncZoomed]);
+    // Los shared values (scale/tx/ty/start*) son refs estables: no van en deps.
+  }, [syncZoomed]);
 
   const imageStyle = useAnimatedStyle(() => ({
     transform: [

@@ -31,6 +31,7 @@ import {
 import { tb_arbol } from './schema/arbol';
 import { tb_caracteristica } from './schema/caracteristica';
 import { tb_inconveniente } from './schema/extras';
+import { tb_arbol_sync_skip } from './schema/syncSkip';
 
 // Types
 interface ColumnInfo {
@@ -75,6 +76,7 @@ const LOCAL_TABLES = [
   tb_arbol,
   tb_caracteristica,
   tb_inconveniente,
+  tb_arbol_sync_skip,
 ];
 
 /**

@@ -5,6 +5,7 @@ import {
   Pressable,
   Text,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
@@ -14,7 +15,8 @@ import type {
   PublicCountryOption,
   PublicTenantOption,
 } from '@modules/map/data/publicMapSelectorService';
-import { styles } from './PublicMapSelectorBar.styles';
+import { isPublicMapTabletWidth } from '@modules/map/presentation/utils/publicMapControlsLayout';
+import { createResponsiveStyles, styles } from './PublicMapSelectorBar.styles';
 
 type SelectorMenu = 'country' | 'canton' | 'tenant';
 
@@ -64,6 +66,13 @@ export default function PublicMapSelectorBar({
   onRetryConnection,
 }: PublicMapSelectorBarProps) {
   const [activeMenu, setActiveMenu] = useState<SelectorMenu | null>(null);
+  const { width } = useWindowDimensions();
+  const responsiveStyles = useMemo(() => createResponsiveStyles(width), [width]);
+  const isTablet = isPublicMapTabletWidth(width);
+  const selectorIconSize = isTablet ? 20 : 16;
+  const expandIconSize = isTablet ? 22 : 18;
+  const statusIconSize = isTablet ? 18 : 16;
+  const checkIconSize = isTablet ? 22 : 20;
 
   const selectedCountry = useMemo(
     () => countries.find(country => country.iso2 === selectedCountryIso2) ?? null,
@@ -156,36 +165,40 @@ export default function PublicMapSelectorBar({
     disabled = false,
   ) => (
     <TouchableOpacity
-      style={[styles.chip, disabled && styles.chipDisabled]}
+      style={[styles.chip, responsiveStyles.chip, disabled && styles.chipDisabled]}
       onPress={() => setActiveMenu(menu)}
       activeOpacity={0.85}
       disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel={`Cambiar ${menu}`}
     >
-      <MaterialIcons name={iconName} size={16} color="#A0E67E" />
-      <Text style={styles.chipText} numberOfLines={1}>{label}</Text>
-      <MaterialIcons name="expand-more" size={18} color="#DDEDD4" />
+      <MaterialIcons name={iconName} size={selectorIconSize} color="#A0E67E" />
+      <Text style={[styles.chipText, responsiveStyles.chipText]} numberOfLines={1}>{label}</Text>
+      <MaterialIcons name="expand-more" size={expandIconSize} color="#DDEDD4" />
     </TouchableOpacity>
   );
 
   return (
-    <View style={styles.container} pointerEvents="box-none">
-      <View style={styles.selectorRow}>
+    <View style={[styles.container, responsiveStyles.container]} pointerEvents="box-none">
+      <View style={[styles.selectorRow, responsiveStyles.selectorRow]}>
         {renderChip('country', 'public', loading ? 'Cargando' : countryLabel, loading)}
         {renderChip('canton', 'location-city', cantonLabel, loading || cantons.length === 0)}
         {renderChip('tenant', 'business', getTenantLabel(selectedTenant), loading || !selectedCanton)}
       </View>
 
       {offline && (
-        <View style={styles.offlineChip}>
-          <MaterialIcons name="wifi-off" size={16} color="#FFD166" />
-          <Text style={styles.offlineText} numberOfLines={2}>
+        <View style={[styles.offlineChip, responsiveStyles.offlineChip]}>
+          <MaterialIcons name="wifi-off" size={statusIconSize} color="#FFD166" />
+          <Text style={[styles.offlineText, responsiveStyles.offlineText]} numberOfLines={2}>
             Sin conexión: activa Wi-Fi o datos móviles para cargar árboles.
           </Text>
           {!!onRetryConnection && (
             <TouchableOpacity
-              style={[styles.retryButton, retrying && styles.retryButtonDisabled]}
+              style={[
+                styles.retryButton,
+                responsiveStyles.retryButton,
+                retrying && styles.retryButtonDisabled,
+              ]}
               onPress={onRetryConnection}
               activeOpacity={0.85}
               disabled={retrying}
@@ -193,8 +206,8 @@ export default function PublicMapSelectorBar({
               accessibilityRole="button"
               accessibilityLabel="Reintentar conexión a internet"
             >
-              <MaterialIcons name="refresh" size={16} color="#203013" />
-              <Text style={styles.retryButtonText} numberOfLines={1}>
+              <MaterialIcons name="refresh" size={statusIconSize} color="#203013" />
+              <Text style={[styles.retryButtonText, responsiveStyles.retryButtonText]} numberOfLines={1}>
                 Reintentar
               </Text>
             </TouchableOpacity>
@@ -209,15 +222,15 @@ export default function PublicMapSelectorBar({
         onRequestClose={() => setActiveMenu(null)}
       >
         <Pressable style={styles.modalOverlay} onPress={() => setActiveMenu(null)}>
-          <Pressable style={styles.modalContent}>
-            <Text style={styles.modalTitle}>{modalTitle}</Text>
+          <Pressable style={[styles.modalContent, responsiveStyles.modalContent]}>
+            <Text style={[styles.modalTitle, responsiveStyles.modalTitle]}>{modalTitle}</Text>
             <FlatList
               data={modalItems}
               keyExtractor={item => item.key}
               style={styles.list}
-              contentContainerStyle={styles.listContent}
+              contentContainerStyle={[styles.listContent, responsiveStyles.listContent]}
               ListEmptyComponent={
-                <Text style={styles.emptyText}>
+                <Text style={[styles.emptyText, responsiveStyles.emptyText]}>
                   No hay opciones disponibles.
                 </Text>
               }
@@ -225,17 +238,21 @@ export default function PublicMapSelectorBar({
                 const selected = isSelectedItem(item);
                 return (
                   <TouchableOpacity
-                    style={[styles.listItem, selected && styles.listItemSelected]}
+                    style={[
+                      styles.listItem,
+                      responsiveStyles.listItem,
+                      selected && styles.listItemSelected,
+                    ]}
                     onPress={() => handleSelect(item)}
                     activeOpacity={0.82}
                   >
                     <View style={styles.listItemTextGroup}>
-                      <Text style={styles.listItemTitle} numberOfLines={1}>{item.title}</Text>
+                      <Text style={[styles.listItemTitle, responsiveStyles.listItemTitle]} numberOfLines={1}>{item.title}</Text>
                       {!!item.subtitle && (
-                        <Text style={styles.listItemSubtitle} numberOfLines={1}>{item.subtitle}</Text>
+                        <Text style={[styles.listItemSubtitle, responsiveStyles.listItemSubtitle]} numberOfLines={1}>{item.subtitle}</Text>
                       )}
                     </View>
-                    {selected && <MaterialIcons name="check" size={20} color="#A0E67E" />}
+                    {selected && <MaterialIcons name="check" size={checkIconSize} color="#A0E67E" />}
                   </TouchableOpacity>
                 );
               }}

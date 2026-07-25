@@ -143,17 +143,19 @@ export default function CropEditorModal({
     frameHShared.value = frame.height;
   }, [base, frame]);
 
-  const clampTranslation = () => {
-    'worklet';
-    const displayedW = baseWShared.value * scale.value;
-    const displayedH = baseHShared.value * scale.value;
-    const maxTx = Math.max(0, (displayedW - frameWShared.value) / 2);
-    const maxTy = Math.max(0, (displayedH - frameHShared.value) / 2);
-    tx.value = Math.min(Math.max(tx.value, -maxTx), maxTx);
-    ty.value = Math.min(Math.max(ty.value, -maxTy), maxTy);
-  };
-
   const gesture = useMemo(() => {
+    // Definida DENTRO del memo: como función suelta se recreaba en cada render y, al estar en las deps,
+    // reconstruía el objeto Gesture y lo re-serializaba al UI thread en cada render.
+    const clampTranslation = () => {
+      'worklet';
+      const displayedW = baseWShared.value * scale.value;
+      const displayedH = baseHShared.value * scale.value;
+      const maxTx = Math.max(0, (displayedW - frameWShared.value) / 2);
+      const maxTy = Math.max(0, (displayedH - frameHShared.value) / 2);
+      tx.value = Math.min(Math.max(tx.value, -maxTx), maxTx);
+      ty.value = Math.min(Math.max(ty.value, -maxTy), maxTy);
+    };
+
     const pan = Gesture.Pan()
       .onStart(() => {
         'worklet';
@@ -180,7 +182,8 @@ export default function CropEditorModal({
       });
 
     return Gesture.Simultaneous(pan, pinch);
-  }, [clampTranslation]);
+    // Los shared values (scale/tx/ty/base*/frame*/start*) son refs estables: no van en deps.
+  }, []);
 
   const imageStyle = useAnimatedStyle(() => {
     const displayedW = baseWShared.value * scale.value;

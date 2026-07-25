@@ -18,13 +18,17 @@ import { showAlert } from '@components/Alerts';
 import {
   activateTenant,
   fetchMyTenants,
+  setPrimaryTenant,
   Tenant,
 } from '@modules/auth/data/authService';
 import {
   TenantPreparationProgress,
   TenantPreparationService,
 } from '@modules/auth/data/tenantPreparationService';
-import { TenantLocalRepository, TenantSelectorOption } from '@modules/auth/data/tenantLocalRepository';
+import {
+  TenantLocalRepository,
+  mapLocalSelectorOptionToTenant,
+} from '@modules/auth/data/tenantLocalRepository';
 import HeaderBar from './RegisterTree/components/HeaderBar';
 import { hasInternetConnection } from '../../../../utils/networkService';
 import { TenantPreparationProgressView } from './SettingsScreen/components/TenantPreparationProgressView';
@@ -40,18 +44,9 @@ interface SettingsScreenProps {
   onToggleDrawer?: () => void;
 }
 
-const mapLocalSelectorOptionToTenant = (item: TenantSelectorOption): Tenant => ({
-  tenantId: item.tenantId,
-  tenantSlug: item.tenantSlug,
-  tenantName: item.tenantName,
-  cantonName: item.cantonName,
-  isPrimary: item.isPrimary,
-  center: item.center ?? null,
-  zoom: item.zoom ?? null,
-  bounds: item.bounds ?? null,
-  boundaryGeoJson: item.boundaryGeoJson ?? null,
-  mapVersion: item.mapVersion ?? null,
-});
+// Ámbar de la estrella de "principal". Mismo amarillo que la estrella de "foto principal" del registro,
+// para que el concepto se lea igual en toda la app.
+const PRIMARY_STAR_COLOR = '#FFC107';
 
 export default function SettingsScreen({ navigation, route, onToggleDrawer }: SettingsScreenProps) {
   const insets = useSafeAreaInsets();
@@ -61,6 +56,7 @@ export default function SettingsScreen({ navigation, route, onToggleDrawer }: Se
   const [activeTenantId, setActiveTenantId] = useState<number | null>(null);
   const [activating, setActivating] = useState<number | null>(null);
   const [preparing, setPreparing] = useState<number | null>(null);
+  const [settingPrimary, setSettingPrimary] = useState<number | null>(null);
   const [preparationProgress, setPreparationProgress] = useState<TenantPreparationProgress | null>(null);
   const [loading, setLoading] = useState(true);
   const [isOffline, setIsOffline] = useState(false);
@@ -169,7 +165,10 @@ export default function SettingsScreen({ navigation, route, onToggleDrawer }: Se
         const preparationMeta = await TenantPreparationService.getPreparationMeta(tenant.tenantId);
         setLastPreparedAt(preparationMeta?.preparedAt ?? null);
         setPreparationProgress(null);
-        navigation.navigate('Inicio');
+        // No se navega a Inicio automáticamente: el usuario suele encadenar acciones aquí (preparar el
+        // tenant para campo, fijarlo como principal). Para ir a Inicio está el botón de la card
+        // "Tenant activo". El banner de "tenant requerido" se limpia solo (mustSetupTenant deriva de
+        // activeTenantId), así que no queda atrapado.
       } else {
         showAlert({
           variant: 'error',
@@ -191,10 +190,57 @@ export default function SettingsScreen({ navigation, route, onToggleDrawer }: Se
   
   const mustSetupTenant = requiredTenantSetup && !activeTenantId;
 
+  /**
+   * Fija el tenant como PRINCIPAL: es el que el backend embebe en el JWT al iniciar sesión, así que
+   * define en cuál entra el usuario la próxima vez. NO cambia el tenant activo de la sesión actual
+   * (eso es "seleccionar" el tenant, más arriba).
+   */
+  const handleSetPrimary = async (tenant: Tenant) => {
+    if (isOffline) {
+      showAlert({
+        variant: 'warning',
+        title: 'Sin conexión',
+        message: 'Necesitas conexión a internet para cambiar el tenant principal.',
+      });
+      return;
+    }
+
+    setSettingPrimary(tenant.tenantId);
+    try {
+      const ok = await setPrimaryTenant(tenant.tenantId);
+      if (!ok) {
+        showAlert({
+          variant: 'error',
+          title: 'Error',
+          message: 'No se pudo establecer el tenant principal. Verifica tus permisos.',
+        });
+        return;
+      }
+      await loadTenants();
+      showAlert({
+        variant: 'success',
+        title: 'Tenant principal actualizado',
+        message: `"${tenant.tenantName}" será tu tenant al iniciar sesión.`,
+      });
+    } catch (error: any) {
+      showAlert({
+        variant: 'error',
+        title: 'Error',
+        message: error?.message || 'No se pudo establecer el tenant principal.',
+      });
+    } finally {
+      setSettingPrimary(null);
+    }
+  };
+
   const renderTenantItem = ({ item }: { item: Tenant }) => {
     const isActive = item.tenantId === activeTenantId;
     const isActivatingThis = activating === item.tenantId;
     const isBlocked = (activating !== null || preparing !== null) && !isActivatingThis;
+    const isSettingPrimaryThis = settingPrimary === item.tenantId;
+    // El botón de "principal" solo tiene sentido en modo operativo, con conexión y si aún no lo es.
+    const canSetPrimary =
+      !item.isPrimary && !isPublicMode && !isOffline && settingPrimary === null;
 
     return (
       <TouchableOpacity
@@ -223,11 +269,28 @@ export default function SettingsScreen({ navigation, route, onToggleDrawer }: Se
           ) : null}
           {item.isPrimary && !isPublicMode ? (
             <View style={styles.primaryBadge}>
+              <MaterialIcons name="star" size={13} color={PRIMARY_STAR_COLOR} />
               <Text style={styles.primaryBadgeText}>Principal</Text>
             </View>
           ) : null}
         </View>
         <View style={styles.tenantRight}>
+          {/* Fijar como principal. TouchableOpacity propio: el row completo ya captura el press
+              (seleccionar tenant), así que este botón no debe propagarlo. */}
+          {isSettingPrimaryThis ? (
+            <ActivityIndicator size="small" color={colors.status.warning} />
+          ) : canSetPrimary ? (
+            <TouchableOpacity
+              style={styles.setPrimaryButton}
+              onPress={() => handleSetPrimary(item)}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              accessibilityRole="button"
+              accessibilityLabel={`Establecer ${item.tenantName} como tenant principal`}
+            >
+              <MaterialIcons name="star-outline" size={22} color={colors.text.secondary} />
+            </TouchableOpacity>
+          ) : null}
+
           {isActivatingThis ? (
             <ActivityIndicator size="small" color={colors.primary.green} />
           ) : isActive ? (
@@ -286,6 +349,20 @@ export default function SettingsScreen({ navigation, route, onToggleDrawer }: Se
               <MaterialIcons name="cloud-off" size={14} color={colors.status.warning} />
               <Text style={styles.offlineBadgeText}>Offline</Text>
             </View>
+          )}
+
+          {/* Ir a Inicio con el tenant activo. Reemplaza la navegación automática que antes ocurría al
+              seleccionar un tenant, para no sacar al usuario de Configuración a mitad de sus ajustes. */}
+          {activeTenant && !isPublicMode && (
+            <TouchableOpacity
+              style={styles.goToHomeButton}
+              onPress={() => navigation.navigate('Inicio')}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              accessibilityRole="button"
+              accessibilityLabel="Ir a Inicio del tenant activo"
+            >
+              <MaterialIcons name="arrow-forward" size={22} color={colors.primary.green} />
+            </TouchableOpacity>
           )}
         </View>
 
@@ -438,6 +515,14 @@ const styles = StyleSheet.create({
     flex: 1,
     marginLeft: spacing.md,
   },
+  // Botón "ir a Inicio" de la card de tenant activo. La card es row + alignItems:center y el bloque de
+  // info tiene flex:1, así que queda a la derecha y centrado verticalmente.
+  goToHomeButton: {
+    marginLeft: spacing.md,
+    padding: spacing.sm,
+    borderRadius: borderRadius.full,
+    backgroundColor: `${colors.primary.green}1A`,
+  },
   activeTenantLabel: {
     fontSize: typography.fontSize.xs,
     color: colors.text.secondary,
@@ -549,6 +634,9 @@ const styles = StyleSheet.create({
   },
   primaryBadge: {
     alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
     backgroundColor: `${colors.status.info}33`,
     paddingHorizontal: spacing.base,
     paddingVertical: 2,
@@ -562,6 +650,14 @@ const styles = StyleSheet.create({
   },
   tenantRight: {
     marginLeft: spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    // Separación amplia: la estrella (fijar principal) y el radio (seleccionar) son acciones distintas
+    // y pegadas se tocaban por error.
+    gap: spacing.lg,
+  },
+  setPrimaryButton: {
+    padding: spacing.xs,
   },
   separator: {
     height: 1,

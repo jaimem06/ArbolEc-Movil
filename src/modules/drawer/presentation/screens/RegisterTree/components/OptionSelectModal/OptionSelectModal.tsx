@@ -188,6 +188,14 @@ export default function OptionSelectModal({
     if (!picker.field) return;
     if (option.value === '__ADD_NEW__') return setShowAddNew(true);
 
+    // Handler custom de seleccion (desambiguacion modo Comun): delega y cierra sin la cascada por
+    // defecto, para que el step fije especie/familia/nombreComun con su propia logica (portado 7b4f313).
+    if (picker.onSelectOption) {
+      picker.onSelectOption(option);
+      handleClose();
+      return;
+    }
+
     setField(picker.field, option.label);
     
     if (picker.field === 'familia') {
@@ -321,7 +329,7 @@ export default function OptionSelectModal({
         <View style={styles.searchContainer}>
           <MaterialIcons name="search" size={20} color={colors.text.medium} style={{ marginRight: 8 }} />
           <TextInput
-            placeholder="Buscar..."
+            placeholder={picker.searchPlaceholder || 'Buscar...'}
             placeholderTextColor={colors.text.medium}
             value={query}
             onChangeText={setQuery}
@@ -340,8 +348,10 @@ export default function OptionSelectModal({
   return (
     <Modal
       visible={picker.open}
+      // 'fade' abre más seco que 'slide': la data ya está en memoria (RegisterCatalogsProvider), así
+      // que la demora percibida era la animación de presentación del Modal nativo, no la lista.
       transparent
-      animationType="slide"
+      animationType="fade"
       onRequestClose={handleClose}
     >
       <View style={{ flex: 1, paddingBottom: keyboardHeight }}>
@@ -406,7 +416,7 @@ export default function OptionSelectModal({
                   return (
                     <OptionItem
                       option={item}
-                      isSelected={item.label === getFieldValue(picker.field)}
+                      isSelected={picker.markOptionsSelected || item.label === getFieldValue(picker.field)}
                       onPress={handleSelectSingle}
                       style={styles.optionItem}
                       textStyle={styles.optionText}

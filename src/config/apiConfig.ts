@@ -53,6 +53,9 @@ export const API_CONFIG = {
     USER: (id: string | number) => `${API_BASE_URL}/app-user/${id}`,
     ACTIVATE_TENANT: `${API_BASE_URL}/auth/activate-tenant`,
     MY_TENANTS: `${API_BASE_URL}/user-tenants/me`,
+    // Fija el tenant principal del usuario autenticado. NO cambia el tenant activo de la sesión
+    // (eso es ACTIVATE_TENANT): aplica desde el próximo login, que es cuando el JWT embebe el principal.
+    SET_PRIMARY_TENANT: (tenantId: number) => `${API_BASE_URL}/user-tenants/me/primary/${tenantId}`,
     PUBLIC_TOKEN: `${API_BASE_URL}/auth/public-token`,
   },
 

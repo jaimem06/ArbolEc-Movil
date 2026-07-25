@@ -1,10 +1,13 @@
 import { getDb } from '@modules/database/config'
 import { tb_arbol } from '@db/schema/arbol'
 import { tb_caracteristica } from '@db/schema/caracteristica'
+import { tb_especie } from '@db/schema/especie'
+import { tb_sitio_seccion } from '@db/schema/sitio'
 import { sql, and, eq, inArray } from 'drizzle-orm'
 import { SyncableRepository, SyncRepositoryOptions } from '../SyncableRepository'
 import { API_CONFIG } from '@config/apiConfig'
 import { StorageService } from '@utils/storage'
+import { SyncSkipService, SyncSkipOrphan, SyncSkipReason } from '../services/SyncSkipService'
 
 interface RemoteTree {
   id_a: string
@@ -12,6 +15,9 @@ interface RemoteTree {
   arbolVerificado: boolean
   estadoRegistro: string | null
   observacionesRevision: unknown | null
+  googleCode: string | null
+  googleCodeSuffix: string | null
+  codeMode: string | null
   vivo: boolean
   idEspecie: number
   idSitioSeccion: number
@@ -173,6 +179,67 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
     if (records.length === 0 && !(options.isFullSync && selectedTenantId)) return
 
     await getDb().transaction(async (tx) => {
+      // ── GUARDIA FK: omitir árboles con especie/sección ausente en vez de abortar el sync ──
+      // Un árbol que el servidor devolvió pero cuya especie/sección no está en el catálogo local
+      // (catálogo global incompleto, o sección de otro tenant) haría fallar el INSERT y abortaría
+      // toda la preparación del tenant. En su lugar se OMITE y se registra para diagnóstico; cuando su
+      // especie/sección baje en un sync posterior, aterriza. skippedOrphanIds evita que el reconcile
+      // de abajo los marque "deshabilitados" (no fueron eliminados; solo no se pudieron insertar aún).
+      const skippedOrphanIds = new Set<string>()
+      const activeRecordsForValidation = records.filter(r => r.habilitado && !r.deleted_at)
+      if (activeRecordsForValidation.length > 0) {
+        const uniqueSectionIds = [...new Set(activeRecordsForValidation.map(r => r.idSitioSeccion))]
+        const uniqueSpeciesIds = [...new Set(activeRecordsForValidation.map(r => r.idEspecie))]
+
+        // Secuencial (no Promise.all): expo-sqlite puede ser frágil con concurrencia.
+        const existingSections = await tx
+          .select({ id_ss: tb_sitio_seccion.id_ss })
+          .from(tb_sitio_seccion)
+          .where(inArray(tb_sitio_seccion.id_ss, uniqueSectionIds))
+        const existingSpecies = await tx
+          .select({ id_e: tb_especie.id_e })
+          .from(tb_especie)
+          .where(inArray(tb_especie.id_e, uniqueSpeciesIds))
+
+        const existingSectionIds = new Set(existingSections.map(s => s.id_ss))
+        const existingSpeciesIds = new Set(existingSpecies.map(s => s.id_e))
+        const missingSections = uniqueSectionIds.filter(id => !existingSectionIds.has(id))
+        const missingSpecies = uniqueSpeciesIds.filter(id => !existingSpeciesIds.has(id))
+
+        if (missingSections.length > 0 || missingSpecies.length > 0) {
+          const missingSectionSet = new Set(missingSections)
+          const missingSpeciesSet = new Set(missingSpecies)
+          const isOrphan = (r: RemoteTree): boolean =>
+            Boolean(r.habilitado) && !r.deleted_at &&
+            (missingSectionSet.has(r.idSitioSeccion) || missingSpeciesSet.has(r.idEspecie))
+
+          const skipped = records.filter(isOrphan)
+          skipped.forEach(r => skippedOrphanIds.add(r.id_a))
+          console.warn(
+            `[TenantTreeRepository] Omitiendo ${skipped.length} árbol(es) con FK ausente y continuando el sync. ` +
+            `Secciones faltantes: [${missingSections.join(', ')}]; especies faltantes: [${missingSpecies.join(', ')}].`,
+          )
+
+          // Persistir los omitidos para medir cobertura y separar la causa arreglable (missingSpecies)
+          // de la cross-tenant (missingSection, reportable al backend).
+          const orphansToRecord: SyncSkipOrphan[] = skipped.map(r => {
+            const lacksSpecies = missingSpeciesSet.has(r.idEspecie)
+            const lacksSection = missingSectionSet.has(r.idSitioSeccion)
+            const reason: SyncSkipReason =
+              lacksSpecies && lacksSection
+                ? 'missingSpecies,missingSection'
+                : lacksSpecies
+                  ? 'missingSpecies'
+                  : 'missingSection'
+            return { id_a: r.id_a, idEspecie: r.idEspecie, idSitioSeccion: r.idSitioSeccion, reason }
+          })
+          await SyncSkipService.recordSkips(tx, { tenantId: selectedTenantId, orphans: orphansToRecord })
+
+          records = records.filter(r => !isOrphan(r))
+        }
+      }
+      // ──────────────────────────────────────────────────────────────────────
+
       if (options.isFullSync && selectedTenantId) {
         const syncedTreeIds = new Set(records.map(record => record.id_a))
         const existingActiveRows = await tx
@@ -186,9 +253,11 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
             )
           )
 
+        // Stale = activo localmente y ausente del full sync, PERO no si solo se omitió por FK ausente
+        // (sigue siendo del tenant; deshabilitarlo sería un falso positivo del reconcile).
         const staleTreeIds = existingActiveRows
           .map(row => row.id_a)
-          .filter(id => !syncedTreeIds.has(id))
+          .filter(id => !syncedTreeIds.has(id) && !skippedOrphanIds.has(id))
 
         for (let i = 0; i < staleTreeIds.length; i += RECONCILE_CHUNK) {
           await tx
@@ -210,6 +279,25 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
           .map(r => r.id_a)
 
         const activeIds = activeRecords.map(r => r.id_a)
+
+        // ── LIBERAR SLOT codigo_UNIQUE ──
+        // codigo tiene índice UNIQUE GLOBAL. El upsert mergea por id_a, pero un codigo entrante
+        // puede estar ocupado por OTRA fila local (fantasma deshabilitado, sobrante de otro tenant,
+        // o codigo reasignado en el servidor). Sin liberar, el UPDATE/INSERT de abajo choca con
+        // "UNIQUE constraint failed: tb_arbol.codigo" y aborta toda la transacción.
+        // Se libera con NULL (no DELETE: tb_arbol.id_a tiene FKs entrantes). Cada fila cuyo codigo
+        // se nulea aquí o (a) se reescribe en este mismo chunk con su codigo correcto, o (b) es un
+        // fantasma que el reconcile ya marcó habilitado=false y queda sin codigo (correcto).
+        const incomingCodigos = activeRecords
+          .map(r => r.codigo)
+          .filter((c): c is string => c != null)
+
+        if (incomingCodigos.length > 0) {
+          await tx
+            .update(tb_arbol)
+            .set({ codigo: null })
+            .where(inArray(tb_arbol.codigo, incomingCodigos))
+        }
 
         if (activeRecords.length > 0) {
           const existingInternalIds = await tx
@@ -234,6 +322,9 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
                 arbolVerificado: r.arbolVerificado,
                 estadoRegistro: r.estadoRegistro ?? 'no_verificado',
                 observacionesRevision: toObsJson(r.observacionesRevision),
+                googleCode: r.googleCode ?? null,
+                googleCodeSuffix: r.googleCodeSuffix ?? null,
+                codeMode: r.codeMode ?? 'PLUS_CODE',
                 vivo: r.vivo,
                 idEspecie: r.idEspecie,
                 idSitioSeccion: r.idSitioSeccion,
@@ -270,6 +361,9 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
                     arbolVerificado: r.arbolVerificado,
                     estadoRegistro: r.estadoRegistro ?? 'no_verificado',
                     observacionesRevision: toObsJson(r.observacionesRevision),
+                    googleCode: r.googleCode ?? null,
+                    googleCodeSuffix: r.googleCodeSuffix ?? null,
+                    codeMode: r.codeMode ?? 'PLUS_CODE',
                     vivo: r.vivo,
                     idEspecie: r.idEspecie,
                     idSitioSeccion: r.idSitioSeccion,
@@ -293,6 +387,9 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
                   arbolVerificado: sql`excluded.arbolVerificado`,
                   estadoRegistro: sql`excluded.estadoRegistro`,
                   observacionesRevision: sql`excluded.observacionesRevision`,
+                  googleCode: sql`excluded.googleCode`,
+                  googleCodeSuffix: sql`excluded.googleCodeSuffix`,
+                  codeMode: sql`excluded.codeMode`,
                   vivo: sql`excluded.vivo`,
                   idEspecie: sql`excluded.idEspecie`,
                   idSitioSeccion: sql`excluded.idSitioSeccion`,
@@ -368,6 +465,10 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
           await new Promise<void>(resolve => setTimeout(resolve, 0))
         }
       }
+
+      // Los árboles que sí aterrizaron dejan de ser huérfanos: purgar su registro de skip para que el
+      // conteo (SyncSkipService.countByReason) refleje el estado actual y mida el efecto del fix.
+      await SyncSkipService.clearResolved(tx, records.map(r => r.id_a))
     })
   }
 }

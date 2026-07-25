@@ -34,6 +34,23 @@ export interface TenantSelectorOption {
   mapVersion: string | null;
 }
 
+/**
+ * Convierte una opción del snapshot local (tb_user_tenant_local) al `Tenant` del backend.
+ * Compartida por Settings (lista offline) y por el login (fallback cuando /user-tenants/me no responde).
+ */
+export const mapLocalSelectorOptionToTenant = (item: TenantSelectorOption): Tenant => ({
+  tenantId: item.tenantId,
+  tenantSlug: item.tenantSlug,
+  tenantName: item.tenantName,
+  cantonName: item.cantonName,
+  isPrimary: item.isPrimary,
+  center: item.center ?? null,
+  zoom: item.zoom ?? null,
+  bounds: item.bounds ?? null,
+  boundaryGeoJson: item.boundaryGeoJson ?? null,
+  mapVersion: item.mapVersion ?? null,
+});
+
 interface TenantGeoInfo {
   cantonId: number | null;
   cantonSlug: string | null;

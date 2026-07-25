@@ -1,5 +1,5 @@
 import { API_CONFIG } from '../config/apiConfig';
-import { getDb } from '../modules/database/config';
+import { getDb, expoDb } from '../modules/database/config';
 import { tb_arbol, tb_especie, tb_sitio, tb_sitio_seccion, tb_sitio_tenant, tb_caracteristica, tb_inconveniente, tb_tipo_categoria, tb_familia, tb_pseudonimo } from '../db/schema';
 import { tb_arbol_local, tb_caracteristica_local, tb_sitio_local, tb_inconveniente_local } from '../db/schema/local_drafts';
 import { eq, and, inArray, sql } from 'drizzle-orm';
@@ -9,6 +9,7 @@ import { SyncCoordinator, SyncCoordinatorProgress } from '@sync/SyncCoordinator'
 import { PublicTreeLocationService } from '@modules/map/data/publicTreeLocationService';
 import { TenantTreeDashboardService } from '@modules/map/data/tenantTreeDashboardService';
 import { LocalVersionStore } from '@sync/LocalVersionStore';
+import { getServerTreeRegistrationById } from '@modules/drawer/presentation/screens/RegisterTree/data/serverTreeService';
 
 export interface DashboardFilters {
   countryId?: number | null;
@@ -48,6 +49,11 @@ export type TreeLocation = {
   id: string;
   code: string;
   treeVerified: boolean;
+  // Estado de revisión para colorear el marcador: verificado / no_verificado / en_revision (por
+  // corregir). `correccionAplicada` se infiere de `correccionAplicadaAt != null`. Ausente en el mapa
+  // público (backend) → el marcador cae al color por `treeVerified`.
+  estadoRegistro?: string | null;
+  correccionAplicada?: boolean;
   lat: number;
   lng: number;
   isNewRegistration?: boolean;
@@ -158,6 +164,9 @@ interface TransformedTreeDetail {
       physicalProblem: number;
       risks: string;
     };
+    // Correcciones pendientes (observaciones de revisión) del árbol. Solo se llena para usuarios
+    // logueados y árboles 'en_revision'; vacío/ausente en modo público o sin correcciones.
+    corrections?: { id?: string; texto: string }[];
   };
 }
 
@@ -171,6 +180,8 @@ const TENANT_PRELOAD_SYNC_RESOURCES = [
   'species',
   'pseudonyms',
   'sites',
+  'zone_types',
+  'site_types',
   'categories',
   'category_types',
   'trees',
@@ -220,6 +231,8 @@ interface LocalTreeRow {
   id_a: string;
   codigo: string | null;
   arbolVerificado: boolean | number | null;
+  estadoRegistro: string | null;
+  correccionAplicadaAt: Date | number | null;
   vivo: boolean | number | null;
   biomasaCalculada: number | null;
   biomasaValida: boolean | number | null;
@@ -260,6 +273,8 @@ const fetchLocalTreeRows = async (tenantId: number | null): Promise<LocalTreeRow
       id_a: tb_arbol.id_a,
       codigo: tb_arbol.codigo,
       arbolVerificado: tb_arbol.arbolVerificado,
+      estadoRegistro: tb_arbol.estadoRegistro,
+      correccionAplicadaAt: tb_arbol.correccionAplicadaAt,
       vivo: tb_arbol.vivo,
       biomasaCalculada: tb_arbol.biomasaCalculada,
       biomasaValida: tb_arbol.biomasaValida,
@@ -282,6 +297,8 @@ const fetchLocalTreeRows = async (tenantId: number | null): Promise<LocalTreeRow
       tb_arbol.id_a,
       tb_arbol.codigo,
       tb_arbol.arbolVerificado,
+      tb_arbol.estadoRegistro,
+      tb_arbol.correccionAplicadaAt,
       tb_arbol.vivo,
       tb_arbol.biomasaCalculada,
       tb_arbol.biomasaValida,
@@ -307,6 +324,8 @@ const mapRowsToLocations = (rows: LocalTreeRow[]): TreeLocation[] =>
       id: row.id_a,
       code: row.codigo || '',
       treeVerified: isEnabledBool(row.arbolVerificado),
+      estadoRegistro: row.estadoRegistro,
+      correccionAplicada: row.correccionAplicadaAt != null,
       lat: Number(row.lat),
       lng: Number(row.lng),
     }));
@@ -470,6 +489,98 @@ interface TenantLocationsPreloadOptions {
   failOnSyncError?: boolean;
 }
 
+// Validación FK-chain post-sync del dataset offline del tenant. Confirma versiones locales, la salud
+// global de la DB (PRAGMA foreign_key_check, informativo) y huérfanos semánticos tenant-scoped. Los
+// flags booleanos se comparan con CAST(COALESCE(col,0) AS INTEGER) por la afinidad TEXT/INTEGER de
+// columnas creadas en runtime. Un tenant sin árboles activos (recién creado / en re-levantamiento)
+// puede legítimamente no tener site_tenants/site_sections: solo se exigen si hay árboles activos.
+async function validateTenantOfflineSync(tenantId: number): Promise<void> {
+  const safeTenantId = Number(tenantId);
+  if (!Number.isFinite(safeTenantId) || safeTenantId <= 0) {
+    throw new Error('Tenant inválido para validación offline');
+  }
+
+  // ── A) Versiones locales obligatorias ──
+  const [treeVersion, siteTenantVersion, siteSectionVersion] = await Promise.all([
+    LocalVersionStore.get(`trees:tenant:${safeTenantId}`),
+    LocalVersionStore.get(`site_tenants:tenant:${safeTenantId}`),
+    LocalVersionStore.get(`site_sections:tenant:${safeTenantId}`),
+  ]);
+  const missing: string[] = [];
+  if (!treeVersion)        missing.push('trees');
+  if (!siteTenantVersion)  missing.push('site_tenants');
+  if (!siteSectionVersion) missing.push('site_sections');
+  if (missing.length > 0) {
+    throw new Error(`Preparación incompleta: sin versión local para [${missing.join(', ')}]`);
+  }
+
+  // ── B) PRAGMA foreign_key_check — salud global de la DB, no bloquea ──
+  // Es global: puede incluir violaciones de otro tenant o tablas ajenas al tenant activo. El bloqueo
+  // real está en las queries tenant-scoped de la sección C.
+  const fkIssues = expoDb.getAllSync('PRAGMA foreign_key_check');
+  if (fkIssues.length > 0) {
+    console.warn(
+      `[validateTenantOfflineSync] PRAGMA foreign_key_check: ${fkIssues.length} violaciones en la DB (pueden ser ajenas al tenant ${safeTenantId})`
+    );
+  }
+
+  // ── C) Huérfanos semánticos tenant-scoped — deben retornar 0 ──
+  const treesNoSpecies = expoDb.getFirstSync<{ c: number }>(
+    `SELECT COUNT(*) as c FROM tb_arbol
+     WHERE tenantId = ${safeTenantId} AND CAST(COALESCE(habilitado, 0) AS INTEGER) = 1 AND deleted_at IS NULL
+       AND NOT EXISTS (SELECT 1 FROM tb_especie WHERE id_e = tb_arbol.idEspecie)`
+  );
+  const treesNoSection = expoDb.getFirstSync<{ c: number }>(
+    `SELECT COUNT(*) as c FROM tb_arbol
+     WHERE tenantId = ${safeTenantId} AND CAST(COALESCE(habilitado, 0) AS INTEGER) = 1 AND deleted_at IS NULL
+       AND NOT EXISTS (SELECT 1 FROM tb_sitio_seccion WHERE id_ss = tb_arbol.idSitioSeccion)`
+  );
+  const stNoSite = expoDb.getFirstSync<{ c: number }>(
+    `SELECT COUNT(*) as c FROM tb_sitio_tenant
+     WHERE tenantId = ${safeTenantId} AND CAST(COALESCE(habilitado, 0) AS INTEGER) = 1
+       AND NOT EXISTS (SELECT 1 FROM tb_sitio WHERE id_s = tb_sitio_tenant.idSitio)`
+  );
+  const treesInvalidSectionTenant = expoDb.getFirstSync<{ c: number }>(
+    `SELECT COUNT(*) as c FROM tb_arbol a
+     INNER JOIN tb_sitio_seccion ss ON ss.id_ss = a.idSitioSeccion
+     LEFT JOIN tb_sitio_tenant st ON st.id_st = ss.idSitioTenant
+     WHERE a.tenantId = ${safeTenantId}
+       AND CAST(COALESCE(a.habilitado, 0) AS INTEGER) = 1
+       AND a.deleted_at IS NULL
+       AND (
+         CAST(COALESCE(ss.habilitado, 0) AS INTEGER) != 1
+         OR st.id_st IS NULL
+         OR st.tenantId != ${safeTenantId}
+         OR CAST(COALESCE(st.habilitado, 0) AS INTEGER) != 1
+       )`
+  );
+  const integrityErrs: string[] = [];
+  if ((treesNoSpecies?.c            ?? 0) > 0) integrityErrs.push(`${treesNoSpecies!.c} árboles sin especie`);
+  if ((treesNoSection?.c            ?? 0) > 0) integrityErrs.push(`${treesNoSection!.c} árboles sin sección`);
+  if ((stNoSite?.c                  ?? 0) > 0) integrityErrs.push(`${stNoSite!.c} site_tenants sin sitio`);
+  if ((treesInvalidSectionTenant?.c ?? 0) > 0) integrityErrs.push(`${treesInvalidSectionTenant!.c} árboles con sección de tenant incorrecto o deshabilitado`);
+  if (integrityErrs.length > 0) {
+    throw new Error(`Integridad FK incompleta: ${integrityErrs.join(', ')}`);
+  }
+
+  // ── D) Counts locales coherentes con la cantidad de árboles ──
+  // Solo si hay árboles activos exigimos sitios/secciones (la sección C ya garantiza la consistencia
+  // árbol→sección→site_tenant). Un tenant sin árboles activos puede no tener site_tenants todavía.
+  const activeTreeCount = await countLocalActiveTrees(safeTenantId);
+  if (activeTreeCount > 0) {
+    const stCount = expoDb.getFirstSync<{ c: number }>(
+      `SELECT COUNT(*) as c FROM tb_sitio_tenant WHERE tenantId = ${safeTenantId} AND CAST(COALESCE(habilitado, 0) AS INTEGER) = 1`
+    );
+    const ssCount = expoDb.getFirstSync<{ c: number }>(
+      `SELECT COUNT(*) as c FROM tb_sitio_seccion ss
+       INNER JOIN tb_sitio_tenant st ON ss.idSitioTenant = st.id_st
+       WHERE st.tenantId = ${safeTenantId} AND CAST(COALESCE(ss.habilitado, 0) AS INTEGER) = 1`
+    );
+    if ((stCount?.c ?? 0) === 0) throw new Error('No hay site_tenants locales para este tenant');
+    if ((ssCount?.c ?? 0) === 0) throw new Error('No hay site_sections locales para este tenant');
+  }
+}
+
 export async function preloadTenantLocationsForOffline(
   tenantId: number,
   options: TenantLocationsPreloadOptions = {},
@@ -478,28 +589,41 @@ export async function preloadTenantLocationsForOffline(
     onProgress: options.onSyncProgress,
     throwOnUnavailable: options.failOnSyncError,
   });
-  const failedResult = results.find(result => result.error);
-  if (failedResult && options.failOnSyncError) {
-    throw new Error(`No se pudo sincronizar ${failedResult.resource}: ${failedResult.error}`);
-  }
 
   invalidateDashboardCache(tenantId);
-  const treeVersion = await LocalVersionStore.get(getTenantTreeVersionKey(tenantId));
-  if (!treeVersion) {
-    throw new Error('No se pudo confirmar la versión local de árboles para este tenant.');
+
+  try {
+    const failedResult = results.find(result => result.error);
+    if (failedResult && options.failOnSyncError) {
+      throw new Error(`No se pudo sincronizar ${failedResult.resource}: ${failedResult.error}`);
+    }
+
+    const treeVersion = await LocalVersionStore.get(getTenantTreeVersionKey(tenantId));
+    if (!treeVersion) {
+      throw new Error('No se pudo confirmar la versión local de árboles para este tenant.');
+    }
+
+    await validateTenantOfflineSync(tenantId);
+
+    const activeTreeCount = await countLocalActiveTrees(tenantId);
+    const dashboardData = await getDashboardDataForTenant(tenantId, { forceRefresh: true });
+    const mappableTreeCount = dashboardData.locations.length;
+
+    if (activeTreeCount >= 20 && mappableTreeCount < activeTreeCount * 0.5) {
+      throw new Error(
+        `La sincronización de árboles quedó incompleta: solo ${mappableTreeCount} de ${activeTreeCount} árboles tienen coordenadas válidas para el mapa offline.`
+      );
+    }
+
+    return mappableTreeCount;
+  } catch (error) {
+    // Invalidar versiones del FK chain para forzar full re-sync en el siguiente intento.
+    // No borra SQLite ni tablas _local; solo limpia claves en AsyncStorage.
+    await LocalVersionStore.invalidateResources([
+      'families', 'species', 'sites', 'site_tenants', 'site_sections', 'trees',
+    ]);
+    throw error;
   }
-
-  const activeTreeCount = await countLocalActiveTrees(tenantId);
-  const dashboardData = await getDashboardDataForTenant(tenantId, { forceRefresh: true });
-  const mappableTreeCount = dashboardData.locations.length;
-
-  if (activeTreeCount >= 20 && mappableTreeCount < activeTreeCount * 0.5) {
-    throw new Error(
-      `La sincronización de árboles quedó incompleta: solo ${mappableTreeCount} de ${activeTreeCount} árboles tienen coordenadas válidas para el mapa offline.`
-    );
-  }
-
-  return mappableTreeCount;
 }
 
 /**
@@ -703,10 +827,21 @@ async function fetchLocalDraftDetailById(localId: string): Promise<TransformedTr
  * Devuelve un objeto con la respuesta transformada o null si falla.
  */
 export async function fetchTreeDetailById(id: string): Promise<TransformedTreeDetail | null> {
+  // Marcadores de borradores locales (`local:<id_a>`): resolver el detalle desde tb_arbol_local, antes
+  // de intentar el servidor (un id con prefijo `local:` no existe en /feature y daría 404).
+  if (id.startsWith('local:')) {
+    return fetchLocalDraftDetailById(id.slice(6));
+  }
+
   const [netState, publicMode] = await Promise.all([
     NetInfo.fetch(),
     StorageService.getPublicMode(),
   ]);
+
+  // Correcciones por aplicar: solo para usuarios logueados. getServerTreeRegistrationById ya filtra a
+  // árboles 'en_revision' (devuelve null en otro caso) leyendo del espejo local tb_arbol (offline-first).
+  const registration = publicMode ? null : await getServerTreeRegistrationById(id);
+  const corrections = (registration?.observacionesRevision ?? []).map(o => ({ id: o.id, texto: o.texto }));
 
   if (netState.isConnected) {
     try {
@@ -757,6 +892,7 @@ export async function fetchTreeDetailById(id: string): Promise<TransformedTreeDe
               physicalProblem: physicalProblemCount,
               risks: risksValue,
             },
+            corrections,
           },
         };
       }
@@ -767,7 +903,9 @@ export async function fetchTreeDetailById(id: string): Promise<TransformedTreeDe
 
   if (publicMode) return null;
 
-  return await fetchLocalTreeDetailById(id);
+  const local = await fetchLocalTreeDetailById(id);
+  if (local) local.properties.corrections = corrections;
+  return local;
 }
 
 export interface LocalDraftStats {
@@ -848,6 +986,13 @@ export async function fetchLocalDraftLocations(tenantId: number | null): Promise
         codigo: tb_arbol_local.codigo,
         arbolVerificado: tb_arbol_local.arbolVerificado,
         fechaRegistro: tb_arbol_local.fechaRegistro,
+        syncStatus: tb_arbol_local.syncStatus,
+        remoteTreeId: tb_arbol_local.remoteTreeId,
+        // ¿Existe ya el espejo (tb_arbol) de esta fila synced? Una fila 'synced' solo se cede al espejo
+        // cuando éste realmente la contiene; mientras tanto el marcador local es la única fuente y debe
+        // pintarse (si no, el árbol recién registrado desaparece del mapa hasta el próximo full sync).
+        // CAST por afinidad TEXT/INTEGER de tenantId creado en runtime.
+        mirrorExists: sql<number>`CASE WHEN EXISTS (SELECT 1 FROM tb_arbol a WHERE a.id_a = ${tb_arbol_local.remoteTreeId} AND CAST(a.tenantId AS INTEGER) = ${tenantId}) THEN 1 ELSE 0 END`,
         featuresJson: tb_caracteristica_local.contenido,
       })
       .from(tb_arbol_local)
@@ -870,6 +1015,11 @@ export async function fetchLocalDraftLocations(tenantId: number | null): Promise
         const lat = Number(features?.lat);
         const lng = Number(features?.lng);
         if (!isValidCoordinate(lat, lng)) return acc;
+
+        // Fila 'synced' cuyo espejo (tb_arbol) ya existe: se omite porque el mirror la pinta como
+        // fuente autoritativa (evita marcador duplicado tras el full sync). Las pendientes y las
+        // 'synced' sin espejo todavía sí las pinta el marcador local.
+        if (row.syncStatus === 'synced' && Number(row.mirrorExists) === 1) return acc;
 
         acc.push({
           id: `local:${row.id_a}`,

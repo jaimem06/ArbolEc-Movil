@@ -33,6 +33,7 @@ export interface Site {
   acronym: string;
   section: string;
   parishId: number;
+  estadoValidacion?: string;
 }
 
 export interface MetaFeature {
@@ -281,6 +282,49 @@ export const getSpecieByCommonName = (
   const commonName = commons.find(c => c.id === commonNameId);
   if (!commonName) return undefined;
   return species.find(s => s.id === commonName.specieId);
+};
+
+/**
+ * Un id de catalogo "no confirmado por el servidor": no existe (aun no seleccionado) o es un
+ * id reservado negativo (creado offline, sin sincronizar). Define cuando el push debe
+ * crear-o-encontrar por nombre en vez de confiar en el id local.
+ */
+export const isUnconfirmedCatalogId = (id?: number | null): boolean =>
+  id == null || id < 0;
+
+const normalizeName = (value?: string | null): string =>
+  (value ?? '').trim().toLowerCase();
+
+/**
+ * Todas las especies asociadas a un nombre comun (por TEXTO), porque un mismo nombre comun
+ * puede pertenecer a varias especies (varias filas de pseudonimo con distinto idEspecie).
+ * Base de la desambiguacion por chips cuando hay mas de una candidata.
+ */
+export const getSpeciesByCommonNameText = (
+  species: Specie[],
+  commons: CommonName[],
+  name?: string
+): Specie[] => {
+  const target = normalizeName(name);
+  if (!target) return [];
+  const specieIds = new Set(
+    commons.filter(c => normalizeName(c.name) === target).map(c => c.specieId)
+  );
+  return species.filter(s => specieIds.has(s.id));
+};
+
+/**
+ * Resuelve el id_ps exacto para un (nombre comun, especie) ya elegidos, para fijar
+ * nombreComunId tras desambiguar/autoseleccionar la especie.
+ */
+export const getCommonNameId = (
+  commons: CommonName[],
+  name?: string,
+  specieId?: number
+): number | undefined => {
+  const target = normalizeName(name);
+  if (!target || specieId == null) return undefined;
+  return commons.find(c => c.specieId === specieId && normalizeName(c.name) === target)?.id;
 };
 
 /**
