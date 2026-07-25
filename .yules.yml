@@ -1,0 +1,5 @@
+steps:
+  - name: Instalar dependencias
+    run: npm install
+  - name: Ejecutar análisis o pruebas
+    run: npm test
