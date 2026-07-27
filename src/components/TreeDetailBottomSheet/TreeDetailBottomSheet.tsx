@@ -1,9 +1,10 @@
 import React, { useRef, useEffect, useState, useCallback } from 'react';
-import { Modal, View, Text, TouchableOpacity, ScrollView, Animated, Dimensions, PanResponder, Platform } from 'react-native';
+import { Modal, View, Text, TouchableOpacity, ScrollView, Animated, Dimensions, PanResponder, Platform, ActivityIndicator } from 'react-native';
 import { treeDetailBottomSheetStyles as styles } from './TreeDetailBottomSheetStyles';
 import { colors } from '@styles/theme';
 import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { scale } from '@styles/utils';
+import * as Clipboard from 'expo-clipboard';
 
 export interface TreeDetailData {
   properties: {
@@ -12,7 +13,18 @@ export interface TreeDetailData {
     site: { name: string; section: string; };
     diameter: string; totalHeight: string; carbonStored: string;
     health: { disease: number; pest: number; physicalProblem: number; risks: string; };
+    corrections?: { id?: string; texto: string }[];
   };
+}
+
+export type TreeEditControlState = 'checking' | 'download' | 'preparing' | 'ready';
+
+export interface TreeEditControl {
+  state: TreeEditControlState;
+  // false ⇒ solo se muestra Editar (sin Descargar): borrador local sin datos en backend.
+  downloadable: boolean;
+  onPrepare: () => void;
+  onEdit: () => void;
 }
 
 interface TreeDetailProps {
@@ -20,17 +32,21 @@ interface TreeDetailProps {
   onClose: () => void;
   data: TreeDetailData | null;
   loadingDetail: boolean;
+  // Botón opcional de descarga/edición en el header. Si no se pasa, el panel es solo lectura.
+  editControl?: TreeEditControl;
 }
 
 const DRAG_HANDLE_HEIGHT = scale(40);
 const CLOSE_THRESHOLD = scale(120);
 const VELOCITY_THRESHOLD = 0.8;
+const COPIED_FEEDBACK_DURATION = 1500;
 
 const TreeDetailBottomSheet = React.memo(({
   visible,
   onClose,
   data,
-  loadingDetail
+  loadingDetail,
+  editControl
 }: TreeDetailProps) => {
   const { height: screenHeight } = Dimensions.get('window');
   const translateY = useRef(new Animated.Value(0)).current;
@@ -38,6 +54,28 @@ const TreeDetailBottomSheet = React.memo(({
   const scaleAnim = useRef(new Animated.Value(0.95)).current;
   const [isScrollAtTop, setIsScrollAtTop] = useState(true);
   const scrollViewRef = useRef<ScrollView>(null);
+  const [codeCopied, setCodeCopied] = useState(false);
+  const copiedTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Limpia el timeout del feedback "Copiado" al desmontar.
+  useEffect(() => {
+    return () => {
+      if (copiedTimeoutRef.current) clearTimeout(copiedTimeoutRef.current);
+    };
+  }, []);
+
+  const handleCopyCode = useCallback(async () => {
+    const code = data?.properties.code;
+    if (!code) return;
+    try {
+      await Clipboard.setStringAsync(code);
+      setCodeCopied(true);
+      if (copiedTimeoutRef.current) clearTimeout(copiedTimeoutRef.current);
+      copiedTimeoutRef.current = setTimeout(() => setCodeCopied(false), COPIED_FEEDBACK_DURATION);
+    } catch (error) {
+      console.warn('No se pudo copiar el código del árbol:', error);
+    }
+  }, [data]);
 
   useEffect(() => {
     if (visible) {
@@ -50,6 +88,8 @@ const TreeDetailBottomSheet = React.memo(({
       ]).start();
     } else {
       translateY.setValue(screenHeight); opacity.setValue(0); scaleAnim.setValue(0.95);
+      setCodeCopied(false);
+      if (copiedTimeoutRef.current) clearTimeout(copiedTimeoutRef.current);
     }
   }, [visible, screenHeight, opacity, translateY, scaleAnim]);
 
@@ -209,13 +249,71 @@ const TreeDetailBottomSheet = React.memo(({
                       </Text>
                     </View>
                   </View>
-                  <View style={[styles.healthStatusBadge, { backgroundColor: getHealthColor() }]}>
-                    <MaterialIcons
-                      name="health-and-safety"
-                      size={getSecondaryIconSize()}
-                      color="white"
-                    />
-                    <Text style={styles.healthStatusText}>{getHealthStatus()}</Text>
+                  <View style={styles.statusRow}>
+                    <View style={[styles.healthStatusBadge, { backgroundColor: getHealthColor() }]}>
+                      <MaterialIcons
+                        name="health-and-safety"
+                        size={getSecondaryIconSize()}
+                        color="white"
+                      />
+                      <Text style={styles.healthStatusText}>{getHealthStatus()}</Text>
+                    </View>
+
+                    {editControl && (
+                      <View style={styles.editControlGroup}>
+                        {editControl.state === 'checking' ? (
+                          <View style={styles.editControlButton}>
+                            <ActivityIndicator size="small" color="white" />
+                          </View>
+                        ) : (
+                          <>
+                            {editControl.downloadable && (
+                              <TouchableOpacity
+                                style={styles.editControlButton}
+                                activeOpacity={0.8}
+                                disabled={editControl.state === 'preparing'}
+                                onPress={editControl.onPrepare}
+                                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                                accessibilityRole="button"
+                                accessibilityLabel="Descargar datos del árbol"
+                              >
+                                {editControl.state === 'preparing' ? (
+                                  <ActivityIndicator size="small" color="white" />
+                                ) : (
+                                  <>
+                                    <MaterialIcons
+                                      name="cloud-download"
+                                      size={getSecondaryIconSize()}
+                                      color="white"
+                                    />
+                                    <Text style={styles.editControlText}>Descargar</Text>
+                                  </>
+                                )}
+                              </TouchableOpacity>
+                            )}
+
+                            <TouchableOpacity
+                              style={[
+                                styles.editControlButton,
+                                styles.editControlButtonReady,
+                                editControl.downloadable &&
+                                  editControl.state !== 'ready' &&
+                                  styles.editControlButtonDisabled,
+                              ]}
+                              activeOpacity={0.8}
+                              disabled={editControl.downloadable && editControl.state !== 'ready'}
+                              onPress={editControl.onEdit}
+                              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                              accessibilityRole="button"
+                              accessibilityLabel="Editar árbol"
+                            >
+                              <MaterialIcons name="edit" size={getSecondaryIconSize()} color="white" />
+                              <Text style={styles.editControlText}>Editar</Text>
+                            </TouchableOpacity>
+                          </>
+                        )}
+                      </View>
+                    )}
                   </View>
                 </View>
 
@@ -255,6 +353,26 @@ const TreeDetailBottomSheet = React.memo(({
                     </Text>
                   </View>
                 </View>
+
+                {/* Correcciones por aplicar (solo logueados, árboles en revisión) */}
+                {data.properties.corrections && data.properties.corrections.length > 0 && (
+                  <View style={styles.infoSection}>
+                    <Text style={styles.sectionTitle}>Correcciones por aplicar</Text>
+                    {data.properties.corrections.map((correction, index) => (
+                      <View
+                        key={correction.id ?? `correction-${index}`}
+                        style={styles.correctionItem}
+                      >
+                        <MaterialIcons
+                          name="error-outline"
+                          size={getSecondaryIconSize()}
+                          color={colors.status.warning}
+                        />
+                        <Text style={styles.correctionText}>{correction.texto}</Text>
+                      </View>
+                    ))}
+                  </View>
+                )}
 
                 {/* Info */}
                 <View style={styles.infoSection}>
@@ -395,9 +513,28 @@ const TreeDetailBottomSheet = React.memo(({
                       size={getSecondaryIconSize()}
                       color={colors.primary.green}
                     />
-                    <Text style={styles.codeText}>
+                    <Text style={styles.codeText} selectable>
                       {data.properties.code || 'Sin código'}
                     </Text>
+                    {data.properties.code ? (
+                      <TouchableOpacity
+                        style={styles.copyButton}
+                        activeOpacity={0.7}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        accessibilityRole="button"
+                        accessibilityLabel="Copiar código del árbol"
+                        onPress={handleCopyCode}
+                      >
+                        <MaterialIcons
+                          name={codeCopied ? 'check' : 'content-copy'}
+                          size={getSecondaryIconSize()}
+                          color={codeCopied ? colors.status.success : colors.primary.green}
+                        />
+                        {codeCopied && (
+                          <Text style={styles.copyFeedbackText}>Copiado</Text>
+                        )}
+                      </TouchableOpacity>
+                    ) : null}
                   </View>
                   <TouchableOpacity
                     style={styles.actionButton}

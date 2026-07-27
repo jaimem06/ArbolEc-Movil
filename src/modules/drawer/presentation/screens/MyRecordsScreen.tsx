@@ -28,6 +28,7 @@ import { colors, spacing } from '@styles/theme'
 import * as ImagePicker from 'expo-image-picker'
 import { adoptRemoteTreeForEdit, updateLocalTreePhotos } from './RegisterTree/data/localTreeService'
 import { resolvePrincipalIndex } from './RegisterTree/data/photoPrincipal'
+import { enumToLabel, parseObservaciones } from './RegisterTree/utils/registrationStatus'
 import { getTreeDetailCache, resolveDetailCacheId, resolveServerTreeId } from './RegisterTree/data/treeDetailService'
 import { DEFAULT_DISABLE_REASON } from './RegisterTree/data/treeStatusService'
 import { RegisterTreeForm } from './RegisterTree/types'
@@ -500,16 +501,16 @@ interface TabBarProps {
   isTablet: boolean
 }
 
-const TABS: { key: TabKey; label: string; icon: any }[] = [
-  { key: 'synced', label: 'Sincronizados', icon: 'cloud-done' },
+const TABS: { key: TabKey; label: string; shortLabel?: string; icon: any }[] = [
+  { key: 'synced', label: 'Sincronizados', shortLabel: 'Sincron.', icon: 'cloud-done' },
   { key: 'pending', label: 'Pendientes', icon: 'schedule' },
   { key: 'draft', label: 'Borradores', icon: 'edit-note' },
-  { key: 'disabled', label: 'Deshabilitados', icon: 'block' },
+  { key: 'disabled', label: 'Deshabilitados', shortLabel: 'Deshab.', icon: 'block' },
 ]
 
 const TabBar = ({ activeTab, counts, onSelect, isTablet }: TabBarProps) => (
   <View style={[tabBarStyles.container, isTablet && tabBarStyles.containerTablet]}>
-    {TABS.map(({ key, label, icon }) => {
+    {TABS.map(({ key, label, shortLabel, icon }) => {
       const isActive = activeTab === key
       const count = counts[key]
       const badgeStyle =
@@ -552,7 +553,7 @@ const TabBar = ({ activeTab, counts, onSelect, isTablet }: TabBarProps) => (
               isActive && tabBarStyles.tabLabelActive,
             ]}
             numberOfLines={1}>
-            {label}
+            {isTablet ? label : (shortLabel ?? label)}
           </Text>
         </TouchableOpacity>
       )
@@ -647,6 +648,105 @@ const CodeSearchRow = ({
 }
 
 // ---------------------------------------------------------------------------
+// SyncHealthBanner — estado de resiliencia de envío (reintentos / error terminal)
+// ---------------------------------------------------------------------------
+
+type SyncHealthValue = 'pending' | 'retrying' | 'needs_attention' | 'tenant_blocked'
+
+const SYNC_HEALTH_VISUALS: Record<
+  Exclude<SyncHealthValue, 'pending'>,
+  { bg: string; fg: string; icon: any; title: string }
+> = {
+  retrying: {
+    bg: 'rgba(245, 124, 0, 0.08)',
+    fg: colors.status.warningDark,
+    icon: 'sync',
+    title: 'Reintentando',
+  },
+  needs_attention: {
+    bg: 'rgba(211, 47, 47, 0.08)',
+    fg: colors.status.errorDark,
+    icon: 'error-outline',
+    title: 'Error de envío — acción requerida',
+  },
+  tenant_blocked: {
+    bg: 'rgba(2, 136, 209, 0.08)',
+    fg: colors.status.infoDark,
+    icon: 'info-outline',
+    title: 'Pendiente: pertenece a otro tenant',
+  },
+}
+
+const SyncHealthBanner = ({
+  item,
+  onRetry,
+  onExport,
+  onDiscard,
+  isSyncing,
+}: {
+  item: any
+  onRetry: (id: number) => void
+  onExport: (id: number) => void
+  onDiscard: (item: any) => void
+  isSyncing: boolean
+}) => {
+  const health: SyncHealthValue = item.syncHealth || 'pending'
+  if (health === 'pending') return null
+
+  const visual = SYNC_HEALTH_VISUALS[health]
+  const retryCount = item.syncRetryCount ?? 0
+  const maxRetries = item.syncMaxRetries ?? 5
+  const title =
+    health === 'retrying' ? `Reintentando (${retryCount}/${maxRetries})…` : visual.title
+
+  return (
+    <View style={[cardStyles.syncHealthBanner, { backgroundColor: visual.bg, borderLeftColor: visual.fg }]}>
+      <View style={cardStyles.syncHealthHeaderRow}>
+        <MaterialIcons name={visual.icon} size={15} color={visual.fg} />
+        <Text style={[cardStyles.syncHealthTitle, { color: visual.fg }]}>{title}</Text>
+      </View>
+      {item.syncErrorMessage ? (
+        <Text style={cardStyles.syncHealthMessage}>{item.syncErrorMessage}</Text>
+      ) : null}
+
+      {health === 'needs_attention' && (
+        <View style={cardStyles.syncHealthActionsRow}>
+          <TouchableOpacity
+            onPress={() => onRetry(item.id)}
+            disabled={isSyncing}
+            style={[
+              cardStyles.syncHealthActionBtn,
+              { borderColor: colors.status.successDark },
+              isSyncing && { opacity: 0.5 },
+            ]}>
+            <MaterialIcons name="refresh" size={15} color={colors.status.successDark} />
+            <Text style={[cardStyles.syncHealthActionText, { color: colors.status.successDark }]}>
+              Reintentar
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => onExport(item.id)}
+            style={[cardStyles.syncHealthActionBtn, { borderColor: colors.status.infoDark }]}>
+            <MaterialIcons name="file-download" size={15} color={colors.status.infoDark} />
+            <Text style={[cardStyles.syncHealthActionText, { color: colors.status.infoDark }]}>
+              {item.exported ? 'Exportar de nuevo' : 'Exportar JSON'}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => onDiscard(item)}
+            style={[cardStyles.syncHealthActionBtn, { borderColor: colors.status.errorDark }]}>
+            <MaterialIcons name="delete-outline" size={15} color={colors.status.errorDark} />
+            <Text style={[cardStyles.syncHealthActionText, { color: colors.status.errorDark }]}>
+              Descartar
+            </Text>
+          </TouchableOpacity>
+        </View>
+      )}
+    </View>
+  )
+}
+
+// ---------------------------------------------------------------------------
 // RecordItem
 // ---------------------------------------------------------------------------
 
@@ -656,6 +756,7 @@ const RecordItem = React.memo(
     onDelete,
     onEnable,
     onSync,
+    onExport,
     onEdit,
     onManagePhotos,
     onPrepare,
@@ -667,6 +768,7 @@ const RecordItem = React.memo(
     onDelete: (item: any) => void
     onEnable: (item: any) => void
     onSync: (id: number) => void
+    onExport: (id: number) => void
     onEdit: (item: any) => void
     onManagePhotos: (item: any) => void
     onPrepare: (item: any) => void
@@ -1002,6 +1104,17 @@ const RecordItem = React.memo(
                       : 'Descarga los datos para editar'}
                 </Text>
               </View>
+            )}
+
+            {/* Salud de envío: reintentos en curso o error terminal con acciones (reintentar/exportar/descartar). */}
+            {!isSynced && !isDisabledTree && !isPendingStatusChange && (
+              <SyncHealthBanner
+                item={item}
+                onRetry={onSync}
+                onExport={onExport}
+                onDiscard={onDelete}
+                isSyncing={isSyncing}
+              />
             )}
 
             {/* ACTION BAR */}
@@ -1487,6 +1600,7 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
     handleDelete,
     handleEnable,
     handleSync,
+    handleExport,
     handleMarkReviewed,
     loadRecords,
     autoSync,
@@ -1561,7 +1675,9 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
     emplazamiento: item.emplazamiento || '',
     emplazamientoId: item.emplazamientoId,
     estadoActual: item.estadoActual || 'Vivo',
-    estadoRegistro: item.estadoRegistro === 'Verificado' ? 'Verificado' : 'No verificado',
+    // 3 estados: no colapsar 'En revisión' a 'No verificado' (perdía estado+observaciones al reeditar).
+    estadoRegistro: enumToLabel(item.estadoRegistro),
+    observacionesRevision: parseObservaciones(item.observacionesRevision),
     colector: item.colector || '',
     comentario: item.comentario || '',
     photoUris: item.photoUris || [],
@@ -1809,6 +1925,7 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
                 onDelete={handleDelete}
                 onEnable={handleEnable}
                 onSync={handleSync}
+                onExport={handleExport}
                 onEdit={handleEditLocal}
                 onManagePhotos={handleManagePhotos}
                 onPrepare={handlePrepareTreeDetail}
@@ -1857,14 +1974,22 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
         const di = (confirmDelete as any).item || confirmDelete
         const isServerDelete = di?.recordSource === 'server' || (di?.syncStatus === 'synced' && di?.remoteTreeId)
         const isDeleteReasonEmpty = deleteReason.trim().length === 0
+        // Descarte de un registro local que el backend no pudo recibir: avisar fuerte si aún no se
+        // exportó (se perdería el dato) o confirmar que es reconstruible si ya se exportó.
+        const isLocalNeedsAttention = !isServerDelete && di?.syncHealth === 'needs_attention'
+        const localDeleteMessage = isLocalNeedsAttention && !di?.exported
+          ? 'Este registro NO se pudo enviar y aún no lo has exportado. Si lo descartas, perderás sus datos de forma permanente. Te recomendamos "Exportar JSON" antes de continuar.'
+          : isLocalNeedsAttention && di?.exported
+            ? 'Ya exportaste este registro. Al descartarlo se eliminará solo del dispositivo; podrás reconstruirlo desde el archivo JSON exportado.'
+            : '¿Estás seguro de que deseas eliminar este árbol de tu base de datos local?'
         return (
           // @ts-ignore
           <ConfirmationAlert
             visible={!!confirmDelete}
-            title={isServerDelete ? 'Deshabilitar árbol' : 'Eliminar registro'}
+            title={isServerDelete ? 'Deshabilitar árbol' : isLocalNeedsAttention ? 'Descartar registro' : 'Eliminar registro'}
             message={isServerDelete
               ? '¿Deseas deshabilitar este árbol? Es un eliminado lógico: pasará a "Deshabilitados" y podrás rehabilitarlo. No se borra físicamente.'
-              : '¿Estás seguro de que deseas eliminar este árbol de tu base de datos local?'}
+              : localDeleteMessage}
             onCancel={() => setConfirmDelete(null)}
             onConfirm={() => confirmDeleteAction(isServerDelete ? deleteReason : undefined)}
             cancelText="Cancelar"

@@ -180,10 +180,14 @@ const styles = StyleSheet.create({
     marginLeft: spacing.md,
   },
   content: {
-    padding: spacing.md,
+    // Más aire vertical: el contenido del step se sentía compactado. paddingVertical mayor que el
+    // horizontal + gap más amplio entre campos aumenta el alto sin ensanchar. SectionCard es exclusivo
+    // de RegisterTree, así que no afecta otras pantallas.
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.lg,
     position: 'relative',
     zIndex: 1,
     backgroundColor: 'rgba(255, 255, 255, 0.04)',
-    gap: spacing.sm,
+    gap: spacing.md,
   },
 });

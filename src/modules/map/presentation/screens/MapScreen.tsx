@@ -22,7 +22,7 @@ import {
 import { PublicBoundaryService } from '@modules/map/data/publicBoundaryService';
 import { useFocusEffect, useRoute, RouteProp, useIsFocused } from '@react-navigation/native';
 import { MainTabParamList } from '@navigation/AppNavigator';
-import { useMapStore } from '@store/index';
+import { useMapStore, useMeasureStore } from '@store/index';
 import { StorageService } from '@utils/storage';
 
 type LightingPreset = 'day' | 'night' | 'dawn' | 'dusk';
@@ -97,6 +97,16 @@ export default function MapScreen() {
       screenMountedRef.current = false;
     };
   }, []);
+
+  // La medición de distancia es efímera: se limpia al salir de la pantalla para
+  // no arrastrarla entre navegaciones ni tenants.
+  useFocusEffect(
+    useCallback(() => {
+      return () => {
+        useMeasureStore.getState().clearMeasurement();
+      };
+    }, [])
+  );
 
   const publicCantons = useMemo(
     () => PublicMapSelectorService.getCantonsByCountry(selectorData.cantons, selectedCountryIso2),
@@ -468,7 +478,7 @@ export default function MapScreen() {
         lightingPreset={lightingPreset}
         setLightingPreset={setLightingPreset}
       />
-      <QuantityTree count={treeCount} />
+      <QuantityTree count={treeCount} placement={isPublicMapMode ? 'publicMap' : 'default'} />
       <GeolocationButton onLocationReceived={handleLocationFound} />
       {isPublicMapMode && (
         <PublicMapSelectorBar
@@ -525,6 +535,8 @@ export default function MapScreen() {
           onTreePress={handleTreePress}
           onTreeCountChange={handleTreeCountChange}
           showTreeDetails={false}
+          showMeasureButton
+          measureContext="inventory"
           loadTrees={mapModeResolved}
           data={isPublicMapMode ? publicLocations : undefined}
           animationMode={isPublicMapMode ? 'none' : undefined}

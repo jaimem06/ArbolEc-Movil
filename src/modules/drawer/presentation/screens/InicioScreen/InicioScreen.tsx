@@ -36,10 +36,14 @@ import {
 import PublicMapSelectorBar from '@modules/map/presentation/components/PublicMapSelectorBar';
 import { StorageService } from '@utils/storage';
 import MapComponent from '@components/MapComponent/MapComponent';
+import GeolocationButton from '@components/GeolocationButton/GeolocationButton';
+import { WarningAlert, ErrorAlert } from '@components/Alerts';
+import { useTransientUserLocation } from '../../hooks/useTransientUserLocation';
+import { useMapTreeEdit } from '../../hooks/useMapTreeEdit';
 import Loader from '@components/Loader/Loader';
 import Mapbox from '@rnmapbox/maps';
 import { createStyles, lightStyles } from './InicioScreen.styles';
-import { useMapStore, CameraState } from '@store/index';
+import { useMapStore, CameraState, useMeasureStore } from '@store/index';
 import StatsDonutSection from '@components/StatsDonutSection';
 // Removed react-native-reanimated
 
@@ -90,7 +94,7 @@ function AccordionItem({
   );
 }
 
-export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
+export default function InicioScreen({ onToggleDrawer, navigation }: InicioScreenProps) {
   const { isTablet } = useScreenDimensions();
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -101,7 +105,27 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
   const [localDraftStats, setLocalDraftStats] = useState<LocalDraftStats | null>(null);
   const [currentMapStyle, setCurrentMapStyle] = useState(MAP_STYLES[0].url);
   const [mapInteractive, setMapInteractive] = useState(false);
-  
+  // Modo público (mapa sin tenant/sesión): en ese caso la edición desde el detalle queda deshabilitada.
+  const [publicMode, setPublicMode] = useState(false);
+
+  // Punto de ubicación efímero del mapa expandido (botón "mi ubicación"): vuelo + parpadeo + guard
+  // de límites del tenant. La lógica de timers/validación vive en el hook (screen delgada).
+  const {
+    userLocation,
+    flyTo: flyToUser,
+    dotOpacity,
+    buttonVisible: geoButtonVisible,
+    warning: geoWarning,
+    handleLocationFound,
+    dismissWarning,
+    reset: resetUserLocation,
+  } = useTransientUserLocation();
+
+  // Limpia el punto efímero al cerrar el mapa expandido (no arrastrarlo a la siguiente apertura).
+  useEffect(() => {
+    if (!mapInteractive) resetUserLocation();
+  }, [mapInteractive, resetUserLocation]);
+
   const { inventoryCameraState, setInventoryCameraState } = useMapStore();
   const modalInitialCameraRef = useRef<CameraState | null>(null);
   const dashboardDataRef = useRef<DashboardData | null>(null);
@@ -119,6 +143,11 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
   const [isMapOpen, setIsMapOpen] = useState(false);
   const styles = useMemo(() => createStyles(isTablet), [isTablet]);
 
+  // Descargar/editar un árbol desde el detalle del mapa (cualquier árbol del tenant). onBeforeEditNavigate
+  // cierra el mapa fullscreen (Modal RN) antes de navegar para que no tape la pantalla de edición.
+  const { getEditState, checkReadiness, prepare, edit, errorAlert, setErrorAlert } =
+    useMapTreeEdit(navigation, publicMode, () => setMapInteractive(false));
+
   const loadData = useCallback(async (showLoader: boolean = true, forceRefresh: boolean = false) => {
     try {
       const [selectedTenant, publicMode] = await Promise.all([
@@ -126,6 +155,7 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
         StorageService.getPublicMode(),
       ]);
       setTenantName(selectedTenant?.tenantName ?? null);
+      setPublicMode(publicMode);
       const tenantId = selectedTenant?.tenantId ?? null;
       const localTenantReady = tenantId ? await isTenantDashboardLocalReady(tenantId) : false;
       const cachedDashboardData = forceRefresh || publicMode || (tenantId && !localTenantReady)
@@ -197,6 +227,16 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
       })();
       return () => { mounted = false; };
     }, [loadData, loadPublicSelectorData])
+  );
+
+  // La medición de distancia es efímera: se limpia al salir de la pantalla para
+  // no arrastrarla entre navegaciones ni al mapa del tab.
+  useFocusEffect(
+    useCallback(() => {
+      return () => {
+        useMeasureStore.getState().clearMeasurement();
+      };
+    }, [])
   );
 
   const handlePublicCountrySelect = useCallback((country: PublicCountryOption) => {
@@ -483,17 +523,45 @@ export default function InicioScreen({ onToggleDrawer }: InicioScreenProps) {
                 initialPitch={modalInitialCameraRef.current?.pitch}
                 animationMode={modalInitialCameraRef.current ? 'none' : 'flyTo'}
                 onCameraIdle={setInventoryCameraState}
+                showMeasureButton
+                measureContext="inventory"
+                showLegend
+                getTreeEditState={getEditState}
+                onTreeDetailOpened={checkReadiness}
+                onPrepareTreeEdit={prepare}
+                onEditTree={edit}
+                userLocation={userLocation}
+                userLocationOpacity={dotOpacity}
+                flyToLocation={flyToUser}
                 loadingEnabled={false}
                 scrollEnabled={true}
                 zoomEnabled={true}
                 rotateEnabled={true}
                 pitchEnabled={true}
               />
+
+              {geoButtonVisible && (
+                <GeolocationButton onLocationReceived={handleLocationFound} />
+              )}
             </View>
 
             <SafeAreaView edges={['top']} style={lightStyles.mapFullscreenTopBar} pointerEvents="box-none">
               {renderMapStyleSelector(true)}
             </SafeAreaView>
+
+            <WarningAlert
+              visible={!!geoWarning}
+              title="Fuera de límites"
+              message={geoWarning ?? ''}
+              onClose={dismissWarning}
+            />
+
+            <ErrorAlert
+              visible={!!errorAlert}
+              title="No se pudo editar"
+              message={errorAlert ?? ''}
+              onClose={() => setErrorAlert(null)}
+            />
           </View>
         </Modal>
       </View>

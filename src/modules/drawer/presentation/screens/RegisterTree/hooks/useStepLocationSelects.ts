@@ -1,6 +1,5 @@
-import { useState, useEffect } from 'react';
-import { fetchSites, Site } from '../data/selectService';
-import { getLocalSites, getLocalZoneTypes, getLocalSiteTypes } from '../data/localSelectService';
+import { Site } from '../data/selectService';
+import { useRegisterCatalogs } from '../context/RegisterCatalogsContext';
 
 interface SiteOption {
   label: string;
@@ -12,48 +11,26 @@ interface CatalogOption {
   value: number;
 }
 
-export function useStepLocationSelects(useOnline: boolean) {
-  const [sites, setSites] = useState<Site[]>([]);
-  const [zoneTypes, setZoneTypes] = useState<CatalogOption[]>([]);
-  const [siteTypes, setSiteTypes] = useState<CatalogOption[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+/**
+ * Selects del step de ubicación (sitios + tipos de zona/sitio). Lee del RegisterCatalogsProvider
+ * (offline-first, precargado en memoria) para que navegar al step no dispare un fetch ni un spinner.
+ * El parámetro se conserva por compatibilidad de firma; el provider es la única fuente offline.
+ */
+export function useStepLocationSelects(_useOnline: boolean) {
+  const { selectData, zoneTypes, siteTypes, status, errorDetail } = useRegisterCatalogs();
 
-  useEffect(() => {
-    const loadAll = async () => {
-      setLoading(true);
-      setError(null);
-      try {
-        let sitesData: Site[];
-        if (useOnline) {
-          try {
-            sitesData = await fetchSites();
-          } catch {
-            sitesData = await getLocalSites();
-          }
-        } else {
-          sitesData = await getLocalSites();
-        }
-        setSites(sitesData);
+  const loading = status === 'loading';
+  const error =
+    status === 'error'
+      ? errorDetail === 'db'
+        ? 'Error de base de datos local'
+        : 'Catálogos incompletos'
+      : null;
 
-        const [zones, sTypes] = await Promise.all([
-          getLocalZoneTypes(),
-          getLocalSiteTypes(),
-        ]);
-        setZoneTypes(zones.map(z => ({ label: z.nombre, value: z.id })));
-        setSiteTypes(sTypes.map(s => ({ label: s.nombre, value: s.id })));
-      } catch (e: any) {
-        setError(e.message || 'Failed to load location selects');
-        console.error('Error loading location selects:', e);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    loadAll();
-  }, [useOnline]);
-
+  const sites: Site[] = selectData.sites;
   const siteOptions: SiteOption[] = sites.map(site => ({ label: site.name, value: site.id }));
+  const zoneTypeOptions: CatalogOption[] = zoneTypes.map(z => ({ label: z.nombre, value: z.id }));
+  const siteTypeOptions: CatalogOption[] = siteTypes.map(s => ({ label: s.nombre, value: s.id }));
 
-  return { loading, error, sites, siteOptions, zoneTypeOptions: zoneTypes, siteTypeOptions: siteTypes };
+  return { loading, error, sites, siteOptions, zoneTypeOptions, siteTypeOptions };
 }

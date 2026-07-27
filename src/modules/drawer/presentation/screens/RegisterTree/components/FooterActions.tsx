@@ -13,6 +13,9 @@ interface FooterActionsProps {
   onSaveDraft: () => void;
   onSubmit: () => void;
   disabled?: boolean;
+  // false en edición de árbol respaldado por servidor: no aplica "Guardar borrador"
+  // (se edita el remoto y se confirma con "Registrar").
+  allowSaveDraft?: boolean;
 }
 
 export default function FooterActions({
@@ -23,6 +26,7 @@ export default function FooterActions({
   onSaveDraft,
   onSubmit,
   disabled = false,
+  allowSaveDraft = true,
 }: FooterActionsProps) {
   const isLastStep = step >= totalSteps - 1;
   const { isTablet } = useScreenDimensions();
@@ -48,8 +52,9 @@ export default function FooterActions({
     }
   }
 
-  // En modo pipeline, el guardado en lote es otra cosa, no hay "guardar borrador" por árbol localmente aquí
-  const showSaveDraft = !pipelineMode;
+  // Oculto en modo pipeline (guardado en lote colaborativo) o en edición server-backed (se confirma
+  // con "Registrar", no hay borrador local del remoto).
+  const showSaveDraft = !pipelineMode && allowSaveDraft;
   // En modo pipeline, todos pueden "enviar" su sección (incluso workers)
   const isSubmitDisabled = pipelineMode ? disabled : saveDisabled;
 

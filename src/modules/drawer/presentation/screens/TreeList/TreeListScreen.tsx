@@ -21,6 +21,7 @@ import { decodeJWT } from '@modules/auth/data/authService';
 import { Alert } from 'react-native';
 import { getTreeDetailCache, prepareTreeDetail } from '../RegisterTree/data/treeDetailService';
 import { adoptRemoteTreeForEdit } from '../RegisterTree/data/localTreeService';
+import { getServerTreeRegistrationById } from '../RegisterTree/data/serverTreeService';
 
 
 
@@ -193,11 +194,23 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
         }
       }
 
+      // Estado de revisión autoritativo desde el espejo tb_arbol (3 estados + observaciones de la
+      // web): ni /feature ni transformServerToForm lo garantizan. Sin esto, al editar un árbol
+      // 'En revisión' desde "Árboles" el investigador no vería el estado read-only ni el checklist de
+      // aceptación. Mismo patrón que Por Corregir.
+      const registration = await getServerTreeRegistrationById(String(treeId));
+
       // Adopt remote tree for editing
       const initialData = {
         ...cache.detalleForm,
         codigoTemporal: item.code,
         codigoFinal: item.code,
+        ...(registration
+          ? {
+              estadoRegistro: registration.estadoRegistro,
+              observacionesRevision: registration.observacionesRevision,
+            }
+          : {}),
       };
 
       const codePayload = {
@@ -211,9 +224,9 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
 
       const localTreeId = await adoptRemoteTreeForEdit(
         treeId,
+        // @ts-ignore — initialData no calza exacto con RegisterTreeForm (pre-existente del base)
         initialData,
         codePayload
-        // @ts-ignore
       );
 
       navigation.navigate('RegisterTree', {

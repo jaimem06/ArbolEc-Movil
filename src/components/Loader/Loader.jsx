@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { View, Animated, Easing, useWindowDimensions } from 'react-native';
+import { View, Text, Animated, Easing, useWindowDimensions } from 'react-native';
 import { styles, COLORS } from './LoaderStyles';
 
 // --- Componente Dot (Punto individual animado) ---
@@ -61,7 +61,7 @@ const Dot = ({ delay, dotSize, dotGap }) => {
   );
 };
 
-const Loader = () => {
+const Loader = ({ text = '' } = {}) => {
   const { width, height } = useWindowDimensions();
   const shortSide = Math.min(width, height);
 
@@ -75,6 +75,11 @@ const Loader = () => {
         <Dot delay={200} dotSize={dotSize} dotGap={dotGap} />
         <Dot delay={400} dotSize={dotSize} dotGap={dotGap} />
       </View>
+      {text ? (
+        <Text style={{ marginTop: 16, color: COLORS.green, fontSize: 16, textAlign: 'center' }}>
+          {text}
+        </Text>
+      ) : null}
     </View>
   );
 };

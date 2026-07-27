@@ -2,8 +2,9 @@ import { API_CONFIG } from '../../../../../../config/apiConfig';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { hasInternetConnection } from '../../../../../../utils/networkService';
 import { RegisterTreeForm } from '../../RegisterTree/types';
+import { labelToEnum, cleanRevisionObservations, REGISTRATION_STATUS } from '../../RegisterTree/utils/registrationStatus';
 
-import { reconcileTreePhotos } from '../../RegisterTree/data/registerService';
+import { reconcileTreePhotos, resolveServerTaxonomy, registerNewPseudonymIfNeeded, getAuthHeaders } from '../../RegisterTree/data/registerService';
 
 export interface TreeApiResponse {
   success: boolean;
@@ -508,6 +509,15 @@ const updateTreeTable = async (
     const result = await response.json();
 
     if (response.status === 409) {
+      // El backend rechaza la confirmación de corrección cuando las observaciones cambiaron
+      // (otro revisor las editó) o el árbol ya no está en revisión → se distingue del conflicto de versión.
+      if (result?.error === 'correctionStale') {
+        return {
+          success: false,
+          error: 'CORRECTION_STALE',
+          message: result.message || 'El revisor cambió las observaciones; vuelve a corregir el árbol.',
+        };
+      }
       return { success: false, error: 'CONFLICT', data: result.data, message: 'Conflicto de versión' };
     }
 
@@ -616,14 +626,24 @@ const transformFormToTreeTable = (
   options?: { preserveRegistrationStatus?: boolean }
 ): Record<string, any> => {
   const base: Record<string, any> = {
-    especieId: form.especieId,
+    // El backend PUT /tree/update-tree desestructura `specieId` (no `especieId`). Con el nombre
+    // equivocado el campo llegaba undefined y Sequelize lo omitia -> la especie nunca se actualizaba
+    // en el servidor aunque cambiara localmente (portado de source 99f3ac6).
+    specieId: form.especieId,
     alive: form.estadoActual === 'Vivo',
     commit: form.comentario,
   };
-  // En correcciones NO enviamos treeVerified: el backend preserva estadoRegistro='en_revision'
-  // hasta que el admin re-verifique (si lo enviáramos, un admin lo degradaría a no_verificado).
+  // En correcciones NO enviamos estado: el backend preserva estadoRegistro='en_revision' hasta que el
+  // admin re-verifique. En cualquier otro caso enviamos estadoRegistro (3 estados); el backend le da
+  // precedencia sobre treeVerified y solo lo aplica si el usuario es admin (lo ignora para no-admins).
   if (!options?.preserveRegistrationStatus) {
-    base.treeVerified = form.estadoRegistro === 'Verificado' ? 'Y' : 'N';
+    const estadoEnum = labelToEnum(form.estadoRegistro);
+    base.estadoRegistro = estadoEnum;
+    base.treeVerified = estadoEnum === REGISTRATION_STATUS.VERIFICADO ? 'Y' : 'N';
+    // El backend solo persiste observaciones en 'en_revision' (en otros estados las limpia).
+    if (estadoEnum === REGISTRATION_STATUS.EN_REVISION) {
+      base.observacionesRevision = cleanRevisionObservations(form.observacionesRevision);
+    }
   }
   return base;
 };
@@ -713,8 +733,14 @@ export const updateTree = async (
   treeId: string,
   form: RegisterTreeForm,
   originalVersion?: number,
-  reconcilePhotos: boolean = false,
-  options?: { preserveRegistrationStatus?: boolean }
+  reconcilePhotos = false,
+  options?: {
+    preserveRegistrationStatus?: boolean;
+    // Solo correcciones desde "Por Corregir": confirma al backend que la corrección fue aplicada.
+    markCorrectionApplied?: boolean;
+    // Snapshot de las observaciones contra las que se corrigió (anti-stale en backend).
+    correctionObservationSnapshot?: string | null;
+  }
 ): Promise<TreeApiResponse> => {
   try {
     const isOnline = await hasInternetConnection();
@@ -730,10 +756,27 @@ export const updateTree = async (
     const headers = await buildHeaders();
     const results: TreeApiResponse[] = [];
 
+    // 0. Resolver taxonomia nueva/pendiente a ids del servidor antes de actualizar: editar un arbol
+    //    y asignarle familia/especie/nombre comun nuevos debe crearlos (el backend no lo hace inline)
+    //    y nunca enviar un id local. Cubre edicion online y la sync de pending_update (ambas pasan
+    //    por aqui). Para taxonomia ya existente (ids positivos) no hace llamadas de red.
+    const authHeaders = await getAuthHeaders();
+    const { specieId: resolvedSpecieId } = await resolveServerTaxonomy(form, authHeaders);
+    const resolvedForm: RegisterTreeForm = { ...form, especieId: resolvedSpecieId };
+    await registerNewPseudonymIfNeeded(resolvedForm, resolvedSpecieId, authHeaders);
+
     // 1. Update tree table (species, alive, verified)
     const treeData = {
-      ...transformFormToTreeTable(form, options),
+      ...transformFormToTreeTable(resolvedForm, options),
       version: originalVersion,
+      // Confirmación de corrección aplicada (solo "Por Corregir"): el snapshot deja que el backend
+      // valide que la corrección corresponde a las observaciones vigentes.
+      ...(options?.markCorrectionApplied
+        ? {
+            correctionApplied: true,
+            correctionObservationSnapshot: options.correctionObservationSnapshot ?? null,
+          }
+        : {}),
     };
     const treeResult = await updateTreeTable(treeId, treeData, headers);
     results.push(treeResult);
@@ -745,6 +788,16 @@ export const updateTree = async (
         error: 'CONFLICT',
         data: treeResult.data,
         message: 'Los datos han sido modificados por otro usuario.',
+      };
+    }
+
+    // La corrección quedó desactualizada (el revisor cambió las observaciones): no continuar el resto
+    // de endpoints; el árbol seguirá pendiente y reaparecerá en "Por Corregir" con las observaciones nuevas.
+    if (treeResult.error === 'CORRECTION_STALE') {
+      return {
+        success: false,
+        error: 'CORRECTION_STALE',
+        message: treeResult.message || 'El revisor cambió las observaciones; vuelve a corregir el árbol.',
       };
     }
 

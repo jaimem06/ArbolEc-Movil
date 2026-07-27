@@ -103,6 +103,14 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
     fontFamily: typography.fontFamily.elegant,
   },
 
+  // Fila con el chip de salud (izq) y el botón de descarga/edición (der)
+  statusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+
   // Badge de estado de salud
   healthStatusBadge: {
     flexDirection: 'row',
@@ -115,6 +123,45 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
   },
 
   healthStatusText: {
+    color: 'white',
+    fontSize: typography.fontSize.sm,
+    fontWeight: typography.fontWeight.bold,
+    fontFamily: typography.fontFamily.primary,
+  },
+
+  // Grupo de botones del header (Descargar + Editar), junto al badge de salud.
+  editControlGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    flexShrink: 1,
+  },
+
+  // Botón de descarga/edición en el header (nube → spinner → lápiz)
+  editControlButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+    minWidth: 44,
+    minHeight: 36,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: borderRadius.full,
+    backgroundColor: colors.status.info,
+  },
+
+  // Estado "listo para editar": verde (acción de editar)
+  editControlButtonReady: {
+    backgroundColor: colors.primary.green,
+  },
+
+  // Editar atenuado mientras no hay datos completos descargados.
+  editControlButtonDisabled: {
+    opacity: 0.5,
+  },
+
+  editControlText: {
     color: 'white',
     fontSize: typography.fontSize.sm,
     fontWeight: typography.fontWeight.bold,
@@ -195,6 +242,24 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
     textAlign: 'right',
   },
 
+  // Item de corrección por aplicar: ícono de advertencia + texto multilínea alineado a la izquierda.
+  correctionItem: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    paddingVertical: spacing.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(160, 230, 126, 0.1)',
+    gap: spacing.sm,
+  },
+
+  correctionText: {
+    fontSize: typography.fontSize.base,
+    color: colors.text.secondary,
+    fontFamily: typography.fontFamily.primary,
+    flex: 1,
+    lineHeight: 20,
+  },
+
   // Sección de salud
   healthSection: {
     marginBottom: spacing.xl,
@@ -268,6 +333,21 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
     fontSize: typography.fontSize.base,
     color: colors.text.secondary,
     fontWeight: typography.fontWeight.medium,
+    fontFamily: typography.fontFamily.primary,
+  },
+
+  copyButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.xs,
+  },
+
+  copyFeedbackText: {
+    fontSize: typography.fontSize.sm,
+    color: colors.status.success,
+    fontWeight: typography.fontWeight.bold,
     fontFamily: typography.fontFamily.primary,
   },
 

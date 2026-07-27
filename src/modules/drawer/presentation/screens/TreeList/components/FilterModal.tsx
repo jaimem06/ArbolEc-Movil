@@ -12,7 +12,13 @@ import {
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors, spacing, borderRadius, shadows } from '@styles/theme';
 import { TreeFilters } from '../data/treeListService';
-import { useStep1Selects } from '../../RegisterTree/hooks/useStep1Selects';
+import { getLocalAllSelectData } from '../../RegisterTree/data/localSelectService';
+
+type FilterOption = { label: string; value: any };
+const uniqByValue = (arr: FilterOption[]): FilterOption[] => {
+  const seen = new Set<any>();
+  return arr.filter(o => (seen.has(o.value) ? false : (seen.add(o.value), true)));
+};
 
 interface FilterModalProps {
   visible: boolean;
@@ -36,7 +42,28 @@ export default function FilterModal({
   const [madurez, setMadurez] = useState(initialFilters.madurez || '');
   const [riesgo, setRiesgo] = useState(initialFilters.riesgo || '');
 
-  const { familyOptions, parishOptions, siteOptions } = useStep1Selects({}, false);
+  // Catálogos locales para los filtros (independiente del RegisterCatalogsProvider, que solo
+  // envuelve el formulario de registro): carga directa desde SQLite al abrir el modal.
+  const [familyOptions, setFamilyOptions] = useState<FilterOption[]>([]);
+  const [parishOptions, setParishOptions] = useState<FilterOption[]>([]);
+  const [siteOptions, setSiteOptions] = useState<FilterOption[]>([]);
+
+  useEffect(() => {
+    if (!visible) return;
+    let mounted = true;
+    (async () => {
+      try {
+        const data = await getLocalAllSelectData();
+        if (!mounted) return;
+        setFamilyOptions(uniqByValue(data.families.filter(f => f?.name).map(f => ({ label: String(f.name), value: f.id }))));
+        setParishOptions(uniqByValue(data.parishes.filter(p => p?.name).map(p => ({ label: String(p.name), value: p.id }))));
+        setSiteOptions(uniqByValue(data.sites.filter(s => s?.name).map(s => ({ label: String(s.name), value: String(s.name) }))));
+      } catch (e) {
+        console.warn('FilterModal: error cargando catálogos locales', e);
+      }
+    })();
+    return () => { mounted = false; };
+  }, [visible]);
 
   const madurezOptions = ['Recién plantado', 'Joven', 'Maduro', 'Senescente'];
   const riesgoOptions = ['Bajo', 'Medio', 'Alto', 'Extremo'];

@@ -30,6 +30,10 @@ export const tb_arbol_local = sqliteTable("tb_arbol_local", {
   habilitado: integer("habilitado", { mode: 'boolean' }).default(true),
   vivo: integer("vivo", { mode: 'boolean' }).default(true),
   arbolVerificado: integer("arbolVerificado", { mode: 'boolean' }).default(false),
+  // Estado de registro (3 estados) autoría móvil (admin): estadoRegistro = enum snake_case,
+  // observacionesRevision = JSON. Complementan arbolVerificado (compat). El backend ya los acepta.
+  estadoRegistro: text("estadoRegistro").default("no_verificado"),
+  observacionesRevision: text("observacionesRevision"),
   // Columnas extra solicitadas
   nombre_comun: text("nombre_comun"),
   sincronizado: integer("sincronizado", { mode: 'boolean' }).default(false),
@@ -77,6 +81,24 @@ export const tb_arbol_local = sqliteTable("tb_arbol_local", {
   // y el árbol reaparece en "Por Corregir". Se usa contenido y no conteo: un borrar+agregar deja el
   // conteo igual pero cambia el texto.
   correccionObsSnapshot: text("correccionObsSnapshot"),
+  // Checkbox "Correcciones aplicadas" del técnico no-admin: confirma que aplicó las observaciones de
+  // revisión antes de reenviar (gate del ciclo "Por Corregir"). runtimeMigration la crea con afinidad
+  // INTEGER vía el mapper SQLiteBoolean→INTEGER; Drizzle la lee/escribe como boolean.
+  correccionRealizada: integer("correccionRealizada", { mode: 'boolean' }).default(false),
+  // ── Resiliencia de envío (política de reintentos) ───────────────────────────────────────────
+  // Evitan el reintento infinito de un árbol que el backend rechaza y dan salida al usuario
+  // (reintento manual → exportar JSON → descartar). Las agrega runtime migration con ALTER TABLE
+  // ADD COLUMN; integer() plano → afinidad INTEGER (SQLiteInteger), text → TEXT. NO usar
+  // mode:'timestamp' (SQLiteTimestamp) aquí: nextRetryAt es epoch ms numérico y se compara con CAST.
+  // Reintentos automáticos consecutivos fallidos. NULL en filas viejas = 0 (usar COALESCE al leer).
+  retryCount: integer("retryCount").default(0),
+  // JSON { status, code, kind, message, at }: último error de sync para clasificar y mostrar motivo.
+  lastSyncError: text("lastSyncError"),
+  // epoch ms: no reintentar automáticamente antes de este instante (backoff). Un centinela muy
+  // grande marca "sin auto-retry" (terminal o reintentos agotados); el reintento manual lo limpia.
+  nextRetryAt: integer("nextRetryAt"),
+  // ISO: marca de última exportación JSON. Habilita el descarte manual (nunca automático).
+  exportedAt: text("exportedAt"),
 });
 
 // Cache de DETALLE COMPLETO de un árbol sincronizado, descargado bajo demanda desde
