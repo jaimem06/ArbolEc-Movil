@@ -20,8 +20,10 @@ import {
   type PublicTenantOption,
 } from '@modules/map/data/publicMapSelectorService';
 import { PublicBoundaryService } from '@modules/map/data/publicBoundaryService';
-import { useFocusEffect, useRoute, RouteProp, useIsFocused } from '@react-navigation/native';
-import { MainTabParamList } from '@navigation/AppNavigator';
+import { useFocusEffect, useNavigation, useRoute, RouteProp, useIsFocused } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { MainTabParamList, RootStackParamList } from '@navigation/AppNavigator';
+import { showAlert } from '@components/Alerts';
 import { useMapStore, useMeasureStore } from '@store/index';
 import { StorageService } from '@utils/storage';
 
@@ -84,6 +86,18 @@ export default function MapScreen() {
   const [publicMapZoom, setPublicMapZoom] = useState(DEFAULT_PUBLIC_ZOOM);
   const [publicBoundaryGeoJson, setPublicBoundaryGeoJson] = useState<Record<string, any> | null>(null);
   const route = useRoute<RouteProp<MainTabParamList, 'Map'>>();
+  const rootNavigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+
+  // Pista al llegar desde el escáner en modo "reportar árbol sin QR".
+  useEffect(() => {
+    if (route.params?.selectForReport) {
+      showAlert({
+        variant: 'success',
+        title: 'Selecciona el árbol',
+        message: 'Toca el árbol que quieres reportar en el mapa y presiona "Reportar".',
+      });
+    }
+  }, [route.params?.selectForReport]);
   const isFocused = useIsFocused();
   const preferredMapStyleRef = useRef<any>(OFFLINE_MAP_CONFIG.STYLE_URL);
   const preForcedMapStyleRef = useRef<any>(OFFLINE_MAP_CONFIG.STYLE_URL);
@@ -470,6 +484,22 @@ export default function MapScreen() {
     setSelectedTreeId(null);
   }, []);
 
+  // Reporte ciudadano: navega al formulario con el árbol elegido en el mapa.
+  const handleReportTree = useCallback(() => {
+    if (!selectedTreeId) return;
+    const detailAny = treeDetail as any;
+    const treeLat = Number(detailAny?.lat ?? detailAny?.properties?.lat);
+    const treeLng = Number(detailAny?.lng ?? detailAny?.properties?.lng);
+    setDetailVisible(false);
+    rootNavigation.navigate('CitizenReport', {
+      treeId: selectedTreeId,
+      treeCode: treeDetail?.properties.code,
+      specieName: treeDetail?.properties.specie?.commonName,
+      treeLat: Number.isFinite(treeLat) ? treeLat : undefined,
+      treeLng: Number.isFinite(treeLng) ? treeLng : undefined,
+    });
+  }, [selectedTreeId, treeDetail, rootNavigation]);
+
   return (
     <View style={styles.container}>
       <MapStyleSelector
@@ -550,6 +580,7 @@ export default function MapScreen() {
         onClose={handleCloseDetail}
         data={treeDetail}
         loadingDetail={loadingDetail}
+        onReport={handleReportTree}
       />
     </View>
   );

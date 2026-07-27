@@ -24,6 +24,7 @@ import {
 import { drawerStyles } from './DrawerStyles'
 import { getLocalTreeCount } from '../screens/RegisterTree/data/localTreeService'
 import { getCorrectionCount } from '../screens/Corrections/data/correctionsService'
+import { fetchMyAssignedCount } from '@modules/citizenReport/data/citizenReportService'
 import TestModeFeedbackModal from '@modules/auth/presentation/components/TestModeFeedbackModal'
 
 interface CustomDrawerProps {
@@ -37,6 +38,7 @@ type DrawerVisualState = {
   userData: UserData | null
   recordsCount: number
   correctionsCount: number
+  assignedReportsCount: number
   hasActiveTenant: boolean
   isPublicMode: boolean
 }
@@ -55,6 +57,7 @@ export default function CustomDrawer({
   const [userData, setUserData] = useState<UserData | null>(null)
   const [recordsCount, setRecordsCount] = useState(0)
   const [correctionsCount, setCorrectionsCount] = useState(0)
+  const [assignedReportsCount, setAssignedReportsCount] = useState(0)
   const [slideAnim] = useState(new Animated.Value(-400)) // Increased offset for wider drawer
   const [fadeAnim] = useState(new Animated.Value(0))
   const [hasActiveTenant, setHasActiveTenant] = useState(true)
@@ -111,6 +114,7 @@ export default function CustomDrawer({
     if ('userData' in updates) setUserData(updates.userData ?? null)
     if (typeof updates.recordsCount === 'number') setRecordsCount(updates.recordsCount)
     if (typeof updates.correctionsCount === 'number') setCorrectionsCount(updates.correctionsCount)
+    if (typeof updates.assignedReportsCount === 'number') setAssignedReportsCount(updates.assignedReportsCount)
     if (typeof updates.hasActiveTenant === 'boolean') setHasActiveTenant(updates.hasActiveTenant)
     if (typeof updates.isPublicMode === 'boolean') setIsPublicMode(updates.isPublicMode)
   }, [])
@@ -123,6 +127,9 @@ export default function CustomDrawer({
     if ('userData' in pendingVisualState) setUserData(pendingVisualState.userData ?? null)
     if (typeof pendingVisualState.recordsCount === 'number') {
       setRecordsCount(pendingVisualState.recordsCount)
+    }
+    if (typeof pendingVisualState.assignedReportsCount === 'number') {
+      setAssignedReportsCount(pendingVisualState.assignedReportsCount)
     }
     if (typeof pendingVisualState.correctionsCount === 'number') {
       setCorrectionsCount(pendingVisualState.correctionsCount)
@@ -173,9 +180,12 @@ export default function CustomDrawer({
       }
 
       const tenantForCount = tokenTenantId ?? selectedTenantId ?? undefined
-      const [count, correctionsTotal] = await Promise.all([
+      const [count, correctionsTotal, assignedReportsTotal] = await Promise.all([
         getLocalTreeCount(tenantForCount),
         getCorrectionCount(tenantForCount ?? null),
+        // Reportes ciudadanos asignados: hace visible la asignación aunque el
+        // push no llegue (sin credenciales FCM o con permiso denegado).
+        publicMode || !token ? Promise.resolve(0) : fetchMyAssignedCount(),
       ])
 
       if (requestId !== refreshRequestIdRef.current) return
@@ -186,6 +196,7 @@ export default function CustomDrawer({
         hasActiveTenant: hasTenant,
         recordsCount: count,
         correctionsCount: correctionsTotal,
+        assignedReportsCount: assignedReportsTotal,
       })
 
       if (token) {
@@ -305,6 +316,12 @@ export default function CustomDrawer({
       icon: 'fact-check',
       route: 'Corrections',
       badge: correctionsCount > 0 ? String(correctionsCount) : null,
+    },
+    {
+      name: 'Reportes Ciudadanos',
+      icon: 'report-problem',
+      route: 'AssignedReports',
+      badge: assignedReportsCount > 0 ? String(assignedReportsCount) : null,
     },
     // { name: 'Edicion de Árbol', icon: 'edit', route: 'EditTree', badge: null },
     { name: 'Configuración', icon: 'settings', route: 'Settings', badge: null },

@@ -330,26 +330,33 @@ const mapRowsToLocations = (rows: LocalTreeRow[]): TreeLocation[] =>
       lng: Number(row.lng),
     }));
 
+/**
+ * Métricas del dashboard sobre TODOS los árboles activos del tenant.
+ *
+ * OJO: no filtrar por coordenadas válidas. Un árbol sin lat/lng no se puede
+ * pintar en el mapa (eso lo resuelve mapRowsToLocations), pero sí está
+ * registrado y debe contarse: filtrarlo aquí hacía que el total mostrado
+ * quedara por debajo del real.
+ */
 const buildDashboardMeta = (rows: LocalTreeRow[]): DashboardMeta => {
-  const validRows = rows.filter(row => row.lat != null && row.lng != null && isValidCoordinate(row.lat, row.lng));
-  const speciesCounts = validRows.reduce<Record<string, number>>((acc, row) => {
+  const speciesCounts = rows.reduce<Record<string, number>>((acc, row) => {
     const key = row.speciesName || 'Sin especie';
     acc[key] = (acc[key] || 0) + 1;
     return acc;
   }, {});
-  const aliveTrees = validRows.filter(row => isEnabledBool(row.vivo)).length;
-  const verifiedTrees = validRows.filter(row => isEnabledBool(row.arbolVerificado)).length;
-  const treesWithBiomass = validRows.filter(row => isEnabledBool(row.biomasaValida) && Number(row.biomasaCalculada) > 0);
+  const aliveTrees = rows.filter(row => isEnabledBool(row.vivo)).length;
+  const verifiedTrees = rows.filter(row => isEnabledBool(row.arbolVerificado)).length;
+  const treesWithBiomass = rows.filter(row => isEnabledBool(row.biomasaValida) && Number(row.biomasaCalculada) > 0);
   const totalBiomass = treesWithBiomass.reduce((sum, row) => sum + Number(row.biomasaCalculada || 0), 0);
 
   return {
     generatedAt: new Date().toISOString(),
-    totalTrees: validRows.length,
+    totalTrees: rows.length,
     totalSpecies: Object.keys(speciesCounts).length,
     aliveTrees,
-    deadTrees: validRows.length - aliveTrees,
+    deadTrees: rows.length - aliveTrees,
     verifiedTrees,
-    unverifiedTrees: validRows.length - verifiedTrees,
+    unverifiedTrees: rows.length - verifiedTrees,
     totalBiomass: totalBiomass.toFixed(2),
     averageBiomass: treesWithBiomass.length > 0
       ? (totalBiomass / treesWithBiomass.length).toFixed(2)
@@ -430,6 +437,29 @@ const getOnlineDashboardDataForTenant = async (
     throw error;
   }
 };
+
+/**
+ * Revalida el dashboard del tenant contra el backend (stale-while-revalidate).
+ *
+ * El espejo local solo refleja lo que había al preparar el tenant; sin esto, un
+ * tenant ya preparado nunca volvía a consultar al servidor y las métricas
+ * quedaban congeladas aunque otros usuarios registraran árboles.
+ *
+ * Devuelve null si no hay red o el servidor falla: el caller conserva lo local.
+ */
+export async function refreshTenantDashboardFromServer(
+  tenantId: number,
+  options: DashboardFetchOptions = {},
+): Promise<DashboardData | null> {
+  try {
+    return await getOnlineDashboardDataForTenant(tenantId, options);
+  } catch (error) {
+    if (__DEV__) {
+      console.warn('[mapService] Revalidación online del dashboard no disponible:', error);
+    }
+    return null;
+  }
+}
 
 const getDashboardDataForTenant = async (
   tenantId: number | null,

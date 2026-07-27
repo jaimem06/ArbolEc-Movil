@@ -14,10 +14,18 @@ import MapScreen from '@modules/map/presentation/screens/MapScreen';
 import LoginScreen from '@modules/auth/presentation/screens/LoginScreen';
 import QRScannerScreen from '@modules/qr/presentation/screens/QRScannerScreen';
 import QRInfoScreen from '@modules/qr-infoTree/presentation/screens/QRInfoScreen';
+import CitizenReportScreen from '@modules/citizenReport/presentation/screens/CitizenReportScreen';
 import DrawerNavigator, { DrawerParamList } from '@navigation/DrawerNavigator';
 
 export type MainTabParamList = {
-  Map: { centerLat?: number; centerLng?: number; targetId?: string; targetCode?: string } | undefined;
+  Map: {
+    centerLat?: number;
+    centerLng?: number;
+    targetId?: string;
+    targetCode?: string;
+    // Modo "elegir árbol para reportar": muestra una pista al entrar desde el escáner.
+    selectForReport?: boolean;
+  } | undefined;
   Login: undefined;
   QRScanner: undefined;
 };
@@ -51,6 +59,13 @@ export type RootStackParamList = {
         };
       };
     };
+  };
+  CitizenReport: {
+    treeId: string;
+    treeCode?: string;
+    specieName?: string;
+    treeLat?: number;
+    treeLng?: number;
   };
 };
 
@@ -160,6 +175,7 @@ export default function AppNavigator() {
         <Stack.Screen name="MainTabs" component={MainTabNavigator} />
         <Stack.Screen name="AppDrawer" component={DrawerNavigator} />
         <Stack.Screen name="QRInfo" component={QRInfoScreen} />
+        <Stack.Screen name="CitizenReport" component={CitizenReportScreen} />
       </Stack.Navigator>
     </NavigationContainer>
   );

@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, TouchableOpacity, Image, Animated, Easing, Dimensions, Linking } from 'react-native';
+import { View, Text, TouchableOpacity, Image, Animated, Easing, Dimensions, Linking, StyleSheet } from 'react-native';
 import { CameraView, useCameraPermissions, Camera } from 'expo-camera';
 import { useNavigation, useIsFocused } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors } from '@styles/theme';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -16,6 +17,7 @@ type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 type ErrorType = 'detail' | 'notFound' | 'process' | null;
 
 export default function QRScannerScreen() {
+  const insets = useSafeAreaInsets();
   const [permission, requestPermission] = useCameraPermissions();
   const [scanned, setScanned] = useState(false);
   const [errorType, setErrorType] = useState<ErrorType>(null);
@@ -101,6 +103,14 @@ export default function QRScannerScreen() {
     setScanned(false);
   };
 
+  // Reporte ciudadano sin QR: el usuario elige el árbol registrado desde el mapa.
+  const handleReportWithoutQR = () => {
+    navigation.navigate('MainTabs', {
+      screen: 'Map',
+      params: { selectForReport: true },
+    });
+  };
+
   const scanLineTranslateY = scanAnimation.interpolate({
     inputRange: [0, 1],
     outputRange: [0, scanLineMaxY],
@@ -172,6 +182,19 @@ export default function QRScannerScreen() {
         </View>
       </View>
 
+      {/* Acceso discreto: reportar un árbol registrado que no tiene QR */}
+      <TouchableOpacity
+        style={[fabStyles.reportButton, { top: insets.top + scale(12) }]}
+        onPress={handleReportWithoutQR}
+        activeOpacity={0.7}
+        accessibilityRole="button"
+        accessibilityLabel="Reportar un árbol sin código QR"
+        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+      >
+        <MaterialIcons name="report-problem" size={scale(14)} color="#FFFFFF" />
+        <Text style={fabStyles.reportButtonText}>Reportar</Text>
+      </TouchableOpacity>
+
       <ErrorAlert
         visible={errorType === 'detail'}
         title="Error"
@@ -182,7 +205,7 @@ export default function QRScannerScreen() {
       <ErrorAlert
         visible={errorType === 'notFound'}
         title="Árbol no encontrado"
-        message="Este código QR no corresponde a ningún árbol en los datos locales"
+        message="Este código QR no corresponde a ningún árbol registrado"
         onClose={handleCloseError}
       />
 
@@ -195,3 +218,22 @@ export default function QRScannerScreen() {
     </View>
   );
 }
+
+const fabStyles = StyleSheet.create({
+  reportButton: {
+    position: 'absolute',
+    right: scale(16),
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: scale(5),
+    backgroundColor: 'rgba(15, 23, 42, 0.45)',
+    borderRadius: scale(14),
+    paddingHorizontal: scale(10),
+    paddingVertical: scale(6),
+  },
+  reportButtonText: {
+    color: '#FFFFFF',
+    fontWeight: '600',
+    fontSize: scale(11),
+  },
+});

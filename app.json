@@ -22,7 +22,8 @@
         "foregroundImage": "./assets/logo-arbol-ec.png",
         "backgroundColor": "#ffffff"
       },
-      "package": "ec.arbolec.app"
+      "package": "ec.arbolec.app",
+      "googleServicesFile": "./google-services.json"
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -64,8 +65,14 @@
         {
           "image": "./src/assets/backgrounds/screen_splash.png",
           "resizeMode": "cover",
-          "backgroundColor": "#ffffff",
-          "enableFullScreenImage_legacy": true
+          "backgroundColor": "#183B58",
+          "enableFullScreenImage_legacy": true,
+          "android": {
+            "image": "./assets/logo-arbol-ec.png",
+            "imageWidth": 220,
+            "resizeMode": "contain",
+            "backgroundColor": "#183B58"
+          }
         }
       ]
     ],

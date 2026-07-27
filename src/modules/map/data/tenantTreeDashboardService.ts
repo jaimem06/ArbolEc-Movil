@@ -181,13 +181,18 @@ const getSpeciesNamesById = async (
   return new Map(rows.map(row => [row.id, row.name ?? `Especie ${row.id}`]));
 };
 
+/**
+ * Métricas sobre TODOS los árboles activos que devuelve el backend.
+ *
+ * OJO: no filtrar por coordenadas válidas. `locations` (lo pintable en el mapa)
+ * sí las exige, pero un árbol sin lat/lng está registrado y debe contarse — al
+ * contar sobre `locations` el total quedaba por debajo del real.
+ */
 const buildMeta = async (
   records: RemoteTenantTree[],
-  locations: TreeLocation[],
 ): Promise<DashboardMeta> => {
   const speciesNamesById = await getSpeciesNamesById(records);
-  const validRecords = records.filter(record => isValidCoordinate(record.lat, record.lng));
-  const speciesCounts = validRecords.reduce<Record<string, number>>((acc, record) => {
+  const speciesCounts = records.reduce<Record<string, number>>((acc, record) => {
     const id = record.idEspecie;
     const key = id != null
       ? speciesNamesById.get(id) ?? `Especie ${id}`
@@ -195,9 +200,9 @@ const buildMeta = async (
     acc[key] = (acc[key] || 0) + 1;
     return acc;
   }, {});
-  const aliveTrees = validRecords.filter(record => toBoolean(record.vivo)).length;
-  const verifiedTrees = validRecords.filter(record => toBoolean(record.arbolVerificado)).length;
-  const treesWithBiomass = validRecords.filter(record =>
+  const aliveTrees = records.filter(record => toBoolean(record.vivo)).length;
+  const verifiedTrees = records.filter(record => toBoolean(record.arbolVerificado)).length;
+  const treesWithBiomass = records.filter(record =>
     toBoolean(record.biomasaValida) && Number(record.biomasaCalculada) > 0
   );
   const totalBiomass = treesWithBiomass.reduce(
@@ -207,12 +212,12 @@ const buildMeta = async (
 
   return {
     generatedAt: new Date().toISOString(),
-    totalTrees: locations.length,
+    totalTrees: records.length,
     totalSpecies: Object.keys(speciesCounts).length,
     aliveTrees,
-    deadTrees: locations.length - aliveTrees,
+    deadTrees: records.length - aliveTrees,
     verifiedTrees,
-    unverifiedTrees: locations.length - verifiedTrees,
+    unverifiedTrees: records.length - verifiedTrees,
     totalBiomass: totalBiomass.toFixed(2),
     averageBiomass: treesWithBiomass.length > 0
       ? (totalBiomass / treesWithBiomass.length).toFixed(2)
@@ -228,11 +233,10 @@ export const TenantTreeDashboardService = {
   ): Promise<DashboardData> {
     void options;
     const records = await fetchRemoteTrees();
-    const locations = toLocations(records);
 
     return {
-      locations,
-      meta: await buildMeta(records, locations),
+      locations: toLocations(records),
+      meta: await buildMeta(records),
     };
   },
 };

@@ -131,6 +131,9 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    // Mismo azul del fondo de screen_splash.png y del splash nativo: evita un
+    // destello blanco entre el splash del sistema y esta pantalla.
+    backgroundColor: '#183B58',
   },
   bottomContainer: {
     width: '100%',

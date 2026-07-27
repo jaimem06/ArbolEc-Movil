@@ -34,6 +34,8 @@ interface TreeDetailProps {
   loadingDetail: boolean;
   // Botón opcional de descarga/edición en el header. Si no se pasa, el panel es solo lectura.
   editControl?: TreeEditControl;
+  // Reporte ciudadano: si se pasa, el botón del footer permite reportar una incidencia del árbol.
+  onReport?: () => void;
 }
 
 const DRAG_HANDLE_HEIGHT = scale(40);
@@ -46,7 +48,8 @@ const TreeDetailBottomSheet = React.memo(({
   onClose,
   data,
   loadingDetail,
-  editControl
+  editControl,
+  onReport
 }: TreeDetailProps) => {
   const { height: screenHeight } = Dimensions.get('window');
   const translateY = useRef(new Animated.Value(0)).current;
@@ -536,17 +539,22 @@ const TreeDetailBottomSheet = React.memo(({
                       </TouchableOpacity>
                     ) : null}
                   </View>
-                  <TouchableOpacity
-                    style={styles.actionButton}
-                    activeOpacity={0.8}
-                  >
-                    <MaterialIcons
-                      name="visibility"
-                      size={getSecondaryIconSize()}
-                      color="white"
-                    />
-                    <Text style={styles.actionButtonText}>Ver más</Text>
-                  </TouchableOpacity>
+                  {onReport && (
+                    <TouchableOpacity
+                      style={styles.actionButton}
+                      activeOpacity={0.8}
+                      onPress={onReport}
+                      accessibilityRole="button"
+                      accessibilityLabel="Reportar incidencia del árbol"
+                    >
+                      <MaterialIcons
+                        name="report-problem"
+                        size={getSecondaryIconSize()}
+                        color="white"
+                      />
+                      <Text style={styles.actionButtonText}>Reportar</Text>
+                    </TouchableOpacity>
+                  )}
                 </View>
               </>
             ) : (

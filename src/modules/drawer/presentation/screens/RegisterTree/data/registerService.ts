@@ -90,6 +90,8 @@ interface RegisterCompleteApiResponse {
   googleCodeSuffix?: string | null;
 }
 
+const PHOTO_UPLOAD_TIMEOUT_MS = 60000;
+
 export interface UploadedPhoto {
   id_tp: number;
   idArbol: string;
@@ -639,31 +641,37 @@ export const registerTreePhotos = async (
 
   const tenantId = await StorageService.getSelectedTenantId();
 
-  const response = await fetch(API_CONFIG.TREE.PHOTO_UPLOAD(treeId), {
-    method: 'POST',
-    headers: {
+  let uploadResponse: { status: number; text: string };
+  try {
+    uploadResponse = await postMultipart(API_CONFIG.TREE.PHOTO_UPLOAD(treeId), multipartBody, {
       Authorization: `Bearer ${token}`,
-      'Content-Type': 'multipart/form-data',
       ...(tenantId ? { 'x-tenant-id': String(tenantId) } : {}),
-    },
-    body: multipartBody,
-  });
-
-  if (!response.ok) {
-    const errorBody = await response.text();
+    });
+  } catch (error: any) {
     throw new PendingPhotoUploadError({
       treeId,
       expectedPhotoCount: photosToUpload.length,
       confirmedPhotoCount: 0,
       pendingPhotoUris: photosToUpload,
-      message: `Error de API (${response.status}) al subir fotos: ${errorBody || response.statusText}`,
-      status: response.status,
+      message: error?.message || 'No se pudo conectar con el servidor para subir las fotos.',
+      cause: error,
+    });
+  }
+
+  if (uploadResponse.status < 200 || uploadResponse.status >= 300) {
+    throw new PendingPhotoUploadError({
+      treeId,
+      expectedPhotoCount: photosToUpload.length,
+      confirmedPhotoCount: 0,
+      pendingPhotoUris: photosToUpload,
+      message: `Error de API (${uploadResponse.status}) al subir fotos: ${uploadResponse.text || 'sin detalle'}`,
+      status: uploadResponse.status,
     });
   }
 
   let payload: TreePhotosUploadResponse;
   try {
-    payload = (await response.json()) as TreePhotosUploadResponse;
+    payload = JSON.parse(uploadResponse.text) as TreePhotosUploadResponse;
   } catch (error) {
     throw new PendingPhotoUploadError({
       treeId,
@@ -694,6 +702,47 @@ export const registerTreePhotos = async (
   return payload;
 };
 
+/**
+ * POST multipart vía XMLHttpRequest.
+ *
+ * NO usar `fetch`: Expo sustituye el fetch global por `expo/fetch` (WinterCG),
+ * cuyo serializador de FormData solo admite string, Blob o File y rechaza el
+ * descriptor de archivo por URI de React Native ({uri, type, name}) con
+ * "Unsupported FormDataPart implementation". XHR es la capa que usa RN por
+ * debajo y sí sube archivos locales por URI sin cargarlos en memoria JS.
+ *
+ * No se fija Content-Type: RN lo genera con el boundary correcto.
+ */
+const postMultipart = (
+  url: string,
+  formData: FormData,
+  headers: Record<string, string> = {},
+): Promise<{ status: number; text: string }> =>
+  new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open('POST', url);
+    request.timeout = PHOTO_UPLOAD_TIMEOUT_MS;
+    Object.entries(headers).forEach(([key, value]) => request.setRequestHeader(key, value));
+    request.onload = () => resolve({ status: request.status, text: request.responseText ?? '' });
+    request.onerror = () => reject(new Error('No se pudo conectar con el servidor'));
+    request.ontimeout = () => reject(new Error('Tiempo de espera agotado al subir las fotos'));
+    request.send(formData);
+  });
+
+/**
+ * Reescribe el origen (esquema + host + puerto) de las URLs que devuelve el
+ * backend para que apunten al host que la app realmente usa. El backend las
+ * construye con su propio API_BASE_URL, que en desarrollo es `localhost` —
+ * desde el dispositivo eso apunta al teléfono y las imágenes no cargan. Se
+ * conserva la ruta, así que en producción (mismo host) la URL no cambia.
+ */
+const rebaseToApiHost = (url: string | null | undefined): string => {
+  if (!url) return '';
+  const origin = API_CONFIG.BASE_URL.match(/^https?:\/\/[^/]+/i)?.[0];
+  if (!origin) return url;
+  return url.replace(/^https?:\/\/[^/]+/i, origin);
+};
+
 export const getTreePhotos = async (treeId: string): Promise<UploadedPhoto[]> => {
   if (!treeId) return [];
 
@@ -721,7 +770,8 @@ export const getTreePhotos = async (treeId: string): Promise<UploadedPhoto[]> =>
   }
 
   const payload = await response.json();
-  return Array.isArray(payload?.photos) ? (payload.photos as UploadedPhoto[]) : [];
+  const photos = Array.isArray(payload?.photos) ? (payload.photos as UploadedPhoto[]) : [];
+  return photos.map(photo => ({ ...photo, url: rebaseToApiHost(photo.url) }));
 };
 
 export const deleteTreePhoto = async (photoId: number | string): Promise<void> => {

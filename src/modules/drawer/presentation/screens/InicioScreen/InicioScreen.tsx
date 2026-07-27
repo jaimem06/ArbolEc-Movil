@@ -25,6 +25,7 @@ import {
   fetchLocalDraftStats,
   getCachedDashboardData,
   isTenantDashboardLocalReady,
+  refreshTenantDashboardFromServer,
 } from '@utils/mapService';
 import { 
   PublicMapSelectorData, 
@@ -66,11 +67,13 @@ function AccordionItem({
   children,
   viewKey,
   style,
-  duration = 500,
+  duration = 260,
 }: any) {
   const [contentHeight, setContentHeight] = useState(0);
   const animatedHeight = useRef(new RNAnimated.Value(0)).current;
 
+  // La altura no admite native driver (es layout), así que se mantiene corta:
+  // 500ms de animación por JS hacían que abrir el mapa se sintiera pesado.
   useEffect(() => {
     RNAnimated.timing(animatedHeight, {
       toValue: isExpanded ? contentHeight : 0,
@@ -141,7 +144,19 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
 
 
   const [isMapOpen, setIsMapOpen] = useState(false);
+  // El mapa solo se monta cuando el usuario abre el acordeón: una instancia de
+  // Mapbox renderizando dentro de un contenedor de altura 0 consumía memoria y
+  // GPU en cada entrada a la pantalla sin que se viera nada.
+  const [isMapMounted, setIsMapMounted] = useState(false);
   const styles = useMemo(() => createStyles(isTablet), [isTablet]);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   // Descargar/editar un árbol desde el detalle del mapa (cualquier árbol del tenant). onBeforeEditNavigate
   // cierra el mapa fullscreen (Modal RN) antes de navegar para que no tape la pantalla de edición.
@@ -183,12 +198,28 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
       setData(dashboardData);
       setLocalDraftLocations(draftLocations);
       setLocalDraftStats(draftStats);
+
+      // Los datos locales se pintan al instante; si hay red, se revalidan contra
+      // el backend para reflejar árboles registrados por otros usuarios.
+      if (tenantId && !publicMode) {
+        const revalidation = refreshTenantDashboardFromServer(tenantId, { forceRefresh })
+          .then(freshData => {
+            if (!freshData || !isMountedRef.current) return;
+            dashboardDataRef.current = freshData;
+            setData(freshData);
+          })
+          .catch(() => {});
+
+        // Al tirar para refrescar el usuario espera datos frescos; en un foco
+        // normal la revalidación no debe bloquear el primer pintado.
+        if (forceRefresh) await revalidation;
+      }
     } catch (error) {
       console.error('Error loading dashboard:', error);
     } finally {
       if (showLoader) setLoading(false);
     }
-  }, [selectedCantonSlug, selectedTenantSlug]);
+  }, []);
 
   const loadPublicSelectorData = useCallback(async () => {
     setSelectorLoading(true);
@@ -277,19 +308,26 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
     PublicMapSelectorService.getTenantsForCanton(selectorData.cantons, selectedCantonSlug),
   [selectorData.cantons, selectedCantonSlug]);
 
-  const onRefresh = async () => {
+  const onRefresh = useCallback(async () => {
     setRefreshing(true);
     await loadData(false, true);
     setRefreshing(false);
-  };
+  }, [loadData]);
 
-  const toggleMap = () => {
-    setIsMapOpen(prev => !prev);
-  };
+  const toggleMap = useCallback(() => {
+    setIsMapOpen(prev => {
+      const next = !prev;
+      if (next) setIsMapMounted(true);
+      return next;
+    });
+  }, []);
 
-  const hasStats = Boolean(
-    data !== null &&
-    ((data.meta?.totalTrees ?? 0) + (localDraftStats?.totalTrees ?? 0)) > 0
+  const hasStats = useMemo(
+    () => Boolean(
+      data !== null &&
+      ((data.meta?.totalTrees ?? 0) + (localDraftStats?.totalTrees ?? 0)) > 0
+    ),
+    [data, localDraftStats?.totalTrees]
   );
 
   const mapLocations = useMemo<TreeLocation[]>(
@@ -339,7 +377,7 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
       });
   }, [mergedSpeciesCounts, hasStats]);
 
-  const renderMapStyleSelector = (isFullscreen: boolean = false) => (
+  const renderMapStyleSelector = useCallback((isFullscreen: boolean = false) => (
     <View style={[lightStyles.mapHeader, isFullscreen && lightStyles.mapHeaderFullscreen]}>
       <View style={[lightStyles.styleSelector, isFullscreen && lightStyles.styleSelectorFullscreen]}>
         {MAP_STYLES.map((style) => (
@@ -370,9 +408,9 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
         </TouchableOpacity>
       )}
     </View>
-  );
+  ), [currentMapStyle]);
 
-  const mapContent = (
+  const mapContent = useMemo(() => (
     <>
       {renderMapStyleSelector()}
 
@@ -409,7 +447,7 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
         </TouchableOpacity>
       </View>
     </>
-  );
+  ), [renderMapStyleSelector, styles.mapContainer, mapLocations, currentMapStyle, inventoryCameraState]);
 
   return (
     <View style={{ flex: 1, backgroundColor: '#F0F4F8' }}>
@@ -470,7 +508,7 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
 
                 <AccordionItem isExpanded={isMapOpen} viewKey="mapAccordion">
                   <View style={{ paddingTop: 10 }}>
-                    {mapContent}
+                    {isMapMounted ? mapContent : null}
                   </View>
                 </AccordionItem>
               </View>
