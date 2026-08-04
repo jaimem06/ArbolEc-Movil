@@ -114,8 +114,11 @@ export interface TreePhotosUploadResponse {
   photos: UploadedPhoto[];
 }
 
-const DEFAULT_ZONE_TYPE_ID = 1;       // idTipoZona (from web payload reference)
-const DEFAULT_SITE_TYPE_ID = 5;       // idTipoSitio (from web payload reference)
+// Exportados: el vinculo sitio<->tenant creado offline (insertLocalSite) debe usar los mismos
+// defaults que el registro, para que un sitio creado en campo case con lo que el servidor espera.
+export const DEFAULT_ZONE_TYPE_ID = 1;       // idTipoZona (from web payload reference)
+export const DEFAULT_SITE_TYPE_ID = 5;       // idTipoSitio (from web payload reference)
+export const DEFAULT_SITE_ACRONYM = 'GPS';   // acronimoSitio usado por createSite
 export const MAX_TREE_PHOTOS = 6;
 export const MIN_TREE_PHOTOS = 5;
 

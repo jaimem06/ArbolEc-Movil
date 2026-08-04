@@ -4,6 +4,7 @@ import {
   tb_especie,
   tb_parroquia,
   tb_sitio,
+  tb_sitio_tenant,
   tb_categoria,
   tb_tipo_categoria,
   tb_pseudonimo,
@@ -12,7 +13,9 @@ import {
   tb_tipo_sitio,
 } from '../../../../../../db/schema';
 import { eq, and, isNotNull, sql } from 'drizzle-orm';
+import { StorageService } from '@utils/storage';
 import { Family, Specie, Parish, CommonName, Site, MetaFeature, Category, CategoryType, SelectData } from './selectService';
+import { DEFAULT_ZONE_TYPE_ID, DEFAULT_SITE_TYPE_ID, DEFAULT_SITE_ACRONYM } from './registerService';
 
 /**
  * Sonda de salud de la DB local: lee 1 fila de tb_familia. Lanza si SQLite/schema es ilegible.
@@ -78,12 +81,41 @@ export const getLocalParishes = async (): Promise<Parish[]> => {
   }
 };
 
+/**
+ * Sitios del tenant ACTIVO. El vinculo vive en tb_sitio_tenant (lo puebla el sync via
+ * SiteTenantRepository, dependencia transitiva de `trees`). Sin tenant activo devuelve vacio:
+ * listar tb_sitio entero filtraria sitios de otros tenants hacia el formulario.
+ */
 export const getLocalSites = async (): Promise<Site[]> => {
   try {
-    const rows = await getDb().select().from(tb_sitio).where(eq(tb_sitio.habilitado, true));
-    return rows.map(r => ({
-      id: r.id_s,
-      name: r.nombre,
+    const tenantId = await StorageService.getSelectedTenantId();
+    if (tenantId == null) return [];
+
+    const rows = await getDb()
+      .select({ id_s: tb_sitio.id_s, nombre: tb_sitio.nombre })
+      .from(tb_sitio)
+      .innerJoin(tb_sitio_tenant, eq(tb_sitio_tenant.idSitio, tb_sitio.id_s))
+      .where(and(
+        eq(tb_sitio.habilitado, true),
+        eq(tb_sitio_tenant.tenantId, tenantId),
+        eq(tb_sitio_tenant.habilitado, true),
+      ));
+
+    // Deduplicar por nombre normalizado: el JOIN repite un sitio con varios acronimos, y pueden
+    // coexistir id_s local (negativo) y remoto con el mismo nombre. El formulario resuelve el
+    // sitio por nombre, asi que se conserva la fila estable (menor id_s).
+    const byName = new Map<string, { id: number; name: string }>();
+    for (const r of rows) {
+      const key = r.nombre.trim().toLowerCase();
+      const existing = byName.get(key);
+      if (!existing || r.id_s < existing.id) {
+        byName.set(key, { id: r.id_s, name: r.nombre });
+      }
+    }
+
+    return Array.from(byName.values()).map(r => ({
+      id: r.id,
+      name: r.name,
       type: '',
       acronym: '',
       section: '',
@@ -260,20 +292,89 @@ export const getLocalSiteTypes = async (): Promise<{ id: number; nombre: string 
   }
 };
 
-export const insertLocalSite = async (name: string): Promise<void> => {
+/**
+ * Inserta/asegura un sitio local y su vinculo con el tenant activo, para que un sitio creado en
+ * campo aparezca de inmediato en el selector (que ahora filtra por tb_sitio_tenant).
+ * @param name Nombre del sitio
+ * @param tenantId Tenant activo al que se vincula
+ * @param opts.remoteSiteId id_s devuelto por createSite cuando hubo red (fuente de verdad)
+ * @param opts.acronimoSitio acronimo del vinculo (default el mismo que usa createSite)
+ * @returns id_s resuelto, o undefined si fallo
+ */
+export const insertLocalSite = async (
+  name: string,
+  tenantId: number,
+  opts?: { remoteSiteId?: number; acronimoSitio?: string },
+): Promise<number | undefined> => {
+  const trimmed = name.trim();
+  const acronimoSitio = opts?.acronimoSitio ?? DEFAULT_SITE_ACRONYM;
   try {
-    const existing = await getDb().select({ id: tb_sitio.id_s })
-      .from(tb_sitio)
-      .where(eq(tb_sitio.nombre, name.trim()));
-    if (existing.length > 0) return;
-    // Id reservado negativo: un sitio creado offline no debe colisionar con un id_s del servidor
-    // en el proximo sync (SiteRepository hace upsert por id_s).
-    const reservedId = await allocateReservedCatalogId(
-      getDb() as any, sql<number | null>`MIN(${tb_sitio.id_s})`, tb_sitio,
-    );
-    await getDb().insert(tb_sitio).values({ id_s: reservedId, nombre: name.trim(), habilitado: true });
+    return await getDb().transaction(async (tx) => {
+      let siteId: number;
+
+      if (opts?.remoteSiteId != null) {
+        // Con red: sembrar tb_sitio con el id remoto, que manda sobre cualquier id local.
+        siteId = opts.remoteSiteId;
+        await tx.insert(tb_sitio)
+          .values({ id_s: siteId, nombre: trimmed, habilitado: true })
+          .onConflictDoUpdate({
+            target: tb_sitio.id_s,
+            set: { nombre: trimmed, habilitado: true },
+          });
+
+        // Repuntar al id remoto los vinculos de una fila local previa del mismo nombre, para no
+        // dejar el sitio duplicado (uno con id reservado negativo y otro con el id del servidor).
+        const localDup = await tx.select({ id: tb_sitio.id_s })
+          .from(tb_sitio)
+          .where(eq(tb_sitio.nombre, trimmed));
+        for (const row of localDup) {
+          if (row.id !== siteId) {
+            await tx.update(tb_sitio_tenant)
+              .set({ idSitio: siteId })
+              .where(eq(tb_sitio_tenant.idSitio, row.id));
+          }
+        }
+      } else {
+        // Offline total: reusar la fila por nombre o crear una con id reservado negativo, que
+        // nunca colisiona con el `onConflictDoUpdate(target: id_s)` del SiteRepository al sincronizar.
+        const existing = await tx.select({ id: tb_sitio.id_s })
+          .from(tb_sitio)
+          .where(eq(tb_sitio.nombre, trimmed));
+        if (existing.length > 0) {
+          siteId = existing[0].id;
+        } else {
+          siteId = await allocateReservedCatalogId(
+            tx as any, sql<number | null>`MIN(${tb_sitio.id_s})`, tb_sitio,
+          );
+          await tx.insert(tb_sitio).values({ id_s: siteId, nombre: trimmed, habilitado: true });
+        }
+      }
+
+      // Asegurar vinculo activo (idSitio, tenantId). El schema local no tiene unique en ese par,
+      // asi que se comprueba antes de insertar.
+      const link = await tx.select({ id: tb_sitio_tenant.id_st })
+        .from(tb_sitio_tenant)
+        .where(and(
+          eq(tb_sitio_tenant.idSitio, siteId),
+          eq(tb_sitio_tenant.tenantId, tenantId),
+          eq(tb_sitio_tenant.habilitado, true),
+        ));
+      if (link.length === 0) {
+        await tx.insert(tb_sitio_tenant).values({
+          idSitio: siteId,
+          tenantId,
+          idTipoZona: DEFAULT_ZONE_TYPE_ID,
+          idTipoSitio: DEFAULT_SITE_TYPE_ID,
+          acronimoSitio,
+          habilitado: true,
+        });
+      }
+
+      return siteId;
+    });
   } catch (e) {
     console.warn('insertLocalSite error:', e);
+    return undefined;
   }
 };
 

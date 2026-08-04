@@ -1225,6 +1225,9 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
       { keyPath: 'lat', label: 'Latitud', step: 0 },
       { keyPath: 'lng', label: 'Longitud', step: 0 },
       { keyPath: 'sitio', label: 'Sitio', step: 0 },
+      { keyPath: 'referencia_ubicacion', label: 'Referencia de ubicación', step: 0 },
+      { keyPath: 'ejeVerde', label: 'Eje Verde', step: 0 },
+      { keyPath: 'emplazamiento', label: 'Emplazamiento', step: 0 },
       { keyPath: 'familia', label: 'Familia', step: 1 },
       { keyPath: 'especie', label: 'Especie', step: 1 },
       { keyPath: 'nombreComun', label: 'Nombre común', step: 1 },
@@ -1242,28 +1245,21 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
       { keyPath: 'fructificacion', label: 'Fructificación', step: 2 },
       { keyPath: 'rectitud', label: 'Rectitud', step: 2 },
       { keyPath: 'espacioCrec', label: 'Espacio de crecimiento', step: 2 },
-      {
-        keyPath: 'riesgos',
-        label: 'Riesgos Potenciales',
-        step: 4,
-        isMissing: (source: RegisterTreeForm) => {
-          const riskValues = source?.riesgos;
-          if (!riskValues) return true;
-
-          const requiredRiskKeys: Array<keyof RegisterTreeForm['riesgos']> = [
-            'caida',
-            'construcciones',
-            'circulacion',
-            'redesAereas',
-            'danoRaices',
-          ];
-
-          return requiredRiskKeys.some((riskKey) => {
-            const riskValue = riskValues[riskKey];
-            return typeof riskValue !== 'string' || riskValue.trim() === '';
-          });
-        },
-      },
+      // Fitosanitario y riesgos granulares: un solo item agrupado no dejaba ver CUAL falta ni
+      // permitia saltar al campo, porque el modal de faltantes navega por (step, keyPath).
+      { keyPath: 'fitosanitario.raiz', label: 'Estado fitosanitario - raíz', step: 3 },
+      { keyPath: 'fitosanitario.fuste', label: 'Estado fitosanitario - fuste', step: 3 },
+      { keyPath: 'fitosanitario.corteza', label: 'Estado fitosanitario - corteza', step: 3 },
+      { keyPath: 'fitosanitario.ramas', label: 'Estado fitosanitario - ramas', step: 3 },
+      { keyPath: 'fitosanitario.hojas', label: 'Estado fitosanitario - hojas', step: 3 },
+      { keyPath: 'fitosanitario.cima', label: 'Estado fitosanitario - cima', step: 3 },
+      { keyPath: 'riesgos.danoRaices', label: 'Daño por raíces', step: 4 },
+      { keyPath: 'riesgos.construcciones', label: 'Afectación a construcciones', step: 4 },
+      { keyPath: 'riesgos.circulacion', label: 'Interferencia en circulación', step: 4 },
+      { keyPath: 'riesgos.redesAereas', label: 'Interferencia en redes aéreas', step: 4 },
+      { keyPath: 'riesgos.caida', label: 'Riesgo de caída', step: 4 },
+      { keyPath: 'nivelRiesgoGeneral', label: 'Nivel de riesgos', step: 4 },
+      { keyPath: 'prioridadAtencion', label: 'Prioridad de atención', step: 4 },
     ];
 
     const getValueByPath = (source: any, path: string) =>
@@ -1560,14 +1556,28 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
         {mountedLightSteps.has('phyto') && (
           <View style={{ display: currentStepId === 'phyto' ? 'flex' : 'none' }}>
             <FrozenStep active={currentStepId === 'phyto'}>
-              <StepPhytosanitary form={form} setF={setF} setPicker={setPicker} setForm={setForm} useOnlineCatalogs={useOnlineCatalogs === true} />
+              <StepPhytosanitary
+                form={form}
+                setF={setF}
+                setPicker={setPicker}
+                setForm={setForm}
+                useOnlineCatalogs={useOnlineCatalogs === true}
+                onFieldLayout={(fieldKey: string, y: number) => registerFieldLayout(3, fieldKey, y)}
+              />
             </FrozenStep>
           </View>
         )}
         {mountedLightSteps.has('risk') && (
           <View style={{ display: currentStepId === 'risk' ? 'flex' : 'none' }}>
             <FrozenStep active={currentStepId === 'risk'}>
-              <StepRisks form={form} setF={setF} setPicker={setPicker} setForm={setForm} useOnlineCatalogs={useOnlineCatalogs === true} />
+              <StepRisks
+                form={form}
+                setF={setF}
+                setPicker={setPicker}
+                setForm={setForm}
+                useOnlineCatalogs={useOnlineCatalogs === true}
+                onFieldLayout={(fieldKey: string, y: number) => registerFieldLayout(4, fieldKey, y)}
+              />
             </FrozenStep>
           </View>
         )}

@@ -11,7 +11,10 @@ import {
   insertLocalFamily, insertLocalSite, insertLocalSpecie, getLocalFamilies,
 } from '../../data/localSelectService';
 import { createSite } from '../../data/selectService';
+import { DEFAULT_SITE_ACRONYM } from '../../data/registerService';
+import { showAlert } from '@components/Alerts';
 import { getOptionIcon } from '../SelectModal/SelectModal.helpers';
+import { useScreenDimensions } from '../../../../hooks/useScreenDimensions';
 
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -109,6 +112,11 @@ export default function OptionSelectModal({
 }) {
   const insets = useSafeAreaInsets();
   const setField = useNestedSetter(setForm);
+  const { isTablet } = useScreenDimensions();
+
+  // Grilla: opciones cortas y con icono (riesgos, niveles, prioridad) se leen mejor en columnas.
+  // El step declara `optionLayout: 'grid'`; el resto de pickers sigue en lista de una columna.
+  const optionColumns = picker.optionLayout === 'grid' ? (isTablet ? 3 : 2) : 1;
 
   const [query, setQuery] = useState('');
   const [showAddNew, setShowAddNew] = useState(false);
@@ -258,13 +266,30 @@ export default function OptionSelectModal({
       setIsCreating(true);
       try {
           if (picker.field === 'sitio') {
-             const token = await StorageService.getToken();
              const tenantId = await StorageService.getSelectedTenantId();
-             if (token) {
-               const res = await createSite(finalValue, 'GPS', 'S1', token, tenantId ?? undefined);
-               if (res.success) setField('sitioId', res.id);
+             // Un sitio sin tenant no se puede vincular (tb_sitio_tenant) y quedaria invisible en
+             // el selector, que ahora filtra por tenant activo. Mejor no crearlo a medias.
+             if (tenantId == null) {
+               showAlert({
+                 title: 'Tenant requerido',
+                 message: 'Selecciona un tenant activo antes de crear un sitio.',
+                 variant: 'error',
+               });
+               return;
              }
-             insertLocalSite(finalValue).catch(() => {});
+             const token = await StorageService.getToken();
+             let remoteSiteId: number | undefined;
+             if (token) {
+               const res = await createSite(finalValue, DEFAULT_SITE_ACRONYM, 'S1', token, tenantId);
+               if (res.success) {
+                 remoteSiteId = res.id;
+                 setField('sitioId', res.id);
+               }
+             }
+             // Siembra local + vinculo al tenant: con red ancla el id remoto, sin red usa id
+             // reservado negativo. Se espera para poder fijar sitioId cuando no hubo respuesta remota.
+             const localSiteId = await insertLocalSite(finalValue, tenantId, { remoteSiteId });
+             if (remoteSiteId == null && localSiteId != null) setField('sitioId', localSiteId);
           } else if (picker.field === 'familia') {
              const estadoValidacion = picker.isAdminField ? 'verificado' : 'pendiente';
              insertLocalFamily(finalValue, estadoValidacion).catch(() => {});
@@ -409,8 +434,13 @@ export default function OptionSelectModal({
               </ScrollView>
             ) : (
               <FlatList
+                // numColumns no se puede cambiar en caliente: la key fuerza el remount al alternar
+                // entre picker de lista y picker de grilla.
+                key={`opts-${optionColumns}`}
                 data={regularOptions}
                 keyExtractor={(item, i) => `${item.value}-${i}`}
+                numColumns={optionColumns}
+                columnWrapperStyle={optionColumns > 1 ? styles.gridRow : undefined}
                 renderItem={({ item }) => {
                   const icon = getOptionIcon(picker.field, item.label, 38);
                   return (
@@ -418,7 +448,7 @@ export default function OptionSelectModal({
                       option={item}
                       isSelected={picker.markOptionsSelected || item.label === getFieldValue(picker.field)}
                       onPress={handleSelectSingle}
-                      style={styles.optionItem}
+                      style={optionColumns > 1 ? styles.optionItemGrid : styles.optionItem}
                       textStyle={styles.optionText}
                       icon={icon}
                     />
@@ -492,6 +522,17 @@ const styles = StyleSheet.create({
   searchContainer: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.05)', borderRadius: 12, paddingHorizontal: 12, marginHorizontal: 16, height: 46, borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
   searchInput: { flex: 1, color: colors.primary.white, fontSize: 16, paddingVertical: 0 },
   optionItem: { paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.08)' },
+  gridRow: { gap: 10 },
+  optionItemGrid: {
+    flex: 1,
+    paddingVertical: 14,
+    paddingHorizontal: 12,
+    marginBottom: 10,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: 'rgba(255,255,255,0.05)',
+  },
   optionContent: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   optionText: { ...globalTextStyles.bodyMedium, color: colors.primary.white, fontSize: 17, fontWeight: '500' },
   contentWrapper: { paddingHorizontal: 16 },
