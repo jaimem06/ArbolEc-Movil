@@ -10,16 +10,44 @@ import { StorageService } from '@utils/storage';
 import {
   insertLocalFamily, insertLocalSite, insertLocalSpecie, getLocalFamilies,
   insertLocalCommonName, findLocalSpecieByName,
+  deleteLocalFamily, deleteLocalSpecie, deleteLocalCommonName, deleteLocalSite,
+  renameLocalFamily, renameLocalSpecie, renameLocalCommonName, renameLocalSite,
+  type DeletePendingResult, type RenamePendingResult,
 } from '../../data/localSelectService';
+import { useRegisterCatalogs } from '../../context/RegisterCatalogsContext';
 import { createSite } from '../../data/selectService';
 import { DEFAULT_SITE_ACRONYM } from '../../data/registerService';
-import { showAlert } from '@components/Alerts';
+import { showAlert, showConfirm } from '@components/Alerts';
 import { getOptionIcon, normalizeText } from '../SelectModal/SelectModal.helpers';
 import { getRecentOptions, rememberRecentOption, supportsRecentOptions } from '../../data/recentOptionsService';
 import { useScreenDimensions } from '../../../../hooks/useScreenDimensions';
 
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
+
+// Campos cuyo catalogo se puede corregir localmente antes del push.
+const LOCAL_EDITABLE_FIELDS = new Set(['familia', 'especie', 'nombreComun', 'sitio']);
+
+const FIELD_ID_KEY: Record<string, string | undefined> = {
+  familia: 'familiaId',
+  especie: 'especieId',
+  nombreComun: 'nombreComunId',
+  sitio: 'sitioId',
+};
+
+const DELETE_LOCAL_BY_FIELD: Record<string, (args: { id: number }) => Promise<DeletePendingResult>> = {
+  familia: deleteLocalFamily,
+  especie: deleteLocalSpecie,
+  nombreComun: deleteLocalCommonName,
+  sitio: deleteLocalSite,
+};
+
+const RENAME_LOCAL_BY_FIELD: Record<string, (args: { id: number; newName: string }) => Promise<RenamePendingResult>> = {
+  familia: renameLocalFamily,
+  especie: renameLocalSpecie,
+  nombreComun: renameLocalCommonName,
+  sitio: renameLocalSite,
+};
 
 const CUSTOM_INPUT_PATTERNS = [
   'otras enfermedades', 'otra ubicación', 'otra ubicacion', 
@@ -63,7 +91,7 @@ export interface OptionItemData {
   estadoValidacion?: string;
 }
 
-const OptionItem = memo(({ option, isSelected, onPress, style, textStyle, icon }: { option: OptionItemData; isSelected: boolean; onPress: (opt: any) => void; style?: any; textStyle?: any; icon?: React.ReactNode }) => (
+const OptionItem = memo(({ option, isSelected, onPress, style, textStyle, icon, onEditLocal, onDeleteLocal }: { option: OptionItemData; isSelected: boolean; onPress: (opt: any) => void; style?: any; textStyle?: any; icon?: React.ReactNode; onEditLocal?: (opt: any) => void; onDeleteLocal?: (opt: any) => void }) => (
   <TouchableOpacity
     onPress={() => onPress(option)}
     style={[style, isSelected && { backgroundColor: 'rgba(160, 230, 126, 0.15)', borderRadius: 12, paddingHorizontal: 16, borderBottomWidth: 0, marginVertical: 4 }]}
@@ -86,6 +114,29 @@ const OptionItem = memo(({ option, isSelected, onPress, style, textStyle, icon }
           </View>
         )}
       </View>
+      {/* Acciones de catalogo LOCAL (aun no enviado): ventana para corregir un nombre mal escrito
+          o descartarlo antes de que el push lo cree en el servidor. Iconos visibles, no menu
+          oculto: en campo hay que verlos sin descubrirlos. */}
+      {onEditLocal && (
+        <TouchableOpacity
+          onPress={() => onEditLocal(option)}
+          style={localStyles.rowAction}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          activeOpacity={0.7}
+        >
+          <MaterialIcons name="edit" size={20} color={colors.primary.white} />
+        </TouchableOpacity>
+      )}
+      {onDeleteLocal && (
+        <TouchableOpacity
+          onPress={() => onDeleteLocal(option)}
+          style={localStyles.rowAction}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          activeOpacity={0.7}
+        >
+          <MaterialIcons name="delete-outline" size={20} color="#FCA5A5" />
+        </TouchableOpacity>
+      )}
       {isSelected && <MaterialIcons name="check-circle" size={20} color={colors.primary.green} />}
     </View>
   </TouchableOpacity>
@@ -142,6 +193,8 @@ export default function OptionSelectModal({
   const [customInputBaseOption, setCustomInputBaseOption] = useState<string | null>(null);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [recentLabels, setRecentLabels] = useState<string[]>([]);
+  const [renamingOption, setRenamingOption] = useState<{ label: string; value: any } | null>(null);
+  const { refreshCatalogs } = useRegisterCatalogs();
 
   // Se releen al abrir: si el usuario eligio algo en otra entrada del formulario, la lista ya
   // refleja ese uso sin recargar el step.
@@ -239,6 +292,92 @@ export default function OptionSelectModal({
       }
     },
   }), [handleClose]);
+
+  // Un catalogo es LOCAL mientras su id sea negativo (reservado offline). Solo esos se pueden
+  // renombrar/eliminar: lo que ya vino del servidor tiene id positivo y no se toca desde aqui.
+  const isLocalOption = useCallback((option: { value: any }) => (
+    LOCAL_EDITABLE_FIELDS.has(picker.field ?? '') && typeof option.value === 'number' && option.value < 0
+  ), [picker.field]);
+
+  const clearFieldSelection = useCallback(() => {
+    if (!picker.field) return;
+    setField(picker.field, '');
+    const idField = FIELD_ID_KEY[picker.field];
+    if (idField) setField(idField, undefined);
+  }, [picker.field, setField]);
+
+  /**
+   * `picker.options` es una instantanea tomada al abrir el selector; refreshCatalogs() actualiza el
+   * provider pero no esta lista ya montada. Se aplica el cambio tambien aqui para que el usuario vea
+   * el resultado sin cerrar y reabrir.
+   */
+  const applyLocalOptionMutation = useCallback((value: any, newLabel: string | null) => {
+    const mutate = (list?: { label: string; value: any }[]) => {
+      if (!list) return list;
+      return newLabel == null
+        ? list.filter(o => o.value !== value)
+        : list.map(o => (o.value === value ? { ...o, label: newLabel } : o));
+    };
+    setPicker({ ...picker, options: mutate(picker.options), allOptions: mutate(picker.allOptions) });
+  }, [picker, setPicker]);
+
+  const handleEditLocalOption = useCallback((option: { label: string; value: any }) => {
+    setRenamingOption(option);
+    setShowAddNew(true);
+  }, []);
+
+  const handleDeleteLocalOption = useCallback(async (option: { label: string; value: any }) => {
+    const field = picker.field;
+    if (!field) return;
+    const confirmed = await showConfirm({
+      title: `Eliminar "${option.label}"`,
+      message: 'Se eliminará solo de este dispositivo, junto con lo que dependa de él. Aún no fue enviado al servidor.',
+      confirmText: 'Eliminar',
+      variant: 'error',
+    });
+    if (!confirmed) return;
+
+    const result = await DELETE_LOCAL_BY_FIELD[field]({ id: option.value });
+    if (!result.deleted) {
+      showAlert({
+        title: 'No se pudo eliminar',
+        message: result.reason === 'in_use'
+          ? 'Un registro local ya usa este valor. Cámbialo en ese registro y vuelve a intentarlo.'
+          : 'Este valor ya fue enviado al servidor o no existe localmente.',
+        variant: 'error',
+      });
+      return;
+    }
+
+    if (option.label === getFieldValue(field)) clearFieldSelection();
+    applyLocalOptionMutation(option.value, null);
+    await refreshCatalogs();
+  }, [picker.field, clearFieldSelection, refreshCatalogs, applyLocalOptionMutation]);
+
+  const handleRenameLocalOption = useCallback(async (newName: string) => {
+    const field = picker.field;
+    if (!field || !renamingOption) return;
+
+    const result = await RENAME_LOCAL_BY_FIELD[field]({ id: renamingOption.value, newName });
+    if (!result.ok) {
+      showAlert({
+        title: 'No se pudo renombrar',
+        message: result.reason === 'duplicate'
+          ? 'Ya existe otro con ese nombre.'
+          : 'Este valor ya fue enviado al servidor o no existe localmente.',
+        variant: 'error',
+      });
+      return;
+    }
+
+    // Si estaba seleccionado, el formulario debe quedar con el nombre nuevo: el push envia el
+    // texto, no el id local.
+    if (renamingOption.label === getFieldValue(field)) setField(field, newName.trim());
+    applyLocalOptionMutation(renamingOption.value, newName.trim());
+    setRenamingOption(null);
+    setShowAddNew(false);
+    await refreshCatalogs();
+  }, [picker.field, renamingOption, setField, refreshCatalogs, applyLocalOptionMutation]);
 
   const handleSelectSingle = (option: { label: string; value: any }) => {
     if (!picker.field) return;
@@ -402,8 +541,10 @@ export default function OptionSelectModal({
     <View style={styles.headerContainer}>
       <View style={styles.modalHeader}>
         <Text style={styles.headerTitle} numberOfLines={1}>
-          {showAddNew 
-            ? (customInputBaseOption ? `Especificar: ${customInputBaseOption}` : `Agregar nuevo`) 
+          {showAddNew
+            ? (renamingOption
+                ? `Renombrar: ${renamingOption.label}`
+                : (customInputBaseOption ? `Especificar: ${customInputBaseOption}` : `Agregar nuevo`))
             : (picker.displayName || picker.field || 'Seleccionar')}
         </Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -466,14 +607,17 @@ export default function OptionSelectModal({
                     <Text style={styles.loadingText}>Guardando...</Text>
                   </View>
                 ) : (
-                  <AddNewItemModal 
-                    fieldName={customInputBaseOption || picker.field || ''} 
-                    onAdd={handleAddNewItem} 
-                    onCancel={() => { 
+                  <AddNewItemModal
+                    fieldName={customInputBaseOption || picker.field || ''}
+                    initialValue={renamingOption?.label ?? ''}
+                    submitLabel={renamingOption ? 'RENOMBRAR' : 'AGREGAR'}
+                    onAdd={renamingOption ? handleRenameLocalOption : handleAddNewItem}
+                    onCancel={() => {
                       Keyboard.dismiss();
-                      setShowAddNew(false); 
-                      setCustomInputBaseOption(null); 
-                    }} 
+                      setShowAddNew(false);
+                      setCustomInputBaseOption(null);
+                      setRenamingOption(null);
+                    }}
                   />
                 )}
               </View>
@@ -519,6 +663,8 @@ export default function OptionSelectModal({
                       style={optionColumns > 1 ? styles.optionItemGrid : styles.optionItem}
                       textStyle={styles.optionText}
                       icon={icon}
+                      onEditLocal={isLocalOption(item) ? handleEditLocalOption : undefined}
+                      onDeleteLocal={isLocalOption(item) ? handleDeleteLocalOption : undefined}
                     />
                   );
                 }}
@@ -534,6 +680,7 @@ export default function OptionSelectModal({
 }
 
 const localStyles = StyleSheet.create({
+  rowAction: { paddingHorizontal: 6, paddingVertical: 4, marginLeft: 2 },
   selectedItemChip: { backgroundColor: colors.primary.green, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 12, borderWidth: 1.5, borderColor: colors.primary.green },
   selectedItemText: { ...globalTextStyles.bodyMedium, color: colors.primary.dark, fontWeight: '800', fontSize: 14 },
   unselectedItemChip: { backgroundColor: 'rgba(255, 255, 255, 0.05)', paddingHorizontal: 16, paddingVertical: 10, borderRadius: 12, borderWidth: 1.5, borderColor: 'rgba(255, 255, 255, 0.1)' },
