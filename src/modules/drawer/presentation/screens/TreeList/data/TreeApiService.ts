@@ -729,6 +729,23 @@ const transformFormToInconveniences = (form: RegisterTreeForm): Record<string, a
  * Update an existing tree - sends to multiple endpoints like the web app
  * Endpoints: /tree/update-tree, /site/register-site, /feature/update-feature, /inconvenience/update-inconvenience
  */
+/**
+ * Devuelve solo las entradas de `current` cuyo value difiere (o no existe) en `original`.
+ * Sirve para features ({key:{id,value}}) e inconvenientes ({key:{categorytype,value}}): en ambos
+ * la key identifica la seleccion y el value el dato concreto.
+ */
+const diffPayloadByKey = <T extends { value?: any }>(
+  current: Record<string, T>,
+  original: Record<string, T>,
+): Record<string, T> => {
+  const changed: Record<string, T> = {};
+  for (const [key, item] of Object.entries(current)) {
+    const prev = original[key];
+    if (!prev || prev.value !== item.value) changed[key] = item;
+  }
+  return changed;
+};
+
 export const updateTree = async (
   treeId: string,
   form: RegisterTreeForm,
@@ -801,6 +818,19 @@ export const updateTree = async (
       };
     }
 
+    // Estado actual en el servidor: base del diff de caracteristicas e inconvenientes. Si no se
+    // puede leer (red intermitente, 404), se hace fallback a enviar todo, que es el comportamiento
+    // previo: perder el diff es aceptable, perder la edicion no.
+    let originalForm: RegisterTreeForm | null = null;
+    try {
+      const original = await getTreeById(treeId);
+      if (original.success && original.data) {
+        originalForm = transformServerToForm(original.data);
+      }
+    } catch {
+      originalForm = null;
+    }
+
     // 2. Update site (if site data changed)
     const siteData = transformFormToSite(form);
     if (Object.keys(siteData).some(k => siteData[k])) {
@@ -808,15 +838,23 @@ export const updateTree = async (
       results.push(siteResult);
     }
 
-    // 3. Update features/characteristics
-    const featuresData = transformFormToFeatures(form);
+    // 3. Update features/characteristics: solo las que cambiaron respecto al servidor. Mandar
+    //    todo generaba una entrada de historial en tb_caracteristica por cada campo en cada
+    //    edicion, aunque no se hubiera tocado.
+    const currentFeatures = transformFormToFeatures(form);
+    const featuresData = originalForm
+      ? diffPayloadByKey(currentFeatures, transformFormToFeatures(originalForm))
+      : currentFeatures;
     if (Object.keys(featuresData).length > 0) {
       const featuresResult = await updateFeatures(treeId, featuresData, headers);
       results.push(featuresResult);
     }
 
-    // 4. Update inconveniences (fitosanitario, enfermedades, riesgos)
-    const inconveniencesData = transformFormToInconveniences(form);
+    // 4. Update inconveniences (fitosanitario, enfermedades, riesgos): solo los que cambiaron.
+    const currentInconveniences = transformFormToInconveniences(form);
+    const inconveniencesData = originalForm
+      ? diffPayloadByKey(currentInconveniences, transformFormToInconveniences(originalForm))
+      : currentInconveniences;
     if (Object.keys(inconveniencesData).length > 0) {
       const inconveniencesResult = await updateInconveniences(treeId, inconveniencesData, headers);
       results.push(inconveniencesResult);

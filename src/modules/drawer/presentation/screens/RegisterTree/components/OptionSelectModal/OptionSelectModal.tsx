@@ -9,11 +9,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StorageService } from '@utils/storage';
 import {
   insertLocalFamily, insertLocalSite, insertLocalSpecie, getLocalFamilies,
+  insertLocalCommonName, findLocalSpecieByName,
 } from '../../data/localSelectService';
 import { createSite } from '../../data/selectService';
 import { DEFAULT_SITE_ACRONYM } from '../../data/registerService';
 import { showAlert } from '@components/Alerts';
-import { getOptionIcon } from '../SelectModal/SelectModal.helpers';
+import { getOptionIcon, normalizeText } from '../SelectModal/SelectModal.helpers';
+import { getRecentOptions, rememberRecentOption, supportsRecentOptions } from '../../data/recentOptionsService';
 import { useScreenDimensions } from '../../../../hooks/useScreenDimensions';
 
 
@@ -118,12 +120,39 @@ export default function OptionSelectModal({
   // El step declara `optionLayout: 'grid'`; el resto de pickers sigue en lista de una columna.
   const optionColumns = picker.optionLayout === 'grid' ? (isTablet ? 3 : 2) : 1;
 
+  // Un pseudonimo necesita especie (FK). Se usa la seleccionada y, si solo hay el nombre escrito,
+  // se ancla a la fila real del catalogo por nombre (misma resolucion que usa el push).
+  const resolveSpecieIdForCommonName = useCallback(async (): Promise<number | undefined> => {
+    if (form?.especieId != null) return form.especieId;
+    const specieName = String(form?.especie ?? '').trim();
+    if (!specieName) return undefined;
+    try {
+      const specie = await findLocalSpecieByName(specieName);
+      return specie?.id;
+    } catch (e) {
+      console.warn('resolveSpecieIdForCommonName error:', e);
+      return undefined;
+    }
+  }, [form?.especieId, form?.especie]);
+
   const [query, setQuery] = useState('');
   const [showAddNew, setShowAddNew] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
   const [selectedItems, setSelectedItems] = useState<string[]>([]);
   const [customInputBaseOption, setCustomInputBaseOption] = useState<string | null>(null);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const [recentLabels, setRecentLabels] = useState<string[]>([]);
+
+  // Se releen al abrir: si el usuario eligio algo en otra entrada del formulario, la lista ya
+  // refleja ese uso sin recargar el step.
+  useEffect(() => {
+    if (!picker.open) return;
+    let cancelled = false;
+    getRecentOptions(picker.field).then(list => {
+      if (!cancelled) setRecentLabels(list);
+    });
+    return () => { cancelled = true; };
+  }, [picker.open, picker.field]);
 
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
@@ -159,14 +188,33 @@ export default function OptionSelectModal({
     const baseOptions = query && picker.allOptions ? picker.allOptions : (picker.options || []);
     const addNew = baseOptions.find(o => o?.value === '__ADD_NEW__');
     const lowerQuery = query.toLowerCase().trim();
-    
+
     let filtered = baseOptions.filter(o => o?.label && o.value !== '__ADD_NEW__');
     if (lowerQuery) {
       filtered = filtered.filter(o => o.label.toLowerCase().includes(lowerQuery));
     }
-    
+
+    // Catalogos largos: alfabetico y con los ultimos usados arriba, que es como el tecnico
+    // recorre la lista en campo. Los pickers de escala (riesgo, prioridad, fitosanitario)
+    // conservan el orden del catalogo, donde la secuencia significa algo.
+    if (supportsRecentOptions(picker.field)) {
+      const sorted = [...filtered].sort((a, b) =>
+        normalizeText(a.label).localeCompare(normalizeText(b.label)),
+      );
+      if (recentLabels.length > 0) {
+        const rank = new Map(recentLabels.map((label, i) => [label.toLowerCase(), i]));
+        const isRecent = (label: string) => rank.has(label.toLowerCase());
+        const recents = sorted
+          .filter(o => isRecent(o.label))
+          .sort((a, b) => rank.get(a.label.toLowerCase())! - rank.get(b.label.toLowerCase())!);
+        filtered = [...recents, ...sorted.filter(o => !isRecent(o.label))];
+      } else {
+        filtered = sorted;
+      }
+    }
+
     return { regularOptions: filtered, addNewOption: addNew };
-  }, [picker.options, picker.allOptions, query]);
+  }, [picker.options, picker.allOptions, picker.field, query, recentLabels]);
 
   const combinedOptions = useMemo(() => {
     if (!picker.multiSelect) return regularOptions;
@@ -195,6 +243,10 @@ export default function OptionSelectModal({
   const handleSelectSingle = (option: { label: string; value: any }) => {
     if (!picker.field) return;
     if (option.value === '__ADD_NEW__') return setShowAddNew(true);
+
+    // Se registra antes de cualquier salida temprana para que tambien cuente la seleccion por
+    // handler custom (desambiguacion). No bloquea: la seleccion sigue siendo de un solo click.
+    rememberRecentOption(picker.field, option.label).catch(() => {});
 
     // Handler custom de seleccion (desambiguacion modo Comun): delega y cierra sin la cascada por
     // defecto, para que el step fije especie/familia/nombreComun con su propia logica (portado 7b4f313).
@@ -318,6 +370,22 @@ export default function OptionSelectModal({
                  setField(field, '');
                  if (field === 'nombreComun') setField('nombreComunId', undefined);
                });
+             }
+          } else if (picker.field === 'nombreComun') {
+             // Sin esto el nombre comun nuevo solo vivia en el formulario: no quedaba pseudonimo
+             // local, asi que no reaparecia en el selector ni se podia anclar a la especie.
+             const estadoValidacion = picker.isAdminField ? 'verificado' : 'pendiente';
+             const specieId = await resolveSpecieIdForCommonName();
+             if (specieId != null) {
+               const pseudonymId = await insertLocalCommonName(finalValue, specieId, estadoValidacion);
+               if (pseudonymId != null) setField('nombreComunId', pseudonymId);
+             } else {
+               showAlert({
+                 title: 'Especie requerida',
+                 message: 'Selecciona la especie antes de crear un nombre común.',
+                 variant: 'error',
+               });
+               return;
              }
           }
           setField(picker.field, finalValue);
