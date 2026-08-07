@@ -6,7 +6,12 @@ const TREE_CONTRACT_KEY = '@arbolec:sync_contract:trees'
 // v10: el móvil ahora persiste googleCode/googleCodeSuffix/codeMode del espejo tb_arbol (el backend ya
 // los devolvía). El bump fuerza un full re-pull único para backfillear esos códigos en árboles ya
 // sincronizados (sin backfill, editar un synced viejo abría sin Plus Code). No requiere deploy backend.
-const TREE_CONTRACT_VERSION = 'tenant_locations_v11'
+// v11: agrega `comentario` al payload de /tree/tenant-locations. REQUIERE DEPLOY BACKEND PREVIO.
+// v12: agrega `eventId` (discriminante de modo prueba: null = árbol real). El backend ya lo devuelve
+// (tree/controller.js, mapeo de getTenantLocations), así que este bump no espera deploy propio — pero
+// arrastra el re-pull de v11, que SÍ lo espera: si el `comentario` del backend no está desplegado, este
+// full re-pull graba comentario=null y no se repite. Desplegar backend ANTES de liberar la app con v12.
+const TREE_CONTRACT_VERSION = 'tenant_locations_v12'
 const FK_CHAIN_CONTRACT_KEY = '@arbolec:sync_contract:fk_chain'
 // v2: re-pull única de toda la cadena FK para recuperar árboles omitidos por especie ausente.
 // El sync incremental de árboles no re-baja un árbol viejo aunque la especie ya esté completa;

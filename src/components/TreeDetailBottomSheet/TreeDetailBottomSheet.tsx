@@ -25,6 +25,8 @@ export interface TreeEditControl {
   downloadable: boolean;
   onPrepare: () => void;
   onEdit: () => void;
+  // Opcional: elimina (deshabilita) el árbol. Solo se pasa para árboles de prueba de la sesión.
+  onDelete?: () => void;
 }
 
 interface TreeDetailProps {
@@ -310,6 +312,22 @@ const TreeDetailBottomSheet = React.memo(({
                               <MaterialIcons name="edit" size={getSecondaryIconSize()} color="white" />
                               <Text style={styles.editControlText}>Editar</Text>
                             </TouchableOpacity>
+
+                            {/* Eliminar: solo llega onDelete para árboles de prueba de la sesión. */}
+                            {editControl.onDelete && (
+                              <TouchableOpacity
+                                style={[styles.editControlButton, styles.editControlButtonDelete]}
+                                activeOpacity={0.8}
+                                disabled={editControl.state === 'preparing'}
+                                onPress={editControl.onDelete}
+                                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                                accessibilityRole="button"
+                                accessibilityLabel="Eliminar árbol"
+                              >
+                                <MaterialIcons name="delete" size={getSecondaryIconSize()} color="white" />
+                                <Text style={styles.editControlText}>Eliminar</Text>
+                              </TouchableOpacity>
+                            )}
                           </>
                         )}
                       </View>

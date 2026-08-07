@@ -101,6 +101,9 @@ interface MapComponentProps {
   getTreeEditState?: (treeId: string) => 'hidden' | { state: TreeEditControlState; downloadable: boolean };
   onPrepareTreeEdit?: (treeId: string) => void;
   onEditTree?: (treeId: string) => void;
+  // Solo se pasa cuando el host permite eliminar (modo prueba: árboles de la sesión). Si falta, el
+  // detalle no muestra el botón Eliminar.
+  onDeleteTree?: (treeId: string) => void;
   onTreeDetailOpened?: (treeId: string) => void;
 }
 
@@ -207,6 +210,7 @@ export default function MapComponent({
   getTreeEditState,
   onPrepareTreeEdit,
   onEditTree,
+  onDeleteTree,
   onTreeDetailOpened,
 }: MapComponentProps) {
   const [trees, setTrees] = useState<TreeLocation[]>([]);
@@ -661,6 +665,7 @@ export default function MapComponent({
       downloadable: result.downloadable,
       onPrepare: () => onPrepareTreeEdit?.(treeId),
       onEdit: () => onEditTree?.(treeId),
+      onDelete: onDeleteTree ? () => onDeleteTree(treeId) : undefined,
     };
   };
 

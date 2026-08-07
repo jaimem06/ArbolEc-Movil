@@ -42,6 +42,11 @@ export const tb_arbol = sqliteTable("tb_arbol", {
   googleCodeSuffix: text("googleCodeSuffix", { length: 5 }),
   codeMode: text("codeMode", { length: 20 }).default("PLUS_CODE"),
   prioridadAtencion: text("prioridadAtencion", { length: 10 }),
+  // Evento publico al que pertenece el arbol (null = arbol real/permanente; != null = de prueba).
+  // Viene del payload de /tree/tenant-locations. En modo prueba la app solo permite editar/eliminar
+  // los arboles cuyo eventId coincide con el de la sesion. integer() plano => afinidad INTEGER en la
+  // runtime migration (un mode:'boolean'/'timestamp' caeria a TEXT; ver CLAUDE.md).
+  eventId: integer("eventId"),
 }, (table) => ([
   uniqueIndex("id_a_UNIQUE").on(table.id_a),
   uniqueIndex("codigo_UNIQUE").on(table.codigo),

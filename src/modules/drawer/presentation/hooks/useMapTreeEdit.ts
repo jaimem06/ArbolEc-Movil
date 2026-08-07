@@ -11,11 +11,13 @@ import {
 } from '../screens/RegisterTree/data/serverTreeService';
 import {
   adoptRemoteTreeForEdit,
+  deleteLocalTree,
   getLocalEditTargetByIdA,
   getLocalTrees,
   isCrossTenantTreeError,
   isServerBackedSyncStatus,
 } from '../screens/RegisterTree/data/localTreeService';
+import { disableServerTree } from '../screens/RegisterTree/data/treeStatusService';
 import { mapLocalRecordToForm } from '../screens/RegisterTree/utils/mapLocalRecordToForm';
 import { RegisterTreeForm } from '../screens/RegisterTree/types';
 
@@ -55,6 +57,10 @@ const PENDING_PHOTOS_MESSAGE =
 export function useMapTreeEdit(
   navigation: any,
   publicMode: boolean,
+  // eventId de la sesión de prueba (null en modo normal). Discriminante para gatear en modo público.
+  sessionEventId: number | null,
+  // Resuelve el eventId de un árbol del mapa (null = real). Lo provee la screen desde mapLocations.
+  getTreeEventId: (treeId: string) => number | null,
   // Se invoca justo antes de navegar al editor (solo en éxito). Permite cerrar el mapa a pantalla
   // completa: un Modal de RN se renderiza sobre el stack y taparía la pantalla de edición.
   onBeforeEditNavigate?: () => void,
@@ -67,8 +73,15 @@ export function useMapTreeEdit(
 
   // Modo normal: cualquier árbol del tenant es editable. Modo público: solo lectura.
   const isEditable = useCallback(
-    (treeId: string): boolean => !!treeId && !publicMode,
-    [publicMode],
+    (treeId: string): boolean => {
+      if (!treeId) return false;
+      // Modo normal: cualquier árbol del tenant es editable.
+      if (!publicMode) return true;
+      // Modo prueba: solo los árboles de la sesión de evento (mismo eventId). Los reales (eventId
+      // null o de otro evento) quedan en solo lectura y sirven de guía en el mapa.
+      return sessionEventId != null && getTreeEventId(treeId) === sessionEventId;
+    },
+    [publicMode, sessionEventId, getTreeEventId],
   );
 
   // Resuelve el "kind" de un marcador. Los ids sin prefijo son árboles remotos del tenant; los
@@ -305,11 +318,47 @@ export function useMapTreeEdit(
     [isEditable, editTargets, editLocalDraft, editRemote],
   );
 
+  // Elimina un árbol de prueba: deshabilitado lógico offline-first en el servidor (remoto/synced), o
+  // borrado del borrador local si aún no existe en el servidor. Devuelve true si se aplicó o quedó
+  // encolada (offline). El gating por eventId lo cubre isEditable.
+  const disable = useCallback(
+    async (treeId: string, reason?: string | null): Promise<boolean> => {
+      if (!isEditable(treeId)) return false;
+      const target = editTargets.get(treeId);
+      if (!target) return false;
+      try {
+        switch (target.kind) {
+          case 'unresolvable':
+            return false;
+          case 'localPending':
+            // Borrador local aún no sincronizado: no existe en el servidor, se borra localmente.
+            await deleteLocalTree(target.idInterno);
+            return true;
+          case 'blocked':
+          case 'remote':
+          case 'localSynced':
+            await disableServerTree(target.remoteId, reason ?? null);
+            return true;
+        }
+      } catch (error: any) {
+        console.error('[useMapTreeEdit] No se pudo eliminar el árbol:', error);
+        setErrorAlert(
+          isCrossTenantTreeError(error)
+            ? 'Este árbol pertenece a otro tenant. Actívalo para poder eliminarlo.'
+            : 'No se pudo eliminar el árbol. Intenta nuevamente.',
+        );
+        return false;
+      }
+    },
+    [isEditable, editTargets],
+  );
+
   return {
     getEditState,
     checkReadiness,
     prepare,
     edit,
+    disable,
     errorAlert,
     setErrorAlert,
   };

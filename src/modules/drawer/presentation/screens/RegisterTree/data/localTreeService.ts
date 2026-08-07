@@ -425,10 +425,14 @@ const saveLocalTreeWithSyncStatus = async (
 ): Promise<number> => {
   const synced = syncStatus === SYNC_STATUS_SYNCED;
   const resolvedCodes = resolveTreeCodes(form, codePayload);
-  const [persistedPhotoUris, tenantId] = await Promise.all([
+  const [persistedPhotoUris, tenantId, publicMode] = await Promise.all([
     persistLocalPhotoUris(form.photoUris),
     StorageService.getSelectedTenantId(),
+    StorageService.getPublicMode(),
   ]);
+  // Modo prueba: estampar el eventId de la sesión para que el mapa distinga los árboles de prueba
+  // (editables/eliminables) de los reales. En modo normal queda null.
+  const sessionEventId = publicMode ? await StorageService.getEventId() : null;
   const storedPhotoValue = stringifyPhotoUris(persistedPhotoUris);
   const principalPhotoUri = derivePrincipalPhotoUri(persistedPhotoUris, form.principalPhotoIndex);
 
@@ -487,6 +491,7 @@ const saveLocalTreeWithSyncStatus = async (
         googleCodeSuffix: resolvedCodes.googleCodeSuffix,
         codeMode: resolvedCodes.codeMode,
         tenantId: tenantId ?? null,
+        eventId: sessionEventId,
         remoteTreeId: remoteTreeId || null,
         syncStatus,
         duracionRegistroSeg: form.duracionRegistroSeg ?? null,

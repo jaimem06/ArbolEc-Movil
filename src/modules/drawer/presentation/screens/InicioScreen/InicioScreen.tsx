@@ -37,7 +37,7 @@ import PublicMapSelectorBar from '@modules/map/presentation/components/PublicMap
 import { StorageService } from '@utils/storage';
 import MapComponent from '@components/MapComponent/MapComponent';
 import GeolocationButton from '@components/GeolocationButton/GeolocationButton';
-import { WarningAlert, ErrorAlert } from '@components/Alerts';
+import { WarningAlert, ErrorAlert, showConfirm } from '@components/Alerts';
 import { useTransientUserLocation } from '../../hooks/useTransientUserLocation';
 import { useMapTreeEdit } from '../../hooks/useMapTreeEdit';
 import Loader from '@components/Loader/Loader';
@@ -105,8 +105,10 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
   const [localDraftStats, setLocalDraftStats] = useState<LocalDraftStats | null>(null);
   const [currentMapStyle, setCurrentMapStyle] = useState(MAP_STYLES[0].url);
   const [mapInteractive, setMapInteractive] = useState(false);
-  // Modo público (mapa sin tenant/sesión): en ese caso la edición desde el detalle queda deshabilitada.
+  // Modo público (mapa sin tenant/sesión). En modo prueba el mapa muestra TODOS los árboles del
+  // tenant pero solo los de la sesión de evento son editables/eliminables; los reales sirven de guía.
   const [publicMode, setPublicMode] = useState(false);
+  const [sessionEventId, setSessionEventId] = useState<number | null>(null);
 
   // Punto de ubicación efímero del mapa expandido (botón "mi ubicación"): vuelo + parpadeo + guard
   // de límites del tenant. La lógica de timers/validación vive en el hook (screen delgada).
@@ -143,10 +145,19 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
   const [isMapOpen, setIsMapOpen] = useState(false);
   const styles = useMemo(() => createStyles(isTablet), [isTablet]);
 
+  // Índice id→eventId de los marcadores, en ref: `mapLocations` se define más abajo y meterlo en las
+  // deps del hook sería un TDZ. La ref también mantiene estable la identidad de getTreeEventId, así
+  // que isEditable no se recalcula en cada refresco del mapa.
+  const eventIdByTreeIdRef = useRef<Map<string, number | null>>(new Map());
+  const getTreeEventId = useCallback(
+    (treeId: string): number | null => eventIdByTreeIdRef.current.get(treeId) ?? null,
+    [],
+  );
+
   // Descargar/editar un árbol desde el detalle del mapa (cualquier árbol del tenant). onBeforeEditNavigate
   // cierra el mapa fullscreen (Modal RN) antes de navegar para que no tape la pantalla de edición.
-  const { getEditState, checkReadiness, prepare, edit, errorAlert, setErrorAlert } =
-    useMapTreeEdit(navigation, publicMode, () => setMapInteractive(false));
+  const { getEditState, checkReadiness, prepare, edit, disable, errorAlert, setErrorAlert } =
+    useMapTreeEdit(navigation, publicMode, sessionEventId, getTreeEventId, () => setMapInteractive(false));
 
   const loadData = useCallback(async (showLoader: boolean = true, forceRefresh: boolean = false) => {
     try {
@@ -156,6 +167,8 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
       ]);
       setTenantName(selectedTenant?.tenantName ?? null);
       setPublicMode(publicMode);
+      // Sesión de prueba activa: discrimina qué árboles del mapa son editables/eliminables.
+      setSessionEventId(publicMode ? await StorageService.getEventId() : null);
       const tenantId = selectedTenant?.tenantId ?? null;
       const localTenantReady = tenantId ? await isTenantDashboardLocalReady(tenantId) : false;
       const cachedDashboardData = forceRefresh || publicMode || (tenantId && !localTenantReady)
@@ -189,6 +202,20 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
       if (showLoader) setLoading(false);
     }
   }, [selectedCantonSlug, selectedTenantSlug]);
+
+  // Modo prueba: eliminar un árbol de la sesión desde el detalle del mapa. El gating por eventId lo
+  // aplica el hook (isEditable); aquí solo se confirma y se refresca. Offline queda encolado.
+  const handleDeleteMapTree = useCallback(async (treeId: string) => {
+    const confirmed = await showConfirm({
+      title: 'Eliminar árbol de prueba',
+      message: 'Se deshabilitará este árbol de la sesión. Si aún no se sincronizó, se borra del dispositivo.',
+      confirmText: 'Eliminar',
+      variant: 'error',
+    });
+    if (!confirmed) return;
+    const removed = await disable(treeId);
+    if (removed) await loadData(false, true);
+  }, [disable, loadData]);
 
   const loadPublicSelectorData = useCallback(async () => {
     setSelectorLoading(true);
@@ -296,6 +323,11 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
     () => [...(data?.locations ?? []), ...localDraftLocations],
     [data?.locations, localDraftLocations]
   );
+
+  // Índice para el gating de modo prueba (lo consume getTreeEventId, definido arriba con la ref).
+  useEffect(() => {
+    eventIdByTreeIdRef.current = new Map(mapLocations.map(loc => [loc.id, loc.eventId ?? null]));
+  }, [mapLocations]);
 
   const mergedSpeciesCounts = useMemo(() => {
     const counts: Record<string, number> = { ...(data?.meta?.speciesCounts ?? {}) };
@@ -530,6 +562,8 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
                 onTreeDetailOpened={checkReadiness}
                 onPrepareTreeEdit={prepare}
                 onEditTree={edit}
+                // Solo con sesión de prueba activa; si no, el detalle no muestra Eliminar.
+                onDeleteTree={publicMode && sessionEventId != null ? handleDeleteMapTree : undefined}
                 userLocation={userLocation}
                 userLocationOpacity={dotOpacity}
                 flyToLocation={flyToUser}

@@ -128,6 +128,8 @@ export const initializeDatabase = async () => {
         // INTEGER explícito por afinidad: correccionAplicadaAt es timestamp (no dejar caer a TEXT).
         { name: 'correccionAplicadaAt', def: 'INTEGER' },
         { name: 'correccionAplicadaPor', def: 'TEXT' },
+        // Evento público del árbol (null = real). Discriminante de modo prueba en el mapa.
+        { name: 'eventId', def: 'INTEGER' },
       ];
 
       for (const col of missingArbolCols) {
@@ -288,6 +290,7 @@ export const initializeDatabase = async () => {
         prioridadAtencion TEXT,
         modoCodigoPlusCode INTEGER DEFAULT 1,
         tenantId INTEGER,
+        eventId INTEGER,
 
         FOREIGN KEY (idSitio) REFERENCES tb_sitio_local (id_s)
       );
@@ -308,6 +311,8 @@ export const initializeDatabase = async () => {
         { name: 'prioridadAtencion', def: 'TEXT' },
         { name: 'modoCodigoPlusCode', def: 'INTEGER DEFAULT 1' },
         { name: 'tenantId', def: 'INTEGER' },
+        // Evento público (modo prueba). Se estampa al registrar/adoptar con la sesión activa.
+        { name: 'eventId', def: 'INTEGER' },
       ];
       for (const col of missingColumns) {
         if (!existingCols.has(col.name)) {

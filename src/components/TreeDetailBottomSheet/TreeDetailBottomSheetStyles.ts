@@ -156,6 +156,11 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
     backgroundColor: colors.primary.green,
   },
 
+  // Eliminar: rojo. Solo visible para árboles de prueba de la sesión.
+  editControlButtonDelete: {
+    backgroundColor: colors.status.error,
+  },
+
   // Editar atenuado mientras no hay datos completos descargados.
   editControlButtonDisabled: {
     opacity: 0.5,

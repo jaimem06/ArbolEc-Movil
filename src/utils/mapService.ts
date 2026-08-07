@@ -58,6 +58,9 @@ export type TreeLocation = {
   lng: number;
   isNewRegistration?: boolean;
   isLocalDraft?: boolean;
+  // Evento público al que pertenece el árbol (null/undefined = real o permanente). En modo prueba el
+  // mapa solo permite editar/eliminar los árboles cuyo eventId coincide con el de la sesión.
+  eventId?: number | null;
 };
 
 // Interface para la metadata del dashboard
@@ -237,6 +240,7 @@ interface LocalTreeRow {
   biomasaCalculada: number | null;
   biomasaValida: boolean | number | null;
   speciesName: string | null;
+  eventId: number | null;
   lng: number | null;
   lat: number | null;
 }
@@ -279,6 +283,7 @@ const fetchLocalTreeRows = async (tenantId: number | null): Promise<LocalTreeRow
       biomasaCalculada: tb_arbol.biomasaCalculada,
       biomasaValida: tb_arbol.biomasaValida,
       speciesName: tb_especie.nombre_cientifico,
+      eventId: tb_arbol.eventId,
       lng: sql<number | null>`MAX(CASE WHEN ${tb_caracteristica.idMetaCaracteristica} = 2 THEN CAST(${tb_caracteristica.valor} AS REAL) ELSE NULL END)`,
       lat: sql<number | null>`MAX(CASE WHEN ${tb_caracteristica.idMetaCaracteristica} = 3 THEN CAST(${tb_caracteristica.valor} AS REAL) ELSE NULL END)`,
     })
@@ -326,6 +331,7 @@ const mapRowsToLocations = (rows: LocalTreeRow[]): TreeLocation[] =>
       treeVerified: isEnabledBool(row.arbolVerificado),
       estadoRegistro: row.estadoRegistro,
       correccionAplicada: row.correccionAplicadaAt != null,
+      eventId: row.eventId ?? null,
       lat: Number(row.lat),
       lng: Number(row.lng),
     }));
@@ -1070,6 +1076,7 @@ export async function fetchRegisterLocalTreeLocations(
         fechaRegistro: tb_arbol_local.fechaRegistro,
         syncStatus: tb_arbol_local.syncStatus,
         remoteTreeId: tb_arbol_local.remoteTreeId,
+        eventId: tb_arbol_local.eventId,
         // 1 si NO es edición/adopción. CAST por afinidad TEXT/INTEGER de columnas creadas en runtime.
         adoptionOff: sql<number>`CASE WHEN CAST(COALESCE(${tb_arbol_local.fromCorrection}, 0) AS INTEGER) = 0 AND CAST(COALESCE(${tb_arbol_local.adoptedForEdit}, 0) AS INTEGER) = 0 THEN 1 ELSE 0 END`,
         // ¿Ya existe el espejo (tb_arbol) de esta fila synced? (mismo guard que fetchLocalDraftLocations).
@@ -1115,6 +1122,7 @@ export async function fetchRegisterLocalTreeLocations(
           id: `local:${row.id_a}`,
           code: row.codigo || '',
           treeVerified: isEnabledBool(row.arbolVerificado),
+          eventId: row.eventId ?? null,
           lat,
           lng,
           // Por defecto, marcador de borrador (gris). El único "último" se resalta abajo.

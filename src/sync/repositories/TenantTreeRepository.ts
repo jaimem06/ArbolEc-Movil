@@ -36,6 +36,8 @@ interface RemoteTree {
   lng: number | null
   dap: number | null
   ht: number | null
+  // null = árbol real/permanente; != null = árbol de una sesión de prueba (evento público).
+  eventId: number | null
 }
 
 // Serializa observacionesRevision (array/objeto del backend) a JSON string para SQLite, o null.
@@ -331,6 +333,7 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
                 estadoRegistro: r.estadoRegistro ?? 'no_verificado',
                 observacionesRevision: toObsJson(r.observacionesRevision),
                 comentario: r.comentario ?? null,
+                eventId: r.eventId ?? null,
                 googleCode: r.googleCode ?? null,
                 googleCodeSuffix: r.googleCodeSuffix ?? null,
                 codeMode: r.codeMode ?? 'PLUS_CODE',
@@ -371,6 +374,7 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
                     estadoRegistro: r.estadoRegistro ?? 'no_verificado',
                     observacionesRevision: toObsJson(r.observacionesRevision),
                     comentario: r.comentario ?? null,
+                    eventId: r.eventId ?? null,
                     googleCode: r.googleCode ?? null,
                     googleCodeSuffix: r.googleCodeSuffix ?? null,
                     codeMode: r.codeMode ?? 'PLUS_CODE',
@@ -398,6 +402,7 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
                   estadoRegistro: sql`excluded.estadoRegistro`,
                   observacionesRevision: sql`excluded.observacionesRevision`,
                   comentario: sql`excluded.comentario`,
+                  eventId: sql`excluded.eventId`,
                   googleCode: sql`excluded.googleCode`,
                   googleCodeSuffix: sql`excluded.googleCodeSuffix`,
                   codeMode: sql`excluded.codeMode`,

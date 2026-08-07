@@ -99,6 +99,10 @@ export const tb_arbol_local = sqliteTable("tb_arbol_local", {
   nextRetryAt: integer("nextRetryAt"),
   // ISO: marca de última exportación JSON. Habilita el descarte manual (nunca automático).
   exportedAt: text("exportedAt"),
+  // Evento publico al que pertenece el arbol si se registro/adopto en modo prueba (null en modo
+  // normal). Se estampa desde StorageService.getEventId() al insertar. integer() plano => afinidad
+  // INTEGER en la runtime migration, que la agrega con ALTER TABLE ADD COLUMN.
+  eventId: integer("eventId"),
 });
 
 // Cache de DETALLE COMPLETO de un árbol sincronizado, descargado bajo demanda desde
