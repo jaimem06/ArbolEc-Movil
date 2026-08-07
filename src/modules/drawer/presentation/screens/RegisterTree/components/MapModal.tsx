@@ -19,6 +19,7 @@ import { getRegisterMapTreeLocations } from '../data/registerMapTreeLocationServ
 import { useMapStore, CameraState, useMeasureStore, useMeasurement } from '@store/index';
 import { haversineMeters } from '@utils/distanceUtils';
 import { MeasureLayer, DistanceBadge, MeasureToggleButton } from '@components/MapMeasure';
+import { TREE_CIRCLE_RADIUS, TREE_CIRCLE_STROKE_WIDTH } from '@components/MapComponent/treeLayerStyles';
 
 interface MapModalProps {
   visible: boolean;
@@ -540,14 +541,9 @@ export default function MapModal({
                 id="registerTreesCircleModal"
                 {...overlaySlotProps}
                 style={{
-                  circleRadius: [
-                    'case',
-                    ['==', ['get', 'isNewRegistration'], true],
-                    6,
-                    ['==', ['get', 'isLocalDraft'], true],
-                    5,
-                    4,
-                  ] as any,
+                  // Mismo crecimiento por zoom que el mapa principal (treeLayerStyles): aquí importa
+                  // más todavía, porque colocar el pin se hace con el mapa muy acercado.
+                  circleRadius: TREE_CIRCLE_RADIUS,
                   circleColor: [
                     'case',
                     ['==', ['get', 'isNewRegistration'], true],
@@ -558,14 +554,7 @@ export default function MapModal({
                     colors.pointsMap.verified,
                     colors.pointsMap.unverified,
                   ] as any,
-                  circleStrokeWidth: [
-                    'case',
-                    ['==', ['get', 'isNewRegistration'], true],
-                    2,
-                    ['==', ['get', 'isLocalDraft'], true],
-                    1.5,
-                    0.8,
-                  ] as any,
+                  circleStrokeWidth: TREE_CIRCLE_STROKE_WIDTH,
                   circleStrokeColor: [
                     'case',
                     ['==', ['get', 'isNewRegistration'], true],

@@ -16,9 +16,11 @@
 > cuenta real del token), M12 (el 409 con `userMessage` ya se propaga end-to-end) y el workaround de
 > 1-inconveniente-por-petición del M5 (el backend arregló el deadlock en `0f97043`, anterior al workaround).
 >
-> **Lo único que falta portar:** `af3c170` (**modo prueba**: eliminar árboles de prueba + gating por `eventId`,
-> renumerando el contrato porque el base ya está en v11) y, opcional, los estilos de marcador por zoom
-> (`TREE_HIGH_ZOOM_STYLE_BY_KIND`), diferidos por riesgo sobre el `MapComponent` colaborativo divergido.
+> **Actualización 2026-08-07 — PORTE CERRADO.** Ya no queda código del source por traer: `af3c170`
+> (**modo prueba**: `eventId` + gating + eliminar, contrato renumerado a **v12**) y los **estilos de marcador
+> por zoom** entraron los días 4 y 7 de agosto. Estos últimos sin el refactor que se temía: en vez de partir
+> la capa en tres como el source, se puso `interpolate` al tope con los `case` por tipo como salidas, que es
+> la única forma legal de usar `['zoom']` sin tocar el `MapComponent` colaborativo.
 >
 > **Bloqueante que no es código:** deployar el `comentario` de `/tree/tenant-locations` **antes** de que
 > cualquier dispositivo en contrato v11 re-pulee. Ver el detalle en `PARIDAD_SOURCE_AUDIT.md`.

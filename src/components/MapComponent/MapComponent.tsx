@@ -26,6 +26,8 @@ import {
   TREE_CODE_LABEL_MIN_ZOOM,
   TREE_CODE_LABEL_FILTER,
   TREE_CODE_LABEL_STYLE,
+  TREE_CIRCLE_RADIUS,
+  TREE_CIRCLE_STROKE_WIDTH,
 } from './treeLayerStyles';
 import MapLegend from '@components/MapLegend/MapLegend';
 import { MapComponentStyles as styles } from './MapComponentStyles';
@@ -137,22 +139,10 @@ const useTreePointStyle = () =>
         colors.treeMarkers.verified,
         colors.treeMarkers.unverified,
       ] as any,
-      circleRadius: [
-        'case',
-        ['==', ['get', 'isNewRegistration'], true],
-        6,
-        ['==', ['get', 'isLocalDraft'], true],
-        5,
-        4,
-      ] as any,
-      circleStrokeWidth: [
-        'case',
-        ['==', ['get', 'isNewRegistration'], true],
-        2,
-        ['==', ['get', 'isLocalDraft'], true],
-        1.5,
-        0.8,
-      ] as any,
+      // Radio y borde crecen con el zoom, por tipo de marcador (ver treeLayerStyles): por debajo de
+      // zoom 20 quedan en los valores de siempre; a zoom de etiqueta el círculo se agranda.
+      circleRadius: TREE_CIRCLE_RADIUS,
+      circleStrokeWidth: TREE_CIRCLE_STROKE_WIDTH,
       circleStrokeColor: [
         'case',
         ['==', ['get', 'isNewRegistration'], true],

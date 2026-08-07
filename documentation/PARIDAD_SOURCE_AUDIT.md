@@ -132,9 +132,13 @@ confirmar que esté **deployado** antes de usar la marca de principal desde la m
   Rewire en `registerMapTreeLocationService`. Reusa flags/colores/leyenda del base (ya alineados al
   diseño FINAL del source: 2 items — verde `newRegistration` + gris `registerDraft`; el violeta/naranja+halo
   intermedios se descartaron en el source). MapModal y MapComponent ya renderizan estos flags.
-  - **Diferido (estilos por zoom):** el `TREE_HIGH_ZOOM_STYLE_BY_KIND`/`TREE_HIGH_ZOOM_FILTERS` del source
-    (marcador por tipo/zoom) es un refactor grande del `MapComponent` divergido; NO portado por riesgo.
-    Evaluar aparte si se quiere ese pulido visual.
+  - ✅ **Estilos por zoom — PORTADOS** (2026-08-07) sin el refactor que se temía. El source partió la capa en
+    TRES `CircleLayer` con filtros porque una expresión `['zoom']` no puede anidarse dentro de un `case`. Aquí
+    se invirtió el anidamiento: `interpolate` al tope (única posición legal para `zoom`) y los `case` por tipo
+    como SALIDAS de cada parada → mismo resultado visual conservando la capa única del base, sin tocar el
+    `MapComponent` colaborativo. `TREE_CIRCLE_RADIUS` / `TREE_CIRCLE_STROKE_WIDTH` en `treeLayerStyles.ts`,
+    reusados también en `MapModal` (que duplicaba los mismos valores). La parada cercana conserva los valores
+    que el base ya usaba, así que por debajo de zoom 20 el mapa se ve idéntico a antes.
 - ✅ **M12 — CERRADO, no queda nada que portar** (verificado 2026-08-04). El guard local de coordenada existe
   (`duplicateCoordinateService` + pre-check en `handleRegister`), `codeConflictWarning` está cableado, el backend
   responde **409** con `userMessage` redactado (`tree/controller.js:2219`), `ApiError` ya usa ese `userMessage`
@@ -178,28 +182,30 @@ confirmar que esté **deployado** antes de usar la marca de principal desde la m
 - ❌ **Mapbox 3D token — DESCARTADO, no es un hueco.** El `RNMAPBOX_MAPS_DOWNLOAD_TOKEN` del `.env` pertenece a
   la cuenta **`j4ime06`**, la misma del estilo en `mapStyles.ts:5`. El base es consistente; traer `johgg10` del
   source **rompería** el 3D. (Verificado decodificando el payload del token.)
-- 🔲 **Modo prueba** (`af3c170`): eliminar árboles de prueba + gating por `eventId`. **No empezado en la móvil**
-  (cero hits de `eventId` en schema y repos de sync). El backend va adelante: `eventId` ya está en los attributes
-  de `/tree/tenant-locations` y existe el backfill `4de0125`. **Ojo:** el source lo hizo con contrato
-  `tenant_locations_v10` y el base ya está en **v11** → renumerar, no copiar.
+- ✅ **Modo prueba** (`af3c170`) — **PORTADO** (2026-08-04, commit `a38bf69`). Columna `eventId` en `tb_arbol` y
+  `tb_arbol_local` (`integer()` plano → afinidad INTEGER vía el mapper de `runtimeMigration`), persistida por
+  `TenantTreeRepository` en sus 3 puntos de escritura, estampada al registrar desde `StorageService.getEventId()`
+  y expuesta en `TreeLocation` para los dos orígenes de marcador. Gating en `useMapTreeEdit` (`sessionEventId` +
+  `getTreeEventId`) y acción `disable`: borra el borrador local si no existe en el servidor, o deshabilitado
+  lógico offline-first vía `disableServerTree`. Botón **Eliminar** en el detalle, solo con sesión de prueba activa.
+  - **Contrato renumerado a `tenant_locations_v12`** (el source usaba v10). Fuerza full re-pull.
+  - El índice id→eventId vive en una **ref** actualizada por efecto: `mapLocations` se define después de la
+    llamada al hook y ponerlo en deps sería un TDZ.
+  - "Eliminar" es **deshabilitado lógico**, no borrado físico, salvo borradores locales sin sincronizar.
 
 ---
 
-## 🎯 Qué queda realmente (2026-08-04)
+## 🎯 Qué queda realmente (2026-08-07)
 
-El porte desde el source está **prácticamente cerrado**. Lo pendiente ya casi no es traer código:
-
-**Código móvil**
-1. **Modo prueba** (`af3c170`) — requiere decisión: es un set completo (eliminar árboles de prueba + `eventId`
-   + renumerar contrato). Único porte de fondo que falta.
-2. **Estilos de marcador por zoom** (`TREE_HIGH_ZOOM_STYLE_BY_KIND`) — diferido por riesgo: refactor del
-   `MapComponent` divergido (el colaborativo). Puro pulido visual; evaluar si vale.
+**El porte desde el source está CERRADO. No queda código pendiente de traer.** Todo lo que sigue es
+despliegue, compilación y verificación:
 
 **No es código (bloqueantes reales)**
 1. 🔴 **Deploy del backend.** El `comentario` de `/tree/tenant-locations` sigue **sin commitear** en el repo api
-   (working tree, junto a 21 archivos modificados) + 3 commits locales sin pushear. La móvil ya está en **v11**:
+   (working tree, junto a 21 archivos modificados) + 3 commits locales sin pushear. La móvil ya está en **v12**:
    si un dispositivo re-pulea antes del deploy graba `comentario = null` y **no vuelve a re-pulear** (la versión
    local queda registrada) → hueco silencioso y permanente. **Deployar ANTES de distribuir cualquier build.**
+   (`eventId`, lo único nuevo de v12, sí está commiteado y pusheado en el api.)
 2. **Rebuild nativo.** `expo-image-manipulator` es módulo nativo y `largeHeap` es flag del AndroidManifest
    (verificado ausente en `android/app/src/main/AndroidManifest.xml`, carpeta gitignoreada/CNG). Sin recompilar,
    H1/M8/C3 no se pueden probar. Para probar en local basta `npx expo prebuild -p android` + `expo run:android`;
