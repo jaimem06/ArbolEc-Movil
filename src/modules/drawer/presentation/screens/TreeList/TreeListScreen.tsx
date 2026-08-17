@@ -182,14 +182,15 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
         const result = await prepareTreeDetail(treeId);
         if (!result.success) {
           Alert.alert(
-            'Error al preparar edición',
-            result.message || 'Necesitas conexión para descargar los datos completos de este árbol.'
+            'Sin conexión',
+            result.message ||
+              'Conéctate a internet para editar este árbol por primera vez. Una vez descargado, podrás reabrirlo sin conexión.'
           );
           return;
         }
         cache = await getTreeDetailCache(treeId);
         if (!cache || !cache.detailComplete) {
-           Alert.alert('Error', 'No se pudieron descargar los datos completos.');
+           Alert.alert('No disponible', 'No se pudo obtener el detalle del árbol. Intenta nuevamente.');
            return;
         }
       }
@@ -226,7 +227,9 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
         treeId,
         // @ts-ignore — initialData no calza exacto con RegisterTreeForm (pre-existente del base)
         initialData,
-        codePayload
+        codePayload,
+        // Edición normal desde "Árboles": no es una corrección.
+        { mode: 'edit' }
       );
 
       navigation.navigate('RegisterTree', {

@@ -30,6 +30,8 @@ import { adoptRemoteTreeForEdit, updateLocalTreePhotos } from './RegisterTree/da
 import { resolvePrincipalIndex } from './RegisterTree/data/photoPrincipal'
 import { enumToLabel, parseObservaciones } from './RegisterTree/utils/registrationStatus'
 import { getTreeDetailCache, resolveDetailCacheId, resolveServerTreeId } from './RegisterTree/data/treeDetailService'
+import { getServerTreeRegistrationById } from './RegisterTree/data/serverTreeService'
+import { mapLocalRecordToForm } from './RegisterTree/utils/mapLocalRecordToForm'
 import { DEFAULT_DISABLE_REASON } from './RegisterTree/data/treeStatusService'
 import { RegisterTreeForm } from './RegisterTree/types'
 import { useScreenDimensions } from '../hooks/useScreenDimensions'
@@ -1666,83 +1668,9 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
     setConfirmAutoSync(false)
   }
 
-  const mapToForm = (item: any): RegisterTreeForm => ({
-    familia: item.familia || '',
-    especie: item.especie || '',
-    nombreComun: item.nombreComun || '',
-    sitio: item.sitio || '',
-    sitioLabel: item.sitio || '',
-    ejeVerde: item.ejeVerde || '',
-    ejeVerdeId: item.ejeVerdeId,
-    emplazamiento: item.emplazamiento || '',
-    emplazamientoId: item.emplazamientoId,
-    estadoActual: item.estadoActual || 'Vivo',
-    // 3 estados: no colapsar 'En revisión' a 'No verificado' (perdía estado+observaciones al reeditar).
-    estadoRegistro: enumToLabel(item.estadoRegistro),
-    observacionesRevision: parseObservaciones(item.observacionesRevision),
-    colector: item.colector || '',
-    comentario: item.comentario || '',
-    photoUris: item.photoUris || [],
-    // @ts-ignore
-    principalPhotoIndex: resolvePrincipalIndex(
-      item.photoUris ?? [],
-      item.principalPhotoUri,
-      item.principalPhotoIndex ?? 0,
-    ),
-    referencia_ubicacion: item.referencia_ubicacion || '',
-    prioridadAtencion: item.prioridadAtencion || '',
-    codigoTemporal: item.codigoTemporal || '',
-    codigoFinal: item.codigoFinal || '',
-    googleCode: item.googleCode || '',
-    googleCodeSuffix: item.googleCodeSuffix || '',
-    codeMode: item.codeMode || 'PLUS_CODE',
-    familiaId: undefined,
-    especieId: item.idEspecie !== 0 ? item.idEspecie : undefined,
-    nombreComunId: undefined,
-    altitud: item.altitud || '',
-    lat: item.lat || '',
-    lng: item.lng || '',
-    circunferencia: item.circunferencia || '',
-    diametro: item.diametro || '',
-    alturaTotal: item.alturaTotal || '',
-    alturaComercial: item.alturaComercial || '',
-    bifurcaciones: item.bifurcaciones || '1',
-    inclArbol: item.inclArbol || '',
-    compInclArbol: item.compInclArbol || '',
-    copaNS: item.copaNS || '',
-    copaEO: item.copaEO || '',
-    follaje: item.follaje || '',
-    madurez: item.madurez || '',
-    floracion: item.floracion || '',
-    fructificacion: item.fructificacion || '',
-    rectitud: item.rectitud || '',
-    espacioCrec: item.espacioCrec || '',
-    fitosanitario: {
-      raiz: item.fitoRaiz || '',
-      fuste: item.fitoFuste || '',
-      corteza: item.fitoCorteza || '',
-      ramas: item.fitoRamas || '',
-      hojas: item.fitoHojas || '',
-      cima: item.fitoCima || '',
-      copa: item.fitoCopa || '',
-    },
-    tipoEnfermedad: item.tipoEnfermedad || '',
-    enfermedades: item.enfermedades || '',
-    ubicEnfermedades: item.ubicEnfermedades || '',
-    plagas: item.plagas || '',
-    ubicPlagas: item.ubicPlagas || '',
-    problemasFisicos: item.problemasFisicos || '',
-    nivelRiesgoGeneral: item.nivelRiesgoGeneral || '',
-    riesgos: {
-      caida: item.riesgoCaida || '',
-      construcciones: item.riesgoConstrucciones || '',
-      circulacion: item.riesgoCirculacion || '',
-      redesAereas: item.riesgoRedesAereas || '',
-      danoRaices: item.riesgoDanoRaices || '',
-      otros: item.riesgoOtros || '',
-    },
-    acciones: item.acciones || '',
-  })
+  // Un solo mapeador local→form para toda la app (útil central compartido con useMapTreeEdit):
+  // la copia inline de 77 líneas que vivía aquí ya podía divergir en silencio.
+  const mapToForm = mapLocalRecordToForm
 
   const handleEditLocal = useCallback(
     async (item: any) => {
@@ -1804,6 +1732,19 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
           }
         }
 
+        // Estado de revisión autoritativo desde el espejo tb_arbol (3 estados + observaciones de
+        // la web): ni el detalle cacheado ni el draft local lo garantizan. Sin esto, editar un
+        // árbol 'En revisión' desde aquí abría el formulario sin el read-only del investigador ni
+        // el checklist de correcciones. Mismo patrón que "Árboles" y "Por Corregir".
+        const registration = await getServerTreeRegistrationById(String(serverTreeId))
+        if (registration) {
+          initialData = {
+            ...initialData,
+            estadoRegistro: registration.estadoRegistro,
+            observacionesRevision: registration.observacionesRevision,
+          }
+        }
+
         const codePayload = {
           codigoTemporal: initialData.codigoTemporal,
           codigoFinal: initialData.codigoFinal,
@@ -1815,8 +1756,10 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
         const localTreeId = await adoptRemoteTreeForEdit(
           serverTreeId,
           initialData,
-          codePayload
-          // @ts-ignore
+          codePayload,
+          // Edición normal, no corrección: conserva la fila visible en Mis Registros y el push
+          // sigue enviando el estado de verificación.
+          { mode: 'edit' }
         )
         navigation.navigate('RegisterTree', {
           localTreeId,
@@ -2151,6 +2094,8 @@ function PhotoManagerModal({
   const { isTablet } = useScreenDimensions()
   const [isSaving, setIsSaving] = useState(false)
   const [menuIndex, setMenuIndex] = useState<number | null>(null)
+  // Serializa cámara/galería: dos pickers concurrentes por doble-tap era el detonante del OOM.
+  const [isProcessingPhotos, setIsProcessingPhotos] = useState(false)
   const isSynced = item.syncStatus === 'synced'
   // Índice de la principal a pintar (default 0 cuando hay fotos).
   const effectivePrincipal = principalIndex ?? 0
@@ -2163,26 +2108,43 @@ function PhotoManagerModal({
   }
 
   const pickFromGallery = async () => {
-    // Selección múltiple blindada + resize/recompresión (OOM) vía servicio compartido.
-    const availableSlots = Math.max(1, 6 - photos.length)
-    const result = await pickPhotosFromGallery(availableSlots)
-    if (result.status === 'ok') {
-      addUris(result.uris)
-      return
+    // Guard de reentrada: un doble-tap abría dos pickers concurrentes (el escenario del OOM).
+    if (isProcessingPhotos) return
+    // Math.max(0): con el tope no se abre el picker (max(1) permitía elegir una 7ª que luego
+    // se recortaba en silencio). slice() por si el picker nativo devuelve más de lo pedido.
+    const availableSlots = Math.max(0, 6 - photos.length)
+    if (availableSlots <= 0) return
+    setIsProcessingPhotos(true)
+    try {
+      // Selección múltiple blindada + resize/recompresión (OOM) vía servicio compartido.
+      const result = await pickPhotosFromGallery(availableSlots)
+      if (result.status === 'ok') {
+        addUris(result.uris.slice(0, availableSlots))
+        return
+      }
+      if (result.status === 'canceled') return
+      onError(result.message ?? 'No se pudieron cargar las fotos.')
+    } finally {
+      setIsProcessingPhotos(false)
     }
-    if (result.status === 'canceled') return
-    onError(result.message ?? 'No se pudieron cargar las fotos.')
   }
 
   const pickFromCamera = async () => {
-    // Captura blindada + resize/recompresión (OOM) vía servicio compartido.
-    const result = await capturePhotoFromCamera()
-    if (result.status === 'ok') {
-      addUris(result.uris)
-      return
+    if (isProcessingPhotos) return
+    if (photos.length >= 6) return
+    setIsProcessingPhotos(true)
+    try {
+      // Captura blindada + resize/recompresión (OOM) vía servicio compartido.
+      const result = await capturePhotoFromCamera()
+      if (result.status === 'ok') {
+        addUris(result.uris)
+        return
+      }
+      if (result.status === 'canceled') return
+      onError(result.message ?? 'No se pudo tomar la foto.')
+    } finally {
+      setIsProcessingPhotos(false)
     }
-    if (result.status === 'canceled') return
-    onError(result.message ?? 'No se pudo tomar la foto.')
   }
 
   const handleMenuAction = (mode: 'crop' | 'pin' | 'delete' | 'principal') => {

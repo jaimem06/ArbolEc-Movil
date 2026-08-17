@@ -298,13 +298,14 @@ export const runSchemaSyncMigrations = (db: SQLite.SQLiteDatabase): void => {
 
     const diffs = calculateSchemaDiff(db);
 
-    // Aunque el hash coincida, verificamos columnas faltantes. En instalaciones previas
-    // el hash pudo quedar guardado después de una migración parcial y eso ocultaba tablas
-    // locales completas en pantallas como "Mis Registros".
-    // Si el hash no cambió, no hay nada que hacer
-    if (storedHash === currentHash) {
-      console.log('[Schema Sync] Hash matches, but forcing sync check to ensure all tables exist...');
-      // return; // COMMENTED OUT FORCESYNC
+    // Short-circuit seguro: las tablas faltantes ya se crearon DENTRO de calculateSchemaDiff
+    // (corre arriba), y el hash solo se persiste cuando una corrida terminó con failures === 0,
+    // así que un hash igual + diff vacío garantiza esquema completo. La doble condición cubre
+    // el caso histórico de "hash sellado tras migración parcial": si faltan columnas, diffs
+    // no está vacío y se sigue de largo.
+    if (storedHash === currentHash && diffs.length === 0) {
+      console.log('[Schema Sync] Schema up to date (hash match, no diffs)');
+      return;
     }
 
     console.log('[Schema Sync] Checking for missing columns...');

@@ -1,5 +1,6 @@
 
 import { Platform } from 'react-native'
+import * as Device from 'expo-device'
 import { API_CONFIG } from '@config/apiConfig'
 import { StorageService } from '@utils/storage'
 import { LocalVersionStore } from '@sync/LocalVersionStore'
@@ -56,6 +57,9 @@ async function sendTokenToBackend(token: string): Promise<void> {
 export async function registerForPushNotifications(): Promise<void> {
   const Notifications = getNotificationsModule()
   if (!Notifications) return
+  // Los emuladores no pueden registrar token push: sin este guard el intento falla con
+  // error ruidoso en cada arranque de desarrollo.
+  if (!Device.isDevice) return
 
 
   const permissions: any = await Notifications.getPermissionsAsync()

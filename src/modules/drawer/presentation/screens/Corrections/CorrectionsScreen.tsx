@@ -19,7 +19,7 @@ import {
 } from '../TreeList/data/TreeApiService';
 import { adoptRemoteTreeForEdit } from '../RegisterTree/data/localTreeService';
 import { getServerTreeRegistrationById } from '../RegisterTree/data/serverTreeService';
-import { getTreePhotos } from '../RegisterTree/data/registerService';
+import { getTreePhotos, isPrincipalFlag } from '../RegisterTree/data/registerService';
 import type { CorrectionTreeItem } from './data/correctionsService';
 import { styles } from './CorrectionsScreen.styles';
 
@@ -36,7 +36,7 @@ const formatObsDate = (iso?: string): string | null => {
 };
 
 export default function CorrectionsScreen({ navigation, onToggleDrawer }: CorrectionsScreenProps) {
-  const { mine, team, loading, error, tenantMissing, refresh } = useCorrections();
+  const { mine, team, loading, error, tenantMissing, refresh, syncing, syncAndRefresh } = useCorrections();
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [collapsedMine, setCollapsedMine] = useState(false);
   const [collapsedTeam, setCollapsedTeam] = useState(false);
@@ -68,10 +68,15 @@ export default function CorrectionsScreen({ navigation, onToggleDrawer }: Correc
           // árbol sí las tenga, y al guardar parecería que se perdieron.
           const serverTreeId = result.data.id || item.remoteTreeId;
           let photoUris = serverForm.photoUris || [];
+          // Índice de la principal desde es_principal del server: sin esto, guardar la corrección
+          // reconciliaba con principal=0 y RESETEABA la foto principal marcada en la web.
+          let principalPhotoIndex = 0;
           try {
             const photos = await getTreePhotos(serverTreeId);
             if (photos.length > 0) {
               photoUris = photos.map((p) => p.url);
+              const idx = photos.findIndex((p) => isPrincipalFlag(p.es_principal));
+              principalPhotoIndex = idx >= 0 ? idx : 0;
             }
           } catch (photoErr) {
             console.warn('[CorrectionsScreen] No se pudieron cargar las fotos del árbol:', photoErr);
@@ -96,6 +101,7 @@ export default function CorrectionsScreen({ navigation, onToggleDrawer }: Correc
           const initialData = {
             ...serverForm,
             photoUris,
+            principalPhotoIndex,
             codigoFinal: item.codigoFinal ?? serverForm.codigoFinal,
             googleCode: item.googleCode ?? serverForm.googleCode,
             googleCodeSuffix: item.googleCodeSuffix ?? serverForm.googleCodeSuffix,
@@ -112,6 +118,8 @@ export default function CorrectionsScreen({ navigation, onToggleDrawer }: Correc
             item.remoteTreeId,
             initialData,
             codePayload,
+            // Adopción desde "Por Corregir": SÍ es corrección (preserva estado de revisión).
+            { mode: 'correction' },
           );
 
           navigation.navigate('RegisterTree', {
@@ -287,7 +295,7 @@ export default function CorrectionsScreen({ navigation, onToggleDrawer }: Correc
       <ScrollView
         contentContainerStyle={styles.content}
         refreshControl={
-          <RefreshControl refreshing={false} onRefresh={refresh} tintColor={colors.primary.green} />
+          <RefreshControl refreshing={syncing} onRefresh={syncAndRefresh} tintColor={colors.primary.green} />
         }
       >
         {renderSection('Míos', mine, collapsedMine, () => setCollapsedMine((v) => !v))}

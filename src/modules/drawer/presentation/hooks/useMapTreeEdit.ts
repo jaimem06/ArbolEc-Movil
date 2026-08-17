@@ -274,7 +274,8 @@ export function useMapTreeEdit(
         codeMode: initialData.codeMode,
       };
 
-      const localTreeId = await adoptRemoteTreeForEdit(remoteId, initialData, codePayload);
+      // Edición normal desde el mapa: no es una corrección.
+      const localTreeId = await adoptRemoteTreeForEdit(remoteId, initialData, codePayload, { mode: 'edit' });
       onBeforeEditNavigate?.();
       navigation.navigate('RegisterTree', {
         localTreeId,

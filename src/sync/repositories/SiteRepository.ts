@@ -8,6 +8,8 @@ interface RemoteSite {
   id_s: number
   nombre: string
   habilitado: number | boolean
+  // Lo que viene del servidor es autoritativo; ausente = verificado (catálogo real).
+  estado_validacion?: string
 }
 
 export class SiteRepository extends SyncableRepository<RemoteSite, typeof tb_sitio.$inferInsert> {
@@ -29,6 +31,7 @@ export class SiteRepository extends SyncableRepository<RemoteSite, typeof tb_sit
       id_s: r.id_s,
       nombre: r.nombre,
       habilitado: Boolean(r.habilitado),
+      estado_validacion: r.estado_validacion ?? 'verificado',
     }))
 
     const db = getDb();
@@ -45,6 +48,7 @@ export class SiteRepository extends SyncableRepository<RemoteSite, typeof tb_sit
             set: {
               nombre: sql`excluded.nombre`,
               habilitado: sql`excluded.habilitado`,
+              estado_validacion: sql`excluded.estado_validacion`,
             },
           });
       }

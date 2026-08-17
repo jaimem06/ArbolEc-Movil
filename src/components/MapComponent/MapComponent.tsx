@@ -155,15 +155,19 @@ const useTreePointStyle = () =>
     []
   );
 
-const useUserLocationStyle = () =>
+// La opacidad entra al memo: si se mezclara con spread en el render, cada frame del
+// seguimiento de ubicación difundiría un objeto de estilo nuevo a la capa GL nativa.
+const useUserLocationStyle = (opacity?: number) =>
   useMemo(
     () => ({
       circleColor: colors.accent.blue,
       circleRadius: 8,
       circleStrokeWidth: 3,
       circleStrokeColor: colors.primary.white,
+      circleOpacity: opacity ?? 1,
+      circleStrokeOpacity: opacity ?? 1,
     }),
-    []
+    [opacity]
   );
 
 export default function MapComponent({
@@ -553,7 +557,7 @@ export default function MapComponent({
     [userLocation]
   );
   const treePointStyle = useTreePointStyle();
-  const userPointStyle = useUserLocationStyle();
+  const userPointStyle = useUserLocationStyle(userLocationOpacity);
 
   const is3DStyle = useMemo(() => {
     if (!mapStyle) return false;
@@ -760,6 +764,9 @@ export default function MapComponent({
                 key="trees-3d"
                 shape={shapeSourceData}
                 onPress={handleTreePress}
+                // Sin registrar el modelo en la fuente, el ModelLayer (modelId: 'tree') no
+                // renderiza nada: el .glb existe pero la capa no sabe de dónde sacarlo.
+                {...({ models: { tree: TREE_MODEL } } as any)}
               >
                 <Mapbox.ModelLayer
                   id="treeModels"
@@ -805,11 +812,7 @@ export default function MapComponent({
                 <Mapbox.CircleLayer
                   id="userLocationPoint"
                   key="userLocationPoint"
-                  style={{
-                    ...userPointStyle,
-                    circleOpacity: userLocationOpacity ?? 1,
-                    circleStrokeOpacity: userLocationOpacity ?? 1,
-                  }}
+                  style={userPointStyle}
                 />
               </Mapbox.ShapeSource>
             )}

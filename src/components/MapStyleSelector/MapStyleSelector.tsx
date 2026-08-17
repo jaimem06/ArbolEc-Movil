@@ -103,7 +103,9 @@ const MapStyleSelector = memo(function MapStyleSelector({
         useNativeDriver: true,
         easing: Easing.bezier(0.25, 0.46, 0.45, 0.94),
       }),
-    ]).start(() => setModalVisible(false));
+    // Guard `finished`: si el desmontaje interrumpe la animación, un setState en el callback
+    // dispara "useInsertionEffect must not schedule updates" (crash de logout).
+    ]).start(({ finished }) => { if (finished) setModalVisible(false); });
   };
 
   const currentStyle = mapStyles.find(opt => opt.value === mapStyle);

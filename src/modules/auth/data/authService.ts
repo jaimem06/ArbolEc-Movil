@@ -314,7 +314,12 @@ export const activateTenant = async (tenantId: number): Promise<{ token: string 
       body: JSON.stringify({ tenantId }),
     });
 
-    if (!response.ok) return null;
+    if (!response.ok) {
+      // El status distingue "sin permisos" (401/403) de "backend caído" (5xx): el caller solo
+      // ve null, así que este log es el único diagnóstico en campo (regresión db1f5ea).
+      console.error(`[activateTenant] tenant=${tenantId} status=${response.status}`);
+      return null;
+    }
     const data = await response.json();
 
     if (data.token) {

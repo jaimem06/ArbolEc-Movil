@@ -41,7 +41,8 @@ export default function App() {
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <DrizzleStudio />
+      {/* Solo en desarrollo: en release monta el listener del plugin sin ningún uso. */}
+      {__DEV__ && <DrizzleStudio />}
       <KeyboardProvider>
         <AlertProvider>
           <SyncProvider>

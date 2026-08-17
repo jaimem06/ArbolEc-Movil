@@ -22,7 +22,10 @@ import {
   isTestSessionExpired,
 } from '@modules/auth/data/authService'
 import { drawerStyles } from './DrawerStyles'
-import { getLocalTreeCount } from '../screens/RegisterTree/data/localTreeService'
+// getMyRecordsTotalCount y no getLocalTreeCount: aplica el criterio de visibilidad completo
+// (correcciones guardadas, synced adoptados, deshabilitados, cross-tenant) — el badge debe
+// coincidir con lo que la lista muestra.
+import { getMyRecordsTotalCount } from '../utils/myRecordsCount'
 import { getCorrectionCount } from '../screens/Corrections/data/correctionsService'
 import TestModeFeedbackModal from '@modules/auth/presentation/components/TestModeFeedbackModal'
 
@@ -143,7 +146,10 @@ export default function CustomDrawer({
         useNativeDriver: true,
       }),
       Animated.timing(fadeAnim, { toValue: 0, duration: 200, useNativeDriver: true }),
-    ]).start(() => {
+    ]).start(({ finished }) => {
+      // Si la animación se interrumpe (navigation.reset del logout desmonta los nodos), RN
+      // invoca el callback dentro de un useInsertionEffect: un setState ahí crashea en release.
+      if (!finished) return
       onClose()
       flushPendingVisualState()
       afterClose?.()
@@ -174,7 +180,7 @@ export default function CustomDrawer({
 
       const tenantForCount = tokenTenantId ?? selectedTenantId ?? undefined
       const [count, correctionsTotal] = await Promise.all([
-        getLocalTreeCount(tenantForCount),
+        getMyRecordsTotalCount(tenantForCount),
         getCorrectionCount(tenantForCount ?? null),
       ])
 

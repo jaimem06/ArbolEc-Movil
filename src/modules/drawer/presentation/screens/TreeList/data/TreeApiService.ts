@@ -1,6 +1,7 @@
 import { API_CONFIG } from '../../../../../../config/apiConfig';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { hasInternetConnection } from '../../../../../../utils/networkService';
+import { StorageService } from '@utils/storage';
 import { RegisterTreeForm } from '../../RegisterTree/types';
 import { labelToEnum, cleanRevisionObservations, REGISTRATION_STATUS } from '../../RegisterTree/utils/registrationStatus';
 
@@ -649,12 +650,26 @@ const transformFormToTreeTable = (
 };
 
 /**
- * Transform form to site format
+ * Construye el payload de clasificación del sitio para POST /site/register-site (backend createSite).
+ *
+ * El backend EXIGE `sitio` y `acronimoSitio`: sin `acronimoSitio` responde 'warning' con HTTP 200
+ * y NO crea ni actualiza nada (era el bug: se mandaba `{ nombre }` y el éxito era fantasma).
+ * Ubica el siteTenant por (idSitio, tenantId), por eso se envía `tenantId`. `acronimoSitio`/
+ * `seccion` usan los defaults del registro móvil ('GPS'/'S1'). Contrato espejo del web.
  */
-const transformFormToSite = (form: RegisterTreeForm): Record<string, any> => {
-  return {
-    nombre: form.sitio,
+const transformFormToSite = (
+  form: RegisterTreeForm,
+  tenantId?: number | null,
+): Record<string, any> => {
+  const payload: Record<string, any> = {
+    sitio: form.sitio,
+    acronimoSitio: 'GPS',
+    seccion: 'S1',
   };
+  if (form.ejeVerdeId !== undefined && form.ejeVerdeId !== null) payload.idTipoZona = form.ejeVerdeId;
+  if (form.emplazamientoId !== undefined && form.emplazamientoId !== null) payload.idTipoSitio = form.emplazamientoId;
+  if (tenantId !== undefined && tenantId !== null) payload.tenantId = tenantId;
+  return payload;
 };
 
 /**
@@ -831,9 +846,12 @@ export const updateTree = async (
       originalForm = null;
     }
 
-    // 2. Update site (if site data changed)
-    const siteData = transformFormToSite(form);
-    if (Object.keys(siteData).some(k => siteData[k])) {
+    // 2. Update site (if site data changed). Solo con nombre de sitio: el payload ahora siempre
+    //    lleva acronimoSitio/seccion, así que el guard anterior (algún valor truthy) dispararía
+    //    el POST aunque el formulario no tenga sitio.
+    if (form.sitio && form.sitio.trim()) {
+      const activeTenantId = await StorageService.getSelectedTenantId();
+      const siteData = transformFormToSite(form, activeTenantId);
       const siteResult = await updateSiteTable(siteData, headers);
       results.push(siteResult);
     }

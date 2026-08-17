@@ -5,7 +5,7 @@ import { StorageService } from '@utils/storage';
 interface FamilyResponse { id_f: number; nombre: string; habilitado?: any; estado_validacion?: string; }
 interface SpecieResponse { id_e: number; nombre_cientifico: string; idFamilia: number; habilitado?: any; estado_validacion?: string; }
 interface PseudonymApiItem { id_ps: number; nombre_comun: string; idEspecie: number; habilitado?: { type?: string; data?: number[] } | number | boolean | null; estado_validacion?: string; }
-interface SiteResponse { id_s: number; nombre: string; tipo: string; acronimoSitio: string; seccion: string; idParroquia: number; }
+interface SiteResponse { id_s: number; nombre: string; tipo: string; acronimoSitio: string; seccion: string; idParroquia: number; estado_validacion?: string; }
 interface CategoryResponse { id_ctg: number; nombre: string; habilitado?: any; }
 interface CategoryTypeResponse { id_ctgT: number; key: string; descripcion: string; enum: string; habilitado?: any; }
 interface MetaFeatureResponse { id_mc: number; key: string; nombre: string; tipo_dato: string; u_medida: string; habilitado?: any; }
@@ -158,6 +158,7 @@ export const fetchSites = async (): Promise<Site[]> => {
       acronym: s.acronimoSitio,
       section: s.seccion,
       parishId: s.idParroquia,
+      estadoValidacion: s.estado_validacion ?? 'verificado',
     }));
   } catch (e) { return handleFetchError('sitios')(e); }
 };

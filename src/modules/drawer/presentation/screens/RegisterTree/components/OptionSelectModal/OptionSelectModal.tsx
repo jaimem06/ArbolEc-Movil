@@ -15,8 +15,6 @@ import {
   type DeletePendingResult, type RenamePendingResult,
 } from '../../data/localSelectService';
 import { useRegisterCatalogs } from '../../context/RegisterCatalogsContext';
-import { createSite } from '../../data/selectService';
-import { DEFAULT_SITE_ACRONYM } from '../../data/registerService';
 import { showAlert, showConfirm } from '@components/Alerts';
 import { getOptionIcon, normalizeText } from '../SelectModal/SelectModal.helpers';
 import { getRecentOptions, rememberRecentOption, supportsRecentOptions } from '../../data/recentOptionsService';
@@ -468,19 +466,14 @@ export default function OptionSelectModal({
                });
                return;
              }
-             const token = await StorageService.getToken();
-             let remoteSiteId: number | undefined;
-             if (token) {
-               const res = await createSite(finalValue, DEFAULT_SITE_ACRONYM, 'S1', token, tenantId);
-               if (res.success) {
-                 remoteSiteId = res.id;
-                 setField('sitioId', res.id);
-               }
-             }
-             // Siembra local + vinculo al tenant: con red ancla el id remoto, sin red usa id
-             // reservado negativo. Se espera para poder fijar sitioId cuando no hubo respuesta remota.
-             const localSiteId = await insertLocalSite(finalValue, tenantId, { remoteSiteId });
-             if (remoteSiteId == null && localSiteId != null) setField('sitioId', localSiteId);
+             // LOCAL-ONLY a propósito (modelo del source): el sitio se crea 'pendiente' con id
+             // reservado negativo y el SERVIDOR lo crea recién en register-complete, cuando existe
+             // un árbol real. El createSite eager que había aquí dejaba sitios huérfanos en el
+             // server con cada registro abandonado, y su fila remota nunca convergía con la local.
+             const localSiteId = await insertLocalSite(finalValue, tenantId, {
+               estadoValidacion: picker.isAdminField ? 'verificado' : 'pendiente',
+             });
+             if (localSiteId != null) setField('sitioId', localSiteId);
           } else if (picker.field === 'familia') {
              const estadoValidacion = picker.isAdminField ? 'verificado' : 'pendiente';
              insertLocalFamily(finalValue, estadoValidacion).catch(() => {});
@@ -658,7 +651,11 @@ export default function OptionSelectModal({
                   return (
                     <OptionItem
                       option={item}
-                      isSelected={picker.markOptionsSelected || item.label === getFieldValue(picker.field)}
+                      // markOptionsSelected excluye pendientes: en el modal informativo, lo validado
+                      // se ve "seleccionado" y lo creado offline se distingue (con su badge NUEVO).
+                      isSelected={picker.markOptionsSelected
+                        ? item.estadoValidacion !== 'pendiente'
+                        : item.label === getFieldValue(picker.field)}
                       onPress={handleSelectSingle}
                       style={optionColumns > 1 ? styles.optionItemGrid : styles.optionItem}
                       textStyle={styles.optionText}

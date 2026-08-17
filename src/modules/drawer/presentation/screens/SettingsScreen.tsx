@@ -137,7 +137,13 @@ export default function SettingsScreen({ navigation, route, onToggleDrawer }: Se
         label: 'Preparación incompleta',
         detail: error?.message || 'No se pudo preparar el tenant para campo.',
       });
-      console.error('Preparación incompleta', error?.message || 'No se pudo preparar el tenant para campo.');
+      // Modal, no solo consola: en campo un fallo de preparación sin aviso deja al técnico
+      // creyendo que el tenant quedó listo para operar offline.
+      showAlert({
+        variant: 'error',
+        title: 'Preparación incompleta',
+        message: error?.message || 'No se pudo preparar el tenant para campo. Verifica tu conexión e inténtalo de nuevo.',
+      });
     } finally {
       setPreparing(null);
     }

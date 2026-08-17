@@ -48,7 +48,19 @@ import {
   hasRecentPendingPicker,
   NATIVE_UNAVAILABLE_MESSAGE,
 } from '@services/treePhotoPicker';
-import { saveLocalTree, saveSyncedLocalTree, updateLocalTree, markCorrectionSubmitted } from './data/localTreeService';
+import {
+  saveLocalTree,
+  saveSyncedLocalTree,
+  updateLocalTree,
+  markCorrectionSubmitted,
+  syncLocalTree,
+  savePhotoUploadPendingTree,
+  isMissingActiveTenantError,
+  getLocalTreeUuid,
+  generateClientRequestId,
+} from './data/localTreeService';
+import { isPendingPhotoUploadError } from './data/registerService';
+import { markLocalSiteVerifiedByName } from './data/localSelectService';
 import { findLiveTreeAtCoordinate } from './data/duplicateCoordinateService';
 import { isAdmin } from '@modules/auth/data/authService';
 import {
@@ -56,7 +68,7 @@ import {
   labelToEnum,
   hasRevisionObservations,
 } from './utils/registrationStatus';
-import { submitFullRegistration, MAX_TREE_PHOTOS } from './data/registerService';
+import { submitFullRegistration, MAX_TREE_PHOTOS, MIN_TREE_PHOTOS } from './data/registerService';
 import { hasInternetConnection } from '../../../../../utils/networkService';
 import { useScreenDimensions } from '../../hooks/useScreenDimensions';
 import { createRegisterTreeScreenStyles } from './RegisterTreeScreen.styles';
@@ -68,7 +80,7 @@ import { useMapStore, useMeasureStore } from '@store/index';
 import { resolveLocalTreeCode, type ResolvedTreeCode } from '@utils/treeCodeResolver';
 import { generatePlusCodeFromStrings } from '@utils/plusCode';
 import { validateCodeOnline } from '@utils/treeCodeValidator';
-import { getAuthHeaders } from '@utils/apiUtils';
+import { getAuthHeaders, isApiError } from '@utils/apiUtils';
 
 
 const createDefaultForm = (): RegisterTreeForm => ({
@@ -884,20 +896,32 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
         }
         if (isOnline) {
           try {
-            await submitFullRegistration(formToSubmit, freshCode);
+            // syncLocalTree, NUNCA submitFullRegistration: la fila ya quedó pending_update/
+            // pending_full arriba, y register-complete crearía un SEGUNDO árbol en el servidor
+            // (el push posterior del SyncManager mandaría además la misma fila como update).
+            await syncLocalTree(localTreeId);
             showAlert({
               variant: 'success',
               title: 'Éxito',
               message: 'Los cambios se guardaron y sincronizaron con el servidor.',
               onClose: handlePostSave,
             });
-          } catch {
-            showAlert({
-              variant: 'success',
-              title: 'Cambios Guardados',
-              message: 'Los cambios se guardaron localmente. Se sincronizarán cuando haya conexión.',
-              onClose: handlePostSave,
-            });
+          } catch (syncError: any) {
+            if (isPendingPhotoUploadError(syncError)) {
+              showAlert({
+                variant: 'warning',
+                title: 'Fotos pendientes',
+                message: 'El árbol se actualizó en el servidor, pero faltan fotos por confirmar. Reintenta la sincronización desde Mis Registros.',
+                onClose: handlePostSave,
+              });
+            } else {
+              showAlert({
+                variant: 'success',
+                title: 'Cambios Guardados',
+                message: 'Los cambios se guardaron localmente. Se sincronizarán cuando haya conexión.',
+                onClose: handlePostSave,
+              });
+            }
           }
         } else {
           showAlert({
@@ -911,9 +935,21 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
       }
 
       if (isOnline) {
+        // Clave de idempotencia estable: reusar el id_a del borrador si existe; si no, generar una
+        // y, al fallar, persistir el borrador con ESA clave para que el reintento envíe la misma
+        // (el backend deduplica por UNIQUE clientRequestId).
+        const clientRequestId = localTreeId != null
+          ? (await getLocalTreeUuid(localTreeId)) ?? generateClientRequestId()
+          : generateClientRequestId();
         try {
-          const result = await submitFullRegistration(formToSubmit, freshCode);
+          const hasPhotos = (formToSubmit.photoUris || []).length > 0;
+          const result = await submitFullRegistration(formToSubmit, freshCode, {
+            requirePhotoUpload: hasPhotos,
+            clientRequestId,
+          });
           didSave = true;
+          // El servidor creó el árbol y su sitio: promover el sitio local pendiente a verificado.
+          await markLocalSiteVerifiedByName(formToSubmit.sitio);
           try {
             await saveSyncedLocalTree(formToSubmit, result);
             showAlert({
@@ -923,21 +959,62 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
               onClose: handlePostSave,
             });
           } catch {
-            showAlert({
-              variant: 'success',
-              title: 'Éxito',
-              message: `El registro remoto fue exitoso, pero no se pudo guardar la auditoría local.`,
-              onClose: handlePostSave,
-            });
+            // El árbol YA existe en el servidor: si la auditoría 'synced' falló, guardar un
+            // respaldo con remoteTreeId para que aparezca en Pendientes y el sync reconcilie
+            // sin recrear el árbol.
+            try {
+              await savePhotoUploadPendingTree(formToSubmit, result.treeId, formToSubmit.photoUris, result);
+              showAlert({
+                variant: 'success',
+                title: 'Éxito',
+                message: `El registro remoto fue exitoso. Quedó pendiente de confirmar en tu dispositivo; lo verás en "Pendientes".`,
+                onClose: () => handlePostSave('pending'),
+              });
+            } catch {
+              showAlert({
+                variant: 'success',
+                title: 'Éxito',
+                message: `El registro remoto fue exitoso, pero no se pudo guardar la auditoría local.`,
+                onClose: handlePostSave,
+              });
+            }
           }
         } catch (apiError: any) {
-          // Server failed, save locally
-          await saveLocalTree(formToSubmit, freshCode);
+          // Árbol creado pero fotos sin confirmar: NO es fallo total — persistir como
+          // pending_photos para que el retry SOLO suba fotos (recrear duplicaría el árbol).
+          if (isPendingPhotoUploadError(apiError)) {
+            // El árbol (y su sitio) SÍ se crearon en el servidor; solo faltan fotos.
+            await markLocalSiteVerifiedByName(formToSubmit.sitio);
+            await savePhotoUploadPendingTree(formToSubmit, apiError.treeId, apiError.pendingPhotoUris, apiError);
+            didSave = true;
+            showAlert({
+              variant: 'warning',
+              title: 'Fotos pendientes',
+              message: 'El árbol se creó en el servidor, pero faltan fotos por confirmar. Reintenta la sincronización desde Mis Registros.',
+              onClose: () => handlePostSave('pending'),
+            });
+            return;
+          }
+          // 4xx de validación (no reintentable): guardar pending solo quemaría los 5 reintentos
+          // contra el mismo error. Mostrar el userMessage del backend y dejar al usuario corregir.
+          if (isApiError(apiError) && !apiError.retryable) {
+            showAlert({
+              variant: 'error',
+              title: 'No se pudo registrar',
+              message: apiError.message || 'Revisa los datos e inténtalo de nuevo.',
+            });
+            return;
+          }
+          // Reintentable / ambiguo (timeout, 5xx): persistir con la MISMA clave para que el
+          // reintento deduplique en el backend (no crear un borrador con id_a nuevo).
+          await saveLocalTree(formToSubmit, freshCode, { forcedTreeId: clientRequestId });
           didSave = true;
           showAlert({
             variant: 'success',
             title: 'Guardado Localmente',
-            message: `Error del servidor: ${apiError.message}. El árbol se sincronizará cuando haya conexión.`,
+            message: isApiError(apiError) && apiError.timeout
+              ? 'No pudimos confirmar el envío por conexión inestable. Lo reintentaremos automáticamente.'
+              : 'No se pudo completar el envío. El árbol se sincronizará automáticamente.',
             onClose: () => handlePostSave('pending'),
           });
         }
@@ -956,8 +1033,10 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
       console.error('Error en registro de árbol:', error);
       showAlert({
         variant: 'error',
-        title: 'Error de registro',
-        message: `No se pudo guardar el árbol: ${error.message}`,
+        title: isMissingActiveTenantError(error) ? 'Tenant requerido' : 'Error de registro',
+        message: isMissingActiveTenantError(error)
+          ? error.message
+          : `No se pudo guardar el árbol: ${error.message}`,
       });
     } finally {
       if (didSave) {
@@ -1103,6 +1182,14 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
   };
 
   const handleTakePhoto = useCallback(async () => {
+    if ((form.photoUris || []).length >= MAX_TREE_PHOTOS) {
+      showAlert({
+        variant: 'warning',
+        title: 'Límite de fotos',
+        message: `Ya tienes ${MAX_TREE_PHOTOS} fotos. Elimina una para agregar otra.`,
+      });
+      return;
+    }
     // Captura blindada + resize/recompresión (OOM) vía servicio compartido. Recortar es opcional
     // luego vía el menú por foto; aquí la foto entra tal cual (ya redimensionada).
     const result = await capturePhotoFromCamera();
@@ -1120,15 +1207,25 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
       title: result.status === 'permission-denied' ? 'Permiso denegado' : 'Error',
       message: result.message ?? 'No se pudo tomar la foto.',
     });
-  }, [addPhotos]);
+  }, [addPhotos, form.photoUris]);
 
   const handlePickImage = useCallback(async () => {
     const currentCount = (form.photoUris || []).length;
-    const availableSlots = Math.max(1, MAX_TREE_PHOTOS - currentCount);
+    // Math.max(0): con el tope alcanzado NO se abre el picker. Con max(1) se abría, el usuario
+    // elegía una 7ª foto y addPhotos la recortaba en silencio — parecía un bug de guardado.
+    const availableSlots = Math.max(0, MAX_TREE_PHOTOS - currentCount);
+    if (availableSlots <= 0) {
+      showAlert({
+        variant: 'warning',
+        title: 'Límite de fotos',
+        message: `Ya tienes ${MAX_TREE_PHOTOS} fotos. Elimina una para agregar otra.`,
+      });
+      return;
+    }
     // Selección múltiple blindada + resize/recompresión (OOM) vía servicio compartido.
     const result = await pickPhotosFromGallery(availableSlots);
     if (result.status === 'ok') {
-      addPhotos(result.uris);
+      addPhotos(result.uris.slice(0, availableSlots));
       return;
     }
     if (result.status === 'canceled') return;
@@ -1231,6 +1328,14 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
       { keyPath: 'familia', label: 'Familia', step: 1 },
       { keyPath: 'especie', label: 'Especie', step: 1 },
       { keyPath: 'nombreComun', label: 'Nombre común', step: 1 },
+      {
+        // Sin este mínimo aquí, un árbol offline con menos fotos se guardaba bien y luego el
+        // sync fallaba con "Se requieren al menos 5 fotos" en CADA reintento hasta agotarlos.
+        keyPath: 'photoUris',
+        label: `Fotografías (mínimo ${MIN_TREE_PHOTOS})`,
+        step: 1,
+        isMissing: (source: RegisterTreeForm) => (source.photoUris || []).length < MIN_TREE_PHOTOS,
+      },
       { keyPath: 'colector', label: 'Colector', step: 1 },
       { keyPath: 'alturaTotal', label: 'Altura total', step: 2 },
       { keyPath: 'circunferencia', label: 'Circunferencia', step: 2 },

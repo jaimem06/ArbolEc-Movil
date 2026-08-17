@@ -93,7 +93,9 @@ export default function FloatingObservationButton(props: Props) {
         useNativeDriver: false,
         friction: 8,
         tension: 40
-      }).start(() => setIsRendered(false));
+      // Guard `finished`: setState tras animación interrumpida por desmontaje crashea
+      // (useInsertionEffect) — mismo fix que Drawer/MapStyleSelector.
+      }).start(({ finished }) => { if (finished) setIsRendered(false); });
     }
   };
 

@@ -498,24 +498,6 @@ export default function MapScreen() {
         />
       )}
 
-      {isPublicMapMode && (
-        <PublicMapSelectorBar
-          countries={selectorData.countries}
-          cantons={publicCantons}
-          tenants={publicTenants}
-          selectedCountryIso2={selectedCountryIso2}
-          selectedCantonSlug={selectedCantonSlug}
-          selectedTenantSlug={selectedTenantSlug}
-          loading={selectorLoading}
-          offline={selectorOffline || isConnected === false}
-          retrying={publicRetrying}
-          onSelectCountry={handlePublicCountrySelect}
-          onSelectCanton={handlePublicCantonSelect}
-          onSelectTenant={handlePublicTenantSelect}
-          onRetryConnection={handleRetryPublicConnection}
-        />
-      )}
-
       {isFocused && (
         <MapComponent
           mapStyle={mapStyle}

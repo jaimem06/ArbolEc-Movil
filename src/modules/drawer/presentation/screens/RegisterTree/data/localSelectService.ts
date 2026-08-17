@@ -94,7 +94,11 @@ export const getLocalSites = async (): Promise<Site[]> => {
     if (tenantId == null) return [];
 
     const rows = await getDb()
-      .select({ id_s: tb_sitio.id_s, nombre: tb_sitio.nombre })
+      .select({
+        id_s: tb_sitio.id_s,
+        nombre: tb_sitio.nombre,
+        estadoValidacion: tb_sitio.estado_validacion,
+      })
       .from(tb_sitio)
       .innerJoin(tb_sitio_tenant, eq(tb_sitio_tenant.idSitio, tb_sitio.id_s))
       .where(and(
@@ -104,15 +108,24 @@ export const getLocalSites = async (): Promise<Site[]> => {
       ));
 
     // Deduplicar por nombre normalizado: el JOIN repite un sitio con varios acronimos, y pueden
-    // coexistir id_s local (negativo) y remoto con el mismo nombre. El formulario resuelve el
-    // sitio por nombre, asi que se conserva la fila estable (menor id_s).
-    const byName = new Map<string, { id: number; name: string }>();
+    // coexistir id_s local (negativo, 'pendiente') y remoto ('verificado') con el mismo nombre.
+    // Gana el VERIFICADO y, a igualdad, el id positivo: el id reservado negativo es siempre el
+    // menor, asi que el criterio anterior (menor id) dejaba la fila fantasma local como canonica
+    // para siempre y el catalogo nunca convergia a la fila del servidor.
+    type SiteRow = { id: number; name: string; estadoValidacion: string | null };
+    const isVerified = (r: SiteRow) => (r.estadoValidacion ?? 'verificado') === 'verificado';
+    const byName = new Map<string, SiteRow>();
     for (const r of rows) {
+      const candidate: SiteRow = { id: r.id_s, name: r.nombre, estadoValidacion: r.estadoValidacion };
       const key = r.nombre.trim().toLowerCase();
       const existing = byName.get(key);
-      if (!existing || r.id_s < existing.id) {
-        byName.set(key, { id: r.id_s, name: r.nombre });
-      }
+      const wins =
+        !existing ||
+        (isVerified(candidate) && !isVerified(existing)) ||
+        (isVerified(candidate) === isVerified(existing) &&
+          ((candidate.id > 0 && existing.id < 0) ||
+            (Math.sign(candidate.id) === Math.sign(existing.id) && candidate.id < existing.id)));
+      if (wins) byName.set(key, candidate);
     }
 
     return Array.from(byName.values()).map(r => ({
@@ -122,6 +135,7 @@ export const getLocalSites = async (): Promise<Site[]> => {
       acronym: '',
       section: '',
       parishId: 0,
+      estadoValidacion: r.estadoValidacion ?? 'verificado',
     }));
   } catch (e) {
     console.error('Error fetching local sites:', e);
@@ -442,10 +456,21 @@ export const deleteLocalSite = async ({ id }: { id: number }): Promise<DeletePen
   if (!isLocalCatalogId(id)) return { deleted: false, reason: 'not_local' };
   try {
     return await getDb().transaction(async (tx) => {
-      const [site] = await tx.select({ id: tb_sitio.id_s })
+      const [site] = await tx.select({ id: tb_sitio.id_s, name: tb_sitio.nombre })
         .from(tb_sitio).where(eq(tb_sitio.id_s, id)).limit(1);
       if (!site) return { deleted: false, reason: 'not_found' as const };
 
+      // Guard "en uso" en el espacio de ids CORRECTO: tb_arbol_local.idSitio guarda ids de
+      // tb_sitio_local (el snapshot por árbol), NO de tb_sitio — comparar contra `id` directamente
+      // cruzaba dos espacios de ids y el guard no disparaba jamás. Se resuelve por NOMBRE: los
+      // snapshots de borrador llevan el nombre del sitio.
+      const usedByName = await tx.select({ id: tb_arbol_local.idInterno })
+        .from(tb_arbol_local)
+        .innerJoin(tb_sitio_local, eq(tb_arbol_local.idSitio, tb_sitio_local.id_s))
+        .where(eq(sql`lower(${tb_sitio_local.nombre})`, site.name.trim().toLowerCase()))
+        .limit(1);
+      if (usedByName.length) return { deleted: false, reason: 'in_use' as const };
+      // Conservar además el check directo, por si algún flujo llegara a escribir ids de tb_sitio.
       const used = await tx.select({ id: tb_arbol_local.idInterno })
         .from(tb_arbol_local).where(eq(tb_arbol_local.idSitio, id)).limit(1);
       if (used.length) return { deleted: false, reason: 'in_use' as const };
@@ -610,10 +635,14 @@ export const getLocalSiteTypes = async (): Promise<{ id: number; nombre: string 
 export const insertLocalSite = async (
   name: string,
   tenantId: number,
-  opts?: { remoteSiteId?: number; acronimoSitio?: string },
+  opts?: { remoteSiteId?: number; acronimoSitio?: string; estadoValidacion?: 'pendiente' | 'verificado' },
 ): Promise<number | undefined> => {
   const trimmed = name.trim();
   const acronimoSitio = opts?.acronimoSitio ?? DEFAULT_SITE_ACRONYM;
+  // Un sitio sembrado con id remoto YA existe en el servidor → 'verificado'. Uno local-only
+  // nace 'pendiente' (salvo override admin): sin esto el default del schema ('verificado')
+  // volvía indistinguible un sitio sin pushear de uno sincronizado.
+  const estadoValidacion = opts?.estadoValidacion ?? (opts?.remoteSiteId != null ? 'verificado' : 'pendiente');
   try {
     return await getDb().transaction(async (tx) => {
       let siteId: number;
@@ -622,10 +651,10 @@ export const insertLocalSite = async (
         // Con red: sembrar tb_sitio con el id remoto, que manda sobre cualquier id local.
         siteId = opts.remoteSiteId;
         await tx.insert(tb_sitio)
-          .values({ id_s: siteId, nombre: trimmed, habilitado: true })
+          .values({ id_s: siteId, nombre: trimmed, habilitado: true, estado_validacion: 'verificado' })
           .onConflictDoUpdate({
             target: tb_sitio.id_s,
-            set: { nombre: trimmed, habilitado: true },
+            set: { nombre: trimmed, habilitado: true, estado_validacion: 'verificado' },
           });
 
         // Repuntar al id remoto los vinculos de una fila local previa del mismo nombre, para no
@@ -652,7 +681,7 @@ export const insertLocalSite = async (
           siteId = await allocateReservedCatalogId(
             tx as any, sql<number | null>`MIN(${tb_sitio.id_s})`, tb_sitio,
           );
-          await tx.insert(tb_sitio).values({ id_s: siteId, nombre: trimmed, habilitado: true });
+          await tx.insert(tb_sitio).values({ id_s: siteId, nombre: trimmed, habilitado: true, estado_validacion: estadoValidacion });
         }
       }
 
@@ -681,6 +710,24 @@ export const insertLocalSite = async (
   } catch (e) {
     console.warn('insertLocalSite error:', e);
     return undefined;
+  }
+};
+
+/**
+ * Promueve el sitio local a 'verificado' tras un push exitoso: el servidor ya lo creó (via
+ * register-complete), asi que la fila local deja de ser "pendiente". El proximo full sync ancla
+ * el id remoto; mientras tanto el badge "Nuevo" desaparece y el dedupe del selector converge.
+ */
+export const markLocalSiteVerifiedByName = async (name: string): Promise<void> => {
+  const trimmed = (name ?? '').trim();
+  if (!trimmed) return;
+  try {
+    await getDb()
+      .update(tb_sitio)
+      .set({ estado_validacion: 'verificado' })
+      .where(eq(tb_sitio.nombre, trimmed));
+  } catch (e) {
+    console.warn('markLocalSiteVerifiedByName error:', e);
   }
 };
 
