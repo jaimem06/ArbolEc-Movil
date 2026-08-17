@@ -59,15 +59,17 @@ export type PickerState = {
   open: boolean;
   field?: string;
   displayName?: string;
-  options?: { label: string; value: any; estadoValidacion?: string }[]; 
-  allOptions?: { label: string; value: any; estadoValidacion?: string }[]; // Opciones globales para búsqueda sin filtro
+  options?: { label: string; value: any; estadoValidacion?: string; guidanceTone?: 'recommended' | 'usual' | 'unusual' }[];
+  allOptions?: { label: string; value: any; estadoValidacion?: string; guidanceTone?: 'recommended' | 'usual' | 'unusual' }[]; // Opciones globales para búsqueda sin filtro
   relatedFields?: string[]; // Campos que deben resetearse cuando este campo cambia
   multiSelect?: boolean; // Permite selección múltiple (valores separados por coma)
   isAdminField?: boolean; // Indica si el usuario es admin y puede agregar nuevos elementos
   parentId?: number; // ID del elemento padre para crear relaciones (ej: familiaId para especie)
   allowAddNew?: boolean; // Permite agregar nuevos elementos sin validar admin
   addNewLabel?: string; // Texto del botón fijo para agregar una nueva opción
-  optionLayout?: 'auto' | 'grid' | 'list'; // Controla si las opciones se muestran en columnas o filas
+  // 'grid3'/'grid4': matriz de pictogramas (icono sobre texto) a 3/4 columnas — selectores
+  // visuales del paso de mediciones (copa, rectitud, madurez, floración, fructificación, espacio).
+  optionLayout?: 'auto' | 'grid' | 'list' | 'grid3' | 'grid4'; // Controla si las opciones se muestran en columnas o filas
   hideSearch?: boolean; // Oculta el buscador en el modal
   extraData?: Record<string, any>; // Datos extra necesarios para crear el elemento (ej: tipo de sitio)
   searchPlaceholder?: string; // Placeholder del buscador (p.ej. "Crear nuevo")

@@ -126,6 +126,48 @@ export const StorageService = {
     return val !== null ? parseInt(val, 10) : null;
   },
 
+  // Resolver canónico del tenant activo. El tenant activo se guarda en DOS claves:
+  // `selectedTenantId` (escalar, escrito en login/splash/drawer/activate) y el objeto
+  // `selectedTenant` (escrito solo al preparar el tenant). Si divergen, una pantalla puede
+  // mostrar datos de un tenant y otra de otro (p. ej. el mapa muestra borradores que "Mis
+  // Registros" no encuentra). Este resolver lee ambas, loguea el mismatch (no lo esconde) y
+  // entrega un único `tenantId`. Canon: preferir el escalar (lo usan guardado y sync).
+  async getSelectedTenantContext(): Promise<{
+    scalarId: number | null;
+    objectId: number | null;
+    tenantId: number | null;
+    mismatch: boolean;
+  }> {
+    const [scalarRaw, objectRaw] = await Promise.all([
+      AsyncStorage.getItem(STORAGE_KEYS.SELECTED_TENANT_ID),
+      AsyncStorage.getItem(STORAGE_KEYS.SELECTED_TENANT),
+    ]);
+
+    const toValidId = (value: unknown): number | null =>
+      typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+
+    const scalarId = scalarRaw !== null ? toValidId(parseInt(scalarRaw, 10)) : null;
+
+    let objectId: number | null = null;
+    if (objectRaw) {
+      try {
+        objectId = toValidId((JSON.parse(objectRaw) as SelectedTenant)?.tenantId);
+      } catch {
+        objectId = null;
+      }
+    }
+
+    const mismatch = scalarId !== null && objectId !== null && scalarId !== objectId;
+    if (mismatch) {
+      console.error(
+        '[tenant] mismatch entre selectedTenantId y selectedTenant.tenantId',
+        { scalarId, objectId }
+      );
+    }
+
+    return { scalarId, objectId, tenantId: scalarId ?? objectId, mismatch };
+  },
+
   async removeSelectedTenantId(): Promise<void> {
     await AsyncStorage.removeItem(STORAGE_KEYS.SELECTED_TENANT_ID);
   },

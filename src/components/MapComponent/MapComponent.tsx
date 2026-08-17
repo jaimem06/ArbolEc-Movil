@@ -30,6 +30,7 @@ import {
   TREE_CIRCLE_STROKE_WIDTH,
 } from './treeLayerStyles';
 import MapLegend from '@components/MapLegend/MapLegend';
+import { is3DMapStyle, isStandardSatelliteStyle } from '@utils/mapStyles';
 import { MapComponentStyles as styles } from './MapComponentStyles';
 
 const TREE_MODEL = require('../../assets/models/tree.glb');
@@ -106,6 +107,9 @@ interface MapComponentProps {
   // Solo se pasa cuando el host permite eliminar (modo prueba: árboles de la sesión). Si falta, el
   // detalle no muestra el botón Eliminar.
   onDeleteTree?: (treeId: string) => void;
+  // Hint de solo-lectura del detalle cuando NO hay controles de edición (modo prueba: árbol real
+  // fuera de la sesión). Sin definir, el panel simplemente no muestra controles (comportamiento previo).
+  treeReadOnlyHint?: string;
   onTreeDetailOpened?: (treeId: string) => void;
 }
 
@@ -205,6 +209,7 @@ export default function MapComponent({
   onPrepareTreeEdit,
   onEditTree,
   onDeleteTree,
+  treeReadOnlyHint,
   onTreeDetailOpened,
 }: MapComponentProps) {
   const [trees, setTrees] = useState<TreeLocation[]>([]);
@@ -559,13 +564,14 @@ export default function MapComponent({
   const treePointStyle = useTreePointStyle();
   const userPointStyle = useUserLocationStyle(userLocationOpacity);
 
-  const is3DStyle = useMemo(() => {
-    if (!mapStyle) return false;
-    return (
-      mapStyle === 'mapbox://styles/j4ime06/cmhyammdp00gi01schuoo5t3f' ||
-      mapStyle.includes('mapbox://styles/j4ime06/')
-    );
-  }, [mapStyle]);
+  const is3DStyle = useMemo(() => is3DMapStyle(mapStyle), [mapStyle]);
+
+  // F-12: con basemap Standard/3D, las capas propias deben ir al slot 'top' o el estilo las
+  // entierra bajo etiquetas y edificios. Con estilos legacy el prop se omite (no existe el slot).
+  const overlaySlotProps = useMemo(
+    () => (isStandardSatelliteStyle(mapStyle) || is3DMapStyle(mapStyle) ? ({ slot: 'top' as const } as any) : undefined),
+    [mapStyle],
+  );
 
   const isSatelliteStyle = useMemo(() => {
     if (!mapStyle) return false;
@@ -744,14 +750,17 @@ export default function MapComponent({
                 shape={tenantBoundaryGeoJson as any}
               >
                 <Mapbox.FillLayer
+                  {...overlaySlotProps}
                   id="tenantBoundaryFill"
                   style={TENANT_BOUNDARY_LAYER_STYLES.fill}
                 />
                 <Mapbox.LineLayer
+                  {...overlaySlotProps}
                   id="tenantBoundaryLine"
                   style={tenantBoundaryLineStyle}
                 />
                 <Mapbox.SymbolLayer
+                  {...overlaySlotProps}
                   id="tenantBoundaryLabels"
                   style={TENANT_BOUNDARY_LAYER_STYLES.label}
                 />
@@ -769,6 +778,7 @@ export default function MapComponent({
                 {...({ models: { tree: TREE_MODEL } } as any)}
               >
                 <Mapbox.ModelLayer
+                  {...overlaySlotProps}
                   id="treeModels"
                   style={{
                     modelId: 'tree',
@@ -789,11 +799,13 @@ export default function MapComponent({
                 onPress={handleTreePress}
               >
                 <Mapbox.CircleLayer
+                  {...overlaySlotProps}
                   id="treePoints"
                   key="treePoints"
                   style={treePointStyle}
                 />
                 <Mapbox.SymbolLayer
+                  {...overlaySlotProps}
                   id="treeCodeLabels"
                   key="treeCodeLabels"
                   minZoomLevel={TREE_CODE_LABEL_MIN_ZOOM}
@@ -810,6 +822,7 @@ export default function MapComponent({
                 shape={userLocationFeature}
               >
                 <Mapbox.CircleLayer
+                  {...overlaySlotProps}
                   id="userLocationPoint"
                   key="userLocationPoint"
                   style={userPointStyle}
@@ -866,6 +879,9 @@ export default function MapComponent({
           data={treeDetail}
           loadingDetail={loadingDetail}
           editControl={buildTreeEditControl()}
+          // Solo aparece cuando el host lo define Y no hay controles de edición (modo prueba:
+          // árbol real fuera de la sesión de evento) — comunica el porqué de la ausencia de botones.
+          readOnlyHint={buildTreeEditControl() ? undefined : treeReadOnlyHint}
         />
       )}
     </View>

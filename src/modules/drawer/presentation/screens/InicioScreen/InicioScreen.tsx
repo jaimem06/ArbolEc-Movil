@@ -7,6 +7,7 @@ import {
   RefreshControl,
   ImageBackground,
   Modal,
+  TextInput,
   Animated as RNAnimated,
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
@@ -22,6 +23,7 @@ import {
   LocalDraftStats,
   fetchDashboardData,
   fetchLocalDraftLocations,
+  mergeTreeLocationsWithLocalMarkers,
   fetchLocalDraftStats,
   getCachedDashboardData,
   isTenantDashboardLocalReady,
@@ -37,9 +39,14 @@ import PublicMapSelectorBar from '@modules/map/presentation/components/PublicMap
 import { StorageService } from '@utils/storage';
 import MapComponent from '@components/MapComponent/MapComponent';
 import GeolocationButton from '@components/GeolocationButton/GeolocationButton';
-import { WarningAlert, ErrorAlert, showConfirm } from '@components/Alerts';
+import { WarningAlert, ErrorAlert, ConfirmationAlert } from '@components/Alerts';
+import { styles as alertStyles } from '@components/Alerts/CustomAlerts.styles';
+import { DEFAULT_DISABLE_REASON } from '../RegisterTree/data/treeStatusService';
 import { useTransientUserLocation } from '../../hooks/useTransientUserLocation';
 import { useMapTreeEdit } from '../../hooks/useMapTreeEdit';
+import { useFieldDataRefresh } from '../../hooks/useFieldDataRefresh';
+import { OFFLINE_MAP_CONFIG } from '@utils/offlineMapService';
+import { TenantPreparationProgressView } from '../SettingsScreen/components/TenantPreparationProgressView';
 import Loader from '@components/Loader/Loader';
 import Mapbox from '@rnmapbox/maps';
 import { createStyles, lightStyles } from './InicioScreen.styles';
@@ -109,6 +116,9 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
   // tenant pero solo los de la sesión de evento son editables/eliminables; los reales sirven de guía.
   const [publicMode, setPublicMode] = useState(false);
   const [sessionEventId, setSessionEventId] = useState<number | null>(null);
+  // Diálogo de eliminación con motivo (modo prueba): árbol pendiente + texto del motivo.
+  const [deleteTreeId, setDeleteTreeId] = useState<string | null>(null);
+  const [deleteReason, setDeleteReason] = useState(DEFAULT_DISABLE_REASON);
 
   // Punto de ubicación efímero del mapa expandido (botón "mi ubicación"): vuelo + parpadeo + guard
   // de límites del tenant. La lógica de timers/validación vive en el hook (screen delgada).
@@ -156,20 +166,34 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
 
   // Descargar/editar un árbol desde el detalle del mapa (cualquier árbol del tenant). onBeforeEditNavigate
   // cierra el mapa fullscreen (Modal RN) antes de navegar para que no tape la pantalla de edición.
-  const { getEditState, checkReadiness, prepare, edit, disable, errorAlert, setErrorAlert } =
+  const { getEditState, checkReadiness, prepare, edit, disable, isServerBackedDelete, errorAlert, setErrorAlert } =
     useMapTreeEdit(navigation, publicMode, sessionEventId, getTreeEventId, () => setMapInteractive(false));
+
+  // Modo prueba: re-preparar el tenant del evento ("traer datos nuevamente"). Al completar, recarga
+  // el mapa desde el espejo local ya actualizado (con el eventId corregido → edición por evento).
+  const {
+    refresh: refreshFieldData,
+    refreshing: fieldRefreshing,
+    progress: fieldProgress,
+    clearProgress: clearFieldProgress,
+  } = useFieldDataRefresh(() => {
+    void loadData(false, true);
+  });
 
   const loadData = useCallback(async (showLoader: boolean = true, forceRefresh: boolean = false) => {
     try {
-      const [selectedTenant, publicMode] = await Promise.all([
+      const [selectedTenant, tenantContext, publicMode] = await Promise.all([
         StorageService.getSelectedTenant(),
+        StorageService.getSelectedTenantContext(),
         StorageService.getPublicMode(),
       ]);
       setTenantName(selectedTenant?.tenantName ?? null);
       setPublicMode(publicMode);
       // Sesión de prueba activa: discrimina qué árboles del mapa son editables/eliminables.
       setSessionEventId(publicMode ? await StorageService.getEventId() : null);
-      const tenantId = selectedTenant?.tenantId ?? null;
+      // Resolver canónico (clave escalar > objeto): leer solo el objeto reintroducía el bug
+      // "el mapa muestra borradores que Mis Registros no encuentra" cuando las claves divergen.
+      const tenantId = tenantContext.tenantId;
       const localTenantReady = tenantId ? await isTenantDashboardLocalReady(tenantId) : false;
       const cachedDashboardData = forceRefresh || publicMode || (tenantId && !localTenantReady)
         ? null
@@ -204,18 +228,22 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
   }, [selectedCantonSlug, selectedTenantSlug]);
 
   // Modo prueba: eliminar un árbol de la sesión desde el detalle del mapa. El gating por eventId lo
-  // aplica el hook (isEditable); aquí solo se confirma y se refresca. Offline queda encolado.
-  const handleDeleteMapTree = useCallback(async (treeId: string) => {
-    const confirmed = await showConfirm({
-      title: 'Eliminar árbol de prueba',
-      message: 'Se deshabilitará este árbol de la sesión. Si aún no se sincronizó, se borra del dispositivo.',
-      confirmText: 'Eliminar',
-      variant: 'error',
-    });
-    if (!confirmed) return;
-    const removed = await disable(treeId);
-    if (removed) await loadData(false, true);
-  }, [disable, loadData]);
+  // aplica el hook (isEditable). El diálogo pide MOTIVO OBLIGATORIO cuando el árbol existe en el
+  // servidor (deshabilitado lógico); un borrador local se borra sin motivo. Offline queda encolado.
+  const handleDeleteMapTree = useCallback((treeId: string) => {
+    setDeleteReason(DEFAULT_DISABLE_REASON);
+    setDeleteTreeId(treeId);
+  }, []);
+
+  const confirmDeleteTree = useCallback(async () => {
+    if (!deleteTreeId) return;
+    const requiresReason = isServerBackedDelete(deleteTreeId);
+    const reason = deleteReason.trim();
+    if (requiresReason && !reason) return;
+    const ok = await disable(deleteTreeId, requiresReason ? reason : undefined);
+    setDeleteTreeId(null);
+    if (ok) await loadData(false, true);
+  }, [deleteTreeId, deleteReason, isServerBackedDelete, disable, loadData]);
 
   const loadPublicSelectorData = useCallback(async () => {
     setSelectorLoading(true);
@@ -320,7 +348,10 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
   );
 
   const mapLocations = useMemo<TreeLocation[]>(
-    () => [...(data?.locations ?? []), ...localDraftLocations],
+    // Dedupe servidor↔local: una adopción pending_update existe en ambos lados y pintaba
+    // marcador doble. El merge filtra del inventario los árboles ya presentes localmente
+    // (por id crudo y por remoteTreeId).
+    () => mergeTreeLocationsWithLocalMarkers(data?.locations ?? [], localDraftLocations),
     [data?.locations, localDraftLocations]
   );
 
@@ -410,6 +441,8 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
 
       <View style={[styles.mapContainer, lightStyles.mapContainerShadow]}>
         <MapComponent
+          minZoomLevel={OFFLINE_MAP_CONFIG.MIN_ZOOM}
+          maxZoomLevel={OFFLINE_MAP_CONFIG.MAX_ZOOM}
           loadTrees={true}
           showTreeDetails={true}
           data={mapLocations}
@@ -473,6 +506,27 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
           showsVerticalScrollIndicator={false}
           scrollEnabled={!mapInteractive}
         >
+          {/* Modo prueba: re-preparar el tenant del evento. Sin esto, si el técnico entró antes de
+              que el backend estampara el eventId, el gating de edición queda en solo-lectura sin
+              reparación posible desde la app. */}
+          {publicMode && (
+            <TouchableOpacity
+              style={[lightStyles.fieldRefreshButton, fieldRefreshing && lightStyles.fieldRefreshButtonDisabled]}
+              onPress={refreshFieldData}
+              disabled={fieldRefreshing}
+              activeOpacity={0.85}
+            >
+              <MaterialIcons
+                name={fieldRefreshing ? 'sync' : 'cloud-download'}
+                size={20}
+                color={colors.primary.white}
+              />
+              <Text style={lightStyles.fieldRefreshText}>
+                {fieldRefreshing ? 'Actualizando datos…' : 'Actualizar datos de campo'}
+              </Text>
+            </TouchableOpacity>
+          )}
+
           {loading && !refreshing && !data ? (
             <View style={lightStyles.loadingContainer}>
               <Loader />
@@ -545,6 +599,8 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
           <View style={lightStyles.mapFullscreenModal}>
             <View style={lightStyles.mapFullscreenContainer}>
               <MapComponent
+                minZoomLevel={OFFLINE_MAP_CONFIG.MIN_ZOOM}
+                maxZoomLevel={OFFLINE_MAP_CONFIG.MAX_ZOOM}
                 loadTrees={true}
                 showTreeDetails={true}
                 data={mapLocations}
@@ -564,6 +620,9 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
                 onEditTree={edit}
                 // Solo con sesión de prueba activa; si no, el detalle no muestra Eliminar.
                 onDeleteTree={publicMode && sessionEventId != null ? handleDeleteMapTree : undefined}
+                treeReadOnlyHint={publicMode && sessionEventId != null
+                  ? 'Solo lectura: árbol real, fuera de la sesión de prueba.'
+                  : undefined}
                 userLocation={userLocation}
                 userLocationOpacity={dotOpacity}
                 flyToLocation={flyToUser}
@@ -596,6 +655,72 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
               message={errorAlert ?? ''}
               onClose={() => setErrorAlert(null)}
             />
+          </View>
+        </Modal>
+
+        {/* Eliminar árbol de prueba: deshabilitado lógico. El motivo es OBLIGATORIO cuando el árbol
+            existe en el servidor; sin motivo el botón queda deshabilitado. */}
+        {deleteTreeId && (() => {
+          const requiresReason = isServerBackedDelete(deleteTreeId);
+          const isReasonEmpty = deleteReason.trim().length === 0;
+          return (
+            <ConfirmationAlert
+              visible={!!deleteTreeId}
+              title={requiresReason ? 'Deshabilitar árbol' : 'Eliminar borrador'}
+              message={requiresReason
+                ? '¿Deseas deshabilitar este árbol de prueba? Es un eliminado lógico: dejará de mostrarse en el mapa y podrás rehabilitarlo. No se borra físicamente.'
+                : 'Este registro aún no existe en el servidor. Se eliminará del dispositivo de forma permanente.'}
+              onCancel={() => setDeleteTreeId(null)}
+              onConfirm={confirmDeleteTree}
+              cancelText="Cancelar"
+              confirmText={requiresReason ? 'Deshabilitar' : 'Eliminar'}
+              confirmDisabled={requiresReason && isReasonEmpty}
+              variant="error"
+            >
+              {requiresReason && (
+                <>
+                  <Text style={alertStyles.inputLabel}>Motivo de eliminación</Text>
+                  <TextInput
+                    style={[alertStyles.textAreaInput, isTablet && alertStyles.tabletTextAreaInput]}
+                    value={deleteReason}
+                    onChangeText={setDeleteReason}
+                    placeholder={DEFAULT_DISABLE_REASON}
+                    placeholderTextColor={colors.text.medium}
+                    multiline
+                    numberOfLines={4}
+                    maxLength={300}
+                    autoCapitalize="sentences"
+                    autoCorrect
+                    returnKeyType="done"
+                    underlineColorAndroid="transparent"
+                  />
+                  {isReasonEmpty && (
+                    <Text style={alertStyles.inputHelpText}>El motivo es obligatorio.</Text>
+                  )}
+                </>
+              )}
+            </ConfirmationAlert>
+          );
+        })()}
+
+        {/* Progreso de "Actualizar datos de campo" (modo prueba). Cerrable solo al terminar/fallar. */}
+        <Modal
+          visible={!!fieldProgress}
+          transparent
+          animationType="fade"
+          onRequestClose={() => {
+            if (!fieldRefreshing) clearFieldProgress();
+          }}
+        >
+          <View style={lightStyles.fieldProgressOverlay}>
+            <View style={lightStyles.fieldProgressCard}>
+              <TenantPreparationProgressView progress={fieldProgress} />
+              {(fieldProgress?.stage === 'done' || fieldProgress?.stage === 'error') && (
+                <TouchableOpacity style={lightStyles.fieldProgressClose} onPress={clearFieldProgress}>
+                  <Text style={lightStyles.fieldProgressCloseText}>Cerrar</Text>
+                </TouchableOpacity>
+              )}
+            </View>
           </View>
         </Modal>
       </View>

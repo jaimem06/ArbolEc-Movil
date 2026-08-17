@@ -1,5 +1,5 @@
-import React, { useRef, useEffect, useState, useCallback } from 'react';
-import { Modal, View, Text, TouchableOpacity, ScrollView, Animated, Dimensions, PanResponder, Platform, ActivityIndicator } from 'react-native';
+import React, { useRef, useEffect, useState, useCallback, useMemo } from 'react';
+import { Modal, View, Text, TouchableOpacity, ScrollView, Animated, PanResponder, Platform, ActivityIndicator, useWindowDimensions } from 'react-native';
 import { treeDetailBottomSheetStyles as styles } from './TreeDetailBottomSheetStyles';
 import { colors } from '@styles/theme';
 import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -36,11 +36,12 @@ interface TreeDetailProps {
   loadingDetail: boolean;
   // Botón opcional de descarga/edición en el header. Si no se pasa, el panel es solo lectura.
   editControl?: TreeEditControl;
+  // Modo prueba: aviso de por qué NO hay controles (árbol real fuera de la sesión de evento).
+  readOnlyHint?: string;
 }
 
-const DRAG_HANDLE_HEIGHT = scale(40);
-const CLOSE_THRESHOLD = scale(120);
-const VELOCITY_THRESHOLD = 0.8;
+// Umbral de velocidad del source (0.55): el 0.8 anterior exigia un flick muy agresivo en campo.
+const VELOCITY_THRESHOLD = 0.55;
 const COPIED_FEEDBACK_DURATION = 1500;
 
 const TreeDetailBottomSheet = React.memo(({
@@ -48,13 +49,22 @@ const TreeDetailBottomSheet = React.memo(({
   onClose,
   data,
   loadingDetail,
-  editControl
+  editControl,
+  readOnlyHint
 }: TreeDetailProps) => {
-  const { height: screenHeight } = Dimensions.get('window');
+  // useWindowDimensions (no Dimensions.get congelado en render): el sheet responde a rotación
+  // y a tablets con umbrales/tamaños propios (U-7).
+  const { height: screenHeight, width: screenWidth } = useWindowDimensions();
+  const isTablet = screenWidth >= 768;
+  const dragHandleHeight = isTablet ? 112 : 88;
+  const closeThreshold = isTablet ? scale(108) : scale(72);
   const translateY = useRef(new Animated.Value(0)).current;
   const opacity = useRef(new Animated.Value(0)).current;
   const scaleAnim = useRef(new Animated.Value(0.95)).current;
-  const [isScrollAtTop, setIsScrollAtTop] = useState(true);
+  // REF y no estado: el panResponder se crea una sola vez (useRef) y capturaba el isScrollAtTop
+  // del PRIMER render para siempre (stale closure) — el guard quedaba congelado y el sheet "no se
+  // cerraba". De paso elimina el setState a 60Hz durante el scroll (O-7).
+  const isScrollAtTopRef = useRef(true);
   const scrollViewRef = useRef<ScrollView>(null);
   const [codeCopied, setCodeCopied] = useState(false);
   const copiedTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -82,7 +92,7 @@ const TreeDetailBottomSheet = React.memo(({
   useEffect(() => {
     if (visible) {
       scrollViewRef.current?.scrollTo({ y: 0, animated: false });
-      setIsScrollAtTop(true);
+      isScrollAtTopRef.current = true;
       Animated.parallel([
         Animated.timing(opacity, { toValue: 1, duration: 300, useNativeDriver: true }),
         Animated.spring(translateY, { toValue: 0, tension: 100, friction: 8, useNativeDriver: true }),
@@ -124,58 +134,60 @@ const TreeDetailBottomSheet = React.memo(({
     }
   }, [getHealthStatus]);
 
-  const panResponder = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: (evt, gestureState) =>
-        evt.nativeEvent.locationY <= DRAG_HANDLE_HEIGHT &&
-        isScrollAtTop &&
-        gestureState.numberActiveTouches === 1,
-      onMoveShouldSetPanResponder: (evt, gestureState) =>
-        evt.nativeEvent.locationY <= DRAG_HANDLE_HEIGHT &&
-        isScrollAtTop &&
-        gestureState.numberActiveTouches === 1 &&
-        gestureState.dy > 10 &&
-        Math.abs(gestureState.dy) > Math.abs(gestureState.dx),
-      onPanResponderMove: (_, gestureState) => {
-        if (gestureState.numberActiveTouches !== 1) return;
+  // useMemo (no useRef): los umbrales dependen de tablet/rotación y el guard de scroll lee la REF
+  // (siempre fresca), así el responder puede recrearse sin stale closures.
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: (evt, gestureState) =>
+          evt.nativeEvent.locationY <= dragHandleHeight &&
+          isScrollAtTopRef.current &&
+          gestureState.numberActiveTouches === 1,
+        onMoveShouldSetPanResponder: (evt, gestureState) =>
+          evt.nativeEvent.locationY <= dragHandleHeight &&
+          isScrollAtTopRef.current &&
+          gestureState.numberActiveTouches === 1 &&
+          gestureState.dy > 10 &&
+          Math.abs(gestureState.dy) > Math.abs(gestureState.dx),
+        onPanResponderMove: (_, gestureState) => {
+          if (gestureState.numberActiveTouches !== 1) return;
 
-        if (gestureState.dy > 0 && isScrollAtTop) {
-          translateY.setValue(gestureState.dy);
-          opacity.setValue(1 - Math.min(gestureState.dy / screenHeight, 0.4));
-        }
-      },
-      onPanResponderRelease: (_, gestureState) => {
-        if (gestureState.numberActiveTouches > 1) return;
+          if (gestureState.dy > 0 && isScrollAtTopRef.current) {
+            translateY.setValue(gestureState.dy);
+            opacity.setValue(1 - Math.min(gestureState.dy / screenHeight, 0.4));
+          }
+        },
+        onPanResponderRelease: (_, gestureState) => {
+          if (gestureState.numberActiveTouches > 1) return;
 
-        if (gestureState.dy > CLOSE_THRESHOLD || gestureState.vy > VELOCITY_THRESHOLD) {
-          closeModal();
-        } else {
+          if (gestureState.dy > closeThreshold || gestureState.vy > VELOCITY_THRESHOLD) {
+            closeModal();
+          } else {
+            Animated.parallel([
+              Animated.spring(translateY, { toValue: 0, tension: 100, friction: 8, useNativeDriver: true }),
+              Animated.spring(opacity, { toValue: 1, tension: 100, friction: 8, useNativeDriver: true }),
+            ]).start();
+          }
+        },
+        onPanResponderTerminate: () => {
           Animated.parallel([
             Animated.spring(translateY, { toValue: 0, tension: 100, friction: 8, useNativeDriver: true }),
             Animated.spring(opacity, { toValue: 1, tension: 100, friction: 8, useNativeDriver: true }),
           ]).start();
-        }
-      },
-      onPanResponderTerminate: () => {
-        Animated.parallel([
-          Animated.spring(translateY, { toValue: 0, tension: 100, friction: 8, useNativeDriver: true }),
-          Animated.spring(opacity, { toValue: 1, tension: 100, friction: 8, useNativeDriver: true }),
-        ]).start();
-      },
-    })
-  ).current;
+        },
+      }),
+    [dragHandleHeight, closeThreshold, screenHeight, translateY, opacity, closeModal],
+  );
 
+  // Escritura directa a la ref: sin setState por frame durante el scroll (O-7).
   const handleScroll = useCallback((event: any) => {
-    setIsScrollAtTop(event.nativeEvent.contentOffset.y <= 5);
+    isScrollAtTopRef.current = event.nativeEvent.contentOffset.y <= 5;
   }, []);
 
   // Responsive sizes
   const getIconSize = () => scale(38);
   const getSecondaryIconSize = () => scale(22);
-  const getSuperscriptSize = () => {
-    const { width } = Dimensions.get('window');
-    return width >= 768 ? scale(8) : scale(10);
-  };
+  const getSuperscriptSize = () => (isTablet ? scale(8) : scale(10));
 
   if (!visible) return null;
 
@@ -195,12 +207,23 @@ const TreeDetailBottomSheet = React.memo(({
             { transform: [{ translateY }, { scale: scaleAnim }] },
           ]}
         >
-          {/* Drag Handle */}
+          {/* Botón X: alternativa accesible al gesto (el arrastre exige pulso fino en campo). */}
+          <TouchableOpacity
+            style={[styles.closeButton, isTablet && { width: 44, height: 44, borderRadius: 22 }]}
+            onPress={closeModal}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            accessibilityRole="button"
+            accessibilityLabel="Cerrar detalle del árbol"
+          >
+            <MaterialIcons name="close" size={isTablet ? 26 : 22} color="rgba(255,255,255,0.9)" />
+          </TouchableOpacity>
+
+          {/* Drag Handle (ancho completo: toda la franja superior arrastra) */}
           <View
-            style={[styles.dragHandle, { height: DRAG_HANDLE_HEIGHT }]}
+            style={[styles.dragHandle, { height: dragHandleHeight }]}
             {...panResponder.panHandlers}
           >
-            <View style={styles.dragIndicator} />
+            <View style={[styles.dragIndicator, isTablet && { width: 76, height: 6 }]} />
           </View>
 
           {/* ScrollView */}
@@ -261,6 +284,12 @@ const TreeDetailBottomSheet = React.memo(({
                       <Text style={styles.healthStatusText}>{getHealthStatus()}</Text>
                     </View>
 
+                    {!editControl && readOnlyHint ? (
+                      <View style={styles.readOnlyHintRow}>
+                        <MaterialIcons name="lock-outline" size={16} color="rgba(255,255,255,0.8)" />
+                        <Text style={styles.readOnlyHintText}>{readOnlyHint}</Text>
+                      </View>
+                    ) : null}
                     {editControl && (
                       <View style={styles.editControlGroup}>
                         {editControl.state === 'checking' ? (

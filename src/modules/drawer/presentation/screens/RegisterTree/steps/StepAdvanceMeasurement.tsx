@@ -11,6 +11,8 @@ import {
   getDefaultFruitingVariantForFlowering,
   matchFloweringVariantFromLabel,
   matchFruitingVariantFromLabel,
+  getFloweringToneForFruiting,
+  getFruitingToneForFlowering,
 } from '../utils/phenologySuggestion';
 import { globalTextStyles, spacing, colors } from '@styles/theme';
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
@@ -117,6 +119,38 @@ export default function StepAdvanceMeasurement({
       setF('fitosanitario.copa', suggestedCopaValue);
     }
   }, [form.fitosanitario?.copa, setF, suggestedCopaValue]);
+
+  // Tono de guía por opción (coherencia floración↔fructificación): el selector desalienta
+  // visualmente combinaciones fenológicas raras (plena floración + fructificación terminando),
+  // sin bloquearlas. Los tonos se recalculan al cambiar el campo contrario.
+  const selectedFloweringVariant = React.useMemo(
+    () => matchFloweringVariantFromLabel(form.floracion),
+    [form.floracion],
+  );
+  const selectedFruitingVariant = React.useMemo(
+    () => matchFruitingVariantFromLabel(form.fructificacion),
+    [form.fructificacion],
+  );
+  const floracionTonedOptions = React.useMemo(
+    () => floracionOptions.map((option: { label: string; value: any }) => ({
+      ...option,
+      guidanceTone: getFloweringToneForFruiting(
+        matchFloweringVariantFromLabel(option.label),
+        selectedFruitingVariant,
+      ),
+    })),
+    [floracionOptions, selectedFruitingVariant],
+  );
+  const fructificacionTonedOptions = React.useMemo(
+    () => fructificacionOptions.map((option: { label: string; value: any }) => ({
+      ...option,
+      guidanceTone: getFruitingToneForFlowering(
+        selectedFloweringVariant,
+        matchFruitingVariantFromLabel(option.label),
+      ),
+    })),
+    [fructificacionOptions, selectedFloweringVariant],
+  );
 
   // Fructificación-auto: según la floración seleccionada sugiere la fructificación por defecto (p.ej.
   // "Iniciando"/"En floración" → "Sin fructificación") sin pisar una elección manual. Mismo guard por ref.
@@ -294,7 +328,9 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'fitosanitario.copa',
                     displayName: 'Estado de Copa',
-                    options: estadoCopaOptions
+                    options: estadoCopaOptions,
+                    hideSearch: true,
+                    optionLayout: 'grid3',
                   })}
                 />
               </Col>
@@ -307,7 +343,9 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'rectitud',
                     displayName: 'Rectitud de Fuste',
-                    options: rectitudOptions
+                    options: rectitudOptions,
+                    hideSearch: true,
+                    optionLayout: 'grid4',
                   })}
                 />
               </Col>
@@ -323,7 +361,9 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'madurez',
                     displayName: 'Madurez',
-                    options: madurezOptions
+                    options: madurezOptions,
+                    hideSearch: true,
+                    optionLayout: 'grid3',
                   })}
                 />
               </Col>
@@ -336,7 +376,9 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'floracion',
                     displayName: 'Floración',
-                    options: floracionOptions
+                    options: floracionTonedOptions,
+                    hideSearch: true,
+                    optionLayout: 'grid4',
                   })}
                 />
               </Col>
@@ -352,7 +394,9 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'fructificacion',
                     displayName: 'Fructificación',
-                    options: fructificacionOptions
+                    options: fructificacionTonedOptions,
+                    hideSearch: true,
+                    optionLayout: 'grid4',
                   })}
                 />
               </Col>
@@ -365,7 +409,9 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'espacioCrec',
                     displayName: 'Espacio de Crecimiento',
-                    options: espacioCrecOptions
+                    options: espacioCrecOptions,
+                    hideSearch: true,
+                    optionLayout: 'grid3',
                   })}
                 />
               </Col>
@@ -472,7 +518,9 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'fitosanitario.copa',
                     displayName: 'Estado de Copa',
-                    options: estadoCopaOptions
+                    options: estadoCopaOptions,
+                    hideSearch: true,
+                    optionLayout: 'grid3',
                   })}
                 />
               </Col>
@@ -485,7 +533,9 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'rectitud',
                     displayName: 'Rectitud de Fuste',
-                    options: rectitudOptions
+                    options: rectitudOptions,
+                    hideSearch: true,
+                    optionLayout: 'grid4',
                   })}
                 />
               </Col>
@@ -501,7 +551,9 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'madurez',
                     displayName: 'Madurez',
-                    options: madurezOptions
+                    options: madurezOptions,
+                    hideSearch: true,
+                    optionLayout: 'grid3',
                   })}
                 />
               </Col>
@@ -514,7 +566,9 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'floracion',
                     displayName: 'Floración',
-                    options: floracionOptions
+                    options: floracionTonedOptions,
+                    hideSearch: true,
+                    optionLayout: 'grid4',
                   })}
                 />
               </Col>
@@ -530,7 +584,9 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'fructificacion',
                     displayName: 'Fructificación',
-                    options: fructificacionOptions
+                    options: fructificacionTonedOptions,
+                    hideSearch: true,
+                    optionLayout: 'grid4',
                   })}
                 />
               </Col>
@@ -543,7 +599,9 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'espacioCrec',
                     displayName: 'Espacio de Crecimiento',
-                    options: espacioCrecOptions
+                    options: espacioCrecOptions,
+                    hideSearch: true,
+                    optionLayout: 'grid3',
                   })}
                 />
               </Col>

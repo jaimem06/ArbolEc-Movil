@@ -16,7 +16,7 @@ const MAX_RECENTS = 5;
 /** Campos con catalogo largo y buscable. Se excluyen a proposito los de escala semantica
  *  (niveles de riesgo, prioridad, estados fitosanitarios): ahi el orden del catalogo ES la
  *  informacion y reordenarlos por uso confundiria al tecnico en campo. */
-const RECENT_ENABLED_FIELDS = new Set(['familia', 'especie', 'nombreComun', 'sitio']);
+const RECENT_ENABLED_FIELDS = new Set(['familia', 'especie', 'nombreComun', 'sitio', 'emplazamiento']);
 
 export const supportsRecentOptions = (field?: string): boolean =>
   field != null && RECENT_ENABLED_FIELDS.has(field);

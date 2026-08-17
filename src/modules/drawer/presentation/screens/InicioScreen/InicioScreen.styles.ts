@@ -654,6 +654,53 @@ export const lightStyles = StyleSheet.create({
     height: '100%',
     borderRadius: 3,
   },
+  // Modo prueba: botón "Actualizar datos de campo" + overlay de progreso de la re-preparación.
+  fieldRefreshButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.primary.green,
+    borderRadius: borderRadius.md,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    marginBottom: spacing.lg,
+    ...shadows.md,
+  },
+  fieldRefreshButtonDisabled: {
+    opacity: 0.6,
+  },
+  fieldRefreshText: {
+    color: colors.primary.white,
+    fontSize: 14,
+    fontWeight: '700',
+    letterSpacing: 0.3,
+  },
+  fieldProgressOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.lg,
+  },
+  fieldProgressCard: {
+    backgroundColor: colors.primary.white,
+    borderRadius: borderRadius.lg,
+    padding: spacing.lg,
+    gap: spacing.md,
+    ...shadows.lg,
+  },
+  fieldProgressClose: {
+    alignSelf: 'flex-end',
+    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.md,
+    borderRadius: borderRadius.base,
+    backgroundColor: colors.primary.dark,
+  },
+  fieldProgressCloseText: {
+    color: colors.primary.white,
+    fontWeight: '700',
+    fontSize: 13,
+  },
 });
 
 export const createLightStyles = (isTablet: boolean) => StyleSheet.create({

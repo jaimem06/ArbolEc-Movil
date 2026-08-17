@@ -11,6 +11,10 @@ export const OFFLINE_MAP_CONFIG = {
   VERSION: 7,
 } as const
 
+// Clave corta y estable del estilo para la versión del pack (la URL completa es larga y con '/').
+const getMapStyleKey = (styleURL: string): string =>
+  styleURL.split('/').slice(-2).join('-').replace(/[^a-zA-Z0-9_-]/g, '')
+
 export const getOfflineMapPackVersion = (
   tenantMapVersion?: string | number | null,
 ): string => {
@@ -19,7 +23,31 @@ export const getOfflineMapPackVersion = (
     tenantVersion,
     `offline-v${OFFLINE_MAP_CONFIG.VERSION}`,
     `z${OFFLINE_MAP_CONFIG.OFFLINE_MIN_ZOOM}-${OFFLINE_MAP_CONFIG.OFFLINE_MAX_ZOOM}`,
+    // Componente de estilo: un pack descargado con otro basemap NO sirve (teselas de otro estilo)
+    // y sin esto se reusaba para siempre.
+    `style-${getMapStyleKey(OFFLINE_MAP_CONFIG.STYLE_URL)}`,
   ].join(':')
+}
+
+/**
+ * ¿El pack existente sirve tal cual? Valida versión (incluye mapVersion del tenant, versión del
+ * esquema offline, rango de zoom y estilo) y styleURL del metadata. Un pack de otro tenant-version
+ * o estilo se considera INUSABLE y fuerza re-descarga — antes solo se comparaba el nombre.
+ */
+export const isPackUsable = (
+  pack: { metadata?: { version?: string | number | null; styleURL?: string | null } } | null,
+  expectedVersion?: string | number | null,
+  expectedStyleURL?: string | null,
+): boolean => {
+  if (!pack) return false
+  if (expectedVersion != null) {
+    const existingVersion = pack.metadata?.version != null ? String(pack.metadata.version) : null
+    if (existingVersion !== String(expectedVersion)) return false
+  }
+  if (expectedStyleURL) {
+    if ((pack.metadata?.styleURL ?? null) !== expectedStyleURL) return false
+  }
+  return true
 }
 
 interface TenantOfflineInput {
@@ -127,6 +155,7 @@ export const OfflineMapService = {
         center: input.center,
         bounds: input.bounds,
         version,
+        styleURL: OFFLINE_MAP_CONFIG.STYLE_URL,
         offlineMinZoom: OFFLINE_MAP_CONFIG.OFFLINE_MIN_ZOOM,
         offlineMaxZoom: OFFLINE_MAP_CONFIG.OFFLINE_MAX_ZOOM,
       },
@@ -155,8 +184,19 @@ export const OfflineMapService = {
     return { packName, reused: false }
   },
 
-  checkPackExists: async (name: string): Promise<boolean> => {
+  checkPackExists: async (
+    name: string,
+    expectedVersion?: string | number | null,
+    expectedStyleURL?: string | null,
+  ): Promise<boolean> => {
     try {
+      // Con versión/estilo esperados se valida el pack completo (F-6): comparar solo el nombre
+      // daba por válido un pack de otro mapVersion/estilo y el mapa offline quedaba obsoleto
+      // para siempre. Sin argumentos extra conserva el chequeo por nombre (compat).
+      if (expectedVersion != null || expectedStyleURL) {
+        const pack = await getExistingPack(name)
+        return isPackUsable(pack as any, expectedVersion, expectedStyleURL)
+      }
       const names = await getExistingPackNames()
       return names.includes(name)
     } catch {

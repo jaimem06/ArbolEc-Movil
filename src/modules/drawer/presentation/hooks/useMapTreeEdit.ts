@@ -319,6 +319,18 @@ export function useMapTreeEdit(
     [isEditable, editTargets, editLocalDraft, editRemote],
   );
 
+  // ¿El borrado de este marcador es un deshabilitado lógico en el servidor (exige motivo) o el
+  // borrado físico de un borrador local que aún no existe en el servidor (sin motivo)? Lo consume
+  // el diálogo de confirmación para pedir el motivo solo cuando aplica.
+  const isServerBackedDelete = useCallback(
+    (treeId: string): boolean => {
+      const target = editTargets.get(treeId);
+      if (!target) return false;
+      return target.kind === 'remote' || target.kind === 'localSynced' || target.kind === 'blocked';
+    },
+    [editTargets],
+  );
+
   // Elimina un árbol de prueba: deshabilitado lógico offline-first en el servidor (remoto/synced), o
   // borrado del borrador local si aún no existe en el servidor. Devuelve true si se aplicó o quedó
   // encolada (offline). El gating por eventId lo cubre isEditable.
@@ -360,6 +372,7 @@ export function useMapTreeEdit(
     prepare,
     edit,
     disable,
+    isServerBackedDelete,
     errorAlert,
     setErrorAlert,
   };

@@ -1,5 +1,5 @@
 import React, { useMemo, useState, memo, useCallback, useEffect, useRef } from 'react';
-import { Keyboard, TouchableOpacity, View, Text, StyleSheet, Dimensions, ActivityIndicator, Modal, KeyboardAvoidingView, Platform, Pressable, ScrollView, FlatList, TextInput, PanResponder, Animated } from 'react-native';
+import { Keyboard, TouchableOpacity, View, Text, StyleSheet, Dimensions, ActivityIndicator, Modal, KeyboardAvoidingView, Platform, Pressable, ScrollView, SectionList, TextInput, PanResponder, Animated, useWindowDimensions } from 'react-native';
 import { globalTextStyles, colors } from '@styles/theme';
 import { PickerState } from '../../types';
 import { useNestedSetter } from '../../useNestedSetter';
@@ -16,7 +16,12 @@ import {
 } from '../../data/localSelectService';
 import { useRegisterCatalogs } from '../../context/RegisterCatalogsContext';
 import { showAlert, showConfirm } from '@components/Alerts';
-import { getOptionIcon, normalizeText } from '../SelectModal/SelectModal.helpers';
+import {
+  getOptionIcon,
+  normalizeText,
+  buildOptionSections,
+  shouldUseTwoColumnOptions,
+} from '../SelectModal/SelectModal.helpers';
 import { getRecentOptions, rememberRecentOption, supportsRecentOptions } from '../../data/recentOptionsService';
 import { useScreenDimensions } from '../../../../hooks/useScreenDimensions';
 
@@ -25,6 +30,17 @@ const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
 // Campos cuyo catalogo se puede corregir localmente antes del push.
 const LOCAL_EDITABLE_FIELDS = new Set(['familia', 'especie', 'nombreComun', 'sitio']);
+
+// Catalogos largos de taxonomia: grilla de 3 col (4 en tablet) + secciones A-Z siempre.
+const TAXONOMY_FIELDS = new Set(['familia', 'especie', 'nombreComun']);
+
+/** Parte un arreglo en filas de `size` elementos (render por filas en SectionList). */
+const chunkRows = <T,>(items: T[], size: number): T[][] => {
+  if (size <= 1) return items.map(item => [item]);
+  const rows: T[][] = [];
+  for (let i = 0; i < items.length; i += size) rows.push(items.slice(i, i + size));
+  return rows;
+};
 
 const FIELD_ID_KEY: Record<string, string | undefined> = {
   familia: 'familiaId',
@@ -140,16 +156,24 @@ const OptionItem = memo(({ option, isSelected, onPress, style, textStyle, icon, 
   </TouchableOpacity>
 ));
 
+// Celda de grilla 2-col con check (organización del source). La selección sigue siendo de UN
+// toque; el check solo comunica el estado, no exige confirmación.
 const MultiOptionItem = memo(({ option, isSelected, onPress }: any) => (
   <TouchableOpacity
     onPress={() => onPress(option)}
-    style={[
-      isSelected ? localStyles.selectedItemChip : localStyles.unselectedItemChip, 
-      { flexDirection: 'row', alignItems: 'center' }
-    ]}
+    style={[localStyles.cellCard, localStyles.cellInRow, isSelected && localStyles.cellSelected]}
     activeOpacity={0.7}
   >
-    <Text style={isSelected ? localStyles.selectedItemText : localStyles.unselectedItemText}>
+    <MaterialIcons
+      name={isSelected ? 'check-circle' : 'radio-button-unchecked'}
+      size={20}
+      color={isSelected ? colors.primary.green : colors.text.tertiary}
+      style={{ marginRight: 8 }}
+    />
+    <Text
+      style={[localStyles.cellText, isSelected && localStyles.cellTextSelected]}
+      numberOfLines={2}
+    >
       {option.label}
     </Text>
   </TouchableOpacity>
@@ -164,10 +188,31 @@ export default function OptionSelectModal({
   const insets = useSafeAreaInsets();
   const setField = useNestedSetter(setForm);
   const { isTablet } = useScreenDimensions();
+  // Altura dinámica del sheet (organización del source): tablet y landscape aprovechan más
+  // pantalla que el 50% fijo de antes; useWindowDimensions re-renderiza al rotar.
+  const { width: winWidth, height: winHeight } = useWindowDimensions();
+  const sheetMaxHeight = Math.max(
+    300,
+    Math.round(winHeight * (isTablet ? 0.7 : winWidth > winHeight ? 0.85 : 0.55)),
+  );
 
-  // Grilla: opciones cortas y con icono (riesgos, niveles, prioridad) se leen mejor en columnas.
-  // El step declara `optionLayout: 'grid'`; el resto de pickers sigue en lista de una columna.
-  const optionColumns = picker.optionLayout === 'grid' ? (isTablet ? 3 : 2) : 1;
+  // Resolución de columnas (organización del source):
+  // - 'grid3'/'grid4': matriz de pictogramas con wrap propio (no usa SectionList).
+  // - 'grid': columnas explícitas. 'list': 1 columna forzada.
+  // - taxonomía (familia/especie/nombre común): 3 col (4 tablet) — más opciones por pantalla.
+  // - auto: listas cortas (≤6) a 2 columnas; largas a 1.
+  const isTaxonomyField = TAXONOMY_FIELDS.has(picker.field ?? '');
+  const isIconGrid = picker.optionLayout === 'grid3' || picker.optionLayout === 'grid4';
+  const iconGridColumns = picker.optionLayout === 'grid4' ? 4 : 3;
+
+  // B1 — punto de entrada de creación: los steps YA pasan allowAddNew/isAdminField, pero nadie
+  // los leía (el único gatillo era una opción '__ADD_NEW__' que nadie inyecta → crear era
+  // inalcanzable en toda la app). Solo catálogos corregibles localmente.
+  const canCreateNew =
+    !picker.multiSelect &&
+    LOCAL_EDITABLE_FIELDS.has(picker.field ?? '') &&
+    (picker.allowAddNew === true || picker.isAdminField === true);
+
 
   // Un pseudonimo necesita especie (FK). Se usa la seleccionada y, si solo hay el nombre escrito,
   // se ancla a la fila real del catalogo por nombre (misma resolucion que usa el push).
@@ -235,6 +280,16 @@ export default function OptionSelectModal({
     }
   }, [picker.open, picker.field, picker.multiSelect, getFieldValue]);
 
+  // Duplicado exacto de lo escrito (sin tildes/mayúsculas): con match se muestra aviso en vez
+  // del botón de crear.
+  const inlineCreateDuplicate = useMemo(() => {
+    const trimmed = query.trim();
+    if (!canCreateNew || !trimmed) return null;
+    const target = normalizeText(trimmed);
+    const base = (picker.allOptions?.length ? picker.allOptions : picker.options) || [];
+    return base.find(o => o?.label && o.value !== '__ADD_NEW__' && normalizeText(o.label) === target) ?? null;
+  }, [canCreateNew, query, picker.options, picker.allOptions]);
+
   const { regularOptions, addNewOption } = useMemo(() => {
     const baseOptions = query && picker.allOptions ? picker.allOptions : (picker.options || []);
     const addNew = baseOptions.find(o => o?.value === '__ADD_NEW__');
@@ -275,6 +330,42 @@ export default function OptionSelectModal({
       .map(item => ({ label: item, value: item }));
     return [...regularOptions, ...customOptions];
   }, [regularOptions, selectedItems, picker.multiSelect]);
+
+  const optionColumns = useMemo(() => {
+    if (isIconGrid || picker.optionLayout === 'list') return 1;
+    if (picker.optionLayout === 'grid') return isTablet ? 3 : 2;
+    if (isTaxonomyField) return isTablet ? 4 : 3;
+    return shouldUseTwoColumnOptions(picker, regularOptions.length) ? 2 : 1;
+  }, [isIconGrid, isTaxonomyField, picker, regularOptions.length, isTablet]);
+
+  // Secciones del single-select: "Recientes" con cabecera propia + A-Z (siempre en taxonomía,
+  // desde 12 opciones en el resto). Buscando se colapsa a una sección plana. Cada sección se
+  // parte en FILAS de `optionColumns` para el SectionList (numColumns no existe ahí).
+  const singleSelectSections = useMemo(() => {
+    if (picker.multiSelect || isIconGrid || regularOptions.length === 0) return [];
+    const trimmedQuery = query.trim();
+    const rank = new Map(recentLabels.map((label, i) => [label.toLowerCase(), i]));
+    const useRecents = !trimmedQuery && supportsRecentOptions(picker.field) && rank.size > 0;
+    const recents = useRecents ? regularOptions.filter(o => rank.has(o.label.toLowerCase())) : [];
+    const rest = recents.length ? regularOptions.filter(o => !rank.has(o.label.toLowerCase())) : regularOptions;
+    const alpha = trimmedQuery
+      ? [{ title: '', data: rest, showHeader: false }]
+      : buildOptionSections(rest as any, isTaxonomyField || recents.length > 0 ? 0 : undefined);
+    const all = recents.length > 0
+      ? [{ title: 'Recientes', data: recents as any[], showHeader: true }, ...alpha]
+      : alpha;
+    return all.map((section: any) => ({ ...section, data: chunkRows(section.data as any[], optionColumns) }));
+  }, [picker.multiSelect, picker.field, isIconGrid, isTaxonomyField, regularOptions, recentLabels, query, optionColumns]);
+
+  // Multi-select en grilla de 2 columnas + secciones A-Z en catálogos largos (>12). La selección
+  // sigue siendo de UN toque, sin botón de confirmación (decisión deliberada del base).
+  const multiSelectSections = useMemo(() => {
+    if (!picker.multiSelect) return [];
+    const sections = query.trim()
+      ? [{ title: '', data: combinedOptions, showHeader: false }]
+      : buildOptionSections(combinedOptions as any);
+    return sections.map((section: any) => ({ ...section, data: chunkRows(section.data as any[], 2) }));
+  }, [picker.multiSelect, combinedOptions, query]);
 
   const handleClose = useCallback(() => {
     Keyboard.dismiss();
@@ -327,6 +418,16 @@ export default function OptionSelectModal({
   const handleDeleteLocalOption = useCallback(async (option: { label: string; value: any }) => {
     const field = picker.field;
     if (!field) return;
+    // No se borra el valor SELECCIONADO: dejaría el formulario apuntando a un catálogo
+    // inexistente. Renombrar sí está permitido (propaga al form y al snapshot del borrador).
+    if (option.label === getFieldValue(field)) {
+      showAlert({
+        title: 'En uso',
+        message: 'Es el valor seleccionado actualmente. Cámbialo en el formulario o renómbralo en vez de eliminarlo.',
+        variant: 'warning',
+      });
+      return;
+    }
     const confirmed = await showConfirm({
       title: `Eliminar "${option.label}"`,
       message: 'Se eliminará solo de este dispositivo, junto con lo que dependa de él. Aún no fue enviado al servidor.',
@@ -347,10 +448,24 @@ export default function OptionSelectModal({
       return;
     }
 
-    if (option.label === getFieldValue(field)) clearFieldSelection();
+    // B6 — cascada del formulario: borrar una familia local arrastra sus especies/nombres
+    // comunes locales; si el form los tenía fijados por id, limpiarlos para no dejar
+    // selecciones fantasma apuntando a filas que ya no existen.
+    const deletedSpecieIds = result.deletedSpecieIds ?? [];
+    const deletedCommonNameIds = result.deletedCommonNameIds ?? [];
+    if (form?.especieId != null && deletedSpecieIds.includes(form.especieId)) {
+      setField('especie', '');
+      setField('especieId', undefined);
+      setField('nombreComun', '');
+      setField('nombreComunId', undefined);
+    } else if (form?.nombreComunId != null && deletedCommonNameIds.includes(form.nombreComunId)) {
+      setField('nombreComun', '');
+      setField('nombreComunId', undefined);
+    }
+
     applyLocalOptionMutation(option.value, null);
     await refreshCatalogs();
-  }, [picker.field, clearFieldSelection, refreshCatalogs, applyLocalOptionMutation]);
+  }, [picker.field, form?.especieId, form?.nombreComunId, setField, refreshCatalogs, applyLocalOptionMutation]);
 
   const handleRenameLocalOption = useCallback(async (newName: string) => {
     const field = picker.field;
@@ -452,6 +567,20 @@ export default function OptionSelectModal({
       setShowAddNew(false);
       setCustomInputBaseOption(null);
     } else {
+      // B5 — duplicado exacto (sin tildes/mayúsculas): no crear una "copia" en silencio; avisar
+      // y SELECCIONAR el existente, que es lo que el usuario quería lograr.
+      const target = normalizeText(finalValue);
+      const baseOptions = (picker.allOptions?.length ? picker.allOptions : picker.options) || [];
+      const duplicate = baseOptions.find(o => o?.label && o.value !== '__ADD_NEW__' && normalizeText(o.label) === target);
+      if (duplicate) {
+        showAlert({
+          title: 'Ya existe',
+          message: `«${duplicate.label}» ya existe en el catálogo; se seleccionó en su lugar.`,
+          variant: 'warning',
+        });
+        handleSelectSingle(duplicate);
+        return;
+      }
       setIsCreating(true);
       try {
           if (picker.field === 'sitio') {
@@ -475,8 +604,14 @@ export default function OptionSelectModal({
              });
              if (localSiteId != null) setField('sitioId', localSiteId);
           } else if (picker.field === 'familia') {
+             // AWAIT + fijar el id reservado devuelto: el fire-and-forget de antes anulaba
+             // familiaId y el picker de especies (filtra por familiaId) quedaba VACÍO tras crear.
              const estadoValidacion = picker.isAdminField ? 'verificado' : 'pendiente';
-             insertLocalFamily(finalValue, estadoValidacion).catch(() => {});
+             const familyId = await insertLocalFamily(finalValue, estadoValidacion);
+             if (familyId == null) {
+               showAlert({ title: 'Error', message: 'No se pudo crear la familia. Inténtalo de nuevo.', variant: 'error' });
+               return;
+             }
              if (picker.relatedFields) {
                picker.relatedFields.forEach((field: string) => {
                  setField(field, '');
@@ -484,18 +619,29 @@ export default function OptionSelectModal({
                  if (field === 'nombreComun') setField('nombreComunId', undefined);
                });
              }
+             setField('familiaId', familyId);
           } else if (picker.field === 'especie') {
              const estadoValidacion = picker.isAdminField ? 'verificado' : 'pendiente';
-             if (form?.familiaId) {
-               insertLocalSpecie(finalValue, form.familiaId, estadoValidacion).catch(() => {});
-             } else if (form?.familia) {
-               try {
-                 const families = await getLocalFamilies();
-                 const fam = families.find(f => f.name.trim().toLowerCase() === String(form.familia).trim().toLowerCase());
-                 if (fam) await insertLocalSpecie(finalValue, fam.id, estadoValidacion);
-               } catch (e) {
-                 console.warn(e);
-               }
+             // Resolver la familia (id directo o por nombre). Una especie no puede existir sin
+             // familia: sin este bloqueo se creaba una "especie fantasma" solo-texto que el push
+             // registraba sin familia o rechazaba.
+             let familyId = form?.familiaId as number | undefined;
+             if (familyId == null && form?.familia) {
+               const families = await getLocalFamilies();
+               familyId = families.find(f => f.name.trim().toLowerCase() === String(form.familia).trim().toLowerCase())?.id;
+             }
+             if (familyId == null) {
+               showAlert({
+                 title: 'Familia requerida',
+                 message: 'Selecciona o crea una familia antes de agregar una especie.',
+                 variant: 'error',
+               });
+               return;
+             }
+             const specieId = await insertLocalSpecie(finalValue, familyId, estadoValidacion);
+             if (specieId == null) {
+               showAlert({ title: 'Error', message: 'No se pudo crear la especie. Inténtalo de nuevo.', variant: 'error' });
+               return;
              }
              if (picker.relatedFields) {
                picker.relatedFields.forEach((field: string) => {
@@ -503,6 +649,8 @@ export default function OptionSelectModal({
                  if (field === 'nombreComun') setField('nombreComunId', undefined);
                });
              }
+             setField('especieId', specieId);
+             setField('familiaId', familyId);
           } else if (picker.field === 'nombreComun') {
              // Sin esto el nombre comun nuevo solo vivia en el formulario: no quedaba pseudonimo
              // local, asi que no reaparecia en el selector ni se podia anclar a la especie.
@@ -521,8 +669,11 @@ export default function OptionSelectModal({
              }
           }
           setField(picker.field, finalValue);
-          if (picker.field === 'familia') setField('familiaId', undefined);
-          if (picker.field === 'especie') setField('especieId', undefined);
+          // Los ids quedaron fijados en cada rama (id reservado negativo). Anularlos aquí —como
+          // hacía antes— rompía el filtrado especies-por-familia y la auto-selección (fix a24f4f5).
+          // Refrescar el provider: lo recién creado debe reaparecer en los selectores y chips
+          // sin recargar la pantalla.
+          await refreshCatalogs();
         handleClose();
       } finally {
         setIsCreating(false);
@@ -541,22 +692,26 @@ export default function OptionSelectModal({
             : (picker.displayName || picker.field || 'Seleccionar')}
         </Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          {!showAddNew && addNewOption && (
-            <TouchableOpacity 
-              style={styles.iconButton} 
-              onPress={() => handleSelectSingle(addNewOption)}
+          {!showAddNew && (addNewOption || canCreateNew) && (
+            <TouchableOpacity
+              style={styles.iconButton}
+              // Con opción legacy '__ADD_NEW__' se respeta su flujo; si no, abre el formulario
+              // de "Agregar nuevo" directamente (antes este botón nunca aparecía).
+              onPress={() => (addNewOption ? handleSelectSingle(addNewOption) : setShowAddNew(true))}
               activeOpacity={0.7}
+              accessibilityLabel={picker.addNewLabel || 'Agregar nuevo'}
             >
               <MaterialIcons name="add" size={24} color={colors.primary.green} />
             </TouchableOpacity>
           )}
         </View>
       </View>
-      {!showAddNew && (
+      {/* hideSearch: escalas de 4-6 opciones no necesitan buscador (solo levantaba el teclado). */}
+      {!showAddNew && !picker.hideSearch && (
         <View style={styles.searchContainer}>
           <MaterialIcons name="search" size={20} color={colors.text.medium} style={{ marginRight: 8 }} />
           <TextInput
-            placeholder={picker.searchPlaceholder || 'Buscar...'}
+            placeholder={picker.searchPlaceholder || (canCreateNew ? 'Buscar o crear nuevo...' : 'Buscar...')}
             placeholderTextColor={colors.text.medium}
             value={query}
             onChangeText={setQuery}
@@ -585,7 +740,7 @@ export default function OptionSelectModal({
         <View style={{ flex: 1, backgroundColor: 'transparent', justifyContent: 'flex-end' }}>
           <Pressable style={StyleSheet.absoluteFill} onPress={handleClose} />
           
-          <View style={[styles.sheetBackground, { maxHeight: SCREEN_HEIGHT * 0.5, flexShrink: 1 }]}>
+          <View style={[styles.sheetBackground, { maxHeight: sheetMaxHeight, flexShrink: 1 }]}>
             <View {...panResponder.panHandlers} style={styles.dragHandleContainer}>
               <View style={styles.dragHandle} />
             </View>
@@ -615,7 +770,7 @@ export default function OptionSelectModal({
                 )}
               </View>
             ) : picker.multiSelect ? (
-              <ScrollView 
+              <ScrollView
                 contentContainerStyle={[styles.contentWrapper, { paddingBottom: insets.bottom + 20 }]}
                 keyboardShouldPersistTaps="handled"
               >
@@ -625,48 +780,163 @@ export default function OptionSelectModal({
                     <Text style={styles.emptyText}>No hay opciones disponibles</Text>
                   </View>
                 ) : (
-                  <View style={styles.selectedItemsContainer}>
-                    {combinedOptions.map((option, index) => (
-                      <MultiOptionItem 
-                        key={`${option.value}-${index}`} 
-                        option={option} 
-                        isSelected={selectedItems.includes(option.label)} 
-                        onPress={handleSelectMulti} 
-                      />
-                    ))}
+                  multiSelectSections.map((section: any, sIdx: number) => (
+                    <View key={`ms-${section.title}-${sIdx}`}>
+                      {section.showHeader && section.title ? (
+                        <Text style={localStyles.sectionHeader}>{section.title}</Text>
+                      ) : null}
+                      {section.data.map((row: any[], rIdx: number) => (
+                        <View key={`msr-${sIdx}-${rIdx}`} style={localStyles.rowWrap}>
+                          {row.map((option, index) => (
+                            <MultiOptionItem
+                              key={`${option.value}-${index}`}
+                              option={option}
+                              isSelected={selectedItems.includes(option.label)}
+                              onPress={handleSelectMulti}
+                            />
+                          ))}
+                          {row.length < 2 && <View style={localStyles.rowFiller} />}
+                        </View>
+                      ))}
+                    </View>
+                  ))
+                )}
+              </ScrollView>
+            ) : isIconGrid ? (
+              // Matriz de pictogramas (grid3/grid4): icono sobre texto, flujo con wrap. Es el
+              // layout de los 6 selectores visuales de Mediciones Avanzadas.
+              <ScrollView
+                contentContainerStyle={[localStyles.iconGridWrap, { paddingBottom: insets.bottom + 20 }]}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+              >
+                {regularOptions.length === 0 ? (
+                  <View style={styles.emptyContainer}>
+                    <MaterialIcons name="search-off" size={48} color={colors.text.tertiary} />
+                    <Text style={styles.emptyText}>No hay opciones disponibles</Text>
                   </View>
+                ) : (
+                  regularOptions.map((item, idx) => {
+                    const icon = getOptionIcon(picker.field, item.label, isTablet ? 44 : 34);
+                    const isSel = item.label === getFieldValue(picker.field);
+                    const tone = item.guidanceTone;
+                    return (
+                      <TouchableOpacity
+                        key={`${item.value}-${idx}`}
+                        onPress={() => handleSelectSingle(item)}
+                        style={[
+                          localStyles.cellCard,
+                          localStyles.iconCell,
+                          { width: `${Math.floor(100 / iconGridColumns) - 2}%` },
+                          tone === 'recommended' && localStyles.toneRecommended,
+                          tone === 'usual' && localStyles.toneUsual,
+                          tone === 'unusual' && localStyles.toneUnusual,
+                          isSel && localStyles.cellSelected,
+                        ]}
+                        activeOpacity={0.7}
+                      >
+                        {icon ? <View style={localStyles.iconCellIcon}>{icon}</View> : null}
+                        <Text
+                          style={[
+                            localStyles.cellText,
+                            localStyles.iconCellText,
+                            tone === 'unusual' && !isSel && localStyles.toneTextUnusual,
+                          ]}
+                          numberOfLines={2}
+                        >
+                          {item.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })
                 )}
               </ScrollView>
             ) : (
-              <FlatList
-                // numColumns no se puede cambiar en caliente: la key fuerza el remount al alternar
-                // entre picker de lista y picker de grilla.
-                key={`opts-${optionColumns}`}
-                data={regularOptions}
-                keyExtractor={(item, i) => `${item.value}-${i}`}
-                numColumns={optionColumns}
-                columnWrapperStyle={optionColumns > 1 ? styles.gridRow : undefined}
-                renderItem={({ item }) => {
-                  const icon = getOptionIcon(picker.field, item.label, 38);
-                  return (
-                    <OptionItem
-                      option={item}
-                      // markOptionsSelected excluye pendientes: en el modal informativo, lo validado
-                      // se ve "seleccionado" y lo creado offline se distingue (con su badge NUEVO).
-                      isSelected={picker.markOptionsSelected
-                        ? item.estadoValidacion !== 'pendiente'
-                        : item.label === getFieldValue(picker.field)}
-                      onPress={handleSelectSingle}
-                      style={optionColumns > 1 ? styles.optionItemGrid : styles.optionItem}
-                      textStyle={styles.optionText}
-                      icon={icon}
-                      onEditLocal={isLocalOption(item) ? handleEditLocalOption : undefined}
-                      onDeleteLocal={isLocalOption(item) ? handleDeleteLocalOption : undefined}
-                    />
-                  );
-                }}
+              <SectionList
+                sections={singleSelectSections}
+                keyExtractor={(row: any[], i) => `${row.map(o => String(o.value)).join('|')}-${i}`}
+                stickySectionHeadersEnabled={false}
+                renderSectionHeader={({ section }: any) =>
+                  section.showHeader && section.title ? (
+                    <Text style={localStyles.sectionHeader}>{section.title}</Text>
+                  ) : null
+                }
+                renderItem={({ item: row }: { item: any[] }) => (
+                  <View style={optionColumns > 1 ? localStyles.rowWrap : undefined}>
+                    {row.map((item, idx) => {
+                      const icon = optionColumns === 1 ? getOptionIcon(picker.field, item.label, 38) : undefined;
+                      const tone = item.guidanceTone;
+                      return (
+                        <OptionItem
+                          key={`${item.value}-${idx}`}
+                          option={item}
+                          // markOptionsSelected excluye pendientes: lo validado se ve "seleccionado";
+                          // lo creado offline se distingue con su badge NUEVO.
+                          isSelected={picker.markOptionsSelected
+                            ? item.estadoValidacion !== 'pendiente'
+                            : item.label === getFieldValue(picker.field)}
+                          onPress={handleSelectSingle}
+                          style={[
+                            localStyles.cellCard,
+                            optionColumns > 1 && localStyles.cellInRow,
+                            tone === 'recommended' && localStyles.toneRecommended,
+                            tone === 'usual' && localStyles.toneUsual,
+                            tone === 'unusual' && localStyles.toneUnusual,
+                          ]}
+                          textStyle={[
+                            localStyles.cellText,
+                            tone === 'unusual' && localStyles.toneTextUnusual,
+                          ]}
+                          icon={icon}
+                          onEditLocal={isLocalOption(item) ? handleEditLocalOption : undefined}
+                          onDeleteLocal={isLocalOption(item) ? handleDeleteLocalOption : undefined}
+                        />
+                      );
+                    })}
+                    {optionColumns > 1 && row.length < optionColumns
+                      ? Array.from({ length: optionColumns - row.length }).map((_, i) => (
+                          <View key={`ph-${i}`} style={localStyles.rowFiller} />
+                        ))
+                      : null}
+                  </View>
+                )}
+                ListEmptyComponent={
+                  <View style={styles.emptyContainer}>
+                    <MaterialIcons name="search-off" size={48} color={colors.text.tertiary} />
+                    <Text style={styles.emptyText}>No hay opciones disponibles</Text>
+                  </View>
+                }
                 contentContainerStyle={{ paddingBottom: insets.bottom + 20, paddingHorizontal: 16 }}
                 keyboardShouldPersistTaps="handled"
+                // Creación inline desde el buscador (patrón del source): si lo escrito no existe,
+                // «Agregar "texto"» en un toque; si existe exacto, avisar en vez de duplicar.
+                ListFooterComponent={
+                  canCreateNew && query.trim().length > 0 ? (
+                    inlineCreateDuplicate ? (
+                      <Text style={localStyles.dupHint}>
+                        «{inlineCreateDuplicate.label}» ya existe — selecciónalo en la lista.
+                      </Text>
+                    ) : (
+                      <TouchableOpacity
+                        style={localStyles.inlineCreateButton}
+                        onPress={() => handleAddNewItem(query)}
+                        disabled={isCreating}
+                        activeOpacity={0.7}
+                      >
+                        {isCreating ? (
+                          <ActivityIndicator size="small" color={colors.primary.green} />
+                        ) : (
+                          <>
+                            <MaterialIcons name="add-circle-outline" size={20} color={colors.primary.green} />
+                            <Text style={localStyles.inlineCreateText}>
+                              {picker.isAdminField ? 'Crear' : 'Agregar'} "{query.trim()}"
+                            </Text>
+                          </>
+                        )}
+                      </TouchableOpacity>
+                    )
+                  ) : null
+                }
               />
             )}
           </View>
@@ -678,6 +948,75 @@ export default function OptionSelectModal({
 
 const localStyles = StyleSheet.create({
   rowAction: { paddingHorizontal: 6, paddingVertical: 4, marginLeft: 2 },
+
+  // --- Lenguaje visual del source: celdas como CARDS blancas sobre el sheet oscuro ---
+  cellCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    marginBottom: 8,
+    borderRadius: 12,
+    backgroundColor: colors.primary.white,
+    borderWidth: 1,
+    borderColor: 'rgba(160, 230, 126, 0.35)',
+  },
+  cellInRow: { flex: 1, minWidth: 0 },
+  cellSelected: { borderColor: colors.primary.green, borderWidth: 3, opacity: 1 },
+  cellText: { ...globalTextStyles.bodyMedium, color: colors.text.dark, fontSize: 15, fontWeight: '500', flexShrink: 1 },
+  cellTextSelected: { color: colors.primary.dark, fontWeight: '800' },
+  rowWrap: { flexDirection: 'row', gap: 8 },
+  rowFiller: { flex: 1, minWidth: 0 },
+  sectionHeader: {
+    fontSize: 13,
+    color: colors.primary.green,
+    fontWeight: '700',
+    paddingTop: 8,
+    paddingBottom: 6,
+    letterSpacing: 1,
+  },
+  // Tonos fenológicos (floración↔fructificación): recomendar sin bloquear.
+  toneRecommended: { backgroundColor: 'rgba(160, 230, 126, 0.18)', borderColor: colors.primary.green },
+  toneUsual: { borderColor: 'rgba(160, 230, 126, 0.78)' },
+  toneUnusual: { opacity: 0.48, backgroundColor: 'rgba(255, 255, 255, 0.72)', borderColor: 'rgba(255,255,255,0.16)' },
+  toneTextUnusual: { color: colors.text.medium },
+  // Matriz de pictogramas (grid3/grid4).
+  iconGridWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    rowGap: 8,
+    paddingHorizontal: 16,
+  },
+  iconCell: {
+    flexDirection: 'column',
+    justifyContent: 'center',
+    minHeight: 92,
+    paddingHorizontal: 6,
+    gap: 6,
+  },
+  iconCellIcon: { alignItems: 'center', justifyContent: 'center' },
+  iconCellText: { textAlign: 'center', fontSize: 12, flexShrink: 0 },
+  inlineCreateButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 12,
+    paddingVertical: 14,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: colors.primary.green,
+  },
+  inlineCreateText: { ...globalTextStyles.bodyMedium, color: colors.primary.green, fontWeight: '700' },
+  dupHint: {
+    ...globalTextStyles.bodyMedium,
+    color: '#e6a700',
+    textAlign: 'center',
+    marginTop: 12,
+    paddingVertical: 8,
+  },
   selectedItemChip: { backgroundColor: colors.primary.green, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 12, borderWidth: 1.5, borderColor: colors.primary.green },
   selectedItemText: { ...globalTextStyles.bodyMedium, color: colors.primary.dark, fontWeight: '800', fontSize: 14 },
   unselectedItemChip: { backgroundColor: 'rgba(255, 255, 255, 0.05)', paddingHorizontal: 16, paddingVertical: 10, borderRadius: 12, borderWidth: 1.5, borderColor: 'rgba(255, 255, 255, 0.1)' },

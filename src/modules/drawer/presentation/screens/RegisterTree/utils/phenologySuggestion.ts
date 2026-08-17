@@ -60,3 +60,44 @@ export const getDefaultFruitingVariantForFlowering = (
   floweringVariant?: FloweringVariant,
 ): FruitingVariant | undefined =>
   floweringVariant ? DEFAULT_FRUITING_BY_FLOWERING[floweringVariant] : undefined;
+
+// --- Tono de guía por opción (coherencia floración↔fructificación) ---
+// 'recommended' = el default fenológico; 'usual' = combinación normal; 'unusual' = combinación
+// biológicamente rara (p. ej. plena floración con fructificación terminando) — se desalienta
+// visualmente en el selector, sin bloquear (el técnico manda).
+
+export type PhenologyOptionTone = 'recommended' | 'usual' | 'unusual';
+
+const USUAL_FRUITING_BY_FLOWERING: Record<FloweringVariant, FruitingVariant[]> = {
+  starting: ['none'],
+  full: ['none'],
+  ending: ['none', 'starting', 'full'],
+  none: ['none', 'starting', 'full', 'ending'],
+};
+
+export const isUsualFruitingForFlowering = (
+  floweringVariant?: FloweringVariant,
+  fruitingVariant?: FruitingVariant,
+): boolean => {
+  if (!floweringVariant || !fruitingVariant) return true;
+  return USUAL_FRUITING_BY_FLOWERING[floweringVariant].includes(fruitingVariant);
+};
+
+/** Tono de cada opción de FRUCTIFICACIÓN dada la floración ya elegida. */
+export const getFruitingToneForFlowering = (
+  floweringVariant?: FloweringVariant,
+  fruitingVariant?: FruitingVariant,
+): PhenologyOptionTone | undefined => {
+  if (!floweringVariant || !fruitingVariant) return undefined;
+  if (getDefaultFruitingVariantForFlowering(floweringVariant) === fruitingVariant) return 'recommended';
+  return isUsualFruitingForFlowering(floweringVariant, fruitingVariant) ? 'usual' : 'unusual';
+};
+
+/** Tono de cada opción de FLORACIÓN dada la fructificación ya elegida (relación simétrica). */
+export const getFloweringToneForFruiting = (
+  floweringVariant?: FloweringVariant,
+  fruitingVariant?: FruitingVariant,
+): PhenologyOptionTone | undefined => {
+  if (!floweringVariant || !fruitingVariant) return undefined;
+  return isUsualFruitingForFlowering(floweringVariant, fruitingVariant) ? 'usual' : 'unusual';
+};

@@ -70,6 +70,47 @@ export const styles = StyleSheet.create({
     letterSpacing: 0.3,
   },
   // Estilos para ConfirmationAlert
+  // Slot de contenido custom del ConfirmationAlert (p. ej. TextInput de motivo de eliminación).
+  contentSlot: {
+    width: '100%',
+    marginBottom: theme.spacing.md,
+  },
+  inputLabel: {
+    color: theme.colors.text.dark,
+    fontSize: theme.typography.fontSize.sm,
+    fontWeight: '700',
+    marginBottom: theme.spacing.sm,
+    paddingHorizontal: theme.spacing.xs,
+  },
+  textAreaInput: {
+    width: '100%',
+    minHeight: 86,
+    borderWidth: 1,
+    borderColor: 'rgba(0,0,0,0.12)',
+    borderRadius: theme.borderRadius.base,
+    backgroundColor: '#F8F9FA',
+    color: theme.colors.text.dark,
+    fontSize: theme.typography.fontSize.base,
+    lineHeight: theme.typography.fontSize.base * 1.35,
+    paddingHorizontal: theme.spacing.md,
+    paddingVertical: theme.spacing.sm,
+    textAlignVertical: 'top',
+  },
+  tabletTextAreaInput: {
+    minHeight: 104,
+    fontSize: 18,
+    lineHeight: 24,
+  },
+  inputHelpText: {
+    color: theme.colors.status.errorDark,
+    fontSize: theme.typography.fontSize.xs,
+    fontWeight: '600',
+    marginTop: theme.spacing.sm,
+    paddingHorizontal: theme.spacing.xs,
+  },
+  confirmButtonDisabled: {
+    opacity: 0.45,
+  },
   confirmButtonContainer: {
     flexDirection: 'row',
     width: '100%',

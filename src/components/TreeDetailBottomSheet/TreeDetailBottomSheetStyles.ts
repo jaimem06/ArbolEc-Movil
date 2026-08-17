@@ -39,23 +39,35 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
   },
 
   // Handle de arrastre
+  // ANCHO COMPLETO: con width:40 la zona de arrastre real era una franja de 40pt y el sheet
+  // "no se cerraba" salvo que el dedo cayera justo en el indicador.
   dragHandle: {
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    alignSelf: 'center',
-    marginTop: 4,
-    marginBottom: 4,
+    width: '100%',
+    alignSelf: 'stretch',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 
   dragIndicator: {
-    width: 40,
-    height: 4,
+    width: 64,
+    height: 5,
     backgroundColor: 'rgba(160, 230, 126, 0.4)',
-    borderRadius: 2,
+    borderRadius: 3,
     alignSelf: 'center',
-    marginTop: 4,
-    marginBottom: 4,
+  },
+
+  // Botón X de cierre: alternativa accesible al gesto de arrastre.
+  closeButton: {
+    position: 'absolute',
+    top: 10,
+    right: 12,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    zIndex: 10,
   },
 
   // Contenido del scroll
@@ -161,6 +173,22 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
     backgroundColor: colors.status.error,
   },
 
+  // Modo prueba: aviso de solo-lectura para árboles reales fuera de la sesión.
+  readOnlyHintRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+  },
+  readOnlyHintText: {
+    color: 'rgba(255,255,255,0.85)',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+
   // Editar atenuado mientras no hay datos completos descargados.
   editControlButtonDisabled: {
     opacity: 0.5,
@@ -262,7 +290,8 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
     color: colors.text.secondary,
     fontFamily: typography.fontFamily.primary,
     flex: 1,
-    lineHeight: 20,
+    // Tipográfico, no fijo: un lineHeight de 20 recortaba texto multilínea en tablets/fuentes grandes.
+    lineHeight: typography.fontSize.base * 1.4,
   },
 
   // Sección de salud

@@ -58,9 +58,42 @@ export type TreeLocation = {
   lng: number;
   isNewRegistration?: boolean;
   isLocalDraft?: boolean;
+  // id remoto de una adopción local (pending_update): alimenta el dedupe contra los marcadores
+  // del inventario del servidor (mergeTreeLocationsWithLocalMarkers).
+  remoteTreeId?: string | null;
   // Evento público al que pertenece el árbol (null/undefined = real o permanente). En modo prueba el
   // mapa solo permite editar/eliminar los árboles cuyo eventId coincide con el de la sesión.
   eventId?: number | null;
+};
+
+/**
+ * Mezcla el inventario del servidor con los marcadores locales SIN duplicar: un árbol adoptado
+ * para edición (pending_update) existe en ambos lados — como fila local (`local:<id_a>` con
+ * remoteTreeId) y como marcador del espejo. El guard `mirrorExists` solo cubre filas synced;
+ * este filtro cubre las adopciones. Los locales van al final para que "Último registro" gane
+ * visualmente cuando el mismo árbol también está en el espejo.
+ */
+export const mergeTreeLocationsWithLocalMarkers = (
+  baseLocations: TreeLocation[],
+  localMarkers: TreeLocation[],
+): TreeLocation[] => {
+  if (localMarkers.length === 0) return baseLocations;
+
+  const localRawIds = new Set<string>();
+  const localRemoteIds = new Set<string>();
+
+  localMarkers.forEach(marker => {
+    const rawId = marker.id.startsWith('local:') ? marker.id.slice(6) : marker.id;
+    if (rawId) localRawIds.add(rawId);
+    if (marker.remoteTreeId) localRemoteIds.add(marker.remoteTreeId);
+  });
+
+  const filteredBaseLocations = baseLocations.filter(location => {
+    const rawId = location.id.startsWith('local:') ? location.id.slice(6) : location.id;
+    return !localRawIds.has(rawId) && !localRemoteIds.has(rawId);
+  });
+
+  return [...filteredBaseLocations, ...localMarkers];
 };
 
 // Interface para la metadata del dashboard
@@ -1031,6 +1064,7 @@ export async function fetchLocalDraftLocations(tenantId: number | null): Promise
           id: `local:${row.id_a}`,
           code: row.codigo || '',
           treeVerified: isEnabledBool(row.arbolVerificado),
+          remoteTreeId: row.remoteTreeId ?? null,
           lat,
           lng,
           isLocalDraft: true,
