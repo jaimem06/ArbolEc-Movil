@@ -317,7 +317,6 @@ const TreeDetailBottomSheet = React.memo(({
                                       size={getSecondaryIconSize()}
                                       color="white"
                                     />
-                                    <Text style={styles.editControlText}>Descargar</Text>
                                   </>
                                 )}
                               </TouchableOpacity>
@@ -339,24 +338,8 @@ const TreeDetailBottomSheet = React.memo(({
                               accessibilityLabel="Editar árbol"
                             >
                               <MaterialIcons name="edit" size={getSecondaryIconSize()} color="white" />
-                              <Text style={styles.editControlText}>Editar</Text>
                             </TouchableOpacity>
 
-                            {/* Eliminar: solo llega onDelete para árboles de prueba de la sesión. */}
-                            {editControl.onDelete && (
-                              <TouchableOpacity
-                                style={[styles.editControlButton, styles.editControlButtonDelete]}
-                                activeOpacity={0.8}
-                                disabled={editControl.state === 'preparing'}
-                                onPress={editControl.onDelete}
-                                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                                accessibilityRole="button"
-                                accessibilityLabel="Eliminar árbol"
-                              >
-                                <MaterialIcons name="delete" size={getSecondaryIconSize()} color="white" />
-                                <Text style={styles.editControlText}>Eliminar</Text>
-                              </TouchableOpacity>
-                            )}
                           </>
                         )}
                       </View>
@@ -595,6 +578,23 @@ const TreeDetailBottomSheet = React.memo(({
                     <Text style={styles.actionButtonText}>Ver más</Text>
                   </TouchableOpacity>
                 </View>
+
+                {/* Eliminar full-width al pie (U-3): acción destructiva separada de las de edición
+                    del header — en la misma fila era fácil tocarla por error. Solo llega onDelete
+                    para árboles de prueba de la sesión. */}
+                {editControl?.onDelete && (
+                  <TouchableOpacity
+                    style={styles.deleteButton}
+                    activeOpacity={0.85}
+                    disabled={editControl.state === 'preparing'}
+                    onPress={editControl.onDelete}
+                    accessibilityRole="button"
+                    accessibilityLabel="Eliminar árbol"
+                  >
+                    <MaterialIcons name="delete" size={getSecondaryIconSize()} color="white" />
+                    <Text style={styles.deleteButtonText}>Eliminar árbol</Text>
+                  </TouchableOpacity>
+                )}
               </>
             ) : (
               <View style={styles.errorContainer}>

@@ -1318,6 +1318,26 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
   }, [isEditMode, localTreeId, form, activeDraftId, preserveCode, isServerBackedEdit]);
 
   const handleSubmit = async () => {
+    // Validadores estrictos (regex-anclados): "abc", "0", "-3" o "1e5" pasaban el chequeo de
+    // "string no vacío" y llegaban al backend como parseFloat(...)||0.
+    const isIntegerInRange = (value: unknown, min: number, max: number) => {
+      const text = String(value ?? '').trim();
+      if (!/^\d+$/.test(text)) return false;
+      const numericValue = Number(text);
+      return numericValue >= min && numericValue <= max;
+    };
+    const isNonNegativeDecimal = (value: unknown) => {
+      const text = String(value ?? '').trim().replace(',', '.');
+      return /^\d+(\.\d+)?$/.test(text) && Number(text) >= 0;
+    };
+    const parsePositiveDecimal = (value: unknown): number | null => {
+      const text = String(value ?? '').trim().replace(',', '.');
+      if (!/^\d+(\.\d+)?$/.test(text)) return null;
+      const numericValue = Number(text);
+      return Number.isFinite(numericValue) && numericValue > 0 ? numericValue : null;
+    };
+    const isPositiveDecimal = (value: unknown) => parsePositiveDecimal(value) !== null;
+
     const requiredFields: RequiredFieldConfig[] = [
       { keyPath: 'lat', label: 'Latitud', step: 0 },
       { keyPath: 'lng', label: 'Longitud', step: 0 },
@@ -1337,12 +1357,61 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
         isMissing: (source: RegisterTreeForm) => (source.photoUris || []).length < MIN_TREE_PHOTOS,
       },
       { keyPath: 'colector', label: 'Colector', step: 1 },
-      { keyPath: 'alturaTotal', label: 'Altura total', step: 2 },
-      { keyPath: 'circunferencia', label: 'Circunferencia', step: 2 },
-      { keyPath: 'diametro', label: 'Diámetro', step: 2 },
-      { keyPath: 'alturaComercial', label: 'Altura comercial', step: 2 },
-      { keyPath: 'copaNS', label: 'Copa N-S', step: 2 },
-      { keyPath: 'copaEO', label: 'Copa E-O', step: 2 },
+      {
+        keyPath: 'alturaTotal',
+        label: 'Altura total',
+        step: 2,
+        isMissing: (source: RegisterTreeForm) => !isPositiveDecimal(source.alturaTotal),
+      },
+      {
+        keyPath: 'circunferencia',
+        label: 'Circunferencia',
+        step: 2,
+        isMissing: (source: RegisterTreeForm) => !isPositiveDecimal(source.circunferencia),
+      },
+      {
+        keyPath: 'diametro',
+        label: 'Diámetro',
+        step: 2,
+        isMissing: (source: RegisterTreeForm) => !isPositiveDecimal(source.diametro),
+      },
+      {
+        keyPath: 'alturaComercial',
+        label: 'Altura comercial',
+        step: 2,
+        isMissing: (source: RegisterTreeForm) => !isPositiveDecimal(source.alturaComercial),
+      },
+      {
+        keyPath: 'bifurcaciones',
+        label: 'Bifurcaciones en raíz',
+        step: 2,
+        // Rango 0-10: el servidor acepta 0 como valor válido. Vacío sigue faltando.
+        isMissing: (source: RegisterTreeForm) => !isIntegerInRange(source.bifurcaciones, 0, 10),
+      },
+      {
+        keyPath: 'inclArbol',
+        label: 'Inclinación de fuste - grados',
+        step: 2,
+        isMissing: (source: RegisterTreeForm) => !isNonNegativeDecimal(source.inclArbol),
+      },
+      {
+        keyPath: 'compInclArbol',
+        label: 'Inclinación de fuste - compensación',
+        step: 2,
+        isMissing: (source: RegisterTreeForm) => !isNonNegativeDecimal(source.compInclArbol),
+      },
+      {
+        keyPath: 'copaNS',
+        label: 'Copa N-S',
+        step: 2,
+        isMissing: (source: RegisterTreeForm) => !isPositiveDecimal(source.copaNS),
+      },
+      {
+        keyPath: 'copaEO',
+        label: 'Copa E-O',
+        step: 2,
+        isMissing: (source: RegisterTreeForm) => !isPositiveDecimal(source.copaEO),
+      },
       { keyPath: 'follaje', label: 'Follaje', step: 2 },
       { keyPath: 'fitosanitario.copa', label: 'Estado de copa', step: 2 },
       { keyPath: 'madurez', label: 'Madurez', step: 2 },
@@ -1385,6 +1454,20 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
     if (missing.length > 0) {
       setMissingFields(missing);
       setMissingFieldsOpen(true);
+      return;
+    }
+
+    // Regla del backend re-chequeada EN SUBMIT (no solo en la transición de step): con salto al
+    // campo ofensor, igual que el modal de faltantes.
+    const alturaTotalValue = parsePositiveDecimal(form.alturaTotal);
+    const alturaComercialValue = parsePositiveDecimal(form.alturaComercial);
+    if (alturaTotalValue !== null && alturaComercialValue !== null && alturaComercialValue > alturaTotalValue) {
+      handleGoToField({ keyPath: 'alturaComercial', label: 'Altura comercial', step: 2 });
+      showAlert({
+        variant: 'error',
+        title: 'Altura inválida',
+        message: 'La altura total debe ser mayor o igual a la altura comercial.',
+      });
       return;
     }
 

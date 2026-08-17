@@ -14,7 +14,7 @@ import { hasInternetConnection } from '@utils/networkService';
 import { TenantLocalRepository } from '@modules/auth/data/tenantLocalRepository';
 import { colors, typography, spacing } from '@styles/theme';
 
-const backgroundImage = require('@assets/backgrounds/screen_splash.png');
+const backgroundImage = require('@assets/backgrounds/screen_splash.webp');
 
 const MIN_SPLASH_MS = 1200;
 

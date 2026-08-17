@@ -118,6 +118,9 @@ const TreeCard = React.memo(({ item, onPress, onEdit }: TreeCardProps) => {
             <DetailItem label="Copa N-S" value={`${item.copaNS || '0'} m`} icon="aspect-ratio" />
             <DetailItem label="Copa E-O" value={`${item.copaEW || '0'} m`} icon="aspect-ratio" />
             <DetailItem label="Rectitud" value={item.fusteRectitud} icon="linear-scale" />
+            <DetailItem label="Bifurcaciones raíz" value={`${item.bifurcaciones ?? 0}`} icon="call-split" />
+            <DetailItem label="Inclinación Fuste" value={`${item.inclArbol ?? 0}°`} icon="signal-cellular-null" />
+            <DetailItem label="Comp. Inclinación" value={`${item.compInclArbol ?? 0}`} icon="compare-arrows" />
             <DetailItem label="Espaciamiento" value={item.espaciamiento} icon="space-bar" />
             <DetailItem label="Parroquia" value={item.siteParish} icon="map" />
             <DetailItem label="Sección" value={item.siteSection} icon="grid-view" />
@@ -136,7 +139,8 @@ const TreeCard = React.memo(({ item, onPress, onEdit }: TreeCardProps) => {
               <View style={styles.issuesList}>
                 {item.diseaseIssues > 0 && <IssueBadge label="Enfermedades" count={item.diseaseIssues} type="error" />}
                 {item.pestIssues > 0 && <IssueBadge label="Plagas" count={item.pestIssues} type="warning" />}
-                {!!item.physicalIssues && <IssueBadge label="Físicos" type="info" />}
+                {/* Con descripción: el badge "Físicos" solo no dice QUÉ problema tiene el árbol. */}
+                {!!item.physicalIssues && <IssueBadge label={`Físicos: ${item.physicalIssues}`} type="info" />}
               </View>
             </View>
           )}

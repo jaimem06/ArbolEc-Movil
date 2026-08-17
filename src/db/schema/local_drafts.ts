@@ -1,4 +1,4 @@
-import { sqliteTable, integer, text, real } from "drizzle-orm/sqlite-core";
+import { sqliteTable, integer, text, real, index } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 
 export const tb_sitio_local = sqliteTable("tb_sitio_local", {
@@ -103,7 +103,12 @@ export const tb_arbol_local = sqliteTable("tb_arbol_local", {
   // normal). Se estampa desde StorageService.getEventId() al insertar. integer() plano => afinidad
   // INTEGER en la runtime migration, que la agrega con ALTER TABLE ADD COLUMN.
   eventId: integer("eventId"),
-});
+}, (table) => [
+  // (tenantId, syncStatus) es EXACTAMENTE el predicado de getLocalTrees/getLocalTreeCount/
+  // myRecordsCount y del barrido de la cola de sync: sin el compuesto, cada apertura de
+  // "Mis Registros" y cada ciclo de sync hacían full-scan de la tabla.
+  index("idx_arbol_local_tenant_sync").on(table.tenantId, table.syncStatus),
+]);
 
 // Cache de DETALLE COMPLETO de un árbol sincronizado, descargado bajo demanda desde
 // el backend (GET /feature/:id + /tree-photos) para poder editarlo offline sin perder

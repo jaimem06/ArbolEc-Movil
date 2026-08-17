@@ -343,7 +343,11 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
   };
 
   return (
-    <View style={[styles.backgroundImage, { backgroundColor: '#F0F4F8' }]}>
+    <ImageBackground
+      source={require('@assets/backgrounds/screen_list.webp')}
+      style={styles.backgroundImage}
+      resizeMode="cover"
+    >
       <View style={[globalComponentStyles.container, { backgroundColor: 'transparent' }]}>
         {renderHeader()}
 
@@ -394,7 +398,7 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
           initialFilters={filters}
         />
       </View>
-    </View>
+    </ImageBackground>
   );
 }
 

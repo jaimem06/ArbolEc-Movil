@@ -224,11 +224,46 @@ const applyMissingColumns = (
 /**
  * Calcula un hash simple del esquema para detectar cambios
  */
+/**
+ * Materializa TODOS los índices declarados en el schema Drizzle (`index()` / `uniqueIndex()`) con
+ * CREATE INDEX IF NOT EXISTS. Sin esto, las ~39 declaraciones de src/db/schema/* eran letra muerta:
+ * la creación de tablas por reflexión solo emite columnas, y el pull de un tenant grande degradaba
+ * cuadráticamente (joins de TenantTreeRepository contra tb_sitio_seccion/tb_sitio_tenant sin índice).
+ * Idempotente y barato; corre ANTES de sellar el hash (que incluye los nombres de índices).
+ */
+const ensureIndexes = (db: SQLite.SQLiteDatabase): void => {
+  for (const table of LOCAL_TABLES) {
+    const config = getTableConfig(table);
+    for (const ix of config.indexes ?? []) {
+      try {
+        const name = ix.config.name;
+        const cols = ix.config.columns
+          .map((col: any) => col?.name)
+          .filter((n: unknown): n is string => typeof n === 'string' && n.length > 0);
+        if (!name || cols.length === 0) continue;
+        const unique = ix.config.unique ? 'UNIQUE ' : '';
+        db.execSync(
+          `CREATE ${unique}INDEX IF NOT EXISTS ${name} ON ${config.name} (${cols.join(', ')})`,
+        );
+      } catch (e) {
+        // Un índice fallido (p. ej. UNIQUE sobre datos ya duplicados) no debe frenar el arranque.
+        console.warn(`[Schema Sync] index skipped on ${config.name}:`, e);
+      }
+    }
+  }
+};
+
 const computeSchemaHash = (): string => {
   const schemaString = LOCAL_TABLES.map(table => {
     const columns = getExpectedColumns(table);
     const config = getTableConfig(table);
-    return `${config.name}:${columns.map(c => `${c.name}:${c.sqlType}`).join(',')}`;
+    // Los nombres de índices entran al hash: agregar un index() nuevo invalida el short-circuit
+    // y fuerza una corrida que lo materialice.
+    const indexNames = (config.indexes ?? [])
+      .map((ix: any) => ix?.config?.name)
+      .filter(Boolean)
+      .join(',');
+    return `${config.name}:${columns.map(c => `${c.name}:${c.sqlType}`).join(',')};ix:${indexNames}`;
   }).join('|');
 
   // Simple hash function
@@ -309,6 +344,10 @@ export const runSchemaSyncMigrations = (db: SQLite.SQLiteDatabase): void => {
     }
 
     console.log('[Schema Sync] Checking for missing columns...');
+
+    // Índices ANTES de sellar el hash: si esta corrida falla a medias, el hash no se guarda y el
+    // próximo arranque reintenta también los índices.
+    ensureIndexes(db);
 
     if (diffs.length === 0) {
       console.log('[Schema Sync] No missing columns found');

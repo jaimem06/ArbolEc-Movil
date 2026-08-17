@@ -477,7 +477,11 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
   );
 
   return (
-    <View style={{ flex: 1, backgroundColor: '#F0F4F8' }}>
+    <ImageBackground
+      source={require('@assets/backgrounds/screen_home.webp')}
+      style={{ flex: 1 }}
+      resizeMode="cover"
+    >
       <View style={[globalComponentStyles.container, { backgroundColor: 'transparent' }]}>
         <ScreenHeader
           title={tenantName ? `Bienvenido a Árbol EC - ${tenantName}` : 'Bienvenido a Árbol EC'}
@@ -724,6 +728,6 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
           </View>
         </Modal>
       </View>
-    </View>
+    </ImageBackground>
   );
 }

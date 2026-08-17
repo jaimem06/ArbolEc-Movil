@@ -173,6 +173,24 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
     backgroundColor: colors.status.error,
   },
 
+  // Eliminar full-width al pie del panel (acción destructiva separada del header).
+  deleteButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.status.error,
+    borderRadius: borderRadius.md,
+    paddingVertical: spacing.md,
+    marginTop: spacing.lg,
+    marginHorizontal: spacing.md,
+  },
+  deleteButtonText: {
+    color: 'white',
+    fontSize: typography.fontSize.base,
+    fontWeight: '700',
+  },
+
   // Modo prueba: aviso de solo-lectura para árboles reales fuera de la sesión.
   readOnlyHintRow: {
     flexDirection: 'row',

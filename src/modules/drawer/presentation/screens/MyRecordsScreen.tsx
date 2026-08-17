@@ -7,7 +7,6 @@ import {
   RefreshControl,
   LayoutAnimation,
   ImageBackground,
-  Image,
   Modal,
   ScrollView,
   ActivityIndicator,
@@ -15,6 +14,7 @@ import {
   TextInput,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { Image as ExpoImage } from 'expo-image'
 import PhotoCarousel from '@components/PhotoCarousel/PhotoCarousel'
 import PhotoMarkerEditorModal from './RegisterTree/components/PhotoMarkerEditorModal'
 import CropEditorModal from '@components/photoEditing/CropEditorModal'
@@ -1122,7 +1122,9 @@ const RecordItem = React.memo(
             {/* ACTION BAR */}
             <View style={cardStyles.actionBar}>
               <View style={{ flex: 1, marginRight: 8 }}>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={cardStyles.actionsScroll}>
+                {/* Fila FIJA de acciones icon-only: todas visibles sin scroll (preferencia
+                    de campo) y sin el responder de gestos extra por card. */}
+                <View style={cardStyles.actionsLeft}>
                   {isPendingStatusChange ? (
                     <View style={[cardStyles.actionPill, cardStyles.actionSync]}>
                       <MaterialIcons name="cloud-sync" size={16} color={colors.status.warningDark} />
@@ -1132,9 +1134,10 @@ const RecordItem = React.memo(
                     // Deshabilitado: solo lectura + rehabilitar.
                     <TouchableOpacity
                       onPress={() => onEnable(item)}
-                      style={[cardStyles.actionPill, cardStyles.actionEdit]}>
-                      <MaterialIcons name="restore-from-trash" size={16} color={colors.status.successDark} />
-                      <Text style={[cardStyles.actionText, cardStyles.actionEditText, { color: colors.status.successDark }]}>Rehabilitar</Text>
+                      accessibilityRole="button"
+                      accessibilityLabel="Rehabilitar registro"
+                      style={[cardStyles.actionIconBtn, cardStyles.actionEdit]}>
+                      <MaterialIcons name="restore-from-trash" size={18} color={colors.status.successDark} />
                     </TouchableOpacity>
                   ) : (
                     <>
@@ -1142,7 +1145,7 @@ const RecordItem = React.memo(
                         onPress={() => onDelete(item)}
                         accessibilityRole="button"
                         accessibilityLabel="Eliminar registro"
-                        style={[cardStyles.actionPill, cardStyles.actionDelete]}>
+                        style={[cardStyles.actionIconBtn, cardStyles.actionDelete]}>
                         <MaterialIcons name="delete-outline" size={16} color={colors.status.errorDark} />
                       </TouchableOpacity>
                       
@@ -1153,7 +1156,7 @@ const RecordItem = React.memo(
                             disabled={isPreparing}
                             accessibilityRole="button"
                             accessibilityLabel={isPreparing ? 'Descargando datos para editar' : 'Descargar para editar'}
-                            style={[cardStyles.actionPill, cardStyles.actionEdit, isPreparing && { opacity: 0.6 }]}>
+                            style={[cardStyles.actionIconBtn, cardStyles.actionEdit, isPreparing && { opacity: 0.6 }]}>
                             {isPreparing ? (
                               <ActivityIndicator size="small" color={colors.status.infoDark} />
                             ) : (
@@ -1165,7 +1168,7 @@ const RecordItem = React.memo(
                             onPress={() => onEdit(item)}
                             accessibilityRole="button"
                             accessibilityLabel="Editar árbol"
-                            style={[cardStyles.actionPill, cardStyles.actionEdit]}>
+                            style={[cardStyles.actionIconBtn, cardStyles.actionEdit]}>
                             <MaterialIcons name="edit" size={16} color={colors.status.infoDark} />
                           </TouchableOpacity>
                         )
@@ -1175,7 +1178,7 @@ const RecordItem = React.memo(
                         onPress={() => onManagePhotos(item)}
                         accessibilityRole="button"
                         accessibilityLabel="Gestionar fotos"
-                        style={[cardStyles.actionPill, cardStyles.actionPhotos]}>
+                        style={[cardStyles.actionIconBtn, cardStyles.actionPhotos]}>
                         <MaterialIcons name="photo-library" size={16} color={colors.primary.dark} />
                       </TouchableOpacity>
 
@@ -1183,11 +1186,14 @@ const RecordItem = React.memo(
                         <TouchableOpacity
                           onPress={() => onSync(item.id)}
                           disabled={isSyncing}
-                          style={[cardStyles.actionPill, cardStyles.actionSync, isSyncing && { opacity: 0.5 }]}>
-                          <MaterialIcons name="sync" size={16} color={isSyncing ? colors.text.medium : colors.status.successDark} />
-                          <Text style={[cardStyles.actionText, cardStyles.actionSyncText, isSyncing && { color: colors.text.medium }]}>
-                            {isSyncing ? 'Sincronizando...' : 'Sincronizar'}
-                          </Text>
+                          accessibilityRole="button"
+                          accessibilityLabel={isSyncing ? 'Sincronizando' : 'Sincronizar registro'}
+                          style={[cardStyles.actionIconBtn, cardStyles.actionSync, isSyncing && { opacity: 0.5 }]}>
+                          {isSyncing ? (
+                            <ActivityIndicator size="small" color={colors.text.medium} />
+                          ) : (
+                            <MaterialIcons name="sync" size={18} color={colors.status.successDark} />
+                          )}
                         </TouchableOpacity>
                       )}
 
@@ -1195,16 +1201,19 @@ const RecordItem = React.memo(
                         <TouchableOpacity
                           onPress={() => onSync(item.id)}
                           disabled={isSyncing}
-                          style={[cardStyles.actionPill, cardStyles.actionSync, isSyncing && { opacity: 0.5 }]}>
-                          <MaterialIcons name="cloud-upload" size={16} color={isSyncing ? colors.text.medium : colors.status.infoDark} />
-                          <Text style={[cardStyles.actionText, { color: isSyncing ? colors.text.medium : colors.status.infoDark }]}>
-                            {isSyncing ? 'Actualizando...' : 'Actualizar'}
-                          </Text>
+                          accessibilityRole="button"
+                          accessibilityLabel={isSyncing ? 'Actualizando' : 'Enviar actualización'}
+                          style={[cardStyles.actionIconBtn, cardStyles.actionSync, isSyncing && { opacity: 0.5 }]}>
+                          {isSyncing ? (
+                            <ActivityIndicator size="small" color={colors.text.medium} />
+                          ) : (
+                            <MaterialIcons name="cloud-upload" size={18} color={colors.status.infoDark} />
+                          )}
                         </TouchableOpacity>
                       )}
                     </>
                   )}
-                </ScrollView>
+                </View>
               </View>
 
               <TouchableOpacity
@@ -1564,7 +1573,7 @@ const RecordItem = React.memo(
 // Main screen
 // ---------------------------------------------------------------------------
 
-const backgroundImage = require('@assets/backgrounds/screen_registers.png')
+const backgroundImage = require('@assets/backgrounds/screen_registers.webp')
 
 export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: any) {
   const { isTablet } = useScreenDimensions()
@@ -2292,8 +2301,13 @@ function PhotoManagerModal({
                     key={`${uri}-${index}`}
                     style={{ width: isTablet ? 120 : 90, height: isTablet ? 120 : 90 }}>
                     <TouchableOpacity activeOpacity={0.85} onPress={() => onRequestView(index)}>
-                      <Image
+                      {/* expo-image (no RN Image): thumbnails con downscale, caché memoria+disco y
+                          reciclado — este modal ya tuvo OOM cargando fotos full-res (H1). */}
+                      <ExpoImage
                         source={{ uri }}
+                        contentFit="cover"
+                        recyclingKey={uri}
+                        cachePolicy="memory-disk"
                         style={{
                           width: '100%',
                           height: '100%',

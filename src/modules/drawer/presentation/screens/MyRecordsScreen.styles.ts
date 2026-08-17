@@ -313,14 +313,12 @@ export const cardStyles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: 'rgba(0,0,0,0.04)',
   },
+  // Fila FIJA de acciones icon-only (sin ScrollView): todas visibles de un vistazo.
   actionsLeft: {
     flexDirection: 'row',
-    gap: spacing.sm,
-  },
-  actionsScroll: {
-    gap: spacing.sm,
-    paddingRight: spacing.sm,
     alignItems: 'center',
+    gap: spacing.sm,
+    flexShrink: 1,
   },
   actionIconBtn: {
     width: 36,

@@ -28,6 +28,10 @@ export interface TreeDataItem {
   madurez: string;
   fusteRectitud: string;
   espaciamiento: string;
+  // Datos capturados en el registro que el inventario debe poder consultar (F-19).
+  bifurcaciones: number;
+  inclArbol: number;
+  compInclArbol: number;
   diseaseIssues: number;
   pestIssues: number;
   physicalIssues: string;
@@ -66,6 +70,9 @@ const META_IDS = {
   MADUREZ: 10,
   FUSTE: 14,
   ESPACIAMIENTO: 15,
+  BIFURCACIONES: 16,
+  INCL_ARBOL: 17,
+  COMP_INCL_ARBOL: 18,
 };
 
 /**
@@ -216,6 +223,9 @@ const fetchLocalTreeData = async (
       let hcVal = 0;
       let nsVal = 0;
       let ewVal = 0;
+      let bifurcacionesVal = 0;
+      let inclArbolVal = 0;
+      let compInclArbolVal = 0;
 
       if (tree.isLocal) {
         const localChar = characteristicsLocal.find(c => c.idArbol === tree.id);
@@ -228,6 +238,9 @@ const fetchLocalTreeData = async (
         hcVal = Number(content.hc) || 0;
         nsVal = Number(content.copaNS) || 0;
         ewVal = Number(content.copaEW) || 0;
+        bifurcacionesVal = Number(content.bifurcaciones) || 0;
+        inclArbolVal = Number(content.inclArbol) || 0;
+        compInclArbolVal = Number(content.compInclArbol) || 0;
 
         const localInc = inconveniencesLocal.find(i => i.idArbol === tree.id);
         const incContent = localInc ? JSON.parse(localInc.contenido) : {};
@@ -245,6 +258,9 @@ const fetchLocalTreeData = async (
         hcVal = Number(getChar(META_IDS.HC)) || 0;
         nsVal = Number(getChar(META_IDS.COPA_NS)) || 0;
         ewVal = Number(getChar(META_IDS.COPA_EW)) || 0;
+        bifurcacionesVal = Number(getChar(META_IDS.BIFURCACIONES)) || 0;
+        inclArbolVal = Number(getChar(META_IDS.INCL_ARBOL)) || 0;
+        compInclArbolVal = Number(getChar(META_IDS.COMP_INCL_ARBOL)) || 0;
         
         riskVal = treeIncs.find(i => i.categoryKey === 'nivelRiesgoGeneral' || i.categoryKey === 'generalRiskLevel')?.inforExtra || '';
       }
@@ -260,6 +276,7 @@ const fetchLocalTreeData = async (
         commit: tree.commit || '',
         pseudonym: (tree as any).pseudonym || '',
         dap: dapVal, ht: htVal, hc: hcVal, copaNS: nsVal, copaEW: ewVal,
+        bifurcaciones: bifurcacionesVal, inclArbol: inclArbolVal, compInclArbol: compInclArbolVal,
         madurez: madurezVal,
         fusteRectitud: fusteVal,
         espaciamiento: espaciamientoVal,

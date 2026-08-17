@@ -31,7 +31,7 @@ import { SuccessAlert, ErrorAlert } from '@components/Alerts'
 import TestModeModal from '@modules/auth/presentation/components/TestModeModal'
 
 const logoApp = require('../../../../assets/logo-arbol-ec.png')
-const fondoLogin = require('@assets/backgrounds/screen_login.png')
+const fondoLogin = require('@assets/backgrounds/screen_login.webp')
 
 export default function LoginScreen() {
   const nav = useNavigation<NativeStackNavigationProp<RootStackParamList>>()

@@ -18,7 +18,16 @@ import { isPointInsideBoundary, isValidLngLat } from '@utils/geoBoundaryUtils';
 import { getRegisterMapTreeLocations } from '../data/registerMapTreeLocationService';
 import { useMapStore, CameraState, useMeasureStore, useMeasurement } from '@store/index';
 import { haversineMeters } from '@utils/distanceUtils';
-import { MeasureLayer, DistanceBadge, MeasureToggleButton } from '@components/MapMeasure';
+import {
+  MeasureLayer,
+  MeasureMarkers,
+  MeasureHeadingCompass,
+  MeasurePanel,
+  MeasureToggleButton,
+  useDeviceHeading,
+} from '@components/MapMeasure';
+import { MEASURE_SNAP_METERS } from '@config/measureStyle';
+import type { MeasurePointInput } from '@store/index';
 import { TREE_CIRCLE_RADIUS, TREE_CIRCLE_STROKE_WIDTH } from '@components/MapComponent/treeLayerStyles';
 
 interface MapModalProps {
@@ -52,50 +61,126 @@ export default function MapModal({
 
   const defaultCenter: [number, number] = tenantMapConfig.center;
 
-  // --- Medición de distancia (B = currentCenter, ya vivo por pan/GPS/coordenada) ---
-  const { enabled: measureEnabled, references: measureReferences } = useMeasurement('register');
+  // --- Medición v2 (dos fases: mira → marcadores). La mira es el propio indicador central
+  // del modal; "Fijar" captura el centro vivo (la ubicación pendiente del pin). ---
+  const {
+    enabled: measureEnabled,
+    referenceFixed: measureFixed,
+    points: measurePoints,
+    segments: measureSegments,
+    linkFrom: measureLinkFrom,
+    dragArmedId: measureDragArmedId,
+  } = useMeasurement('register');
   const toggleMeasure = useMeasureStore((s) => s.toggleMeasure);
-  const addReferencePoint = useMeasureStore((s) => s.addReferencePoint);
-  const removeReferencePoint = useMeasureStore((s) => s.removeReferencePoint);
-  const clearMeasurement = useMeasureStore((s) => s.clearMeasurement);
+  const fixReference = useMeasureStore((s) => s.fixReference);
+  const addPoint = useMeasureStore((s) => s.addPoint);
+  const updatePoint = useMeasureStore((s) => s.updatePoint);
+  const setLinkFrom = useMeasureStore((s) => s.setLinkFrom);
+  const connectPoints = useMeasureStore((s) => s.connectPoints);
+  const unlinkPoint = useMeasureStore((s) => s.unlinkPoint);
+  const removePoint = useMeasureStore((s) => s.removePoint);
+  const removeMeasureGroup = useMeasureStore((s) => s.removeMeasureGroup);
+  const toggleGroupLock = useMeasureStore((s) => s.toggleGroupLock);
+  const armDrag = useMeasureStore((s) => s.armDrag);
   const treePressGuardRef = useRef(0);
 
-  // Una fila por punto: su distancia al centro vivo y su acción de remover.
-  const measureItems = useMemo(
-    () =>
-      measureReferences.map((ref) => ({
-        id: ref.id,
-        label:
-          ref.kind === 'tree'
-            ? ref.code
-              ? `Árbol ${ref.code}`
-              : 'Árbol de referencia'
-            : 'Punto libre',
-        meters: currentCenter ? haversineMeters(ref.coord, currentCenter) : null,
-        onRemove: () => removeReferencePoint(ref.id),
-      })),
-    [measureReferences, currentCenter, removeReferencePoint]
+  // "Fijar": congela el centro vivo como punto de referencia (queda anclado al terreno).
+  const handleFixReference = useCallback(() => {
+    if (currentCenter) fixReference({ coord: currentCenter, kind: 'free' });
+  }, [currentCenter, fixReference]);
+
+  // Con un punto armado para mover, se bloquean los gestos del mapa (arrastre vs desplazamiento).
+  const measureMapLocked = measureEnabled && measureDragArmedId != null;
+  // Rumbo físico del dispositivo para la brújula (activa mientras se mide con el modal abierto).
+  const deviceHeading = useDeviceHeading(visible && measureEnabled);
+
+  // Snap del arrastre a un árbol cercano usando las features del mapa del modal.
+  const resolveMeasureDrop = useCallback(
+    (coord: [number, number]): MeasurePointInput => {
+      let nearestMeters = MEASURE_SNAP_METERS;
+      let nearest: MeasurePointInput | null = null;
+      for (const feature of mapTreesGeoJSON?.features ?? []) {
+        const c = (feature.geometry as any)?.coordinates;
+        if (!Array.isArray(c) || !Number.isFinite(c[0]) || !Number.isFinite(c[1])) continue;
+        const treeCoord: [number, number] = [Number(c[0]), Number(c[1])];
+        const meters = haversineMeters(coord, treeCoord);
+        if (meters <= nearestMeters) {
+          nearestMeters = meters;
+          nearest = {
+            coord: treeCoord,
+            kind: 'tree',
+            treeId: String(feature.properties?.id ?? ''),
+            code: feature.properties?.code,
+          };
+        }
+      }
+      return nearest ?? { coord, kind: 'free' };
+    },
+    [mapTreesGeoJSON]
   );
 
-  // Tap sobre un marcador lo quita; el guard evita un re-add en el mismo gesto.
-  const handleRemoveMeasurePoint = useCallback(
-    (id: string) => {
+  const handleMarkerDragEnd = useCallback(
+    (id: number, coord: [number, number]) => {
       treePressGuardRef.current = Date.now();
-      removeReferencePoint(id);
+      updatePoint(id, resolveMeasureDrop(coord));
     },
-    [removeReferencePoint]
+    [updatePoint, resolveMeasureDrop]
+  );
+
+  // Toggle de unión: 1.er punto selecciona origen; 2.º une; repetir el mismo cancela.
+  const handlePointLink = useCallback(
+    (id: number) => {
+      treePressGuardRef.current = Date.now();
+      if (measureLinkFrom == null) setLinkFrom(id);
+      else if (measureLinkFrom === id) setLinkFrom(null);
+      else connectPoints(measureLinkFrom, id);
+    },
+    [measureLinkFrom, setLinkFrom, connectPoints]
   );
 
   const handleMeasureMapPress = useCallback(
     (e: any) => {
-      if (!measureEnabled) return;
+      // Fase mira: el mapa vacío no fija nada (se usa "Fijar" o un árbol).
+      if (!measureEnabled || !measureFixed) return;
       if (Date.now() - treePressGuardRef.current < 300) return;
       const coords = e?.geometry?.coordinates;
       if (Array.isArray(coords) && Number.isFinite(coords[0]) && Number.isFinite(coords[1])) {
-        addReferencePoint({ coord: [Number(coords[0]), Number(coords[1])], kind: 'free' });
+        addPoint({ coord: [Number(coords[0]), Number(coords[1])], kind: 'free' });
       }
     },
-    [measureEnabled, addReferencePoint]
+    [measureEnabled, measureFixed, addPoint]
+  );
+
+  // Long-press sobre el mapa: arma para mover el pin de medición más cercano (≤ ~40 px).
+  const handleMeasureMapLongPress = useCallback(
+    async (feature: any) => {
+      if (!measureEnabled || !measureFixed || measurePoints.length === 0) return;
+      const coord = feature?.geometry?.coordinates;
+      if (!Array.isArray(coord)) return;
+      try {
+        const pressPt = await mapRef.current?.getPointInView([
+          Number(coord[0]),
+          Number(coord[1]),
+        ]);
+        if (!Array.isArray(pressPt)) return;
+        let bestId: number | null = null;
+        let bestDist = 40;
+        for (const p of measurePoints) {
+          if (p.locked) continue;
+          const pt = await mapRef.current?.getPointInView(p.coord);
+          if (!Array.isArray(pt)) continue;
+          const d = Math.hypot(Number(pt[0]) - Number(pressPt[0]), Number(pt[1]) - Number(pressPt[1]));
+          if (d < bestDist) {
+            bestDist = d;
+            bestId = p.id;
+          }
+        }
+        if (bestId != null) armDrag(bestId);
+      } catch {
+        // getPointInView puede fallar en transiciones; sin efecto.
+      }
+    },
+    [measureEnabled, measureFixed, measurePoints, armDrag]
   );
 
   const handleMeasureTreePress = useCallback(
@@ -105,16 +190,19 @@ export default function MapModal({
       const feature = e?.features?.[0];
       const coords = feature?.geometry?.coordinates;
       if (Array.isArray(coords) && Number.isFinite(coords[0]) && Number.isFinite(coords[1])) {
-        addReferencePoint({
+        const input: MeasurePointInput = {
           coord: [Number(coords[0]), Number(coords[1])],
           kind: 'tree',
           treeId: String(feature?.properties?.id ?? ''),
           code: feature?.properties?.code,
-        });
+        };
+        // Fase mira: el primer árbol fija la referencia; luego cada árbol agrega un punto.
+        if (measureFixed) addPoint(input);
+        else fixReference(input);
         treePressGuardRef.current = Date.now();
       }
     },
-    [measureEnabled, addReferencePoint]
+    [measureEnabled, measureFixed, addPoint, fixReference]
   );
 
   useEffect(() => {
@@ -494,7 +582,9 @@ export default function MapModal({
           styleURL={OFFLINE_MAP_CONFIG.STYLE_URL}
           onMapIdle={handleMapIdle}
           onCameraChanged={handleCameraChanged}
+          scrollEnabled={!measureMapLocked}
           onPress={handleMeasureMapPress}
+          onLongPress={measureEnabled ? handleMeasureMapLongPress : undefined}
           logoEnabled={false}
           attributionEnabled={false}
           scaleBarEnabled={false}
@@ -568,25 +658,59 @@ export default function MapModal({
             </Mapbox.ShapeSource>
           )}
 
-          {measureEnabled && measureReferences.length > 0 && currentCenter && (
+          {measureEnabled && measurePoints.length > 0 && (
             <MeasureLayer
-              references={measureReferences}
-              capture={currentCenter}
+              points={measurePoints}
+              segments={measureSegments}
+              slotProps={overlaySlotProps}
               idPrefix="measure-modal"
-              onRemovePoint={handleRemoveMeasurePoint}
               showLabels
+            />
+          )}
+
+          {measureEnabled && measurePoints.length > 0 && (
+            <MeasureMarkers
+              points={measurePoints}
+              linkFrom={measureLinkFrom}
+              armedId={measureDragArmedId}
+              idPrefix="measure-modal-marker"
+              onSelect={handlePointLink}
+              onDragEnd={handleMarkerDragEnd}
             />
           )}
         </Mapbox.MapView>}
 
-        {/* --- Etiqueta de distancia (top-center, debajo del botón atrás) --- */}
+        {/* --- Panel de medición (top-center, debajo del botón atrás) --- */}
         {everOpened && measureEnabled && (
-          <DistanceBadge
-            items={measureItems}
-            hint="Toca árboles o el mapa para fijar puntos"
-            onClear={clearMeasurement}
+          <MeasurePanel
+            referenceFixed={measureFixed}
+            points={measurePoints}
+            segments={measureSegments}
+            linkFrom={measureLinkFrom}
+            onLink={handlePointLink}
+            onUnlinkPoint={unlinkPoint}
+            onRemovePoint={removePoint}
+            onFixReference={handleFixReference}
+            onRemoveGroup={removeMeasureGroup}
+            onToggleGroupLock={toggleGroupLock}
+            onArmDrag={armDrag}
             topInset={insets.top + spacing['3xl']}
           />
+        )}
+
+        {/* Brújula del dispositivo mientras se mide. */}
+        {everOpened && measureEnabled && (
+          <View
+            style={{
+              position: 'absolute',
+              top: insets.top + spacing.md,
+              right: spacing.md + 52,
+              zIndex: 20,
+              alignItems: 'center',
+            }}
+          >
+            <MeasureHeadingCompass heading={deviceHeading} />
+          </View>
         )}
 
         {/* --- FAB Medir distancia (arriba-izquierda, bajo el botón atrás; el

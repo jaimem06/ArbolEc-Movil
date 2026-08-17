@@ -50,15 +50,21 @@ const AnimatedCounter: React.FC<{ value: number; style: any; suffix?: string }> 
     const endValue = value;
     let animationFrameId: number;
 
+    // Solo se escribe estado cuando el ENTERO mostrado cambia: setState a 60Hz por cada dona
+    // del dashboard re-renderizaba todo el árbol durante el segundo completo de animación.
+    let lastRendered = -1;
     const step = (timestamp: number) => {
       if (!startTimestamp) startTimestamp = timestamp;
       const progress = Math.min((timestamp - startTimestamp) / duration, 1);
-      
+
       const easeProgress = 1 - Math.pow(1 - progress, 3);
       const currentVal = Math.round(easeProgress * endValue);
-      
-      setDisplayValue(`${currentVal}${suffix}`);
-      
+
+      if (currentVal !== lastRendered) {
+        lastRendered = currentVal;
+        setDisplayValue(`${currentVal}${suffix}`);
+      }
+
       if (progress < 1) {
         animationFrameId = requestAnimationFrame(step);
       }

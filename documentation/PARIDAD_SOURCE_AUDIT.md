@@ -1,5 +1,28 @@
 # Auditoría de paridad SOURCE → BASE (2026-07-12)
 
+> ## ✅ REMEDIACIÓN COMPLETA (2026-08-17)
+>
+> La auditoría exhaustiva de 3 agentes (2026-08-08, ~50 hallazgos A/B/G/F/O/U) se remedió
+> ÍNTEGRA en 12 fases sobre `epic/app-migration`. Cerrado: duplicación de árboles en servidor
+> (G1/G2/G3 — edición online vía syncLocalTree, contrato de sitio correcto, clientRequestId
+> idempotente), visibilidad de adopciones (F-2 mode edit/correction, F-3 filtro con escapes),
+> ciclo de sitios pendientes local-only (G5-G9/G12), flujo crear-nuevo restaurado (B1-B6),
+> layout+estilos del source en selectores (A1-A12: grillas reales, A-Z, recientes, grid3/grid4,
+> guidanceTone, hideSearch, altura dinámica), modo prueba completo (F-7 refresh de campo, F-22
+> eliminar con motivo, readOnly hint), mapa/tenant/sheet (F-6 isPackUsable, F-8 tenantContext,
+> F-9 merge de marcadores, F-11 dismissal reparado, F-12 slots, F-14 clamps), validaciones
+> numéricas estrictas + 5 fotos mínimas, índices Drizzle materializados (ensureIndexes + compuesto
+> tenantId/syncStatus), perf (expo-image, InteractionManager, contador de donas), organización
+> visual (U-1 fila icon-only, U-3 sheet icon-only + Eliminar full-width, U-4, U-9 PDF con los
+> tres campos, U-5 fondos WebP 8.5MB→~400KB) y **medición v2 completa** (F-1: dos fases,
+> multipunto, arrastre, unir, grupos, brújula — 8 archivos nuevos + slice reescrito + merge
+> manual en MapComponent/MapModal preservando eventId/marcador-por-zoom/slots).
+> **NO hecho a propósito**: F-25 (API no lo soporta; WorkManager cubre), O-6 (z12 correcto),
+> B10 (taxonomía en modo prueba — bloqueada hasta el proyecto de discriminante eventId en
+> catálogos, ver plan aparte), B11/A6-confirmar/F-27 (el base es mejor o es deliberado).
+> **Pendiente real**: deploy del `comentario` en el api, rebuild nativo, y TODA la verificación
+> en dispositivo (solo hay tsc verde).
+
 **SOURCE** (probado en campo): `ArbolEc.v1` rama `test/mode-offline-v2` (227 commits).
 **BASE** (destino): `epic/app-migration` (185 commits), HEAD `2641e17`.
 
