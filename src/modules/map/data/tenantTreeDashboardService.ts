@@ -4,7 +4,7 @@ import { inArray } from 'drizzle-orm';
 import { API_CONFIG } from '@config/apiConfig';
 import SecureStorage from '@modules/auth/data/secureStorage';
 import { getDb } from '@modules/database/config';
-import { tb_especie } from '@db/schema';
+import { tb_especie } from '@db/schema/especie';
 import type { DashboardData, DashboardMeta, TreeLocation } from '@utils/mapService';
 
 interface TenantTreeDashboardFetchOptions {
