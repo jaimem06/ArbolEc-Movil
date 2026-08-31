@@ -80,7 +80,10 @@ yarn-error.*
 *.tsbuildinfo
 
 # @end expo-cli
-.claude/settings.local.json
+
+# Claude Code
+CLAUDE.md
+.claude/
 
 # android
 /android
