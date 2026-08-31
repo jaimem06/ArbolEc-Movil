@@ -485,7 +485,11 @@ export default function OptionSelectModal({
 
     // Si estaba seleccionado, el formulario debe quedar con el nombre nuevo: el push envia el
     // texto, no el id local.
-    if (renamingOption.label === getFieldValue(field)) setField(field, newName.trim());
+    if (renamingOption.label === getFieldValue(field)) {
+      setField(field, newName.trim());
+      // El sitio se pinta desde `sitioLabel`; sin actualizarlo el input conserva el nombre viejo.
+      if (field === 'sitio') setField('sitioLabel', newName.trim());
+    }
     applyLocalOptionMutation(renamingOption.value, newName.trim());
     setRenamingOption(null);
     setShowAddNew(false);
@@ -602,7 +606,16 @@ export default function OptionSelectModal({
              const localSiteId = await insertLocalSite(finalValue, tenantId, {
                estadoValidacion: picker.isAdminField ? 'verificado' : 'pendiente',
              });
-             if (localSiteId != null) setField('sitioId', localSiteId);
+             if (localSiteId == null) {
+               showAlert({ title: 'Error', message: 'No se pudo crear el sitio. Inténtalo de nuevo.', variant: 'error' });
+               return;
+             }
+             setField('sitioId', localSiteId);
+             // El input del step lee `sitioLabel`, no `sitio` (es el unico campo con esa clave
+             // separada, porque al editar un arbol el label se hidrata desde el registro guardado).
+             // La ruta de seleccion escribe ambas; sin esto el sitio quedaba creado y seleccionado
+             // en el formulario pero el campo se veia vacio.
+             setField('sitioLabel', finalValue);
           } else if (picker.field === 'familia') {
              // AWAIT + fijar el id reservado devuelto: el fire-and-forget de antes anulaba
              // familiaId y el picker de especies (filtra por familiaId) quedaba VACÍO tras crear.
