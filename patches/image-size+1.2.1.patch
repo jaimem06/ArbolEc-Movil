@@ -1,0 +1,85 @@
+diff --git a/node_modules/image-size/dist/types/icns.js b/node_modules/image-size/dist/types/icns.js
+index f2bfafe..babf9ca 100644
+--- a/node_modules/image-size/dist/types/icns.js
++++ b/node_modules/image-size/dist/types/icns.js
+@@ -63,11 +63,18 @@ const ICON_TYPE_SIZE = {
+     // . => 1024 x 1024
+     ic10: 1024,
+ };
+-function readImageHeader(input, imageOffset) {
++function readImageHeader(input, imageOffset, fileLength) {
++    if (imageOffset + 8 > Math.min(input.length, fileLength)) {
++        throw new TypeError('Invalid ICNS entry header');
++    }
+     const imageLengthOffset = imageOffset + ENTRY_LENGTH_OFFSET;
++    const imageLength = (0, utils_1.readUInt32BE)(input, imageLengthOffset);
++    if (imageLength < 8 || imageOffset + imageLength > fileLength) {
++        throw new TypeError('Invalid ICNS entry length');
++    }
+     return [
+         (0, utils_1.toUTF8String)(input, imageOffset, imageLengthOffset),
+-        (0, utils_1.readUInt32BE)(input, imageLengthOffset),
++        imageLength,
+     ];
+ }
+ function getImageSize(type) {
+@@ -78,9 +85,15 @@ exports.ICNS = {
+     validate: (input) => (0, utils_1.toUTF8String)(input, 0, 4) === 'icns',
+     calculate(input) {
+         const inputLength = input.length;
++        if (inputLength < SIZE_HEADER) {
++            throw new TypeError('Invalid ICNS file header');
++        }
+         const fileLength = (0, utils_1.readUInt32BE)(input, FILE_LENGTH_OFFSET);
++        if (fileLength < SIZE_HEADER + 8) {
++            throw new TypeError('Invalid ICNS file length');
++        }
+         let imageOffset = SIZE_HEADER;
+-        let imageHeader = readImageHeader(input, imageOffset);
++        let imageHeader = readImageHeader(input, imageOffset, fileLength);
+         let imageSize = getImageSize(imageHeader[0]);
+         imageOffset += imageHeader[1];
+         if (imageOffset === fileLength)
+@@ -91,7 +104,7 @@ exports.ICNS = {
+             width: imageSize.width,
+         };
+         while (imageOffset < fileLength && imageOffset < inputLength) {
+-            imageHeader = readImageHeader(input, imageOffset);
++            imageHeader = readImageHeader(input, imageOffset, fileLength);
+             imageSize = getImageSize(imageHeader[0]);
+             imageOffset += imageHeader[1];
+             result.images.push(imageSize);
+diff --git a/node_modules/image-size/dist/types/jxl.js b/node_modules/image-size/dist/types/jxl.js
+index f557b0a..82886ae 100644
+--- a/node_modules/image-size/dist/types/jxl.js
++++ b/node_modules/image-size/dist/types/jxl.js
+@@ -23,6 +23,8 @@ function extractPartialStreams(input) {
+         const jxlpBox = (0, utils_1.findBox)(input, 'jxlp', offset);
+         if (!jxlpBox)
+             break;
++        if (jxlpBox.size < 12)
++            throw new TypeError('Invalid JXL partial codestream header');
+         partialStreams.push(input.slice(jxlpBox.offset + 12, jxlpBox.offset + jxlpBox.size));
+         offset = jxlpBox.offset + jxlpBox.size;
+     }
+diff --git a/node_modules/image-size/dist/types/utils.js b/node_modules/image-size/dist/types/utils.js
+index 5224bba..f95b792 100644
+--- a/node_modules/image-size/dist/types/utils.js
++++ b/node_modules/image-size/dist/types/utils.js
+@@ -49,9 +49,14 @@ function readUInt(input, bits, offset, isBigEndian) {
+ }
+ exports.readUInt = readUInt;
+ function readBox(input, offset) {
+-    if (input.length - offset < 4)
++    if (input.length - offset < 8)
++        return;
++    // ISO BMFF size zero extends to EOF; normalize it before returning a
++    // matching box, so JXLP callers also make progress. Reject short headers.
++    const declaredSize = (0, exports.readUInt32BE)(input, offset);
++    const boxSize = declaredSize === 0 ? input.length - offset : declaredSize;
++    if (boxSize < 8)
+         return;
+-    const boxSize = (0, exports.readUInt32BE)(input, offset);
+     if (input.length - offset < boxSize)
+         return;
+     return {

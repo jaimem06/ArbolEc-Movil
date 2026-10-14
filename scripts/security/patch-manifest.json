@@ -1,0 +1,25 @@
+{
+  "braces": {
+    "version": "3.0.3",
+    "files": {
+      "lib/parse.js": "b7aef1ae6088433a18f6ce2cbe817d67e0e4972980b8ff9ae1f0553bd3f5be42",
+      "lib/compile.js": "ed07cc37abcd7683b173656ca6fe90e0756ec1fb8ce118e5a3b5324a7574619a",
+      "lib/expand.js": "9b60cd5f812be5db9e1daedfe298dc63210dc10b74c0241649cc52d9e7c90668",
+      "lib/stringify.js": "5339e02e821fc7002ab01dc869d09d7d1fe5ac65badf0e8dfdcb5ed18cf1c880"
+    }
+  },
+  "image-size": {
+    "version": "1.2.1",
+    "files": {
+      "dist/types/utils.js": "f2db4b67f9941c59c0b35dc16c8298613cce3ae5fb987a58c0664f6ff2d974b9",
+      "dist/types/icns.js": "854377d6526500d2c66b8b970625a165aa62b02df2dce44a3ccad3e4d1bf9256",
+      "dist/types/jxl.js": "81f1d367951e7f6d25b60da5362a5b7b8faf0715152cc68865a25831542beefd"
+    }
+  },
+  "node-forge": {
+    "version": "1.4.0",
+    "files": {
+      "lib/rsa.js": "7909a26db37c43817cda9a8518aa59247a55486957101f8b46e15de8923d0c0e"
+    }
+  }
+}

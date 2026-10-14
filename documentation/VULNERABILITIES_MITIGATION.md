@@ -1,5 +1,7 @@
 # Mitigación de Vulnerabilidades de Seguridad
 
+> Documento histórico. El estado actual y el procedimiento de instalación se describen en [Mejoras de seguridad de las dependencias](MEJORAS_SEGURIDAD_DEPENDENCIAS.md). Las instrucciones siguientes de eliminar el lockfile y esperar cero alertas altas están desactualizadas para la intervención documentada allí.
+
 Este documento detalla las acciones tomadas para resolver las vulnerabilidades reportadas por `npm audit` y proporciona instrucciones para el mantenimiento continuo de la seguridad del proyecto sin comprometer la funcionalidad de la aplicación.
 
 ## Acciones Realizadas

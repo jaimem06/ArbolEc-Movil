@@ -1,0 +1,1218 @@
+[
+  {
+    "pattern": "",
+    "option": {},
+    "output": [
+      ""
+    ]
+  },
+  {
+    "pattern": "",
+    "option": {
+      "expand": true
+    },
+    "output": [
+      ""
+    ]
+  },
+  {
+    "pattern": "",
+    "option": {
+      "expand": true,
+      "nodupes": true,
+      "noempty": true
+    },
+    "output": [
+      ""
+    ]
+  },
+  {
+    "pattern": "",
+    "option": {
+      "escapeInvalid": true
+    },
+    "output": [
+      ""
+    ]
+  },
+  {
+    "pattern": "",
+    "option": {
+      "keepEscaping": true,
+      "keepQuotes": true
+    },
+    "output": [
+      ""
+    ]
+  },
+  {
+    "pattern": "plain",
+    "option": {},
+    "output": [
+      "plain"
+    ]
+  },
+  {
+    "pattern": "plain",
+    "option": {
+      "expand": true
+    },
+    "output": [
+      "plain"
+    ]
+  },
+  {
+    "pattern": "plain",
+    "option": {
+      "expand": true,
+      "nodupes": true,
+      "noempty": true
+    },
+    "output": [
+      "plain"
+    ]
+  },
+  {
+    "pattern": "plain",
+    "option": {
+      "escapeInvalid": true
+    },
+    "output": [
+      "plain"
+    ]
+  },
+  {
+    "pattern": "plain",
+    "option": {
+      "keepEscaping": true,
+      "keepQuotes": true
+    },
+    "output": [
+      "plain"
+    ]
+  },
+  {
+    "pattern": "{}",
+    "option": {},
+    "output": [
+      "{}"
+    ]
+  },
+  {
+    "pattern": "{}",
+    "option": {
+      "expand": true
+    },
+    "output": [
+      "{}"
+    ]
+  },
+  {
+    "pattern": "{}",
+    "option": {
+      "expand": true,
+      "nodupes": true,
+      "noempty": true
+    },
+    "output": [
+      "{}"
+    ]
+  },
+  {
+    "pattern": "{}",
+    "option": {
+      "escapeInvalid": true
+    },
+    "output": [
+      "{}"
+    ]
+  },
+  {
+    "pattern": "{}",
+    "option": {
+      "keepEscaping": true,
+      "keepQuotes": true
+    },
+    "output": [
+      "{}"
+    ]
+  },
+  {
+    "pattern": "{a,b}",
+    "option": {},
+    "output": [
+      "(a|b)"
+    ]
+  },
+  {
+    "pattern": "{a,b}",
+    "option": {
+      "expand": true
+    },
+    "output": [
+      "a",
+      "b"
+    ]
+  },
+  {
+    "pattern": "{a,b}",
+    "option": {
+      "expand": true,
+      "nodupes": true,
+      "noempty": true
+    },
+    "output": [
+      "a",
+      "b"
+    ]
+  },
+  {
+    "pattern": "{a,b}",
+    "option": {
+      "escapeInvalid": true
+    },
+    "output": [
+      "(a|b)"
+    ]
+  },
+  {
+    "pattern": "{a,b}",
+    "option": {
+      "keepEscaping": true,
+      "keepQuotes": true
+    },
+    "output": [
+      "(a|b)"
+    ]
+  },
+  {
+    "pattern": "src/{components,modules}/**/*.{ts,tsx}",
+    "option": {},
+    "output": [
+      "src/(components|modules)/**/*.(ts|tsx)"
+    ]
+  },
+  {
+    "pattern": "src/{components,modules}/**/*.{ts,tsx}",
+    "option": {
+      "expand": true
+    },
+    "output": [
+      "src/components/**/*.ts",
+      "src/components/**/*.tsx",
+      "src/modules/**/*.ts",
+      "src/modules/**/*.tsx"
+    ]
+  },
+  {
+    "pattern": "src/{components,modules}/**/*.{ts,tsx}",
+    "option": {
+      "expand": true,
+      "nodupes": true,
+      "noempty": true
+    },
+    "output": [
+      "src/components/**/*.ts",
+      "src/components/**/*.tsx",
+      "src/modules/**/*.ts",
+      "src/modules/**/*.tsx"
+    ]
+  },
+  {
+    "pattern": "src/{components,modules}/**/*.{ts,tsx}",
+    "option": {
+      "escapeInvalid": true
+    },
+    "output": [
+      "src/(components|modules)/**/*.(ts|tsx)"
+    ]
+  },
+  {
+    "pattern": "src/{components,modules}/**/*.{ts,tsx}",
+    "option": {
+      "keepEscaping": true,
+      "keepQuotes": true
+    },
+    "output": [
+      "src/(components|modules)/**/*.(ts|tsx)"
+    ]
+  },
+  {
+    "pattern": "{1..5}",
+    "option": {},
+    "output": [
+      "([1-5])"
+    ]
+  },
+  {
+    "pattern": "{1..5}",
+    "option": {
+      "expand": true
+    },
+    "output": [
+      "1",
+      "2",
+      "3",
+      "4",
+      "5"
+    ]
+  },
+  {
+    "pattern": "{1..5}",
+    "option": {
+      "expand": true,
+      "nodupes": true,
+      "noempty": true
+    },
+    "output": [
+      "1",
+      "2",
+      "3",
+      "4",
+      "5"
+    ]
+  },
+  {
+    "pattern": "{1..5}",
+    "option": {
+      "escapeInvalid": true
+    },
+    "output": [
+      "([1-5])"
+    ]
+  },
+  {
+    "pattern": "{1..5}",
+    "option": {
+      "keepEscaping": true,
+      "keepQuotes": true
+    },
+    "output": [
+      "([1-5])"
+    ]
+  },
+  {
+    "pattern": "{01..05}",
+    "option": {},
+    "output": [
+      "(0[1-5])"
+    ]
+  },
+  {
+    "pattern": "{01..05}",
+    "option": {
+      "expand": true
+    },
+    "output": [
+      "01",
+      "02",
+      "03",
+      "04",
+      "05"
+    ]
+  },
+  {
+    "pattern": "{01..05}",
+    "option": {
+      "expand": true,
+      "nodupes": true,
+      "noempty": true
+    },
+    "output": [
+      "01",
+      "02",
+      "03",
+      "04",
+      "05"
+    ]
+  },
+  {
+    "pattern": "{01..05}",
+    "option": {
+      "escapeInvalid": true
+    },
+    "output": [
+      "(0[1-5])"
+    ]
+  },
+  {
+    "pattern": "{01..05}",
+    "option": {
+      "keepEscaping": true,
+      "keepQuotes": true
+    },
+    "output": [
+      "(0[1-5])"
+    ]
+  },
+  {
+    "pattern": "{5..1}",
+    "option": {},
+    "output": [
+      "([1-5])"
+    ]
+  },
+  {
+    "pattern": "{5..1}",
+    "option": {
+      "expand": true
+    },
+    "output": [
+      "5",
+      "4",
+      "3",
+      "2",
+      "1"
+    ]
+  },
+  {
+    "pattern": "{5..1}",
+    "option": {
+      "expand": true,
+      "nodupes": true,
+      "noempty": true
+    },
+    "output": [
+      "5",
+      "4",
+      "3",
+      "2",
+      "1"
+    ]
+  },
+  {
+    "pattern": "{5..1}",
+    "option": {
+      "escapeInvalid": true
+    },
+    "output": [
+      "([1-5])"
+    ]
+  },
+  {
+    "pattern": "{5..1}",
+    "option": {
+      "keepEscaping": true,
+      "keepQuotes": true
+    },
+    "output": [
+      "([1-5])"
+    ]
+  },
+  {
+    "pattern": "{a..e}",
+    "option": {},
+    "output": [
+      "([a-e])"
+    ]
+  },
+  {
+    "pattern": "{a..e}",
+    "option": {
+      "expand": true
+    },
+    "output": [
+      "a",
+      "b",
+      "c",
+      "d",
+      "e"
+    ]
+  },
+  {
+    "pattern": "{a..e}",
+    "option": {
+      "expand": true,
+      "nodupes": true,
+      "noempty": true
+    },
+    "output": [
+      "a",
+      "b",
+      "c",
+      "d",
+      "e"
+    ]
+  },
+  {
+    "pattern": "{a..e}",
+    "option": {
+      "escapeInvalid": true
+    },
+    "output": [
+      "([a-e])"
+    ]
+  },
+  {
+    "pattern": "{a..e}",
+    "option": {
+      "keepEscaping": true,
+      "keepQuotes": true
+    },
+    "output": [
+      "([a-e])"
+    ]
+  },
+  {
+    "pattern": "{a,{b,c}}",
+    "option": {},
+    "output": [
+      "(a|(b|c))"
+    ]
+  },
+  {
+    "pattern": "{a,{b,c}}",
+    "option": {
+      "expand": true
+    },
+    "output": [
+      "a",
+      "b",
+      "c"
+    ]
+  },
+  {
+    "pattern": "{a,{b,c}}",
+    "option": {
+      "expand": true,
+      "nodupes": true,
+      "noempty": true
+    },
+    "output": [
+      "a",
+      "b",
+      "c"
+    ]
+  },
+  {
+    "pattern": "{a,{b,c}}",
+    "option": {
+      "escapeInvalid": true
+    },
+    "output": [
+      "(a|(b|c))"
+    ]
+  },
+  {
+    "pattern": "{a,{b,c}}",
+    "option": {
+      "keepEscaping": true,
+      "keepQuotes": true
+    },
+    "output": [
+      "(a|(b|c))"
+    ]
+  },
+  {
+    "pattern": "{a,b}{1,2}",
+    "option": {},
+    "output": [
+      "(a|b)(1|2)"
+    ]
+  },
+  {
+    "pattern": "{a,b}{1,2}",
+    "option": {
+      "expand": true
+    },
+    "output": [
+      "a1",
+      "a2",
+      "b1",
+      "b2"
+    ]
+  },
+  {
+    "pattern": "{a,b}{1,2}",
+    "option": {
+      "expand": true,
+      "nodupes": true,
+      "noempty": true
+    },
+    "output": [
+      "a1",
+      "a2",
+      "b1",
+      "b2"
+    ]
+  },
+  {
+    "pattern": "{a,b}{1,2}",
+    "option": {
+      "escapeInvalid": true
+    },
+    "output": [
+      "(a|b)(1|2)"
+    ]
+  },
+  {
+    "pattern": "{a,b}{1,2}",
+    "option": {
+      "keepEscaping": true,
+      "keepQuotes": true
+    },
+    "output": [
+      "(a|b)(1|2)"
+    ]
+  },
+  {
+    "pattern": "a/{b,c}/d",
+    "option": {},
+    "output": [
+      "a/(b|c)/d"
+    ]
+  },
+  {
+    "pattern": "a/{b,c}/d",
+    "option": {
+      "expand": true
+    },
+    "output": [
+      "a/b/d",
+      "a/c/d"
+    ]
+  },
+  {
+    "pattern": "a/{b,c}/d",
+    "option": {
+      "expand": true,
+      "nodupes": true,
+      "noempty": true
+    },
+    "output": [
+      "a/b/d",
+      "a/c/d"
+    ]
+  },
+  {
+    "pattern": "a/{b,c}/d",
+    "option": {
+      "escapeInvalid": true
+    },
+    "output": [
+      "a/(b|c)/d"
+    ]
+  },
+  {
+    "pattern": "a/{b,c}/d",
+    "option": {
+      "keepEscaping": true,
+      "keepQuotes": true
+    },
+    "output": [
+      "a/(b|c)/d"
+    ]
+  },
+  {
+    "pattern": "${name}",
+    "option": {},
+    "output": [
+      "${name}"
+    ]
+  },
+  {
+    "pattern": "${name}",
+    "option": {
+      "expand": true
+    },
+    "output": [
+      "${name}"
+    ]
+  },
+  {
+    "pattern": "${name}",
+    "option": {
+      "expand": true,
+      "nodupes": true,
+      "noempty": true
+    },
+    "output": [
+      "${name}"
+    ]
+  },
+  {
+    "pattern": "${name}",
+    "option": {
+      "escapeInvalid": true
+    },
+    "output": [
+      "$\\{name\\}"
+    ]
+  },
+  {
+    "pattern": "${name}",
+    "option": {
+      "keepEscaping": true,
+      "keepQuotes": true
+    },
+    "output": [
+      "${name}"
+    ]
+  },
+  {
+    "pattern": "\\{literal\\}",
+    "option": {},
+    "output": [
+      "{literal}"
+    ]
+  },
+  {
+    "pattern": "\\{literal\\}",
+    "option": {
+      "expand": true
+    },
+    "output": [
+      "{literal}"
+    ]
+  },
+  {
+    "pattern": "\\{literal\\}",
+    "option": {
+      "expand": true,
+      "nodupes": true,
+      "noempty": true
+    },
+    "output": [
+      "{literal}"
+    ]
+  },
+  {
+    "pattern": "\\{literal\\}",
+    "option": {
+      "escapeInvalid": true
+    },
+    "output": [
+      "{literal}"
+    ]
+  },
+  {
+    "pattern": "\\{literal\\}",
+    "option": {
+      "keepEscaping": true,
+      "keepQuotes": true
+    },
+    "output": [
+      "\\{literal\\}"
+    ]
+  },
+  {
+    "pattern": "{a\\,b,c}",
+    "option": {},
+    "output": [
+      "(a,b|c)"
+    ]
+  },
+  {
+    "pattern": "{a\\,b,c}",
+    "option": {
+      "expand": true
+    },
+    "output": [
+      "a,b",
+      "c"
+    ]
+  },
+  {
+    "pattern": "{a\\,b,c}",
+    "option": {
+      "expand": true,
+      "nodupes": true,
+      "noempty": true
+    },
+    "output": [
+      "a,b",
+      "c"
+    ]
+  },
+  {
+    "pattern": "{a\\,b,c}",
+    "option": {
+      "escapeInvalid": true
+    },
+    "output": [
+      "(a,b|c)"
+    ]
+  },
+  {
+    "pattern": "{a\\,b,c}",
+    "option": {
+      "keepEscaping": true,
+      "keepQuotes": true
+    },
+    "output": [
+      "(a\\,b|c)"
+    ]
+  },
+  {
+    "pattern": "[{a,b}]",
+    "option": {},
+    "output": [
+      "[{a,b}]"
+    ]
+  },
+  {
+    "pattern": "[{a,b}]",
+    "option": {
+      "expand": true
+    },
+    "output": [
+      "[{a,b}]"
+    ]
+  },
+  {
+    "pattern": "[{a,b}]",
+    "option": {
+      "expand": true,
+      "nodupes": true,
+      "noempty": true
+    },
+    "output": [
+      "[{a,b}]"
+    ]
+  },
+  {
+    "pattern": "[{a,b}]",
+    "option": {
+      "escapeInvalid": true
+    },
+    "output": [
+      "[{a,b}]"
+    ]
+  },
+  {
+    "pattern": "[{a,b}]",
+    "option": {
+      "keepEscaping": true,
+      "keepQuotes": true
+    },
+    "output": [
+      "[{a,b}]"
+    ]
+  },
+  {
+    "pattern": "\"{a,b}\"",
+    "option": {},
+    "output": [
+      "{a,b}"
+    ]
+  },
+  {
+    "pattern": "\"{a,b}\"",
+    "option": {
+      "expand": true
+    },
+    "output": [
+      "{a,b}"
+    ]
+  },
+  {
+    "pattern": "\"{a,b}\"",
+    "option": {
+      "expand": true,
+      "nodupes": true,
+      "noempty": true
+    },
+    "output": [
+      "{a,b}"
+    ]
+  },
+  {
+    "pattern": "\"{a,b}\"",
+    "option": {
+      "escapeInvalid": true
+    },
+    "output": [
+      "{a,b}"
+    ]
+  },
+  {
+    "pattern": "\"{a,b}\"",
+    "option": {
+      "keepEscaping": true,
+      "keepQuotes": true
+    },
+    "output": [
+      "\"{a,b}\""
+    ]
+  },
+  {
+    "pattern": "'{a,b}'",
+    "option": {},
+    "output": [
+      "{a,b}"
+    ]
+  },
+  {
+    "pattern": "'{a,b}'",
+    "option": {
+      "expand": true
+    },
+    "output": [
+      "{a,b}"
+    ]
+  },
+  {
+    "pattern": "'{a,b}'",
+    "option": {
+      "expand": true,
+      "nodupes": true,
+      "noempty": true
+    },
+    "output": [
+      "{a,b}"
+    ]
+  },
+  {
+    "pattern": "'{a,b}'",
+    "option": {
+      "escapeInvalid": true
+    },
+    "output": [
+      "{a,b}"
+    ]
+  },
+  {
+    "pattern": "'{a,b}'",
+    "option": {
+      "keepEscaping": true,
+      "keepQuotes": true
+    },
+    "output": [
+      "'{a,b}'"
+    ]
+  },
+  {
+    "pattern": "({a,b})",
+    "option": {},
+    "output": [
+      "((a|b))"
+    ]
+  },
+  {
+    "pattern": "({a,b})",
+    "option": {
+      "expand": true
+    },
+    "output": [
+      "(a)",
+      "(b)"
+    ]
+  },
+  {
+    "pattern": "({a,b})",
+    "option": {
+      "expand": true,
+      "nodupes": true,
+      "noempty": true
+    },
+    "output": [
+      "(a)",
+      "(b)"
+    ]
+  },
+  {
+    "pattern": "({a,b})",
+    "option": {
+      "escapeInvalid": true
+    },
+    "output": [
+      "((a|b))"
+    ]
+  },
+  {
+    "pattern": "({a,b})",
+    "option": {
+      "keepEscaping": true,
+      "keepQuotes": true
+    },
+    "output": [
+      "((a|b))"
+    ]
+  },
+  {
+    "pattern": "(a|(b|c))",
+    "option": {},
+    "output": [
+      "(a|(b|c))"
+    ]
+  },
+  {
+    "pattern": "(a|(b|c))",
+    "option": {
+      "expand": true
+    },
+    "output": [
+      "(a|(b|c))"
+    ]
+  },
+  {
+    "pattern": "(a|(b|c))",
+    "option": {
+      "expand": true,
+      "nodupes": true,
+      "noempty": true
+    },
+    "output": [
+      "(a|(b|c))"
+    ]
+  },
+  {
+    "pattern": "(a|(b|c))",
+    "option": {
+      "escapeInvalid": true
+    },
+    "output": [
+      "(a|(b|c))"
+    ]
+  },
+  {
+    "pattern": "(a|(b|c))",
+    "option": {
+      "keepEscaping": true,
+      "keepQuotes": true
+    },
+    "output": [
+      "(a|(b|c))"
+    ]
+  },
+  {
+    "pattern": "{unclosed",
+    "option": {},
+    "output": [
+      "{unclosed"
+    ]
+  },
+  {
+    "pattern": "{unclosed",
+    "option": {
+      "expand": true
+    },
+    "output": [
+      "{unclosed"
+    ]
+  },
+  {
+    "pattern": "{unclosed",
+    "option": {
+      "expand": true,
+      "nodupes": true,
+      "noempty": true
+    },
+    "output": [
+      "{unclosed"
+    ]
+  },
+  {
+    "pattern": "{unclosed",
+    "option": {
+      "escapeInvalid": true
+    },
+    "output": [
+      "\\{unclosed"
+    ]
+  },
+  {
+    "pattern": "{unclosed",
+    "option": {
+      "keepEscaping": true,
+      "keepQuotes": true
+    },
+    "output": [
+      "{unclosed"
+    ]
+  },
+  {
+    "pattern": "(unclosed",
+    "option": {},
+    "output": [
+      "(unclosed"
+    ]
+  },
+  {
+    "pattern": "(unclosed",
+    "option": {
+      "expand": true
+    },
+    "output": [
+      "(unclosed"
+    ]
+  },
+  {
+    "pattern": "(unclosed",
+    "option": {
+      "expand": true,
+      "nodupes": true,
+      "noempty": true
+    },
+    "output": [
+      "(unclosed"
+    ]
+  },
+  {
+    "pattern": "(unclosed",
+    "option": {
+      "escapeInvalid": true
+    },
+    "output": [
+      "(unclosed"
+    ]
+  },
+  {
+    "pattern": "(unclosed",
+    "option": {
+      "keepEscaping": true,
+      "keepQuotes": true
+    },
+    "output": [
+      "(unclosed"
+    ]
+  },
+  {
+    "pattern": "{a,,b}",
+    "option": {},
+    "output": [
+      "(a|b)"
+    ]
+  },
+  {
+    "pattern": "{a,,b}",
+    "option": {
+      "expand": true
+    },
+    "output": [
+      "a",
+      "",
+      "b"
+    ]
+  },
+  {
+    "pattern": "{a,,b}",
+    "option": {
+      "expand": true,
+      "nodupes": true,
+      "noempty": true
+    },
+    "output": [
+      "a",
+      "b"
+    ]
+  },
+  {
+    "pattern": "{a,,b}",
+    "option": {
+      "escapeInvalid": true
+    },
+    "output": [
+      "(a|b)"
+    ]
+  },
+  {
+    "pattern": "{a,,b}",
+    "option": {
+      "keepEscaping": true,
+      "keepQuotes": true
+    },
+    "output": [
+      "(a|b)"
+    ]
+  },
+  {
+    "pattern": "{a,a}",
+    "option": {},
+    "output": [
+      "(a|a)"
+    ]
+  },
+  {
+    "pattern": "{a,a}",
+    "option": {
+      "expand": true
+    },
+    "output": [
+      "a",
+      "a"
+    ]
+  },
+  {
+    "pattern": "{a,a}",
+    "option": {
+      "expand": true,
+      "nodupes": true,
+      "noempty": true
+    },
+    "output": [
+      "a"
+    ]
+  },
+  {
+    "pattern": "{a,a}",
+    "option": {
+      "escapeInvalid": true
+    },
+    "output": [
+      "(a|a)"
+    ]
+  },
+  {
+    "pattern": "{a,a}",
+    "option": {
+      "keepEscaping": true,
+      "keepQuotes": true
+    },
+    "output": [
+      "(a|a)"
+    ]
+  },
+  {
+    "pattern": "{a,b}/{1..3..2}",
+    "option": {},
+    "output": [
+      "(a|b)/(1|3)"
+    ]
+  },
+  {
+    "pattern": "{a,b}/{1..3..2}",
+    "option": {
+      "expand": true
+    },
+    "output": [
+      "a/1",
+      "a/3",
+      "b/1",
+      "b/3"
+    ]
+  },
+  {
+    "pattern": "{a,b}/{1..3..2}",
+    "option": {
+      "expand": true,
+      "nodupes": true,
+      "noempty": true
+    },
+    "output": [
+      "a/1",
+      "a/3",
+      "b/1",
+      "b/3"
+    ]
+  },
+  {
+    "pattern": "{a,b}/{1..3..2}",
+    "option": {
+      "escapeInvalid": true
+    },
+    "output": [
+      "(a|b)/(1|3)"
+    ]
+  },
+  {
+    "pattern": "{a,b}/{1..3..2}",
+    "option": {
+      "keepEscaping": true,
+      "keepQuotes": true
+    },
+    "output": [
+      "(a|b)/(1|3)"
+    ]
+  }
+]
