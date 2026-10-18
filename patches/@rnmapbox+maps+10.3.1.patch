@@ -50,6 +50,121 @@ index fc50e20..8f5abef 100644
      }
  
      override fun getDelegate(): ViewManagerDelegate<RNMBXAtmosphere> {
+diff --git a/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/layers/RNMBXCircleLayerManager.kt b/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/layers/RNMBXCircleLayerManager.kt
+index 1742e6f..6fae7a7 100644
+--- a/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/layers/RNMBXCircleLayerManager.kt
++++ b/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/layers/RNMBXCircleLayerManager.kt
+@@ -75,7 +75,7 @@ class RNMBXCircleLayerManager : ViewGroupManager<RNMBXCircleLayer>(),
+ 
+     @ReactProp(name = "slot")
+     override fun setSlot(layer: RNMBXCircleLayer, slot: Dynamic) {
+-        layer.setSlot(slot.asString())
++        layer.setSlot(if (slot.isNull) null else slot.asString())
+     }
+     // @{codepart-replace-end}
+ 
+diff --git a/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/layers/RNMBXFillLayerManager.kt b/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/layers/RNMBXFillLayerManager.kt
+index 0b9b059..86e4854 100644
+--- a/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/layers/RNMBXFillLayerManager.kt
++++ b/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/layers/RNMBXFillLayerManager.kt
+@@ -74,7 +74,7 @@ class RNMBXFillLayerManager : ViewGroupManager<RNMBXFillLayer>(),
+ 
+     @ReactProp(name = "slot")
+     override fun setSlot(layer: RNMBXFillLayer, slot: Dynamic) {
+-        layer.setSlot(slot.asString())
++        layer.setSlot(if (slot.isNull) null else slot.asString())
+     }
+     // @{codepart-replace-end}
+ 
+diff --git a/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/layers/RNMBXHeatmapLayerManager.kt b/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/layers/RNMBXHeatmapLayerManager.kt
+index fb1fd4a..b6db474 100644
+--- a/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/layers/RNMBXHeatmapLayerManager.kt
++++ b/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/layers/RNMBXHeatmapLayerManager.kt
+@@ -74,7 +74,7 @@ class RNMBXHeatmapLayerManager : ViewGroupManager<RNMBXHeatmapLayer>(),
+ 
+     @ReactProp(name = "slot")
+     override fun setSlot(layer: RNMBXHeatmapLayer, slot: Dynamic) {
+-        layer.setSlot(slot.asString())
++        layer.setSlot(if (slot.isNull) null else slot.asString())
+     }
+     // @{codepart-replace-end}
+ 
+diff --git a/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/layers/RNMBXHillshadeLayerManager.kt b/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/layers/RNMBXHillshadeLayerManager.kt
+index fe6fcd1..ec7ce3f 100644
+--- a/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/layers/RNMBXHillshadeLayerManager.kt
++++ b/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/layers/RNMBXHillshadeLayerManager.kt
+@@ -74,7 +74,7 @@ class RNMBXHillshadeLayerManager : ViewGroupManager<RNMBXHillshadeLayer>(),
+ 
+     @ReactProp(name = "slot")
+     override fun setSlot(layer: RNMBXHillshadeLayer, slot: Dynamic) {
+-        layer.setSlot(slot.asString())
++        layer.setSlot(if (slot.isNull) null else slot.asString())
+     }
+     // @{codepart-replace-end}
+ 
+diff --git a/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/layers/RNMBXLineLayerManager.kt b/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/layers/RNMBXLineLayerManager.kt
+index fce5458..4a09b26 100644
+--- a/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/layers/RNMBXLineLayerManager.kt
++++ b/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/layers/RNMBXLineLayerManager.kt
+@@ -74,7 +74,7 @@ class RNMBXLineLayerManager : ViewGroupManager<RNMBXLineLayer>(),
+ 
+     @ReactProp(name = "slot")
+     override fun setSlot(layer: RNMBXLineLayer, slot: Dynamic) {
+-        layer.setSlot(slot.asString())
++        layer.setSlot(if (slot.isNull) null else slot.asString())
+     }
+     // @{codepart-replace-end}
+ 
+diff --git a/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/layers/RNMBXModelLayerManager.kt b/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/layers/RNMBXModelLayerManager.kt
+index 29ec2bc..f5e3d18 100644
+--- a/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/layers/RNMBXModelLayerManager.kt
++++ b/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/layers/RNMBXModelLayerManager.kt
+@@ -76,7 +76,7 @@ class RNMBXModelLayerManager : ViewGroupManager<RNMBXModelLayer>(),
+ 
+     @ReactProp(name = "slot")
+     override fun setSlot(layer: RNMBXModelLayer, slot: Dynamic) {
+-        layer.setSlot(slot.asString())
++        layer.setSlot(if (slot.isNull) null else slot.asString())
+     }
+     // @{codepart-replace-end}
+ 
+diff --git a/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/layers/RNMBXRasterLayerManager.kt b/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/layers/RNMBXRasterLayerManager.kt
+index 484379c..dbc3332 100644
+--- a/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/layers/RNMBXRasterLayerManager.kt
++++ b/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/layers/RNMBXRasterLayerManager.kt
+@@ -74,7 +74,7 @@ class RNMBXRasterLayerManager : ViewGroupManager<RNMBXRasterLayer>(),
+ 
+     @ReactProp(name = "slot")
+     override fun setSlot(layer: RNMBXRasterLayer, slot: Dynamic) {
+-        layer.setSlot(slot.asString())
++        layer.setSlot(if (slot.isNull) null else slot.asString())
+     }
+     // @{codepart-replace-end}
+ 
+diff --git a/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/layers/RNMBXSymbolLayerManager.kt b/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/layers/RNMBXSymbolLayerManager.kt
+index fa52158..2d04b62 100644
+--- a/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/layers/RNMBXSymbolLayerManager.kt
++++ b/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/layers/RNMBXSymbolLayerManager.kt
+@@ -74,7 +74,7 @@ class RNMBXSymbolLayerManager : ViewGroupManager<RNMBXSymbolLayer>(),
+ 
+     @ReactProp(name = "slot")
+     override fun setSlot(layer: RNMBXSymbolLayer, slot: Dynamic) {
+-        layer.setSlot(slot.asString())
++        layer.setSlot(if (slot.isNull) null else slot.asString())
+     }
+ 
+     // @{codepart-replace-end}
+diff --git a/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/layers/codeparts/LayerManagerCommonProps.codepart-kt.ejs b/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/layers/codeparts/LayerManagerCommonProps.codepart-kt.ejs
+index 5b32a39..a0b0aac 100644
+--- a/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/layers/codeparts/LayerManagerCommonProps.codepart-kt.ejs
++++ b/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/layers/codeparts/LayerManagerCommonProps.codepart-kt.ejs
+@@ -55,5 +55,5 @@
+ 
+     @ReactProp(name = "slot")
+     override fun setSlot(layer: <%= layerType %>, slot: Dynamic) {
+-        layer.setSlot(slot.asString())
++        layer.setSlot(if (slot.isNull) null else slot.asString())
+     }
 diff --git a/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/rain/RNMBXRainManager.kt b/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/rain/RNMBXRainManager.kt
 index 5d1d409..013d4dd 100644
 --- a/node_modules/@rnmapbox/maps/android/src/main/java/com/rnmapbox/rnmbx/components/styles/rain/RNMBXRainManager.kt
@@ -88,4 +203,17 @@ index 7708ced..456ec6c 100644
 +        RNMBXCameraGestureObserverManagerDelegate<RNMBXCameraGestureObserver, RNMBXCameraGestureObserverManager>(this)
  
      override fun getName(): String = REACT_CLASS
+ 
+diff --git a/node_modules/@rnmapbox/maps/android/src/main/mapbox-v11-compat/v11/com/rnmapbox/rnmbx/components/styles/layers/RNMBXRasterParticleLayerManager.kt b/node_modules/@rnmapbox/maps/android/src/main/mapbox-v11-compat/v11/com/rnmapbox/rnmbx/components/styles/layers/RNMBXRasterParticleLayerManager.kt
+index 2a7b72a..0bd2abc 100644
+--- a/node_modules/@rnmapbox/maps/android/src/main/mapbox-v11-compat/v11/com/rnmapbox/rnmbx/components/styles/layers/RNMBXRasterParticleLayerManager.kt
++++ b/node_modules/@rnmapbox/maps/android/src/main/mapbox-v11-compat/v11/com/rnmapbox/rnmbx/components/styles/layers/RNMBXRasterParticleLayerManager.kt
+@@ -74,7 +74,7 @@ class RNMBXRasterParticleLayerManager : ViewGroupManager<RNMBXRasterParticleLaye
+ 
+     @ReactProp(name = "slot")
+     override fun setSlot(layer: RNMBXRasterParticleLayer, slot: Dynamic) {
+-        layer.setSlot(slot.asString())
++        layer.setSlot(if (slot.isNull) null else slot.asString())
+     }
+     // @{codepart-replace-end}
  

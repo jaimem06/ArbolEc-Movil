@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { StorageService } from '@utils/storage';
+import { useTenantPreparationStore } from '@store/index';
 import {
   SelectData,
   CategoryType,
@@ -170,6 +171,16 @@ export function RegisterCatalogsProvider({ children }: { children: React.ReactNo
   useEffect(() => {
     load();
   }, [load]);
+
+  // Si el formulario se abrió sin catálogos ("Tenant no preparado") y la preparación termina con el
+  // usuario aún aquí, recargar sin obligarlo a pulsar Reintentar. Con catálogos ya listos no se
+  // recarga: el gate desmontaría los steps a mitad de un registro.
+  const preparationStatus = useTenantPreparationStore((s) => s.status);
+  useEffect(() => {
+    if (preparationStatus === 'done' && status !== 'ready' && status !== 'loading') {
+      load();
+    }
+  }, [preparationStatus]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const lookupFamilyBySpecie = useCallback(
     (specieId?: number) => getFamilyBySpecie(selectData.families, selectData.species, specieId),

@@ -1,7 +1,17 @@
 # Investigación: crash de Worklets al abrir editores de foto (Registrar Árbol)
 
-> **Estado:** ABIERTO / sin resolver. Este doc permite retomar en frío.
-> **Fecha última sesión:** 2026-07-14. **Rama:** `epic/app-migration`. **Dispositivo de prueba:** `R58R257M1SB` (Samsung SM-A715F / A71).
+> **Estado (actualizado 2026-10-18): RESUELTO por el camino 1 de este documento.** Los editores de
+> recorte (`CropEditorModal`) y visor (`PhotoViewerModal`) en `src/components/photoEditing/` se
+> reescribieron con `react-native-gesture-handler` (`Gesture.Pan/Pinch/Tap` con `.runOnJS(true)`) y
+> **sin reanimated**; el editor de pin vive en
+> `RegisterTree/components/PhotoMarkerEditorModal.tsx` y tampoco usa reanimated. Los modales se montan
+> bajo demanda. Ver el registro en `PARIDAD_SOURCE_AUDIT.md` ("Fix crash Worklets"). Desde entonces el
+> proyecto migró a Expo 57 / RN 0.86.3 / Reanimated 4.5.1 / Worklets 0.10.1, así que los datos de
+> entorno de abajo son históricos. Regla vigente: no reintroducir reanimated en estos editores.
+>
+> El resto del documento conserva la investigación original.
+>
+> **Fecha última sesión de investigación:** 2026-07-14. **Rama:** `epic/app-migration`. **Dispositivo de prueba:** `R58R257M1SB` (Samsung SM-A715F / A71).
 
 ## Síntoma
 

@@ -1,83 +1,51 @@
-# Centralización de Endpoints de API
+# Endpoints de la API
 
-Para mejorar la escalabilidad y mantenibilidad del proyecto, se han centralizado todos los endpoints de la API del backend en un único archivo de configuración.
+> Actualizado el 18 de octubre de 2026 contra `src/config/apiConfig.ts`.
 
-## Archivo de Configuración
-
-El archivo se encuentra en `src/config/apiConfig.ts`.
-
-Este archivo exporta un objeto `API_CONFIG` que contiene todos los endpoints organizados por módulos.
-
-### Estructura
+Todos los endpoints del backend se definen en `src/config/apiConfig.ts` (`API_CONFIG`). No se
+escriben URLs en otros archivos.
 
 ```typescript
-import { API_CONFIG } from '@config/apiConfig'; // O la ruta relativa correspondiente
+import { API_CONFIG } from '@config/apiConfig';
 
-// Ejemplo de uso
-const loginUrl = API_CONFIG.AUTH.LOGIN;
-const userUrl = API_CONFIG.AUTH.USER(123);
+const url = API_CONFIG.TREE.PHOTO_LIST(treeId);
 ```
 
-## Módulos Disponibles
+## URL base
 
-### Authentication (AUTH)
-- `LOGIN`: Endpoint para iniciar sesión.
-- `VERIFY`: Endpoint para verificar el token.
-- `USER(id)`: Función para obtener el endpoint de un usuario específico.
+`API_CONFIG.BASE_URL` se calcula a partir de `BASE_URL` (`@env`) con `resolveBaseUrl`:
 
-### Metadata & Catalogs (METADATA)
-- `FEATURES`: Meta-características.
-- `CATEGORIES`: Categorías.
-- `CATEGORY_TYPES`: Tipos de categorías.
-- `CATEGORY_TYPES_BY_CAT(id)`: Tipos de categorías por ID de categoría.
+- Quita la barra final.
+- En desarrollo, si apunta a `localhost`/`127.0.0.1`:
+  - Android: la conserva (funciona con `adb reverse`, ver `npm run android:dev`).
+  - iOS/otros: la reemplaza por la IP del host de Metro.
 
-### Taxonomy (TAXONOMY)
-- `FAMILY`: Familias.
-- `FAMILY_REGISTER`: Registro de familias.
-- `SPECIE`: Especies.
-- `SPECIE_REGISTER`: Registro de especies.
-- `SPECIE_BY_FAMILY(id)`: Especies filtradas por familia.
-- `PSEUDONYM`: Pseudónimos (nombres comunes).
-- `PSEUDONYM_REGISTER`: Registro de un pseudónimo.
-- `PSEUDONYM_REGISTER_BATCH`: Registro masivo de pseudónimos.
+`react-native-dotenv` inlinea `.env` al empaquetar: un APK conserva la URL con la que se generó.
 
-### Geography (GEO)
-- `SITE`: Sitios.
-- `SITE_REGISTER`: Registro de sitios.
-- `SITE_UPDATE(id)`: Actualización de sitios (sección).
+## Módulos
 
-### Trees & Features (TREE)
-- `REGISTER`: Registro de árboles (V1).
-- `UPDATE(id)`: Actualización de árboles.
-- `IS_VALID(id)`: Validación de códigos de árboles.
-- `FEATURE_GET(id)`: Obtención de características de un árbol.
-- `FEATURE_CREATE(treeId)`: Creación de características.
-- `FEATURE_UPDATE(treeId)`: Actualización de características.
-- `INCONVENIENCE_UPDATE(treeId)`: Actualización de inconvenientes.
-- `LOCATIONS`: Obtención de ubicaciones de árboles.
+| Módulo | Claves |
+|---|---|
+| `AUTH` | `LOGIN`, `VERIFY`, `USER(id)`, `ACTIVATE_TENANT`, `MY_TENANTS`, `SET_PRIMARY_TENANT(tenantId)`, `PUBLIC_TOKEN` |
+| `METADATA` | `FEATURES`, `CATEGORIES`, `CATEGORY_TYPES`, `CATEGORY_TYPES_BY_CAT(id)` |
+| `TAXONOMY` | `FAMILY`, `FAMILY_REGISTER`, `SPECIE`, `SPECIE_REGISTER`, `SPECIE_BY_FAMILY(id)`, `PSEUDONYM`, `PSEUDONYM_REGISTER`, `PSEUDONYM_REGISTER_BATCH` |
+| `GEO` | `SITE`, `COUNTRIES`, `CANTONS_WITH_TENANTS`, `CANTON_BOUNDARY(slug)`, `SITE_REGISTER_GEO`, `SITE_REGISTER`, `SITE_UPDATE(id)` |
+| `TENANT` | `BOUNDARY(slug)` |
+| `TREE` | `REGISTER_COMPLETE` (alta unificada), `UPDATE(id)`, `DISABLE(id)`, `ENABLE(id)`, `IS_VALID(id)`, `PREVIEW_GOOGLE_CODE`, `MY_COUNT`, `TENANT_LOCATIONS` (sync de árboles), `FEATURE_GET(id)`, `FEATURE_CREATE(treeId)`, `FEATURE_UPDATE(treeId)`, `INCONVENIENCE_UPDATE(treeId)`, `PHOTO_UPLOAD(treeId)`, `PHOTO_LIST(treeId)`, `PHOTO_DELETE(photoId)`, `PHOTO_SET_PRINCIPAL(photoId)`, `REGISTER` y `LOCATIONS` (legado) |
+| `REPORTS` | `DATA` (`/public-reports/data`, público; la lista de árboles ya no lo usa) |
+| `PUBLIC_EVENTS` | `FEEDBACK` |
+| `CATALOGS` | `ZONE_TYPES`, `SITE_TYPES` |
+| `SYNC` | `MANIFEST`, `PUSH_TOKEN`, `SITE_TENANTS`, `SITE_SECTIONS` |
 
-### Public Reports (REPORTS)
-- `DATA`: Datos para reportes públicos.
+Los recursos de catálogo del sync (`/family`, `/specie`, `/pseudonym`, `/site`, `/category`,
+`/category-type`, `/tree/tenant-locations`) aceptan `?since=<fecha>` para traer solo cambios.
 
-## Ventajas
+`TREE.LOCATIONS` (`/feature/locations`) es un endpoint web/legado: el móvil no debe usarlo para el
+mapa ni la preparación offline.
 
-1.  **Mantenibilidad**: Si la URL del backend cambia, solo se necesita actualizar un archivo.
-2.  **Consistencia**: Se evita tener URLs hardcodeadas dispersas por todo el código.
-3.  **Organización**: Los endpoints están agrupados lógicamente, lo que facilita encontrar y reutilizar las rutas.
+## Agregar un endpoint
 
-## Cómo agregar nuevos endpoints
-
-1.  Abra `src/config/apiConfig.ts`.
-2.  Identifique el módulo correspondiente o cree uno nuevo si es necesario.
-3.  Agregue la constante con la ruta completa (usando `BASE_URL`).
-4.  Si la ruta requiere parámetros, use una función flecha.
-
-Ejemplo:
-```typescript
-  // ...
-  NEW_MODULE: {
-    GET_ITEM: `${BASE_URL}/new-module/item`,
-    GET_BY_ID: (id: string) => `${BASE_URL}/new-module/item/${id}`,
-  },
-  // ...
-```
+1. Ubicar el módulo (o crear uno nuevo) en `apiConfig.ts`.
+2. Construir la ruta con `API_BASE_URL`; si lleva parámetros, usar una función flecha
+   (`encodeURIComponent` para slugs).
+3. Llamarlo con `apiFetch` (`src/utils/apiUtils.ts`) para heredar el manejo de `ApiError`.

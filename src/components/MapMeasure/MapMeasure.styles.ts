@@ -8,15 +8,11 @@ export const CENTER_PIN_SIZE = 30;
 const COMPASS_NORTH_COLOR = colors.status.error;
 
 export const mapMeasureStyles = StyleSheet.create({
-  // --- FAB activar/desactivar (abajo-izquierda, simétrico a GeolocationButton) ---
+  // --- FAB activar/desactivar. Posición y tamaño: slot `measure` de la columna de FAB
+  // (mapFabLayout), encima de GeolocationButton. ---
   toggleButton: {
     position: 'absolute',
-    bottom: spacing['5xl'] + spacing['3xl'] + (Platform.OS === 'ios' ? 34 : 0),
-    left: spacing.lg,
     zIndex: 30,
-    width: 48,
-    height: 48,
-    borderRadius: 24,
     backgroundColor: colors.primary.dark,
     justifyContent: 'center',
     alignItems: 'center',

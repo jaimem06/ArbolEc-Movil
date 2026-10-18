@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, TouchableOpacity, Image, Animated, Easing, Dimensions, Linking } from 'react-native';
-import { CameraView, useCameraPermissions, Camera } from 'expo-camera';
+import { View, Text, TouchableOpacity, Image, Animated, Easing, Dimensions, Linking, AppState } from 'react-native';
+import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useNavigation, useIsFocused } from '@react-navigation/native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors } from '@styles/theme';
@@ -16,7 +16,7 @@ type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 type ErrorType = 'detail' | 'notFound' | 'process' | null;
 
 export default function QRScannerScreen() {
-  const [permission, requestPermission] = useCameraPermissions();
+  const [permission, requestPermission, getPermission] = useCameraPermissions();
   const [scanned, setScanned] = useState(false);
   const [errorType, setErrorType] = useState<ErrorType>(null);
   const navigation = useNavigation<NavigationProp>();
@@ -63,11 +63,27 @@ export default function QRScannerScreen() {
     return () => animationRef.current?.stop();
   }, [isFocused, scanAnimation]);
 
+  // Si el permiso se concede desde Configuración del sistema, el hook no se entera solo: se vuelve
+  // a consultar al regresar a la app y al enfocar la pestaña.
+  useEffect(() => {
+    if (!isFocused) return;
+    getPermission();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') getPermission();
+    });
+    return () => subscription.remove();
+  }, [isFocused, getPermission]);
+
   const handleRequestPermission = async () => {
-    const { granted, canAskAgain } = await Camera.requestCameraPermissionsAsync();
-    
+    // Denegado permanentemente: el diálogo del sistema ya no aparece, solo queda Configuración.
+    if (!permission?.canAskAgain) {
+      Linking.openSettings();
+      return;
+    }
+    // Usar el `requestPermission` del hook (no Camera.requestCameraPermissionsAsync): así el
+    // estado `permission` se actualiza y la pantalla pasa a la cámara al conceder el acceso.
+    const { granted, canAskAgain } = await requestPermission();
     if (!granted && !canAskAgain) {
-      // Si el usuario denegó permanentemente, abrir configuración
       Linking.openSettings();
     }
   };

@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -21,10 +21,8 @@ import {
   setPrimaryTenant,
   Tenant,
 } from '@modules/auth/data/authService';
-import {
-  TenantPreparationProgress,
-  TenantPreparationService,
-} from '@modules/auth/data/tenantPreparationService';
+import { TenantPreparationService } from '@modules/auth/data/tenantPreparationService';
+import { useTenantPreparationStore, TenantPreparationBusyError } from '@store/index';
 import {
   TenantLocalRepository,
   mapLocalSelectorOptionToTenant,
@@ -55,10 +53,15 @@ export default function SettingsScreen({ navigation, route, onToggleDrawer }: Se
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [activeTenantId, setActiveTenantId] = useState<number | null>(null);
   const [activating, setActivating] = useState<number | null>(null);
-  const [preparing, setPreparing] = useState<number | null>(null);
   const [settingPrimary, setSettingPrimary] = useState<number | null>(null);
-  const [preparationProgress, setPreparationProgress] = useState<TenantPreparationProgress | null>(null);
   const [loading, setLoading] = useState(true);
+  // La preparación vive en un store global: sigue corriendo si el usuario sale de esta pantalla y
+  // al volver se ve su progreso. Mientras corre no se puede activar otro tenant.
+  const preparationStatus = useTenantPreparationStore((s) => s.status);
+  const preparationTenantId = useTenantPreparationStore((s) => s.tenantId);
+  const storeProgress = useTenantPreparationStore((s) => s.progress);
+  const startPreparation = useTenantPreparationStore((s) => s.startPreparation);
+  const preparing = preparationStatus === 'running' ? preparationTenantId : null;
   const [isOffline, setIsOffline] = useState(false);
   const [isPublicMode, setIsPublicMode] = useState(false);
   const [lastPreparedAt, setLastPreparedAt] = useState<string | null>(null);
@@ -119,35 +122,30 @@ export default function SettingsScreen({ navigation, route, onToggleDrawer }: Se
     }, [loadTenants])
   );
 
+  // El progreso del store solo aplica al tenant activo (p. ej. tras un error previo con otro tenant).
+  const preparationProgress = preparationTenantId === activeTenantId ? storeProgress : null;
+
   const prepareTenantOffline = useCallback(async (tenant: Tenant) => {
-    setPreparing(tenant.tenantId);
-    setPreparationProgress({
-      stage: 'connection',
-      label: 'Iniciando preparación',
-      percentage: 0,
-    });
     try {
-      const result = await TenantPreparationService.prepareForField(tenant, {
-        onProgress: setPreparationProgress,
-      });
+      // El error ya lo avisa el store con un modal (en cualquier pantalla en la que esté el usuario).
+      const result = await startPreparation(tenant);
       setLastPreparedAt(result.preparedAt);
-    } catch (error: any) {
-      setPreparationProgress({
-        stage: 'error',
-        label: 'Preparación incompleta',
-        detail: error?.message || 'No se pudo preparar el tenant para campo.',
-      });
-      // Modal, no solo consola: en campo un fallo de preparación sin aviso deja al técnico
-      // creyendo que el tenant quedó listo para operar offline.
-      showAlert({
-        variant: 'error',
-        title: 'Preparación incompleta',
-        message: error?.message || 'No se pudo preparar el tenant para campo. Verifica tu conexión e inténtalo de nuevo.',
-      });
-    } finally {
-      setPreparing(null);
+    } catch (error) {
+      if (error instanceof TenantPreparationBusyError) {
+        showAlert({ variant: 'warning', title: 'Preparación en curso', message: error.message });
+      }
     }
-  }, [preparationProgress]);
+  }, [startPreparation]);
+
+  // Si la preparación terminó mientras el usuario estaba en otra pantalla, refrescar la fecha.
+  useEffect(() => {
+    if (preparationStatus !== 'done' || preparationTenantId == null) return;
+    TenantPreparationService.getPreparationMeta(preparationTenantId)
+      .then((meta) => {
+        if (meta?.preparedAt && preparationTenantId === activeTenantId) setLastPreparedAt(meta.preparedAt);
+      })
+      .catch(() => {});
+  }, [preparationStatus, preparationTenantId, activeTenantId]);
 
   const handleSelectTenant = async (tenant: Tenant) => {
     if (tenant.tenantId === activeTenantId || activating !== null || preparing !== null) return;
@@ -170,7 +168,8 @@ export default function SettingsScreen({ navigation, route, onToggleDrawer }: Se
         setActiveTenantId(tenant.tenantId);
         const preparationMeta = await TenantPreparationService.getPreparationMeta(tenant.tenantId);
         setLastPreparedAt(preparationMeta?.preparedAt ?? null);
-        setPreparationProgress(null);
+        // Limpia un resultado anterior (listo/error) para que no se muestre bajo el tenant nuevo.
+        useTenantPreparationStore.getState().dismissResult();
         // No se navega a Inicio automáticamente: el usuario suele encadenar acciones aquí (preparar el
         // tenant para campo, fijarlo como principal). Para ir a Inicio está el botón de la card
         // "Tenant activo". El banner de "tenant requerido" se limpia solo (mustSetupTenant deriva de
@@ -394,9 +393,11 @@ export default function SettingsScreen({ navigation, route, onToggleDrawer }: Se
             </TouchableOpacity>
 
             <Text style={styles.prepareMetaText}>
-              {lastPreparedAt
-                ? `Última preparación: ${new Date(lastPreparedAt).toLocaleString()}`
-                : 'Aún no has preparado este tenant para modo campo.'}
+              {preparing !== null
+                ? 'Puedes seguir usando la app: la descarga continúa en segundo plano.'
+                : lastPreparedAt
+                  ? `Última preparación: ${new Date(lastPreparedAt).toLocaleString()}`
+                  : 'Aún no has preparado este tenant para modo campo.'}
             </Text>
             <TenantPreparationProgressView progress={preparationProgress} />
           </View>

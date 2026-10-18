@@ -22,7 +22,7 @@ import {
 import { PublicBoundaryService } from '@modules/map/data/publicBoundaryService';
 import { useFocusEffect, useRoute, RouteProp, useIsFocused } from '@react-navigation/native';
 import { MainTabParamList } from '@navigation/AppNavigator';
-import { useMapStore, useMeasureStore } from '@store/index';
+import { useMapStore, useMeasureStore, useMeasurement } from '@store/index';
 import { StorageService } from '@utils/storage';
 
 type LightingPreset = 'day' | 'night' | 'dawn' | 'dusk';
@@ -89,6 +89,9 @@ export default function MapScreen() {
   const preForcedMapStyleRef = useRef<any>(OFFLINE_MAP_CONFIG.STYLE_URL);
   const currentMapStyleRef = useRef<any>(OFFLINE_MAP_CONFIG.STYLE_URL);
   const screenMountedRef = useRef(true);
+  // Mientras se mide, el panel de medición ocupa la franja superior: se ocultan el contador, el
+  // selector público y el de iluminación, que viven ahí y quedarían debajo o encima del panel.
+  const { enabled: isMeasuring } = useMeasurement('inventory');
 
   useEffect(() => {
     screenMountedRef.current = true;
@@ -485,10 +488,13 @@ export default function MapScreen() {
         setMapStyle={handleSetMapStyle as any}
         lightingPreset={lightingPreset}
         setLightingPreset={setLightingPreset}
+        showLightingSelector={!isMeasuring}
       />
-      <QuantityTree count={treeCount} placement={isPublicMapMode ? 'publicMap' : 'default'} />
+      {!isMeasuring && (
+        <QuantityTree count={treeCount} placement={isPublicMapMode ? 'publicMap' : 'default'} />
+      )}
       <GeolocationButton onLocationReceived={handleLocationFound} />
-      {isPublicMapMode && (
+      {isPublicMapMode && !isMeasuring && (
         <PublicMapSelectorBar
           countries={selectorData.countries}
           cantons={publicCantons}

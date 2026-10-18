@@ -1,12 +1,9 @@
-import { useCallback, useState } from 'react';
+import { useCallback } from 'react';
 import { Alert } from 'react-native';
 import { StorageService } from '@utils/storage';
 import { hasInternetConnection } from '@utils/networkService';
 import { Tenant } from '@modules/auth/data/authService';
-import {
-  TenantPreparationProgress,
-  TenantPreparationService,
-} from '@modules/auth/data/tenantPreparationService';
+import { useTenantPreparationStore, TenantPreparationBusyError } from '@store/index';
 
 /**
  * useFieldDataRefresh — re-ejecuta la preparación offline del tenant para "traer datos nuevamente"
@@ -16,17 +13,18 @@ import {
  * lee `StorageService.getSelectedTenant()` y nunca recibe ni cambia la selección de tenant. No expone
  * ningún selector, de modo que el usuario no puede cambiarse de tenant ni preparar el de otro evento.
  *
- * Reutiliza `TenantPreparationService.prepareForField` (idempotente, incremental, dedupe por tenantId),
- * el mismo servicio que corre al ingresar en modo prueba. Tras completar, `tb_arbol` local queda con el
- * `eventId` actualizado, habilitando la edición por evento en el mapa de Inicio — sin este botón, si el
- * técnico entró a la sesión antes de que el backend estampara el evento, el gating quedaba en
+ * Corre por el store global de preparación (`useTenantPreparationStore`), el mismo que usa
+ * Configuración: el usuario puede navegar mientras se actualiza, la franja global muestra el
+ * progreso y no se lanza en paralelo con otra preparación. Tras completar, `tb_arbol` local queda con
+ * el `eventId` actualizado, habilitando la edición por evento en el mapa de Inicio — sin este botón,
+ * si el técnico entró a la sesión antes de que el backend estampara el evento, el gating quedaba en
  * solo-lectura sin forma de repararse desde la app.
  */
 export function useFieldDataRefresh(onCompleted?: () => void) {
-  const [refreshing, setRefreshing] = useState(false);
-  const [progress, setProgress] = useState<TenantPreparationProgress | null>(null);
-
-  const clearProgress = useCallback(() => setProgress(null), []);
+  const refreshing = useTenantPreparationStore((s) => s.status === 'running');
+  const progress = useTenantPreparationStore((s) => s.progress);
+  const startPreparation = useTenantPreparationStore((s) => s.startPreparation);
+  const clearProgress = useTenantPreparationStore((s) => s.dismissResult);
 
   const refresh = useCallback(async () => {
     const selected = await StorageService.getSelectedTenant();
@@ -55,27 +53,16 @@ export function useFieldDataRefresh(onCompleted?: () => void) {
       mapVersion: selected.mapVersion ?? null,
     };
 
-    setRefreshing(true);
-    setProgress({ stage: 'connection', label: 'Iniciando actualización', percentage: 0 });
     try {
-      await TenantPreparationService.prepareForField(tenantForPrep, {
-        onProgress: setProgress,
-      });
+      // El error lo avisa el store con un modal; aquí solo se recarga al completar.
+      await startPreparation(tenantForPrep, { errorTitle: 'Actualización incompleta' });
       onCompleted?.();
-    } catch (error: any) {
-      setProgress({
-        stage: 'error',
-        label: 'Actualización incompleta',
-        detail: error?.message || 'No se pudieron actualizar los datos de campo.',
-      });
-      Alert.alert(
-        'Actualización incompleta',
-        error?.message || 'No se pudieron actualizar los datos de campo.',
-      );
-    } finally {
-      setRefreshing(false);
+    } catch (error) {
+      if (error instanceof TenantPreparationBusyError) {
+        Alert.alert('Actualización en curso', error.message);
+      }
     }
-  }, [onCompleted]);
+  }, [onCompleted, startPreparation]);
 
   return { refresh, refreshing, progress, clearProgress };
 }

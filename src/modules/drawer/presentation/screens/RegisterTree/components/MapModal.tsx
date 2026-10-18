@@ -719,7 +719,7 @@ export default function MapModal({
           <MeasureToggleButton
             active={measureEnabled}
             onPress={() => toggleMeasure('register')}
-            style={{ top: insets.top + spacing['4xl'] + spacing.lg, left: spacing.lg, bottom: undefined }}
+            style={{ top: insets.top + spacing['4xl'] + spacing.lg, left: spacing.lg, bottom: undefined, right: undefined }}
           />
         )}
 

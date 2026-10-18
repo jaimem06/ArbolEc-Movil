@@ -1,58 +1,78 @@
-# Documentación de Registro Local de Árboles (Offline)
+# Registro local de árboles (offline)
 
-Este documento detalla la estructura y lógica implementada para el manejo de la base de datos local, diseñada para replicar la estructura relacional del servidor ("Online") y soportar la sincronización futura.
+> Actualizado el 18 de octubre de 2026. La versión anterior describía características e inconvenientes
+> como filas clave-valor y una tabla `tb_pseudonimo_local`; hoy se guardan como un JSON por árbol y la
+> tabla de pseudónimos local no existe. El paso a paso del guardado está en
+> [FLUJO_TECNICO_GUARDADO_LOCAL.md](./FLUJO_TECNICO_GUARDADO_LOCAL.md).
 
 ## 1. Objetivo
 
-Permitir el registro de árboles sin conexión a internet manteniendo la integridad de los datos y siguiendo la misma lógica relacional que el backend. Esto facilita la sincronización posterior y asegura que no se pierdan datos complejos (como mediciones múltiples o riesgos).
+Guardar en el dispositivo todo lo que el usuario registra o edita y enviarlo al servidor cuando haya
+conexión, sin perder datos y sin mezclar tenants.
 
-## 2. Esquema de Base de Datos (`src/db/schema/local_drafts.ts`)
+## 2. Esquema (`src/db/schema/local_drafts.ts`)
 
-Se han creado tablas "espejo" de las tablas principales del servidor para almacenar borradores locales.
+### `tb_arbol_local`
 
-### 2.1. `tb_arbol_local`
-Es una copia exacta de la tabla `tb_arbol` del servidor, con dos columnas adicionales para control interno:
-*   **Columnas principales**: `idInterno` (PK), `id_a` (UUID), `codigo`, `idEspecie`, `idSitio`, `colectorRegistro`, etc.
-*   **Columnas extra**:
-    *   `esLocal` (boolean): Indica que el registro fue creado en el dispositivo.
-    *   `sincronizado` (boolean): `false` por defecto. Se pondrá en `true` cuando se suba al servidor.
+- Identidad: `idInterno` (PK autoincremental), `id_a` (UUID generado en el móvil; también es el
+  `clientRequestId` de idempotencia), `remoteTreeId` (id del servidor cuando ya existe allí).
+- Datos: `codigo`, `colectorRegistro`, `idEspecie` (0 si la especie es nueva), `especie_nombre`,
+  `familia_nombre`, `nombre_comun`, `comentario`, `vivo`, `estadoRegistro`, `observacionesRevision`,
+  `referencia_ubicacion`, `prioridadAtencion`, `duracionRegistroSeg`.
+- Fotos: `foto` (JSON de URIs locales persistidas), `principalPhotoUri`, `syncedPhotoUris`,
+  `photoUploadState`, `photoOnlyUpdate`.
+- Códigos Plus Code: `googleCode`, `googleCodeSuffix`, `codigoTemporal`, `codigoFinal`, `codeMode`,
+  `codigoAnterior`.
+- Tenant y modo prueba: `tenantId` (obligatorio al guardar), `eventId` (solo en modo prueba).
+- Estado de envío: `syncStatus`, `sincronizado`, `fechaSincronizacion`, `retryCount`, `lastSyncError`,
+  `nextRetryAt`, `exportedAt`.
+- Ediciones de árboles del servidor: `adoptedForEdit` (edición normal), `fromCorrection` y
+  `correccion*` (flujo "Por Corregir").
 
-### 2.2. Tablas Auxiliares
-Para soportar la misma complejidad que el registro online, se usan tablas relacionales en lugar de guardar todo en un solo objeto JSON:
+### Tablas relacionadas
 
-*   **`tb_sitio_local`**: Almacena la ubicación (Sitio, Tipo, Parroquia) localmente.
-*   **`tb_caracteristica_local`**: Almacena las mediciones (DAP, Altura, Coordenadas, etc.).
-    *   Usa un modelo **Clave-Valor**.
-    *   Columna `key` (texto): Guarda el identificador del campo (ej: 'altitud', 'dap'). Esto es crucial porque offline no siempre tenemos los IDs de metadatos del servidor.
-    *   Columna `valor` (texto): El valor ingresado.
-*   **`tb_inconveniente_local`**: Almacena el estado fitosanitario, riesgos y plagas.
-    *   Similar a características, usa `key` e `inforExtra` para guardar los valores.
-*   **`tb_pseudonimo_local`**: Almacena nombres comunes nuevos ingresados localmente.
+| Tabla | Contenido |
+|---|---|
+| `tb_sitio_local` | Un sitio por árbol (`idArbol` = `id_a`): `nombre`, `acronimoSitio`, `idTipoZona` (eje verde), `idTipoSitio` (emplazamiento). |
+| `tb_caracteristica_local` | Una fila por árbol con `contenido` JSON: `lat`, `lng`, `altitud`, `cap`, `dap`, `ht`, `hc`, `copaNS`, `copaEW`, `bifurcaciones`, `inclArbol`, `compInclArbol`, `follaje`, `madurez`, `floracion`, `fructificacion`, `fusteRectitud`, `espaciamiento`, ids de zona/sitio y nombres de taxonomía nueva. |
+| `tb_inconveniente_local` | Una fila por árbol con `contenido` JSON: calidades fitosanitarias (`calidadRaiz`…`calidadCopa`), riesgos (`rsgo*`, `riesgoOtros`), `enfermedades`, `ubicEnfermedades`, `plagas`, `ubicPlagas`, `problemasFisicos`, `nivelRiesgoGeneral`, `acciones`. |
+| `tb_arbol_detalle_local` | Caché del detalle completo de árboles del servidor descargados para editar (`detalleForm` JSON, URLs de fotos). |
+| `tb_tree_status_change_local` | Cola offline de deshabilitar/rehabilitar árboles del servidor. |
 
-## 3. Lógica del Servicio (`localTreeService.ts`)
+Los nombres comunes nuevos se insertan directamente en el catálogo `tb_pseudonimo` con id negativo
+(`insertLocalCommonName`, `localSelectService.ts`). Los catálogos con id negativo son "no confirmados":
+se pueden renombrar o eliminar localmente y el envío los recrea por nombre en el servidor.
 
-### 3.1. Guardado (`saveLocalTree`)
-El proceso de guardado imita los pasos del registro online, ejecutándose dentro de una **transacción** para asegurar que se guarde todo o nada:
+## 3. Estados de envío (`syncStatus`)
 
-1.  **Sitio**: Se inserta el sitio en `tb_sitio_local` y se obtiene su ID.
-2.  **Árbol**:
-    *   Se genera un UUID único localmente para `id_a`.
-    *   Se guarda el árbol en `tb_arbol_local` vinculándolo al ID del sitio.
-3.  **Pseudónimo**: Si hay un nombre común nuevo, se guarda en `tb_pseudonimo_local`.
-4.  **Características**:
-    *   Se recorre el formulario y se mapean los campos (altura, latitud, etc.) a la tabla `tb_caracteristica_local` usando sus claves correspondientes (`ht`, `lat`, etc.).
-5.  **Inconvenientes**:
-    *   Se guardan los riesgos y estados de salud en `tb_inconveniente_local`.
+| Estado | Significado |
+|---|---|
+| `pending_draft` | Borrador incompleto guardado por el usuario; no se envía automáticamente. |
+| `pending_full` | Registro nuevo completo pendiente de enviar. |
+| `pending_update` | Edición de un árbol que ya existe en el servidor (`remoteTreeId`). |
+| `pending_photos` | El árbol ya está en el servidor; faltan fotos por subir. |
+| `synced` | Enviado. |
 
-### 3.2. Obtención de Datos (`getLocalTrees`)
-Esta función reconstruye la información para que la pantalla "Mis Registros" pueda mostrarla correctamente:
+## 4. Servicio (`RegisterTree/data/localTreeService.ts`)
 
-1.  Realiza una consulta a `tb_arbol_local`.
-2.  Hace **JOINS** con `tb_sitio_local` (para el nombre del sitio) y con las tablas maestras `tb_especie`/`tb_familia` (para nombres científicos).
-3.  **Hidratación (Hydration)**: Para cada árbol recuperado, hace sub-consultas a `tb_caracteristica_local` e `tb_inconveniente_local` para "aplanar" los datos y convertirlos de nuevo al formato que espera la UI (ej: convertir la fila `key='ht', valor='10'` a la propiedad `alturaTotal: '10'`).
-
-## 4. Ventajas de esta Estructura
-
-*   **Consistencia**: Al usar UUIDs y tablas separadas, la estructura es idéntica a la que espera el servidor.
-*   **Robustez**: No dependemos de un JSON gigante que puede corromperse o ser difícil de consultar.
-*   **Sincronización**: Cuando se implemente la subida de datos, será muy sencillo leer de estas tablas y enviar las peticiones al API paso a paso (Sitio -> Árbol -> Features).
+- **Guardar**: `saveLocalTree` (`pending_full` o `pending_draft`), `saveSyncedLocalTree`,
+  `savePhotoUploadPendingTree`, `adoptRemoteTreeForEdit` (`pending_update`). Lanzan
+  `MissingActiveTenantError` si no hay tenant activo y `CrossTenantTreeError` si el árbol pertenece
+  a otro tenant.
+- **Leer**: `getLocalTrees(tenantId)` filtra por tenant activo, excluye filas de corrección y árboles
+  cuyo dueño en `tb_arbol` es otro tenant, une `tb_sitio_local` y la taxonomía, y parsea los JSON
+  para la UI de "Mis Registros" (incluye `syncHealth` derivado de los reintentos).
+- **Enviar**: `syncLocalTree(idInterno)`, invocado por `SyncManager` (automático, reintento manual y
+  tarea en segundo plano). Según `syncStatus`:
+  - `pending_full` → `submitFullRegistration` (`POST /tree/register-complete`) con el `id_a` como
+    `clientRequestId`; si fallan solo las fotos queda `pending_photos`.
+  - `pending_update` → `updateTree` (`TreeApiService`) enviando solo los campos cambiados y
+    reconciliación de fotos.
+  - `pending_photos` → subida de fotos pendientes.
+  - Antes del envío, `resolveTreeTaxonomyForSync` ancla especie/familia por nombre.
+- **Reintentos**: `treeSyncRetryService` (máx. 5, backoff con `nextRetryAt`); `classifySyncError`
+  marca como terminales los errores que no deben reintentarse (p. ej. 409 de coordenada duplicada,
+  403 de tenant).
+- **Otros**: `deleteLocalTree`, `getLocalTreeForExport` + `markLocalTreeExported` (exportar JSON
+  desde "Mis Registros"), `reorganizeLocalDrafts` (sufijos de código entre borradores de la misma celda
+  Plus Code), `cleanOldSyncedTrees`.

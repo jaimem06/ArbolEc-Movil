@@ -17,7 +17,10 @@
     "update:production": "eas update --branch production",
     "postinstall": "patch-package --error-on-fail && node scripts/security/verify-patches.cjs",
     "test:security": "node scripts/security/verify-patches.cjs && node --test scripts/security/dependency-patches.test.cjs",
-    "test:optimization": "node --test scripts/optimization/*.test.cjs"
+    "test:optimization": "node --test scripts/optimization/*.test.cjs",
+    "typecheck": "tsc --noEmit",
+    "test:mapbox": "node scripts/mapbox/test-slot.cjs",
+    "test": "npm run test:security && npm run test:optimization && npm run typecheck"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.1.1",

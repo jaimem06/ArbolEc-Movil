@@ -20,6 +20,7 @@ src/utils/pdfExport/
 ├── types.ts                    # Tipos e interfaces TypeScript
 ├── pdfStyles.ts                # Estilos CSS para los PDFs
 ├── pdfService.ts               # Servicio principal de generación
+├── imageUtils.ts               # imageToBase64: incrusta fotos locales (file://, content://) como data URI
 └── templates/
     ├── index.ts                # Exportaciones de templates
     ├── baseTemplate.ts         # Template HTML base reutilizable

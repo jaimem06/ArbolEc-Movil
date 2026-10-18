@@ -24,6 +24,8 @@ import Loader from '@components/Loader/Loader';
 import StepGeneral, { type TaxonomySearchMode } from './steps/StepGeneral';
 import { RegisterCatalogsProvider, useRegisterCatalogs } from './context/RegisterCatalogsContext';
 import RegisterCatalogsGate from './components/RegisterCatalogsGate';
+import TenantPreparationGate from './components/TenantPreparationGate';
+import { useTenantPreparationStore, selectBlocksRegistration } from '@store/index';
 import { useStep1Selects } from './hooks/useStep1Selects';
 import { usePhotoMarkerQueue } from './hooks/usePhotoMarkerQueue';
 import { useAutoAltitude } from './hooks/useAutoAltitude';
@@ -1980,6 +1982,37 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
 }
 
 export default function RegisterTreeScreen(props: any) {
+  const blocksRegistration = useTenantPreparationStore(selectBlocksRegistration);
+  // Solo puede pasar de bloqueado a desbloqueado: si la preparación arranca con el formulario ya
+  // abierto (p. ej. el usuario fue a Configuración y volvió), no se desmonta para no perder lo escrito.
+  const [gated, setGated] = useState(blocksRegistration);
+  useEffect(() => {
+    if (!blocksRegistration) setGated(false);
+  }, [blocksRegistration]);
+
+  // Tenant ya preparado antes: se puede registrar con los catálogos actuales, pero se avisa.
+  useEffect(() => {
+    const { status, hadPreviousPreparation } = useTenantPreparationStore.getState();
+    if (status === 'running' && hadPreviousPreparation) {
+      showAlert({
+        variant: 'warning',
+        title: 'Preparación en curso',
+        message:
+          'Se están actualizando los datos del tenant. Puedes registrar con los catálogos actuales; los cambios llegarán al terminar.',
+      });
+    }
+  }, []);
+
+  if (gated) {
+    return (
+      <TenantPreparationGate
+        onMenu={() => props.onToggleDrawer?.()}
+        onBack={() => props.navigation.goBack()}
+        onOpenSettings={() => props.navigation.navigate('Settings')}
+      />
+    );
+  }
+
   return (
     <CollabProvider>
       <RegisterCatalogsProvider>

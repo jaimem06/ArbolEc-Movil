@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
-import { View, Text, StyleProp, ViewStyle } from 'react-native';
+import { View, Text, StyleProp, ViewStyle, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Mapbox from '@rnmapbox/maps';
 import { fetchTrees, fetchTreeDetailById } from '@utils/mapService';
@@ -37,6 +37,7 @@ import {
 import MapLegend from '@components/MapLegend/MapLegend';
 import { is3DMapStyle, isStandardSatelliteStyle } from '@utils/mapStyles';
 import { MapComponentStyles as styles } from './MapComponentStyles';
+import { MAP_FAB_SLOT, getMapFabColumnBoxStyle, getMapFabMetrics } from './mapFabLayout';
 
 const TREE_MODEL = require('../../assets/models/tree.glb');
 
@@ -97,6 +98,11 @@ interface MapComponentProps {
   // Override de posición del FAB de medir para evitar choques con otros controles
   // del host (p. ej. GeolocationButton/leyenda).
   measureButtonStyle?: StyleProp<ViewStyle>;
+  /**
+   * Distancia desde el borde superior del mapa hasta donde termina la barra superior del host.
+   * El panel de medición se coloca debajo para no taparla. Sin definir: el inset superior seguro.
+   */
+  measureOverlayTop?: number;
   /** Muestra el cuadro de leyenda de colores (overlay colapsable) sobre el mapa. */
   showLegend?: boolean;
   /**
@@ -205,6 +211,7 @@ export default function MapComponent({
   showMeasureButton = false,
   measureContext = 'inventory',
   measureButtonStyle,
+  measureOverlayTop,
   showLegend = false,
   getTreeEditState,
   onPrepareTreeEdit,
@@ -243,6 +250,8 @@ export default function MapComponent({
 
   // --- Medición de distancia (dos fases: mira → marcadores) ---
   const insets = useSafeAreaInsets();
+  const { width: windowWidth } = useWindowDimensions();
+  const fabMetrics = getMapFabMetrics(windowWidth);
   const {
     enabled: measureEnabled,
     referenceFixed: measureFixed,
@@ -921,18 +930,25 @@ export default function MapComponent({
           </Mapbox.MapView>
         )}
 
-        {showLegend && <MapLegend />}
+        {/* Leyenda abajo-izquierda: la derecha es la columna de FAB. Se oculta al medir para dejar
+            libre el mapa bajo el pin y los marcadores. */}
+        {showLegend && !measureInteractive && (
+          <MapLegend
+            containerStyle={{
+              left: fabMetrics.right,
+              right: undefined,
+              bottom: fabMetrics.bottom,
+              alignItems: 'flex-start',
+            }}
+          />
+        )}
 
-        {/* Brújula global de rumbo del dispositivo, esquina superior derecha. */}
+        {/* Brújula de rumbo del dispositivo: en la columna de FAB, sobre el botón de medir, para
+            que no choque con el panel ni con los controles superiores del host. */}
         {measureInteractive && (
           <View
-            style={{
-              position: 'absolute',
-              top: insets.top + 12,
-              right: 12,
-              zIndex: 20,
-              alignItems: 'center',
-            }}
+            style={[getMapFabColumnBoxStyle(MAP_FAB_SLOT.measureCompass, windowWidth), { zIndex: 20 }]}
+            pointerEvents="none"
           >
             <MeasureHeadingCompass heading={deviceHeading} />
           </View>
@@ -954,7 +970,7 @@ export default function MapComponent({
             onRemoveGroup={removeMeasureGroup}
             onToggleGroupLock={toggleGroupLock}
             onArmDrag={armDrag}
-            topInset={insets.top}
+            topInset={measureOverlayTop ?? insets.top}
           />
         )}
 

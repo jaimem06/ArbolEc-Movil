@@ -18,6 +18,7 @@ import { ZoneTypeRepository } from './repositories/ZoneTypeRepository'
 import { SiteTypeRepository } from './repositories/SiteTypeRepository'
 import { TenantTreeRepository } from './repositories/TenantTreeRepository'
 import NetInfo from '@react-native-community/netinfo'
+import { createSerialQueue } from './serialQueue'
 
 const repositories = [
   new FamilyRepository(),
@@ -87,9 +88,21 @@ interface SyncCoordinatorOptions {
  *   await SyncCoordinator.sync()
  *
  * Emite eventos en SyncEventBus para que la UI pueda mostrar progreso.
+ *
+ * Las llamadas se ejecutan de una en una (cola en serie). Cada sync lee el mapa de versiones al
+ * empezar y lo guarda al final: dos en paralelo (p. ej. la preparación del tenant mientras el
+ * usuario refresca "Por Corregir") escribían las mismas tablas a la vez y la última pisaba las
+ * versiones de la otra.
  */
 export const SyncCoordinator = {
-  async sync(scope?: string[], options: SyncCoordinatorOptions = {}): Promise<SyncResult[]> {
+  sync(scope?: string[], options: SyncCoordinatorOptions = {}): Promise<SyncResult[]> {
+    return enqueueSync(() => runSync(scope, options))
+  },
+}
+
+const enqueueSync = createSerialQueue()
+
+async function runSync(scope?: string[], options: SyncCoordinatorOptions = {}): Promise<SyncResult[]> {
     const netState = await NetInfo.fetch()
     const hasInternet = Boolean(netState.isConnected) && netState.isInternetReachable !== false
     if (!hasInternet) {
@@ -328,5 +341,4 @@ export const SyncCoordinator = {
     options.onProgress?.({ phase: 'complete', total: targets.length })
 
     return syncResults
-  },
 }

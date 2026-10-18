@@ -2,27 +2,16 @@ import { StyleSheet, Platform } from 'react-native';
 import { colors, spacing, borderRadius } from '@styles/theme';
 
 export const styles = StyleSheet.create({
+  // Posición y tamaño: slot `geolocation` de la columna de FAB (mapFabLayout).
   fabContainer: {
     position: 'absolute',
-    bottom: spacing['5xl'] + spacing['3xl'] + (Platform.OS === 'ios' ? 34 : 0),
-    right: spacing.lg,
     zIndex: 30,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  fabContainerTablet: {
-    bottom: spacing.xl + spacing['4xl'] + (Platform.OS === 'ios' ? 34 : 0),
-    right: spacing.xl,
-  },
-  fabContainerLandscape: {
-    bottom: spacing.lg,
-    right: spacing.xl,
-  },
 
+  // Tamaño: getMapFabSizeStyle (mapFabLayout).
   fabButton: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
     backgroundColor: colors.primary.dark,
     justifyContent: 'center',
     alignItems: 'center',
@@ -39,11 +28,6 @@ export const styles = StyleSheet.create({
         elevation: 8,
       },
     }),
-  },
-  fabButtonTablet: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
   },
 });
 

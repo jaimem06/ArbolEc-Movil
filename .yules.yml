@@ -1,5 +1,8 @@
 steps:
+  # npm ci respeta el lockfile y ejecuta postinstall (patch-package + verify-patches.cjs).
+  # Requiere Node >= 22.5: las pruebas de optimización usan node:sqlite.
   - name: Instalar dependencias
-    run: npm install
+    run: npm ci
+  # npm test = test:security + test:optimization + typecheck (tsc --noEmit)
   - name: Ejecutar análisis o pruebas
     run: npm test

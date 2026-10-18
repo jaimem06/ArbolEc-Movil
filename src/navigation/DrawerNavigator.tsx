@@ -7,6 +7,7 @@ import MyRecordsScreen from '@modules/drawer/presentation/screens/MyRecordsScree
 import CorrectionsScreen from '@modules/drawer/presentation/screens/Corrections/CorrectionsScreen';
 import SettingsScreen from '@modules/drawer/presentation/screens/SettingsScreen';
 import CustomDrawer from '@modules/drawer/presentation/components/Drawer';
+import TenantPreparationBanner from '@modules/drawer/presentation/components/TenantPreparationBanner';
 import { TreeDataItem } from '@modules/drawer/presentation/screens/TreeList/data/treeListService';
 import { RegisterTreeForm } from '@modules/drawer/presentation/screens/RegisterTree/types';
 
@@ -30,13 +31,22 @@ import { useScreenDimensions } from '@modules/drawer/presentation/hooks/useScree
 function withDrawer(ScreenComponent: React.ComponentType<any>) {
   return function WrappedScreen(props: any) {
     const [drawerVisible, setDrawerVisible] = React.useState(false);
-    
+    // Configuración muestra el progreso completo de la preparación; el resto, la franja global.
+    const showPreparationBanner = props.route.name !== 'Settings';
+
     return (
       <>
-        <ScreenComponent
-          {...props}
-          onToggleDrawer={() => setDrawerVisible(true)}
-        />
+        <View style={{ flex: 1 }}>
+          <View style={{ flex: 1 }}>
+            <ScreenComponent
+              {...props}
+              onToggleDrawer={() => setDrawerVisible(true)}
+            />
+          </View>
+          {showPreparationBanner && (
+            <TenantPreparationBanner onOpenSettings={() => props.navigation.navigate('Settings')} />
+          )}
+        </View>
         <CustomDrawer
           navigation={props.navigation}
           isOpen={drawerVisible}

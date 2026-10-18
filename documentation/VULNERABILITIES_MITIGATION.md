@@ -1,48 +1,30 @@
-# Mitigación de Vulnerabilidades de Seguridad
+# Mitigación de Vulnerabilidades de Seguridad (histórico)
 
-> Documento histórico. El estado actual y el procedimiento de instalación se describen en [Mejoras de seguridad de las dependencias](MEJORAS_SEGURIDAD_DEPENDENCIAS.md). Las instrucciones siguientes de eliminar el lockfile y esperar cero alertas altas están desactualizadas para la intervención documentada allí.
+> **Documento reemplazado.** El estado vigente de dependencias, parches y procedimiento de instalación
+> está en [MEJORAS_SEGURIDAD_DEPENDENCIAS.md](MEJORAS_SEGURIDAD_DEPENDENCIAS.md). Este archivo se
+> conserva solo como registro de la primera intervención.
+>
+> **No seguir las instrucciones antiguas de borrar `package-lock.json` ni de ejecutar `npm audit fix`.**
+> El lockfile fija las versiones a las que corresponden los parches de `patches/` (`braces`,
+> `node-forge`, `@rnmapbox/maps`), y `postinstall` verifica sus hashes; regenerarlo puede romper la
+> instalación o retirar parches. Para reinstalar usar `npm ci` y después `npm run test:security`.
 
-Este documento detalla las acciones tomadas para resolver las vulnerabilidades reportadas por `npm audit` y proporciona instrucciones para el mantenimiento continuo de la seguridad del proyecto sin comprometer la funcionalidad de la aplicación.
+## Acciones de la primera intervención
 
-## Acciones Realizadas
+1. **Drizzle ORM**: actualización de `0.44.7` a `0.45.2`, que corrige vulnerabilidades de inyección SQL
+   sin cambios incompatibles en el esquema.
+2. **Overrides** en `package.json` para dependencias transitivas que de otro modo requerían
+   actualizaciones incompatibles de Expo. Los overrides vigentes son los de `package.json`.
 
-1.  **Actualización de Drizzle ORM**: Se actualizó `drizzle-orm` de la versión `0.44.7` a `0.45.2`. Esta versión corrige vulnerabilidades de inyección SQL críticas sin introducir cambios que rompan la implementación actual del esquema.
-2.  **Configuración de Overrides**: Se añadió una sección `"overrides"` en `package.json` para forzar versiones seguras de dependencias transitivas (como `ajv` y `esbuild`) que de otro modo requerirían actualizaciones "breaking" de Expo para ser resueltas.
-3.  **Audit Fix Estándar**: El resto de las vulnerabilidades menores (`xmldom`, `brace-expansion`, etc.) se resuelven mediante el flujo de actualización estándar.
+## `uuid` en herramientas de compilación
 
-## Vulnerabilidades Ignoradas Intencionalmente
+`npm audit` reportaba `uuid` como dependencia de `xcode` (vía `@expo/config-plugins`). Es una
+herramienta de compilación que no se empaqueta en la app; su riesgo para el usuario final se
+consideró nulo. Hoy `package.json` incluye un override de `uuid`; un override no garantiza por sí
+solo que `npm audit` quede limpio.
 
-### El Caso de `uuid < 14.0.0`
-Actualmente, `npm audit` reporta una vulnerabilidad moderada en la librería `uuid` requerida por el paquete `xcode`.
-- **Por qué no se actualiza**: Esta dependencia está profundamente ligada a `@expo/config-plugins` y los plugins de configuración de Expo. Forzar su actualización rompería la integración del build de Expo.
-- **Riesgo**: **Nulo para la aplicación final**. `xcode` es una herramienta que se utiliza exclusivamente en **tiempo de compilación** (build-time) en el entorno del desarrollador o en el CI. No se empaqueta en el código que corre en el dispositivo del usuario final y no procesa datos provenientes de atacantes externos. Es seguro ignorarla.
+## Nunca usar `npm audit fix --force`
 
-## Por qué NO usar `npm audit fix --force`
-**ADVERTENCIA**: Nunca ejecutes `npm audit fix --force` en este proyecto.
-Expo utiliza versiones específicas de sus dependencias para garantizar la estabilidad entre el código de React Native y el código nativo. El comando `--force` intentará instalar versiones "canary" (experimentales) de paquetes como `expo-dev-client`, lo cual causará errores de compilación y fallos inmediatos en la aplicación.
-
-## Instrucciones para el Desarrollador
-
-Si necesitas limpiar y refrescar el árbol de dependencias para asegurar que los parches se apliquen correctamente:
-
-1.  **Limpiar archivos temporales**:
-    ```bash
-    rm -rf node_modules
-    rm package-lock.json
-    ```
-
-2.  **Reinstalar dependencias**:
-    ```bash
-    npm install
-    ```
-
-3.  **Aplicar parches automáticos seguros**:
-    ```bash
-    npm audit fix
-    ```
-
-4.  **Verificar estado**:
-    Ejecuta `npm audit`. Deberías ver 0 vulnerabilidades críticas/altas y solo la advertencia de `uuid` mencionada anteriormente.
-
----
-*Este documento es parte de la estrategia de seguridad de ArbolEc-Movil.*
+Expo exige versiones concretas de sus dependencias nativas. `--force` (y `--legacy-peer-deps`)
+puede instalar versiones incompatibles de módulos como Reanimated o `expo-dev-client` y romper la
+compilación.

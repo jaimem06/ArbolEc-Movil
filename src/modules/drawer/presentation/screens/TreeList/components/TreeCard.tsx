@@ -1,437 +1,486 @@
-import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { MaterialIcons } from '@expo/vector-icons';
-import { colors, spacing, borderRadius, shadows } from '@styles/theme';
-import { TreeDataItem } from '../data/treeListService';
+import React, { memo, useCallback, useState } from 'react';
+import { View, Text, TouchableOpacity, StyleSheet, LayoutAnimation } from 'react-native';
+import { Image } from 'expo-image';
+import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { borderRadius, spacing } from '@styles/theme';
+import type { TreeDataItem } from '../data/treeListService';
+import {
+  LIST_COLORS,
+  STATUS_META,
+  formatFullDate,
+  formatMeasure,
+  formatRelativeDate,
+  getCrownDiameter,
+  getRiskColor,
+  getSyncLabel,
+} from './treeListUi';
 
 interface TreeCardProps {
   item: TreeDataItem;
-  onPress?: () => void;
+  /** Sin definir, la tarjeta no muestra el botón de editar (p. ej. modo prueba fuera de la sesión). */
   onEdit?: (item: TreeDataItem) => void;
 }
 
-const TreeCard = React.memo(({ item, onPress, onEdit }: TreeCardProps) => {
+/**
+ * Tarjeta del inventario: identidad (nombre común/especie/familia), estado y ubicación arriba; las
+ * medidas clave y la sanidad siempre visibles; el resto de atributos al expandir.
+ * Memo con comparación por identidad del item: la lista reemplaza el objeto solo si cambia.
+ */
+function TreeCard({ item, onEdit }: TreeCardProps) {
   const [expanded, setExpanded] = useState(false);
+  const status = STATUS_META[item.registrationStatus];
+  const riskColor = getRiskColor(item.riskLevel);
+  const crown = getCrownDiameter(item);
+  const title = item.commonName || item.specieName || 'Especie no identificada';
+  const showScientific = Boolean(item.commonName && item.specieName);
 
-  // `!!` obligatorio: physicalIssues es string y isLocal llega como 0/1 desde SQL (el `sql<boolean>` del
-  // servicio solo es una aserción de tipo, no convierte). Sin coerción, `{'' && ...}` o `{0 && ...}`
-  // devuelven '' / 0 y React Native los intenta pintar como texto suelto → "Text strings must be
-  // rendered within a <Text> component".
-  const hasIssues = item.diseaseIssues > 0 || item.pestIssues > 0 || !!item.physicalIssues;
+  const metrics = [
+    { label: 'DAP', value: formatMeasure(item.dap, 'cm') },
+    { label: 'Altura', value: formatMeasure(item.ht, 'm') },
+    { label: 'Copa', value: formatMeasure(crown, 'm') },
+  ];
+
+  const toggle = useCallback(() => {
+    LayoutAnimation.configureNext(LayoutAnimation.create(180, 'easeInEaseOut', 'opacity'));
+    setExpanded((value) => !value);
+  }, []);
 
   return (
-    <View style={[
-        styles.cardWrapper, 
-        { borderLeftColor: !item.isLocal ? colors.primary.green : colors.status.warning }
-    ]}>
-      <TouchableOpacity
-        style={styles.container}
-        onPress={() => {
-          if (onPress) onPress();
-          else setExpanded(!expanded);
-        }}
-        activeOpacity={0.8}
-      >
-        {/* Centro: Información principal */}
-        <View style={styles.centerCol}>
-          <View style={styles.headerRow}>
-            <Text style={styles.familyName} numberOfLines={1}>
+    <View style={[styles.card, !item.alive && styles.cardDead]}>
+      <TouchableOpacity activeOpacity={0.85} onPress={toggle} accessibilityRole="button"
+        accessibilityLabel={`${title}, código ${item.code ?? 'sin código'}. ${expanded ? 'Contraer' : 'Ver detalles'}`}>
+        <View style={styles.headerRow}>
+          <View style={[styles.thumb, { borderColor: status.color }]}>
+            {item.photoUri ? (
+              <Image
+                source={{ uri: item.photoUri }}
+                style={styles.thumbImage}
+                contentFit="cover"
+                cachePolicy="memory-disk"
+                recyclingKey={item.id}
+                transition={120}
+              />
+            ) : (
+              <MaterialCommunityIcons name={item.alive ? 'tree' : 'tree-outline'} size={26} color={status.color} />
+            )}
+          </View>
+
+          <View style={styles.identity}>
+            <Text style={styles.title} numberOfLines={1}>{title}</Text>
+            {showScientific ? (
+              <Text style={styles.scientific} numberOfLines={1}>{item.specieName}</Text>
+            ) : null}
+            <Text style={styles.family} numberOfLines={1}>
               {item.familyName || 'Familia no registrada'}
             </Text>
-            {!!item.isLocal && (
-              <View style={styles.localBadge}>
-                <Text style={styles.localBadgeText}>Local</Text>
-              </View>
-            )}
           </View>
 
-          <Text style={styles.specie} numberOfLines={1}>
-            {item.specieName || 'Especie no identificada'}
-          </Text>
-
-          <View style={styles.infoRow}>
-            <View style={styles.codeBadge}>
-              <Text style={styles.codeBadgeText}>{item.code}</Text>
-            </View>
-            <View style={styles.locationRow}>
-              <MaterialIcons name="location-on" size={12} color={colors.primary.green} />
-              <Text style={styles.locationText} numberOfLines={1}>
-                {item.siteName}
-              </Text>
-            </View>
+          <View style={[styles.statusPill, { backgroundColor: `${status.color}22`, borderColor: `${status.color}66` }]}>
+            <MaterialIcons name={status.icon} size={12} color={status.color} />
+            <Text style={[styles.statusText, { color: status.color }]}>{status.label}</Text>
           </View>
-
-          {/* Comentario/observación visible sin expandir (al expandir se ve completo abajo). */}
-          {!expanded && !!item.commit && (
-            <View style={styles.cardCommentRow}>
-              <MaterialIcons name="notes" size={12} color={colors.text.medium} />
-              <Text style={styles.cardCommentText} numberOfLines={2}>
-                {item.commit}
-              </Text>
-            </View>
-          )}
         </View>
 
-        {/* Derecha: Métricas y acciones */}
-        <View style={styles.rightCol}>
-          <View style={styles.metrics}>
-            <View style={styles.metricItem}>
-              <Text style={styles.metricValue}>{item.dap || '0'}</Text>
-              <Text style={styles.metricLabel}>DAP</Text>
-            </View>
-            <View style={styles.metricDivider} />
-            <View style={styles.metricItem}>
-              <Text style={styles.metricValue}>{item.ht || '0'}</Text>
-              <Text style={styles.metricLabel}>HT</Text>
-            </View>
+        <View style={styles.metaRow}>
+          <View style={styles.codeChip}>
+            <MaterialIcons name="tag" size={12} color={LIST_COLORS.accent} />
+            <Text style={styles.codeText} numberOfLines={1}>{item.code || 'Sin código'}</Text>
           </View>
+          <View style={styles.location}>
+            <MaterialIcons name="place" size={13} color={LIST_COLORS.textMuted} />
+            <Text style={styles.locationText} numberOfLines={1}>
+              {[item.siteName, item.siteParish].filter(Boolean).join(' · ') || 'Sin ubicación'}
+            </Text>
+          </View>
+        </View>
 
-          <View style={styles.actionRow}>
-            {onEdit && (
-              <TouchableOpacity
-                style={styles.editButton}
-                onPress={() => onEdit(item)}
-                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-              >
-                <MaterialIcons name="edit" size={18} color={colors.primary.green} />
-              </TouchableOpacity>
-            )}
-            <View style={styles.expandCircle}>
-              <MaterialIcons 
-                name={expanded ? "expand-less" : "expand-more"} 
-                size={22} 
-                color={colors.primary.dark} 
-              />
+        <View style={styles.metrics}>
+          {metrics.map((metric, index) => (
+            <View key={metric.label} style={[styles.metric, index > 0 && styles.metricDivider]}>
+              <Text style={[styles.metricValue, !metric.value && styles.metricEmpty]} numberOfLines={1}>
+                {metric.value ?? '—'}
+              </Text>
+              <Text style={styles.metricLabel}>{metric.label}</Text>
             </View>
+          ))}
+          <View style={[styles.metric, styles.metricDivider]}>
+            <Text style={[styles.metricValue, styles.metricText, !item.madurez && styles.metricEmpty]} numberOfLines={1}>
+              {item.madurez || '—'}
+            </Text>
+            <Text style={styles.metricLabel}>Madurez</Text>
+          </View>
+        </View>
+
+        <View style={styles.tagsRow}>
+          {riskColor ? (
+            <Tag icon="warning" label={`Riesgo ${item.riskLevel.toLowerCase()}`} color={riskColor} />
+          ) : null}
+          {item.diseaseCount > 0 ? (
+            <Tag icon="coronavirus" label={`${item.diseaseCount} ${item.diseaseCount === 1 ? 'enfermedad' : 'enfermedades'}`} color={LIST_COLORS.danger} />
+          ) : null}
+          {item.pestCount > 0 ? (
+            <Tag icon="bug-report" label={`${item.pestCount} ${item.pestCount === 1 ? 'plaga' : 'plagas'}`} color={LIST_COLORS.warning} />
+          ) : null}
+          {item.physicalCount > 0 ? (
+            <Tag icon="healing" label={`${item.physicalCount} ${item.physicalCount === 1 ? 'daño físico' : 'daños físicos'}`} color={LIST_COLORS.info} />
+          ) : null}
+          {!item.alive ? <Tag icon="block" label="Muerto" color={LIST_COLORS.textMuted} /> : null}
+          {!riskColor && !item.diseaseCount && !item.pestCount && !item.physicalCount && item.alive ? (
+            <Tag icon="eco" label="Sin alertas registradas" color={LIST_COLORS.accent} subtle />
+          ) : null}
+        </View>
+
+        <View style={styles.footer}>
+          <View style={styles.footerInfo}>
+            <MaterialIcons
+              name={item.isLocal ? 'cloud-upload' : 'cloud-done'}
+              size={14}
+              color={item.isLocal ? LIST_COLORS.local : LIST_COLORS.textSubtle}
+            />
+            <Text style={[styles.footerText, item.isLocal && { color: LIST_COLORS.local }]} numberOfLines={1}>
+              {getSyncLabel(item)} · {formatRelativeDate(item.dateLog)}
+            </Text>
+          </View>
+          {onEdit ? (
+            <TouchableOpacity
+              style={styles.iconButton}
+              onPress={() => onEdit(item)}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              accessibilityRole="button"
+              accessibilityLabel="Editar árbol"
+            >
+              <MaterialIcons name="edit" size={17} color={LIST_COLORS.accent} />
+            </TouchableOpacity>
+          ) : null}
+          <View style={styles.expandButton}>
+            <MaterialIcons name={expanded ? 'expand-less' : 'expand-more'} size={20} color={LIST_COLORS.textStrong} />
           </View>
         </View>
       </TouchableOpacity>
 
-      {/* Detalles expandidos */}
-      {expanded && (
-        <View style={styles.expandedContent}>
-          <View style={styles.detailGrid}>
-            <DetailItem label="Nombre Común" value={item.pseudonym} icon="label" />
-            <DetailItem label="Familia" value={item.familyName} icon="account-tree" />
-            <DetailItem label="Altura Comercial" value={`${item.hc || '0'} m`} icon="straighten" />
-            <DetailItem label="Madurez" value={item.madurez} icon="hourglass-empty" />
-            <DetailItem label="Copa N-S" value={`${item.copaNS || '0'} m`} icon="aspect-ratio" />
-            <DetailItem label="Copa E-O" value={`${item.copaEW || '0'} m`} icon="aspect-ratio" />
-            <DetailItem label="Rectitud" value={item.fusteRectitud} icon="linear-scale" />
-            <DetailItem label="Bifurcaciones raíz" value={`${item.bifurcaciones ?? 0}`} icon="call-split" />
-            <DetailItem label="Inclinación Fuste" value={`${item.inclArbol ?? 0}°`} icon="signal-cellular-null" />
-            <DetailItem label="Comp. Inclinación" value={`${item.compInclArbol ?? 0}`} icon="compare-arrows" />
-            <DetailItem label="Espaciamiento" value={item.espaciamiento} icon="space-bar" />
-            <DetailItem label="Parroquia" value={item.siteParish} icon="map" />
-            <DetailItem label="Sección" value={item.siteSection} icon="grid-view" />
-            <DetailItem 
-                label="Riesgo" 
-                value={item.riskIssues} 
-                highlight={item.riskIssues === 'Alto'} 
-                icon="warning" 
-            />
-            <DetailItem label="Ponderación" value={item.weighing} icon="balance" />
-          </View>
-
-          {hasIssues && (
-            <View style={styles.issuesContainer}>
-              <Text style={styles.issuesTitle}>Alertas Fitosanitarias:</Text>
-              <View style={styles.issuesList}>
-                {item.diseaseIssues > 0 && <IssueBadge label="Enfermedades" count={item.diseaseIssues} type="error" />}
-                {item.pestIssues > 0 && <IssueBadge label="Plagas" count={item.pestIssues} type="warning" />}
-                {/* Con descripción: el badge "Físicos" solo no dice QUÉ problema tiene el árbol. */}
-                {!!item.physicalIssues && <IssueBadge label={`Físicos: ${item.physicalIssues}`} type="info" />}
-              </View>
-            </View>
-          )}
-
-          {!!item.commit && (
-            <View style={styles.observationArea}>
-              <View style={styles.observationHeader}>
-                <MaterialIcons name="notes" size={14} color={colors.primary.green} />
-                <Text style={styles.detailLabel}>Observaciones</Text>
-              </View>
-              <Text style={styles.observationText}>{item.commit}</Text>
-            </View>
-          )}
-
-          <View style={styles.footer}>
-            <Text style={styles.dateText}>
-              Registrado el: {item.dateLog ? new Date(item.dateLog).toLocaleDateString() : 'N/D'}
-            </Text>
-          </View>
-        </View>
-      )}
+      {expanded ? <TreeCardDetails item={item} /> : null}
     </View>
   );
-});
+}
 
-const DetailItem = ({ label, value, highlight, icon }: { label: string, value?: string | null, highlight?: boolean, icon: any }) => (
-  <View style={styles.detailItem}>
-    <View style={styles.detailHeader}>
-      <MaterialIcons name={icon} size={12} color={colors.primary.green} />
-      <Text style={styles.detailLabel}>{label}</Text>
-    </View>
-    <Text style={[styles.detailValue, highlight && { color: colors.status.error }]}>{value || 'N/D'}</Text>
+const Tag = ({ icon, label, color, subtle }: {
+  icon: keyof typeof MaterialIcons.glyphMap; label: string; color: string; subtle?: boolean;
+}) => (
+  <View style={[styles.tag, { borderColor: `${color}55`, backgroundColor: subtle ? 'transparent' : `${color}1A` }]}>
+    <MaterialIcons name={icon} size={11} color={color} />
+    <Text style={[styles.tagText, { color }]}>{label}</Text>
   </View>
 );
 
-const IssueBadge = ({ label, count, type }: { label: string, count?: number, type: 'error' | 'warning' | 'info' }) => {
-  const bgColor = type === 'error' ? 'rgba(231, 76, 60, 0.15)' : type === 'warning' ? 'rgba(255, 152, 0, 0.15)' : 'rgba(33, 150, 243, 0.15)';
-  const textColor = type === 'error' ? '#E74C3C' : type === 'warning' ? '#FF9800' : '#2196F3';
-  const borderColor = type === 'error' ? 'rgba(231, 76, 60, 0.3)' : type === 'warning' ? 'rgba(255, 152, 0, 0.3)' : 'rgba(33, 150, 243, 0.3)';
+const DETAIL_SECTIONS = (item: TreeDataItem) => [
+  {
+    title: 'Dendrometría',
+    rows: [
+      ['Circunferencia (CAP)', formatMeasure(item.cap, 'cm')],
+      ['Altura comercial', formatMeasure(item.hc, 'm')],
+      ['Copa N-S', formatMeasure(item.copaNS, 'm')],
+      ['Copa E-O', formatMeasure(item.copaEW, 'm')],
+      ['Bifurcaciones', item.bifurcaciones !== null ? String(item.bifurcaciones) : null],
+      ['Inclinación', item.inclArbol !== null ? `${item.inclArbol}°` : null],
+      ['Rectitud del fuste', item.fusteRectitud || null],
+      ['Espaciamiento', item.espaciamiento || null],
+      ['Biomasa', formatMeasure(item.biomass, 'kg')],
+    ],
+  },
+  {
+    title: 'Ubicación',
+    rows: [
+      ['Sitio', item.siteName || null],
+      ['Sección', item.siteSection || null],
+      ['Parroquia', item.siteParish || null],
+      ['Coordenadas', item.lat !== null && item.lng !== null ? `${item.lat.toFixed(6)}, ${item.lng.toFixed(6)}` : null],
+    ],
+  },
+  {
+    title: 'Registro',
+    rows: [
+      ['Fecha', formatFullDate(item.dateLog)],
+      ['Prioridad de atención', item.priority || null],
+      ['Estado', getSyncLabel(item)],
+    ],
+  },
+] as const;
 
-  return (
-    <View style={[styles.issueBadge, { backgroundColor: bgColor, borderColor: borderColor }]}>
-      <Text style={[styles.issueBadgeText, { color: textColor }]}>
-        {label}{count ? `: ${count}` : ''}
-      </Text>
-    </View>
-  );
-};
+const TreeCardDetails = ({ item }: { item: TreeDataItem }) => (
+  <View style={styles.details}>
+    {DETAIL_SECTIONS(item).map((section) => {
+      const rows = section.rows.filter(([, value]) => Boolean(value));
+      if (rows.length === 0) return null;
+      return (
+        <View key={section.title} style={styles.detailSection}>
+          <Text style={styles.detailTitle}>{section.title}</Text>
+          <View style={styles.detailGrid}>
+            {rows.map(([label, value]) => (
+              <View key={label} style={styles.detailItem}>
+                <Text style={styles.detailLabel}>{label}</Text>
+                <Text style={styles.detailValue}>{value}</Text>
+              </View>
+            ))}
+          </View>
+        </View>
+      );
+    })}
+    {item.commit ? (
+      <View style={styles.observation}>
+        <MaterialIcons name="notes" size={14} color={LIST_COLORS.accent} />
+        <Text style={styles.observationText}>{item.commit}</Text>
+      </View>
+    ) : null}
+  </View>
+);
 
 const styles = StyleSheet.create({
-  cardWrapper: {
+  card: {
     marginHorizontal: spacing.md,
-    marginBottom: spacing.sm,
-    backgroundColor: colors.primary.dark,
+    marginBottom: spacing.md,
+    backgroundColor: LIST_COLORS.cardBg,
     borderRadius: borderRadius.lg,
-    borderLeftWidth: 5,
-    overflow: 'hidden',
-    ...shadows.md,
-  },
-  container: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: LIST_COLORS.cardBorder,
     padding: spacing.md,
+    overflow: 'hidden',
   },
-  centerCol: {
-    flex: 1,
-    justifyContent: 'center',
+  cardDead: {
+    opacity: 0.8,
   },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
-    marginBottom: 2,
-  },
-  familyName: {
-    fontSize: 18,
-    fontWeight: '900',
-    color: colors.text.white,
-    letterSpacing: 0.5,
-  },
-  localBadge: {
-    backgroundColor: colors.primary.green,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
-  },
-  localBadgeText: {
-    fontSize: 9,
-    color: colors.primary.dark,
-    fontWeight: 'bold',
-    textTransform: 'uppercase',
-  },
-  specie: {
-    fontSize: 14,
-    color: colors.primary.green,
-    fontStyle: 'italic',
-    fontWeight: '700',
-    marginBottom: 8,
-    opacity: 0.9,
-  },
-  infoRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: spacing.md,
   },
-  codeBadge: {
-    backgroundColor: 'rgba(255, 255, 255, 0.15)',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 4,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
+  thumb: {
+    width: 52,
+    height: 52,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    backgroundColor: LIST_COLORS.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
   },
-  codeBadgeText: {
-    fontSize: 11,
-    color: colors.text.primary,
-    fontWeight: 'bold',
+  thumbImage: {
+    width: '100%',
+    height: '100%',
   },
-  locationRow: {
+  identity: {
+    flex: 1,
+    minWidth: 0,
+  },
+  title: {
+    color: LIST_COLORS.textStrong,
+    fontSize: 16,
+    fontWeight: '700',
+    letterSpacing: 0.2,
+  },
+  scientific: {
+    color: LIST_COLORS.accent,
+    fontSize: 13,
+    fontStyle: 'italic',
+    fontWeight: '600',
+    marginTop: 1,
+  },
+  family: {
+    color: LIST_COLORS.textMuted,
+    fontSize: 12,
+    marginTop: 1,
+  },
+  statusPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: borderRadius.full,
+    borderWidth: 1,
+    alignSelf: 'flex-start',
+  },
+  statusText: {
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.3,
+  },
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginTop: spacing.md,
+  },
+  codeChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    backgroundColor: 'rgba(160, 230, 126, 0.1)',
+    maxWidth: '48%',
+  },
+  codeText: {
+    color: LIST_COLORS.accent,
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.4,
+  },
+  location: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    minWidth: 0,
   },
   locationText: {
-    fontSize: 12,
-    color: colors.text.secondary,
-    fontWeight: '500',
-  },
-  cardCommentRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 4,
-    marginTop: 6,
-  },
-  cardCommentText: {
     flex: 1,
+    color: LIST_COLORS.textMuted,
     fontSize: 12,
-    color: colors.text.medium,
-    fontStyle: 'italic',
-    lineHeight: 16,
-  },
-  rightCol: {
-    alignItems: 'flex-end',
-    gap: spacing.sm,
-    marginLeft: spacing.sm,
   },
   metrics: {
     flexDirection: 'row',
+    marginTop: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: borderRadius.base,
+    backgroundColor: LIST_COLORS.surface,
+  },
+  metric: {
+    flex: 1,
     alignItems: 'center',
-    backgroundColor: colors.primary.white,
-    borderRadius: borderRadius.sm,
-    paddingHorizontal: 6,
-    paddingVertical: 4,
-    ...shadows.sm,
-  },
-  metricItem: {
-    alignItems: 'center',
-    paddingHorizontal: 6,
-  },
-  metricValue: {
-    fontSize: 14,
-    fontWeight: '900',
-    color: colors.primary.dark,
-  },
-  metricLabel: {
-    fontSize: 8,
-    color: colors.primary.light,
-    textTransform: 'uppercase',
-    fontWeight: '800',
+    paddingHorizontal: 4,
   },
   metricDivider: {
-    width: 1,
-    height: 18,
-    backgroundColor: 'rgba(30, 59, 79, 0.2)',
+    borderLeftWidth: 1,
+    borderLeftColor: LIST_COLORS.divider,
   },
-  actionRow: {
+  metricValue: {
+    color: LIST_COLORS.textStrong,
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  metricText: {
+    fontSize: 12,
+  },
+  metricEmpty: {
+    color: LIST_COLORS.textSubtle,
+    fontWeight: '600',
+  },
+  metricLabel: {
+    color: LIST_COLORS.textSubtle,
+    fontSize: 10,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    marginTop: 2,
+  },
+  tagsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: spacing.md,
+  },
+  tag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: borderRadius.full,
+    borderWidth: 1,
+  },
+  tagText: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  footer: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
+    marginTop: spacing.md,
+    paddingTop: spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: LIST_COLORS.divider,
   },
-  editButton: {
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    padding: 8,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
+  footerInfo: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    minWidth: 0,
   },
-  expandCircle: {
-    backgroundColor: colors.primary.green,
+  footerText: {
+    flex: 1,
+    color: LIST_COLORS.textSubtle,
+    fontSize: 11,
+    fontWeight: '500',
+  },
+  iconButton: {
     width: 32,
     height: 32,
     borderRadius: 16,
-    justifyContent: 'center',
     alignItems: 'center',
-    ...shadows.sm,
+    justifyContent: 'center',
+    backgroundColor: 'rgba(160, 230, 126, 0.12)',
   },
-  expandedContent: {
-    padding: spacing.lg,
+  expandButton: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: LIST_COLORS.surfaceStrong,
+  },
+  details: {
+    marginTop: spacing.md,
+    paddingTop: spacing.md,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 255, 255, 0.1)',
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    borderTopColor: LIST_COLORS.divider,
+    gap: spacing.md,
+  },
+  detailSection: {
+    gap: spacing.sm,
+  },
+  detailTitle: {
+    color: LIST_COLORS.accent,
+    fontSize: 11,
+    fontWeight: '800',
+    textTransform: 'uppercase',
+    letterSpacing: 0.8,
   },
   detailGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    gap: spacing.md,
+    rowGap: spacing.sm,
   },
   detailItem: {
-    width: '46%',
-    marginBottom: spacing.sm,
-  },
-  detailHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: 2,
+    width: '50%',
+    paddingRight: spacing.sm,
   },
   detailLabel: {
-    fontSize: 10,
-    color: colors.primary.green,
-    textTransform: 'uppercase',
-    fontWeight: '800',
-    opacity: 0.8,
+    color: LIST_COLORS.textSubtle,
+    fontSize: 11,
   },
   detailValue: {
-    fontSize: 14,
-    color: colors.text.white,
-    fontWeight: '700',
+    color: LIST_COLORS.textStrong,
+    fontSize: 13,
+    fontWeight: '600',
+    marginTop: 1,
   },
-  issuesContainer: {
-    marginTop: spacing.md,
-    paddingTop: spacing.md,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 255, 255, 0.1)',
-  },
-  issuesTitle: {
-    fontSize: 12,
-    color: colors.text.white,
-    fontWeight: 'bold',
-    marginBottom: spacing.sm,
-    textTransform: 'uppercase',
-    letterSpacing: 1,
-  },
-  issuesList: {
+  observation: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     gap: spacing.sm,
-  },
-  issueBadge: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 10,
-    borderWidth: 1.5,
-  },
-  issueBadgeText: {
-    fontSize: 11,
-    fontWeight: '900',
-  },
-  observationArea: {
-    marginTop: spacing.lg,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
     padding: spacing.md,
-    borderRadius: borderRadius.md,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
-  },
-  observationHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    marginBottom: spacing.xs,
+    borderRadius: borderRadius.base,
+    backgroundColor: LIST_COLORS.surface,
   },
   observationText: {
+    flex: 1,
+    color: LIST_COLORS.textMuted,
     fontSize: 13,
-    color: colors.text.primary,
+    lineHeight: 19,
     fontStyle: 'italic',
-    lineHeight: 20,
-    fontWeight: '500',
-  },
-  footer: {
-    marginTop: spacing.lg,
-    paddingTop: spacing.sm,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 255, 255, 0.1)',
-    alignItems: 'flex-end',
-  },
-  dateText: {
-    fontSize: 11,
-    color: colors.text.tertiary,
-    fontWeight: '600',
   },
 });
-export default TreeCard;
+
+export default memo(TreeCard);

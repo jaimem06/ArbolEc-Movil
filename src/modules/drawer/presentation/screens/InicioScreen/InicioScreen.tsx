@@ -112,6 +112,9 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
   const [localDraftStats, setLocalDraftStats] = useState<LocalDraftStats | null>(null);
   const [currentMapStyle, setCurrentMapStyle] = useState(MAP_STYLES[0].url);
   const [mapInteractive, setMapInteractive] = useState(false);
+  // Alto de la barra superior del mapa a pantalla completa (estilos + cerrar): el panel de medición
+  // se coloca debajo para no taparla.
+  const [fullscreenTopBarHeight, setFullscreenTopBarHeight] = useState<number | undefined>(undefined);
   // Modo público (mapa sin tenant/sesión). En modo prueba el mapa muestra TODOS los árboles del
   // tenant pero solo los de la sesión de evento son editables/eliminables; los reales sirven de guía.
   const [publicMode, setPublicMode] = useState(false);
@@ -617,6 +620,7 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
                 onCameraIdle={setInventoryCameraState}
                 showMeasureButton
                 measureContext="inventory"
+                measureOverlayTop={fullscreenTopBarHeight}
                 showLegend
                 getTreeEditState={getEditState}
                 onTreeDetailOpened={checkReadiness}
@@ -642,7 +646,12 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
               )}
             </View>
 
-            <SafeAreaView edges={['top']} style={lightStyles.mapFullscreenTopBar} pointerEvents="box-none">
+            <SafeAreaView
+              edges={['top']}
+              style={lightStyles.mapFullscreenTopBar}
+              pointerEvents="box-none"
+              onLayout={(e) => setFullscreenTopBarHeight(e.nativeEvent.layout.height)}
+            >
               {renderMapStyleSelector(true)}
             </SafeAreaView>
 
