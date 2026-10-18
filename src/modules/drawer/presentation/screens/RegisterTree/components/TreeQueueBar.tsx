@@ -36,18 +36,20 @@ const TreeQueueBar: React.FC<TreeQueueBarProps> = ({ onSelectTree, onBatchSave }
   const warningOpacity = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    if (treeQueue.length >= QUEUE_WARNING_THRESHOLD) {
-      Animated.loop(
+    if (pipelineMode && treeQueue.length >= QUEUE_WARNING_THRESHOLD) {
+      const animation = Animated.loop(
         Animated.sequence([
           Animated.timing(warningOpacity, { toValue: 1, duration: 1000, useNativeDriver: true }),
           Animated.timing(warningOpacity, { toValue: 0.3, duration: 1000, useNativeDriver: true })
         ])
-      ).start();
+      );
+      animation.start();
+      return () => animation.stop();
     } else {
       warningOpacity.stopAnimation();
       warningOpacity.setValue(0);
     }
-  }, [treeQueue.length]);
+  }, [pipelineMode, treeQueue.length, warningOpacity]);
 
   if (!pipelineMode) return null;
 

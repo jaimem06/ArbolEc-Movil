@@ -8,6 +8,7 @@ import {
   ImageBackground,
   ActivityIndicator,
   Animated,
+  ScrollView,
 } from 'react-native'
 import { useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
@@ -29,6 +30,7 @@ import { registerForPushNotifications } from '@services/NotificationService'
 import { colors } from '@styles/theme'
 import { SuccessAlert, ErrorAlert } from '@components/Alerts'
 import TestModeModal from '@modules/auth/presentation/components/TestModeModal'
+import DeveloperCredit from '@modules/about/presentation/components/DeveloperCredit'
 
 const logoApp = require('../../../../assets/logo-arbol-ec.png')
 const fondoLogin = require('@assets/backgrounds/screen_login.webp')
@@ -203,7 +205,12 @@ export default function LoginScreen() {
         style={[StyleSheet.absoluteFill, { width: '100%', height: '100%' }]} 
         resizeMode="cover" 
       />
-      <View style={styles.overlay}>
+      <ScrollView
+        style={styles.overlay}
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
+      >
         <Animated.View style={[styles.container, { opacity: fadeAnim, transform: [{ translateY: slideAnim }] }]}>
           <View style={styles.logoWrapper}>
             <Image source={logoApp} style={styles.logo} resizeMode="contain" />
@@ -292,6 +299,10 @@ export default function LoginScreen() {
           </TouchableOpacity>
         )}
 
+        <View style={styles.developerCredit}>
+          <DeveloperCredit disabled={loading} />
+        </View>
+
         {/* <View style={styles.linksRow}>
           <TouchableOpacity
             style={styles.linkButtonLeft}
@@ -307,7 +318,7 @@ export default function LoginScreen() {
           </TouchableOpacity>
         </View> */}
         </Animated.View>
-      </View>
+      </ScrollView>
 
       {testModeModalVisible && (
         <TestModeModal

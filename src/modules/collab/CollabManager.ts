@@ -361,8 +361,8 @@ class CollabManager {
     if (msg.type !== 'HEARTBEAT') {
         console.log(`[Collab] 📤 Sending ${msg.type} as ${this.role}`, msg.data ? `Keys: ${Object.keys(msg.data).join(', ')}` : '');
     }
-    const data = JSON.stringify(msg) + DELIMITER;
     if (this.role === 'worker' && this.client) {
+      const data = JSON.stringify(msg) + DELIMITER;
       try {
         this.client.write(data);
       } catch (e) {

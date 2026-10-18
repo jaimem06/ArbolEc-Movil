@@ -42,23 +42,28 @@ const deleteResourceVersions = (versions: VersionMap, resourceName: string): voi
 export const LocalVersionStore = {
   async getAll(): Promise<VersionMap> {
     try {
-      const raw = await AsyncStorage.getItem(STORAGE_KEY)
+      const [[, raw], [, treeContract], [, fkChainContract]] = await AsyncStorage.multiGet([
+        STORAGE_KEY, TREE_CONTRACT_KEY, FK_CHAIN_CONTRACT_KEY,
+      ])
       const versions = raw ? (JSON.parse(raw) as VersionMap) : {}
-      const treeContract = await AsyncStorage.getItem(TREE_CONTRACT_KEY)
+      const contractUpdates: [string, string][] = []
 
       if (treeContract !== TREE_CONTRACT_VERSION) {
         deleteResourceVersions(versions, 'trees')
-        await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(versions))
-        await AsyncStorage.setItem(TREE_CONTRACT_KEY, TREE_CONTRACT_VERSION)
+        contractUpdates.push([TREE_CONTRACT_KEY, TREE_CONTRACT_VERSION])
       }
 
-      const fkChainContract = await AsyncStorage.getItem(FK_CHAIN_CONTRACT_KEY)
       if (fkChainContract !== FK_CHAIN_CONTRACT_VERSION) {
         for (const resource of FK_CHAIN_RESOURCES) {
           deleteResourceVersions(versions, resource)
         }
+        contractUpdates.push([FK_CHAIN_CONTRACT_KEY, FK_CHAIN_CONTRACT_VERSION])
+      }
+
+      if (contractUpdates.length > 0) {
+        // Confirmar primero la invalidación: multiSet no garantiza atomicidad en toda plataforma.
         await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(versions))
-        await AsyncStorage.setItem(FK_CHAIN_CONTRACT_KEY, FK_CHAIN_CONTRACT_VERSION)
+        await AsyncStorage.multiSet(contractUpdates)
       }
 
       return versions

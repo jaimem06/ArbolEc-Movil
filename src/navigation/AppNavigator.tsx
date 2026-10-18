@@ -12,6 +12,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import SplashScreen from '@modules/splash/presentation/screens/SplashScreen';
 import MapScreen from '@modules/map/presentation/screens/MapScreen';
 import LoginScreen from '@modules/auth/presentation/screens/LoginScreen';
+import DeveloperScreen from '@modules/about/presentation/screens/DeveloperScreen';
 import QRScannerScreen from '@modules/qr/presentation/screens/QRScannerScreen';
 import QRInfoScreen from '@modules/qr-infoTree/presentation/screens/QRInfoScreen';
 import DrawerNavigator, { DrawerParamList } from '@navigation/DrawerNavigator';
@@ -23,6 +24,7 @@ export type MainTabParamList = {
 };
 
 export type RootStackParamList = {
+  Developer: undefined;
   Splash: undefined;
   MainTabs: NavigatorScreenParams<MainTabParamList> | undefined;
   AppDrawer: NavigatorScreenParams<DrawerParamList> | undefined;
@@ -160,6 +162,7 @@ export default function AppNavigator() {
         <Stack.Screen name="MainTabs" component={MainTabNavigator} />
         <Stack.Screen name="AppDrawer" component={DrawerNavigator} />
         <Stack.Screen name="QRInfo" component={QRInfoScreen} />
+        <Stack.Screen name="Developer" component={DeveloperScreen} />
       </Stack.Navigator>
     </NavigationContainer>
   );

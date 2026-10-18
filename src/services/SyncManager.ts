@@ -41,6 +41,8 @@ type SyncEventListener = (event: SyncEvent) => void;
  * Pure TS, no React dependencies. Components subscribe via events.
  */
 class SyncManagerClass {
+  // Incluye la preparación asíncrona para evitar envíos duplicados antes de syncStart.
+  private _syncClaimed = false;
   private _isSyncing = false;
   private _syncingId: number | null = null;
   private _autoSync = false;
@@ -92,9 +94,16 @@ class SyncManagerClass {
    * Safe to call from anywhere (foreground, background, any screen).
    */
   async syncPendingTrees(): Promise<number> {
-    // Mutex: only one sync at a time
-    if (this._isSyncing) return 0;
+    if (this._syncClaimed) return 0;
+    this._syncClaimed = true;
+    try {
+      return await this.performPendingSync();
+    } finally {
+      this._syncClaimed = false;
+    }
+  }
 
+  private async performPendingSync(): Promise<number> {
     const isOnline = await hasInternetConnection();
     if (!isOnline) return 0;
 
@@ -168,10 +177,18 @@ class SyncManagerClass {
    * Devuelve true si quedó sincronizado. Respeta el mutex para no solaparse con un ciclo en curso.
    */
   async retryTreeNow(id: number): Promise<{ ok: boolean; error?: string }> {
-    if (this._isSyncing) {
+    if (this._syncClaimed) {
       return { ok: false, error: 'Hay una sincronización en curso. Intenta de nuevo en un momento.' };
     }
+    this._syncClaimed = true;
+    try {
+      return await this.performManualRetry(id);
+    } finally {
+      this._syncClaimed = false;
+    }
+  }
 
+  private async performManualRetry(id: number): Promise<{ ok: boolean; error?: string }> {
     const isOnline = await hasInternetConnection();
     if (!isOnline) {
       this.emit({ type: 'syncError', treeId: id, error: 'offline' });

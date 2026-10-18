@@ -1,6 +1,6 @@
 {
   "expo": {
-    "owner": "j41m3-06",
+    "owner": "universidad-nacional-de-loja",
     "version": "1.0.0",
     "name": "Árbol Ec",
     "orientation": "default",
@@ -66,7 +66,13 @@
           "image": "./src/assets/backgrounds/screen_splash.png",
           "resizeMode": "cover",
           "backgroundColor": "#ffffff",
-          "enableFullScreenImage_legacy": true
+          "enableFullScreenImage_legacy": true,
+          "android": {
+            "image": "./assets/logo-arbol-ec.png",
+            "imageWidth": 240,
+            "resizeMode": "contain",
+            "backgroundColor": "#ffffff"
+          }
         }
       ]
     ],
@@ -77,7 +83,7 @@
     },
     "slug": "app",
     "runtimeVersion": {
-      "policy": "appVersion"
+      "policy": "fingerprint"
     },
     "updates": {
       "url": "https://u.expo.dev/2cc3b0d1-58ee-4fd5-bf91-06e24b82b35d"

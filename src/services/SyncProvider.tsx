@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { Alert, AppState, AppStateStatus } from 'react-native';
 import NetInfo, { NetInfoState } from '@react-native-community/netinfo';
 import { SyncManager, SyncEvent } from './SyncManager';
@@ -197,8 +197,13 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     await SyncManager.syncPendingTrees();
   }, []);
 
+  const contextValue = useMemo(
+    () => ({ autoSync, isSyncing, syncingId, toggleAutoSync, triggerSync }),
+    [autoSync, isSyncing, syncingId, toggleAutoSync, triggerSync],
+  );
+
   return (
-    <SyncContext.Provider value={{ autoSync, isSyncing, syncingId, toggleAutoSync, triggerSync }}>
+    <SyncContext.Provider value={contextValue}>
       {children}
     </SyncContext.Provider>
   );

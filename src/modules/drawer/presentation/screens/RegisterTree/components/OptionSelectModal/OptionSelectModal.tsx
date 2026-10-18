@@ -81,7 +81,7 @@ const PulsingDot = () => {
   const opacity = useRef(new Animated.Value(0.3)).current;
 
   useEffect(() => {
-    Animated.loop(
+    const animation = Animated.loop(
       Animated.parallel([
         Animated.sequence([
           Animated.timing(scale, { toValue: 1.3, duration: 1000, useNativeDriver: true }),
@@ -92,7 +92,9 @@ const PulsingDot = () => {
           Animated.timing(opacity, { toValue: 0.3, duration: 1000, useNativeDriver: true })
         ])
       ])
-    ).start();
+    );
+    animation.start();
+    return () => animation.stop();
   }, [scale, opacity]);
 
   return <Animated.View style={[styles.pulsingDot, { opacity, transform: [{ scale }] }]} />;

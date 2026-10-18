@@ -370,30 +370,40 @@ const mapRowsToLocations = (rows: LocalTreeRow[]): TreeLocation[] =>
     }));
 
 const buildDashboardMeta = (rows: LocalTreeRow[]): DashboardMeta => {
-  const validRows = rows.filter(row => row.lat != null && row.lng != null && isValidCoordinate(row.lat, row.lng));
-  const speciesCounts = validRows.reduce<Record<string, number>>((acc, row) => {
+  const speciesCounts: Record<string, number> = {};
+  let totalTrees = 0;
+  let aliveTrees = 0;
+  let verifiedTrees = 0;
+  let treesWithBiomass = 0;
+  let totalBiomass = 0;
+
+  for (const row of rows) {
+    if (row.lat == null || row.lng == null || !isValidCoordinate(row.lat, row.lng)) continue;
+
+    totalTrees++;
     const key = row.speciesName || 'Sin especie';
-    acc[key] = (acc[key] || 0) + 1;
-    return acc;
-  }, {});
-  const aliveTrees = validRows.filter(row => isEnabledBool(row.vivo)).length;
-  const verifiedTrees = validRows.filter(row => isEnabledBool(row.arbolVerificado)).length;
-  const treesWithBiomass = validRows.filter(row => isEnabledBool(row.biomasaValida) && Number(row.biomasaCalculada) > 0);
-  const totalBiomass = treesWithBiomass.reduce((sum, row) => sum + Number(row.biomasaCalculada || 0), 0);
+    speciesCounts[key] = (speciesCounts[key] || 0) + 1;
+    if (isEnabledBool(row.vivo)) aliveTrees++;
+    if (isEnabledBool(row.arbolVerificado)) verifiedTrees++;
+    if (isEnabledBool(row.biomasaValida) && Number(row.biomasaCalculada) > 0) {
+      treesWithBiomass++;
+      totalBiomass += Number(row.biomasaCalculada || 0);
+    }
+  }
 
   return {
     generatedAt: new Date().toISOString(),
-    totalTrees: validRows.length,
+    totalTrees,
     totalSpecies: Object.keys(speciesCounts).length,
     aliveTrees,
-    deadTrees: validRows.length - aliveTrees,
+    deadTrees: totalTrees - aliveTrees,
     verifiedTrees,
-    unverifiedTrees: validRows.length - verifiedTrees,
+    unverifiedTrees: totalTrees - verifiedTrees,
     totalBiomass: totalBiomass.toFixed(2),
-    averageBiomass: treesWithBiomass.length > 0
-      ? (totalBiomass / treesWithBiomass.length).toFixed(2)
+    averageBiomass: treesWithBiomass > 0
+      ? (totalBiomass / treesWithBiomass).toFixed(2)
       : '0.00',
-    treesWithBiomass: treesWithBiomass.length,
+    treesWithBiomass,
     speciesCounts,
   };
 };

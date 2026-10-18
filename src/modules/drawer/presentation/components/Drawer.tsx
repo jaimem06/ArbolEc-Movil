@@ -28,6 +28,7 @@ import { drawerStyles } from './DrawerStyles'
 import { getMyRecordsTotalCount } from '../utils/myRecordsCount'
 import { getCorrectionCount } from '../screens/Corrections/data/correctionsService'
 import TestModeFeedbackModal from '@modules/auth/presentation/components/TestModeFeedbackModal'
+import DeveloperCredit from '@modules/about/presentation/components/DeveloperCredit'
 
 interface CustomDrawerProps {
   navigation: any
@@ -628,6 +629,7 @@ export default function CustomDrawer({
           </ScrollView>
 
           <View style={[drawerStyles.footer, isTablet && { paddingVertical: 24 }]}>
+            <DeveloperCredit onPress={() => closeDrawer(() => navigation.navigate('Developer'))} />
             <View style={drawerStyles.logoContainer}>
               <Text style={[drawerStyles.versionText, isTablet && { fontSize: 12 }]}>
                 v1.0.0

@@ -1,17 +1,23 @@
 import AppNavigator from './src/navigation/AppNavigator';
 import { useEffect, useState } from 'react';
 import { initializeDatabase, expoDb, refreshDatabaseConnection } from './src/modules/database/config';
-import { View, ActivityIndicator } from 'react-native';
+import * as NativeSplashScreen from 'expo-splash-screen';
 import { useDrizzleStudio } from 'expo-drizzle-studio-plugin';
 import { runRuntimeMigrations } from './src/db';
 import { AlertProvider } from './src/components/Alerts/AlertProvider';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SyncProvider } from './src/services/SyncProvider';
+import LaunchBackground from './src/modules/splash/presentation/components/LaunchBackground';
 import './src/config/mapbox';
 
 // Register background sync task at module level (expo-task-manager requirement)
 import './src/services/backgroundSyncTask';
+
+// Keep the native splash until the first full-screen background has painted.
+NativeSplashScreen.preventAutoHideAsync().catch((error) => {
+  console.warn('[Splash] No se pudo mantener la pantalla nativa:', error);
+});
 
 function DrizzleStudio() {
   useDrizzleStudio(expoDb);
@@ -32,11 +38,7 @@ export default function App() {
   }, []);
 
   if (!isDbReady) {
-    return (
-      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
-        <ActivityIndicator size="large" />
-      </View>
-    );
+    return <LaunchBackground statusText="Preparando aplicación..." />;
   }
 
   return (

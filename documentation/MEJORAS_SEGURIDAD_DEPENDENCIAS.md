@@ -2,6 +2,42 @@
 
 Fecha de documentación: 13 de octubre de 2026.
 
+## Actualización del 18 de octubre de 2026: corrección de Expo Doctor
+
+La primera ejecución de esta revisión aprobó 21/22 comprobaciones y detectó la regresión de memoria de Hermes de Expo 56. Se migró al SDK 57 siguiendo la [guía oficial de Expo](https://expo.dev/changelog/sdk-57), que incorpora la corrección del motor.
+
+| Componente | Estado después de la migración |
+| --- | --- |
+| Expo | 57.0.30 |
+| React Native | 0.86.3 |
+| Hermes compiler | 250829098.0.17 |
+| React | 19.2.3 |
+| Reanimated | 4.5.1 |
+| Worklets | 0.10.1 |
+| Gesture Handler | 2.32.0 |
+| Keyboard Controller | 1.21.9 |
+| babel-preset-expo | Rama 57, alineada con Expo |
+
+Se actualizaron los módulos Expo a los rangos recomendados por el nuevo SDK y se conservó Mapbox 10.3.1 con su parche existente. Se verificó la reinstalación con `npm ci --no-audit`.
+
+Metro 0.84.6 ya no depende de `image-size`. Por ello se retiraron su parche, override, entrada del manifest y pruebas específicas de la dependencia eliminada. Las pruebas actuales comprueban que no reaparezca en el lockfile y verifican el lector de imágenes de Metro. Permanecen los parches de `braces` y `node-forge`; el verificador comprueba cinco archivos.
+
+El transformador personalizado de GeoJSON se corrigió para resolver `@expo/metro-config/babel-transformer` desde la instalación de Expo mediante `createRequire`. Esto permite que funcione cuando npm coloca esa dependencia dentro de `expo/node_modules`. Una prueba verifica que la transformación conserve geometría y propiedades.
+
+`runtimeVersion` utiliza ahora la política `fingerprint`, para distinguir el nuevo runtime nativo de los binarios anteriores y evitar ofrecerles futuras actualizaciones OTA incompatibles. Se conservó el cambio de propietario que ya existía en app.json. La [documentación de runtime versions](https://docs.expo.dev/eas-update/runtime-versions/) explica esta separación entre binarios y actualizaciones.
+
+La suite adaptada a la migración tiene 30 pruebas y pasó después de la instalación limpia. La introspección de los plugins de configuración pasó para Android e iOS. La ejecución final de Expo Doctor aprobó **21/21 comprobaciones**, sin incidencias. También pasaron TypeScript, `expo install --check` y `npm ls --all`.
+
+Se corrigió además la configuración previa de la pantalla de arranque: Android estaba usando el fondo completo como un icono de 100 dp. Ahora utiliza el logotipo a 240 dp con `contain`, y el componente compartido `LaunchBackground` presenta el fondo completo con `cover` durante la preparación de la aplicación y la verificación de sesión. La pantalla nativa se mantiene hasta que la imagen y el layout están listos. Se conserva la configuración de imagen completa de iOS; `enableFullScreenImage_legacy` no se aplica a Android, como indica la [documentación de SplashScreen](https://docs.expo.dev/versions/v57.0.0/sdk/splash-screen/). La presentación visual en el teléfono debe comprobarse en un nuevo binario; las development builds no reproducen todas las propiedades del splash de una release.
+
+Las exportaciones finales con la corrección de arranque se completaron en Android (2453 módulos) e iOS (2456 módulos), con 60 recursos. Se empleó un token sintético para el proceso de validación y se retiraron las exportaciones temporales. Expo Doctor volvió a aprobar 21/21 comprobaciones después de modificar el splash.
+
+La auditoría npm de esta fase mostró 24 altas y ninguna crítica, moderada o baja. Los avisos de origen corresponden únicamente a `braces` y `node-forge`, cuyos parches locales siguen activos. El número incluye paquetes transitivos afectados y no mide por sí solo el efecto de los parches. La dependencia `image-size` dejó de formar parte del árbol.
+
+**Para usar esta migración hay que compilar e instalar un nuevo development build o APK.** Reiniciar Metro o publicar solamente una actualización OTA no cambia el motor ni los módulos nativos de un binario existente. Las pruebas de empaquetado y configuración no sustituyen las pruebas físicas.
+
+Los apartados siguientes conservan el registro histórico de la intervención inicial con Expo 56, incluidos sus conteos, versiones y pruebas de entonces. Para las versiones y los parches vigentes prevalece esta actualización.
+
 ## Objetivo y alcance
 
 Se revisaron las advertencias de `npm audit` para corregir las dependencias vulnerables manteniendo la compatibilidad de Expo 56 y React Native 0.85.3. Esta intervención contribuye a la estabilidad del prototipo offline-first y al OE1: desarrollo de la aplicación y su sincronización colaborativa.
@@ -86,7 +122,7 @@ El parche:
 
 Se conservaron las APIs de buffer, ruta y callback, y la lectura de prefijos de archivos grandes. Las pruebas verificaron imágenes válidas ICNS, HEIF, JXL, PNG y WebP, además de la lectura de assets de Metro.
 
-Archivo: [image-size+1.2.1.patch](../patches/image-size+1.2.1.patch).
+Archivo histórico: `patches/image-size+1.2.1.patch`, retirado el 18 de octubre al eliminarse esa dependencia durante la migración a Expo 57.
 
 ### node-forge 1.4.0: estructura RSA PKCS#1 v1.5
 
@@ -155,7 +191,7 @@ Estos hallazgos se identificaron durante el análisis, pero no quedaron corregid
 3. **JWT offline sin verificación de firma.** `authService.ts` decodifica el payload y comprueba expiración cuando falla la verificación online. Esto no equivale a autenticación criptográfica y requiere una estrategia compatible con el funcionamiento offline-first y el backend.
 4. **Buffers TCP y validación de mensajes.** `CollabManager.ts` acumula texto hasta el delimitador sin un límite explícito de buffer en ese gestor. Se deben revisar tamaños, autenticación, identidad y permisos de mensajes, además de fragmentación, fotografías y reconexión, antes de cambiar el protocolo P2P.
 5. **HTTP permitido en Android.** `usesCleartextTraffic=true` permite el entorno de desarrollo HTTP; los perfiles preview y production usan HTTPS. Conviene limitar esa excepción al entorno correspondiente con pruebas de conectividad.
-6. **Regresión de memoria de Hermes.** Expo Doctor indicó que la solución requiere Expo 57.0.9 o posterior y React Native 0.86.2 o posterior. Esa migración debe validarse con los módulos nativos y los dispositivos.
+6. **Regresión de memoria de Hermes: corrección incorporada el 18 de octubre.** Se migró a Expo 57.0.30 y React Native 0.86.3; consultar la actualización al inicio de este documento. La comprobación del comportamiento en teléfonos requiere instalar el nuevo binario.
 
 No se ha realizado una compilación e instalación nativa como parte de esta intervención. Quedan las pruebas físicas de mapas con token público real, navegación, animaciones, SQLite, sincronización P2P, reconexión, segundo plano y actualizaciones OTA.
 

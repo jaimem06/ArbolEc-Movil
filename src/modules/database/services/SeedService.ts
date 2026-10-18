@@ -11,8 +11,8 @@ export const seedDatabase = async (expoDb: SQLiteDatabase): Promise<void> => {
     // Verificar si ya hay datos
     let shouldSeed = true;
     try {
-      const result = expoDb.getFirstSync<{ count: number }>('SELECT COUNT(*) as count FROM tb_arbol');
-      if (result && result.count > 0) {
+      const result = expoDb.getFirstSync<{ found: number }>('SELECT 1 AS found FROM tb_arbol LIMIT 1');
+      if (result) {
         shouldSeed = false;
       }
     } catch (_tableError) {
