@@ -1,32 +1,56 @@
 export type SpecializedRole = 'georreferencial' | 'dasometrico' | 'fitosanitario' | null;
+export type AssignedRole = NonNullable<SpecializedRole>;
 
-export const ROLE_DISPLAY_NAMES: Record<NonNullable<SpecializedRole>, string> = {
+export const ALL_ROLES: AssignedRole[] = ['georreferencial', 'dasometrico', 'fitosanitario'];
+
+/**
+ * Versión del protocolo P2P. v2 agrega `deviceId` en JOIN/RECONNECT (identidad estable del
+ * dispositivo), `assignedName` en JOIN_ACK (nombres únicos por sesión), observaciones con
+ * tombstones y `savedQueueIds` en BATCH_SAVE. Un dispositivo v1 sigue funcionando por nombre.
+ */
+export const COLLAB_PROTOCOL_VERSION = 2;
+
+/** Espera tras el último cambio antes de enviar la sección propia a los demás. */
+export const SYNC_DEBOUNCE_MS = 400;
+
+export const ROLE_DISPLAY_NAMES: Record<AssignedRole, string> = {
   georreferencial: 'Georreferencial',
   dasometrico: 'Dasométrico',
   fitosanitario: 'Fitosanitario',
 };
 
-export const ROLE_ICONS: Record<NonNullable<SpecializedRole>, string> = {
-  georreferencial: 'map-marker',
+/** Íconos de MaterialCommunityIcons. */
+export const ROLE_ICONS: Record<AssignedRole, string> = {
+  georreferencial: 'map-marker-radius',
   dasometrico: 'ruler-square-compass',
-  fitosanitario: 'bug',
+  fitosanitario: 'leaf-circle',
 };
 
-export const ROLE_COLORS: Record<NonNullable<SpecializedRole>, string> = {
-  georreferencial: '#4CAF50',
-  dasometrico: '#2196F3',
-  fitosanitario: '#FF9800',
+/** Tonos legibles sobre el fondo oscuro de la app (y sobre blanco). */
+export const ROLE_COLORS: Record<AssignedRole, string> = {
+  georreferencial: '#66BB6A',
+  dasometrico: '#42A5F5',
+  fitosanitario: '#FFA726',
+};
+
+export const ROLE_DESCRIPTIONS: Record<AssignedRole, string> = {
+  georreferencial: 'Ubicación, identificación taxonómica y fotografías',
+  dasometrico: 'Diámetro, alturas, copa y características',
+  fitosanitario: 'Sanidad del árbol, riesgos y acciones',
 };
 
 // Map of roles to the steps they have edit access to
-export const ROLE_STEP_MAP: Record<NonNullable<SpecializedRole>, number[]> = {
+export const ROLE_STEP_MAP: Record<AssignedRole, number[]> = {
   georreferencial: [0, 1],
   dasometrico: [2],
   fitosanitario: [3, 4],
 };
 
+/** Nombre corto de cada paso del formulario (mismo orden que el Stepper de RegisterTree). */
+export const STEP_LABELS = ['Ubicación', 'Información general', 'Mediciones', 'Estado fitosanitario', 'Riesgos', 'Revisión'];
+
 // Steps visible per role in pipeline mode (excluyendo step de revisión parcial)
-export const PIPELINE_VISIBLE_STEPS: Record<NonNullable<SpecializedRole>, number[]> = {
+export const PIPELINE_VISIBLE_STEPS: Record<AssignedRole, number[]> = {
   georreferencial: [0, 1],   // Ubicación + Info General
   dasometrico: [2],           // Mediciones Avanzadas
   fitosanitario: [3, 4],      // Fitosanitario + Riesgos
@@ -39,12 +63,12 @@ export const QUEUE_WARNING_THRESHOLD = 30;
 export const SHARED_STEPS = [5];
 
 // Fields mapped to each specialized role for partial sync
-export const ROLE_FIELDS: Record<NonNullable<SpecializedRole>, string[]> = {
+export const ROLE_FIELDS: Record<AssignedRole, string[]> = {
   georreferencial: [
     'lat', 'lng', 'altitud', 'sitio', 'sitioLabel', 'sitioId',
     'ejeVerde', 'ejeVerdeId', 'emplazamiento', 'emplazamientoId',
     'familia', 'familiaId', 'especie', 'especieId', 'nombreComun', 'nombreComunId',
-    'colector', 'estadoActual', 'estadoRegistro', 'photoUris',
+    'colector', 'estadoActual', 'estadoRegistro', 'photoUris', 'principalPhotoIndex',
     'referencia_ubicacion', 'comentario',
     'codigoTemporal', 'codigoFinal', 'googleCode', 'googleCodeSuffix', 'codeMode',
   ],
@@ -59,8 +83,8 @@ export const ROLE_FIELDS: Record<NonNullable<SpecializedRole>, string[]> = {
     'fitosanitario.ramas', 'fitosanitario.hojas', 'fitosanitario.cima',
     'tipoEnfermedad', 'enfermedades', 'ubicEnfermedades',
     'plagas', 'ubicPlagas', 'problemasFisicos', 'nivelRiesgoGeneral',
-    'prioridadAtencion', 'riesgos.caida', 'riesgos.construcciones', 
-    'riesgos.circulacion', 'riesgos.redesAereas', 'riesgos.danoRaices', 
+    'prioridadAtencion', 'riesgos.caida', 'riesgos.construcciones',
+    'riesgos.circulacion', 'riesgos.redesAereas', 'riesgos.danoRaices',
     'riesgos.otros', 'acciones', 'photoUris',
   ],
 };

@@ -4,11 +4,29 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { CollabProvider, useCollabForm } from '../../../../../services/CollabProvider';
 import CollabSessionModal from './components/CollabSessionModal';
 import FloatingObservationButton from './components/FloatingObservationButton';
+import { CollabHeaderButton, CollabStatusBar } from './components/collab/CollabStatus';
 import { useCollabStore } from '../../../../../store/slices/collabSlice';
+import { useShallow } from 'zustand/react/shallow';
 import { useSelector } from '@legendapp/state/react';
-import CollabManager from '../../../../collab/CollabManager';
-// import removed
-import { SuccessAlert, ErrorAlert, WarningAlert, ConfirmationAlert, showAlert } from '@components/Alerts';
+import {
+  completeMySection,
+  finishSessionAfterSave,
+  leaveSession,
+  pushTreeToQueue,
+  runBatchSave,
+  selectQueueItem,
+  startNextTree,
+  isQueueItemReady,
+  whenIncomingProcessed,
+} from '@modules/collab/collabSession';
+import { getOwnedSteps, observationsTextFor, appendObservations } from '@modules/collab/collabUtils';
+import { ROLE_STEP_MAP } from '@modules/collab/collabConstants';
+import {
+  type RequiredFieldConfig,
+  getMissingRequiredFields,
+  hasInvalidHeights,
+} from './data/requiredFields';
+import { SuccessAlert, ErrorAlert, WarningAlert, ConfirmationAlert, showAlert, showConfirm } from '@components/Alerts';
 import { useFocusEffect } from '@react-navigation/native';
 import NetInfo from '@react-native-community/netinfo';
 import HeaderBar from './components/HeaderBar';
@@ -39,7 +57,6 @@ import TreeQueueBar from './components/TreeQueueBar';
 import { spacing, globalComponentStyles, colors } from '@styles/theme';
 import { RegisterTreeForm, PickerState } from './types';
 import { useNestedSetter } from './useNestedSetter';
-import { TreeQueueItem } from '@modules/collab/treeQueue';
 
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
@@ -173,13 +190,6 @@ const KEEP_ALIVE_STEP_IDS = ['measure', 'phyto', 'risk'];
 // costo en un solo salto (evita jank mientras el usuario llena el primer step).
 const WARMUP_STAGGER_MS = 350;
 
-type RequiredFieldConfig = {
-  keyPath: string;
-  label: string;
-  step: number;
-  isMissing?: (source: RegisterTreeForm) => boolean;
-};
-
 // Baseline del código del servidor para edición synced. Los entry points no siempre hidratan
 // `googleCode` en initialData (p. ej. "Árboles" solo trae `codigoFinal`=item.code), así que la celda
 // Plus Code original se deriva de las coordenadas y, si hace falta, se reconstruyen googleCode/sufijo
@@ -272,7 +282,9 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
   const [step, setStep] = useState(0);
   // Modo del toggle de taxonomía (Común/Especie/Familia) — elevado aquí para sobrevivir al remonte del step.
   const [searchMode, setSearchMode] = useState<TaxonomySearchMode>('comun');
-  const { sessionActive, pipelineMode, specializedRole } = useCollabStore();
+  const { pipelineMode, specializedRole, activeQueueId } = useCollabStore(useShallow((s) => ({
+    pipelineMode: s.pipelineMode, specializedRole: s.specializedRole, activeQueueId: s.activeQueueId,
+  })));
 
   const stepItems = useMemo(() => {
     const defaultSteps = [
@@ -325,7 +337,9 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
   useEffect(() => {
     if (activeDraftId && initialData) {
       setForm(hydrateForm(initialData));
-    } else if (!form$.get().familia && !activeDraftId) {
+    } else if (!form$.get().familia && !activeDraftId && !useCollabStore.getState().sessionActive) {
+      // Con una sesión activa el formulario compartido se conserva al volver a la pantalla: reiniciarlo
+      // borraba la sección propia si el georreferencial aún no había elegido la familia.
       setForm(createDefaultForm());
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -556,7 +570,8 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
   }, [enqueuePhotoEdit, form.photoUris, setForm]);
 
   const [collabModalVisible, setCollabModalVisible] = useState(false);
-  const { networkRole } = useCollabStore();
+  const openCollabModal = useCallback(() => setCollabModalVisible(true), []);
+  const closeCollabModal = useCallback(() => setCollabModalVisible(false), []);
 
   const resolveActiveBoundaryGeoJson = useCallback(async () => {
     const tenantConfig = await getCurrentTenantMapConfig({ allowDefaultFallback: false });
@@ -773,10 +788,9 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
     if (store.sessionActive && store.networkRole === 'master') {
       setShowNextTreePrompt(true);
     } else {
-      if (store.sessionActive) {
-        CollabManager.sendMessage({ type: 'FINISH_SESSION' });
-        store.resetSession();
-      }
+      if (store.sessionActive) void leaveSession();
+      // Ya se agregaron al comentario del árbol guardado: no deben pasar al siguiente.
+      useCollabStore.getState().clearObservations();
       setForm(createDefaultForm());
       setStep(0);
       navigation.navigate('MyRecords', tab ? { initialTab: tab } : undefined);
@@ -785,8 +799,7 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
 
   const handleNextTreeConfirm = useCallback(() => {
     setShowNextTreePrompt(false);
-    CollabManager.sendMessage({ type: 'NEXT_TREE' });
-    useCollabStore.getState().clearObservations();
+    startNextTree();
     setForm(createDefaultForm());
     setStep(0);
     // Reiniciar el cronómetro de duración: el siguiente árbol no debe heredar el tiempo del anterior.
@@ -795,8 +808,7 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
 
   const handleNextTreeCancel = useCallback(() => {
     setShowNextTreePrompt(false);
-    CollabManager.sendMessage({ type: 'FINISH_SESSION' });
-    useCollabStore.getState().resetSession();
+    finishSessionAfterSave();
     setForm(createDefaultForm());
     setStep(0);
     navigation.navigate('MyRecords');
@@ -816,17 +828,20 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
         return;
       }
 
-      const formToSubmit = { ...form };
+      // En sesión colaborativa lo último del equipo puede estar procesándose (p. ej. una foto): se
+      // espera y se toma el formulario vigente, no el de este render.
+      if (useCollabStore.getState().sessionActive) await whenIncomingProcessed();
+      const formToSubmit = { ...form$.peek() };
       // Cap de 20 min (1200 s): por encima se descarta como sesión abandonada (formulario dejado abierto).
       const MAX_DURATION_SEC = 1200;
       const rawDuracion = Math.max(0, Math.floor((Date.now() - startedAtRef.current) / 1000));
       formToSubmit.duracionRegistroSeg = rawDuracion <= MAX_DURATION_SEC ? rawDuracion : undefined;
 
-      const obs = useCollabStore.getState().observations;
-      if (obs && obs.length > 0) {
-        const obsText = obs.map(o => o.text).join(', ');
-        formToSubmit.comentario = formToSubmit.comentario ? `${formToSubmit.comentario}, ${obsText}` : obsText;
-      }
+      // Solo las visibles: las borradas quedan como tombstones para que el borrado se propague.
+      formToSubmit.comentario = appendObservations(
+        formToSubmit.comentario,
+        observationsTextFor(useCollabStore.getState().observations, null),
+      );
 
       const isOnline = await hasInternetConnection();
       const freshCode = await resolveFreshCode(activeDraftId);
@@ -1320,139 +1335,8 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
   }, [isEditMode, localTreeId, form, activeDraftId, preserveCode, isServerBackedEdit]);
 
   const handleSubmit = async () => {
-    // Validadores estrictos (regex-anclados): "abc", "0", "-3" o "1e5" pasaban el chequeo de
-    // "string no vacío" y llegaban al backend como parseFloat(...)||0.
-    const isIntegerInRange = (value: unknown, min: number, max: number) => {
-      const text = String(value ?? '').trim();
-      if (!/^\d+$/.test(text)) return false;
-      const numericValue = Number(text);
-      return numericValue >= min && numericValue <= max;
-    };
-    const isNonNegativeDecimal = (value: unknown) => {
-      const text = String(value ?? '').trim().replace(',', '.');
-      return /^\d+(\.\d+)?$/.test(text) && Number(text) >= 0;
-    };
-    const parsePositiveDecimal = (value: unknown): number | null => {
-      const text = String(value ?? '').trim().replace(',', '.');
-      if (!/^\d+(\.\d+)?$/.test(text)) return null;
-      const numericValue = Number(text);
-      return Number.isFinite(numericValue) && numericValue > 0 ? numericValue : null;
-    };
-    const isPositiveDecimal = (value: unknown) => parsePositiveDecimal(value) !== null;
-
-    const requiredFields: RequiredFieldConfig[] = [
-      { keyPath: 'lat', label: 'Latitud', step: 0 },
-      { keyPath: 'lng', label: 'Longitud', step: 0 },
-      { keyPath: 'sitio', label: 'Sitio', step: 0 },
-      { keyPath: 'referencia_ubicacion', label: 'Referencia de ubicación', step: 0 },
-      { keyPath: 'ejeVerde', label: 'Eje Verde', step: 0 },
-      { keyPath: 'emplazamiento', label: 'Emplazamiento', step: 0 },
-      { keyPath: 'familia', label: 'Familia', step: 1 },
-      { keyPath: 'especie', label: 'Especie', step: 1 },
-      { keyPath: 'nombreComun', label: 'Nombre común', step: 1 },
-      {
-        // Sin este mínimo aquí, un árbol offline con menos fotos se guardaba bien y luego el
-        // sync fallaba con "Se requieren al menos 5 fotos" en CADA reintento hasta agotarlos.
-        keyPath: 'photoUris',
-        label: `Fotografías (mínimo ${MIN_TREE_PHOTOS})`,
-        step: 1,
-        isMissing: (source: RegisterTreeForm) => (source.photoUris || []).length < MIN_TREE_PHOTOS,
-      },
-      { keyPath: 'colector', label: 'Colector', step: 1 },
-      {
-        keyPath: 'alturaTotal',
-        label: 'Altura total',
-        step: 2,
-        isMissing: (source: RegisterTreeForm) => !isPositiveDecimal(source.alturaTotal),
-      },
-      {
-        keyPath: 'circunferencia',
-        label: 'Circunferencia',
-        step: 2,
-        isMissing: (source: RegisterTreeForm) => !isPositiveDecimal(source.circunferencia),
-      },
-      {
-        keyPath: 'diametro',
-        label: 'Diámetro',
-        step: 2,
-        isMissing: (source: RegisterTreeForm) => !isPositiveDecimal(source.diametro),
-      },
-      {
-        keyPath: 'alturaComercial',
-        label: 'Altura comercial',
-        step: 2,
-        isMissing: (source: RegisterTreeForm) => !isPositiveDecimal(source.alturaComercial),
-      },
-      {
-        keyPath: 'bifurcaciones',
-        label: 'Bifurcaciones en raíz',
-        step: 2,
-        // Rango 0-10: el servidor acepta 0 como valor válido. Vacío sigue faltando.
-        isMissing: (source: RegisterTreeForm) => !isIntegerInRange(source.bifurcaciones, 0, 10),
-      },
-      {
-        keyPath: 'inclArbol',
-        label: 'Inclinación de fuste - grados',
-        step: 2,
-        isMissing: (source: RegisterTreeForm) => !isNonNegativeDecimal(source.inclArbol),
-      },
-      {
-        keyPath: 'compInclArbol',
-        label: 'Inclinación de fuste - compensación',
-        step: 2,
-        isMissing: (source: RegisterTreeForm) => !isNonNegativeDecimal(source.compInclArbol),
-      },
-      {
-        keyPath: 'copaNS',
-        label: 'Copa N-S',
-        step: 2,
-        isMissing: (source: RegisterTreeForm) => !isPositiveDecimal(source.copaNS),
-      },
-      {
-        keyPath: 'copaEO',
-        label: 'Copa E-O',
-        step: 2,
-        isMissing: (source: RegisterTreeForm) => !isPositiveDecimal(source.copaEO),
-      },
-      { keyPath: 'follaje', label: 'Follaje', step: 2 },
-      { keyPath: 'fitosanitario.copa', label: 'Estado de copa', step: 2 },
-      { keyPath: 'madurez', label: 'Madurez', step: 2 },
-      { keyPath: 'floracion', label: 'Floración', step: 2 },
-      { keyPath: 'fructificacion', label: 'Fructificación', step: 2 },
-      { keyPath: 'rectitud', label: 'Rectitud', step: 2 },
-      { keyPath: 'espacioCrec', label: 'Espacio de crecimiento', step: 2 },
-      // Fitosanitario y riesgos granulares: un solo item agrupado no dejaba ver CUAL falta ni
-      // permitia saltar al campo, porque el modal de faltantes navega por (step, keyPath).
-      { keyPath: 'fitosanitario.raiz', label: 'Estado fitosanitario - raíz', step: 3 },
-      { keyPath: 'fitosanitario.fuste', label: 'Estado fitosanitario - fuste', step: 3 },
-      { keyPath: 'fitosanitario.corteza', label: 'Estado fitosanitario - corteza', step: 3 },
-      { keyPath: 'fitosanitario.ramas', label: 'Estado fitosanitario - ramas', step: 3 },
-      { keyPath: 'fitosanitario.hojas', label: 'Estado fitosanitario - hojas', step: 3 },
-      { keyPath: 'fitosanitario.cima', label: 'Estado fitosanitario - cima', step: 3 },
-      { keyPath: 'riesgos.danoRaices', label: 'Daño por raíces', step: 4 },
-      { keyPath: 'riesgos.construcciones', label: 'Afectación a construcciones', step: 4 },
-      { keyPath: 'riesgos.circulacion', label: 'Interferencia en circulación', step: 4 },
-      { keyPath: 'riesgos.redesAereas', label: 'Interferencia en redes aéreas', step: 4 },
-      { keyPath: 'riesgos.caida', label: 'Riesgo de caída', step: 4 },
-      { keyPath: 'nivelRiesgoGeneral', label: 'Nivel de riesgos', step: 4 },
-      { keyPath: 'prioridadAtencion', label: 'Prioridad de atención', step: 4 },
-    ];
-
-    const getValueByPath = (source: any, path: string) =>
-      path.split('.').reduce((current, key) => (current == null ? undefined : current[key]), source);
-
-    const missing = requiredFields.filter(({ keyPath, isMissing }) => {
-      if (isMissing) {
-        return isMissing(form);
-      }
-
-      const v = getValueByPath(form, keyPath);
-      if (v === null || v === undefined) return true;
-      if (typeof v === 'string') return v.toString().trim() === '';
-      if (Array.isArray(v)) return v.length === 0;
-      return false;
-    });
-
+    // Mismas reglas que la revisión del pipeline y el guardado en lote (data/requiredFields).
+    const missing = getMissingRequiredFields(form);
     if (missing.length > 0) {
       setMissingFields(missing);
       setMissingFieldsOpen(true);
@@ -1461,9 +1345,7 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
 
     // Regla del backend re-chequeada EN SUBMIT (no solo en la transición de step): con salto al
     // campo ofensor, igual que el modal de faltantes.
-    const alturaTotalValue = parsePositiveDecimal(form.alturaTotal);
-    const alturaComercialValue = parsePositiveDecimal(form.alturaComercial);
-    if (alturaTotalValue !== null && alturaComercialValue !== null && alturaComercialValue > alturaTotalValue) {
+    if (hasInvalidHeights(form)) {
       handleGoToField({ keyPath: 'alturaComercial', label: 'Altura comercial', step: 2 });
       showAlert({
         variant: 'error',
@@ -1486,46 +1368,77 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
     setConfirmRegister(true);
   };
 
+  /**
+   * Faltantes en mis pasos: se avisa (no se bloquea, como antes) y se puede completar ahora o
+   * continuar; un árbol con obligatorios vacíos se guarda como borrador al guardar el lote.
+   */
+  const confirmMyStepsComplete = async (steps: number[]): Promise<boolean> => {
+    const missing = getMissingRequiredFields(form, steps);
+    if (missing.length === 0) return true;
+    const preview = missing.slice(0, 3).map((field) => field.label).join(', ');
+    const proceed = await showConfirm({
+      title: 'Faltan datos de tu sección',
+      message: `Faltan ${missing.length} ${missing.length === 1 ? 'campo' : 'campos'}: ${preview}${missing.length > 3 ? '…' : ''}.`
+        + ' Si continúas, el árbol se guardará como borrador hasta completarlos.',
+      confirmText: 'Continuar igual',
+      cancelText: 'Completar ahora',
+      variant: 'warning',
+    });
+    if (!proceed) {
+      setMissingFields(missing);
+      setMissingFieldsOpen(true);
+    }
+    return proceed;
+  };
+
   const handlePipelineSubmit = async () => {
-    if (specializedRole === 'georreferencial') {
-      const locationValidation = await validateCurrentFormLocation();
-      if (!locationValidation.ok) {
-        showAlert({ variant: 'error', title: 'Error', message: (locationValidation as any).message });
+    const collab = useCollabStore.getState();
+    const mySteps = getOwnedSteps(collab.roleLocks, collab.myName);
+    const steps = mySteps.length ? mySteps : (collab.specializedRole ? ROLE_STEP_MAP[collab.specializedRole] : []);
+
+    if (!collab.activeQueueId) {
+      if (!steps.includes(0)) {
+        showAlert({ variant: 'warning', title: 'Sin árbol abierto', message: 'Elige un árbol de la cola para completar tu sección.' });
         return;
       }
-      
-      const newQueueId = Date.now().toString();
-      const newItem: TreeQueueItem = {
-        queueId: newQueueId,
-        form: { ...form },
-        stage: 'queued' as const,
-        label: form.nombreComun || 'Árbol ' + newQueueId.slice(-4),
-        completedSections: { georreferencial: true, dasometrico: false, fitosanitario: false },
-        activeEditors: [],
-        createdAt: Date.now()
-      };
-      
-      useCollabStore.getState().pushToQueue(newItem);
-      CollabManager.sendMessage({ type: 'QUEUE_PUSH', data: { item: newItem } });
-      
-      showAlert({ variant: 'success', title: 'Árbol a la cola', message: 'Se ha añadido el árbol a la cola colaborativa.' });
-      
-      setForm(createDefaultForm());
-      setStep(0);
-    } else {
-      const queueId = useCollabStore.getState().activeQueueId;
-      if (queueId) {
-        useCollabStore.getState().markSectionComplete(queueId, specializedRole!);
-        CollabManager.sendMessage({ type: 'QUEUE_SECTION_DONE', data: { queueId, role: specializedRole! } });
-        CollabManager.sendMessage({ type: 'QUEUE_EDIT_END', data: { queueId, editor: useCollabStore.getState().myName } });
-        useCollabStore.getState().setActiveQueueId(null);
-        
-        showAlert({ variant: 'success', title: 'Sección completada', message: 'Has terminado tu parte para este árbol.' });
+      // Georreferencial: el árbol nuevo entra a la cola con su ubicación e identificación completas.
+      const locationValidation = await validateCurrentFormLocation();
+      if (!locationValidation.ok) {
+        showAlert({ variant: 'error', title: 'Ubicación inválida', message: (locationValidation as any).message });
+        return;
+      }
+      if (!(await confirmMyStepsComplete(steps))) return;
+      setIsSubmitting(true);
+      try {
+        const item = await pushTreeToQueue(form);
         setForm(createDefaultForm());
         setStep(0);
-      } else {
-        showAlert({ variant: 'warning', title: 'Atención', message: 'No tienes ningún árbol activo en la cola.' });
+        startedAtRef.current = Date.now();
+        showAlert({ variant: 'success', title: 'Árbol en la cola', message: `${item.label} ya está disponible para el equipo.` });
+      } finally {
+        setIsSubmitting(false);
       }
+      return;
+    }
+
+    // Árbol de la cola abierto: valida solo mis secciones (no la parte de otro).
+    if (!(await confirmMyStepsComplete(steps.filter((step) => step !== 0 && step !== 1)))) return;
+    if (steps.includes(2) && hasInvalidHeights(form)) {
+      handleGoToField({ keyPath: 'alturaComercial', label: 'Altura comercial', step: 2 });
+      showAlert({ variant: 'error', title: 'Altura inválida', message: 'La altura total debe ser mayor o igual a la altura comercial.' });
+      return;
+    }
+    setIsSubmitting(true);
+    try {
+      const result = await completeMySection();
+      const next = result?.next;
+      showAlert({
+        variant: 'success',
+        title: 'Sección completada',
+        message: next ? `Listo. Se abrió ${next.label}, el siguiente pendiente.` : 'Listo. No quedan árboles pendientes para ti por ahora.',
+      });
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -1586,61 +1499,61 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
     };
   }, [isReady, markStepMounted]);
 
-  const handleSelectTreeQueue = (queueId: string) => {
-    useCollabStore.getState().setActiveQueueId(queueId);
-    const item = useCollabStore.getState().treeQueue.find(i => i.queueId === queueId);
-    if (item) {
-      setForm(item.form);
-      setStep(0);
-      CollabManager.sendMessage({ type: 'QUEUE_EDIT_START', data: { queueId, editor: useCollabStore.getState().myName } });
-    }
-  };
+  const handleSelectTreeQueue = useCallback((queueId: string) => {
+    void selectQueueItem(queueId);
+  }, []);
 
-  const handleBatchSave = async () => {
-    if (networkRole !== 'master') return;
-    const treeQueue = useCollabStore.getState().treeQueue;
+  // Al abrir o cerrar un árbol de la cola (a mano o automáticamente) se va al primer paso propio:
+  // el dasométrico aterriza en Mediciones y no en la revisión del árbol anterior.
+  useEffect(() => {
+    if (!pipelineMode) return;
+    const collab = useCollabStore.getState();
+    const firstOwned = getOwnedSteps(collab.roleLocks, collab.myName)[0];
+    setStep(firstOwned ?? 0);
+  }, [activeQueueId, pipelineMode]);
 
-    if (treeQueue.length === 0) {
-        showAlert({ variant: 'warning', title: 'Cola Vacía', message: 'No hay árboles para guardar.' });
-        return;
+  const handleBatchSave = useCallback(async () => {
+    const collab = useCollabStore.getState();
+    if (collab.networkRole !== 'master') return;
+    const queue = collab.treeQueue;
+    if (queue.length === 0) {
+      showAlert({ variant: 'warning', title: 'Cola vacía', message: 'No hay árboles para guardar.' });
+      return;
     }
+    const ready = queue.filter(isQueueItemReady).length;
+    const drafts = queue.length - ready;
+    const confirmed = await showConfirm({
+      title: 'Guardar lote',
+      message: `Se guardarán ${queue.length} ${queue.length === 1 ? 'árbol' : 'árboles'}: ${ready} ${ready === 1 ? 'completo' : 'completos'}`
+        + ` y ${drafts} como ${drafts === 1 ? 'borrador' : 'borradores'} (les falta alguna sección o dato).`,
+      confirmText: 'Guardar',
+      cancelText: 'Cancelar',
+      variant: 'warning',
+    });
+    if (!confirmed) return;
 
     setIsSubmitting(true);
-    let savedCount = 0;
-    let draftCount = 0;
-
     try {
-        for (const item of treeQueue) {
-            const isComplete = item.completedSections.georreferencial && item.completedSections.dasometrico && item.completedSections.fitosanitario;
-            const freshCode = await resolveLocalTreeCode(item.form.lat, item.form.lng, { tenantId: await StorageService.getSelectedTenantId() });
-            const finalCode = freshCode || { googleCode: '', googleCodeSuffix: null, codigoFinal: '', allLocalOccupiedSuffixes: [], pendingLocalOccupiedSuffixes: [] };
-            
-            const formToSubmit = { ...item.form };
-            const obs = useCollabStore.getState().observations;
-            if (obs && obs.length > 0) {
-                const obsText = obs.map(o => o.text).join(', ');
-                formToSubmit.comentario = formToSubmit.comentario ? `${formToSubmit.comentario}, ${obsText}` : obsText;
-            }
-
-            await saveLocalTree(formToSubmit, finalCode, { isDraft: !isComplete });
-            if (isComplete) savedCount++;
-            else draftCount++;
-        }
-
-        CollabManager.sendMessage({ type: 'BATCH_SAVE', data: { savedCount, draftCount } });
-        useCollabStore.getState().clearQueue();
-        useCollabStore.getState().clearObservations();
-        setForm(createDefaultForm());
-        setStep(0);
-        
-        showAlert({ variant: 'success', title: 'Lote Guardado', message: `Se han guardado ${savedCount} completos y ${draftCount} borradores.` });
-
+      const tenantId = await StorageService.getSelectedTenantId();
+      const result = await runBatchSave(async (treeForm, { isDraft }) => {
+        const freshCode = await resolveLocalTreeCode(treeForm.lat, treeForm.lng, { tenantId });
+        const finalCode = freshCode || {
+          googleCode: '', googleCodeSuffix: null, codigoFinal: '', allLocalOccupiedSuffixes: [], pendingLocalOccupiedSuffixes: [],
+        };
+        await saveLocalTree(treeForm, finalCode, { isDraft });
+      });
+      showAlert({
+        variant: result.failed ? 'warning' : 'success',
+        title: result.failed ? 'Lote guardado con errores' : 'Lote guardado',
+        message: `Se guardaron ${result.saved} ${result.saved === 1 ? 'árbol completo' : 'árboles completos'} y ${result.drafts} ${result.drafts === 1 ? 'borrador' : 'borradores'}.`
+          + (result.failed ? ` ${result.failed} siguen en la cola: vuelve a intentarlo.` : ''),
+      });
     } catch (e) {
-        showAlert({ variant: 'error', title: 'Error', message: 'Ocurrió un error al guardar los árboles.' });
+      showAlert({ variant: 'error', title: 'Error', message: 'Ocurrió un error al guardar los árboles.' });
     } finally {
-        setIsSubmitting(false);
+      setIsSubmitting(false);
     }
-  };
+  }, []);
 
   return (
     <View style={[globalComponentStyles.container, { backgroundColor: '#F0F4F8' }]}>
@@ -1648,17 +1561,10 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
         onMenu={onToggleDrawer}
         onBack={() => navigation.goBack()}
         title={isEditMode ? 'Editar Árbol Local' : 'Registro de Árbol'}
-        rightAction={
-          <TouchableOpacity onPress={() => setCollabModalVisible(true)}>
-            <MaterialCommunityIcons 
-              name={networkRole !== 'none' ? 'account-group' : 'account-group-outline'} 
-              size={26} 
-              color={networkRole !== 'none' ? colors.primary.green : colors.primary.white} 
-            />
-          </TouchableOpacity>
-        }
+        rightAction={<CollabHeaderButton onPress={openCollabModal} />}
       />
-      
+
+      <CollabStatusBar onPress={openCollabModal} />
       <TreeQueueBar onSelectTree={handleSelectTreeQueue} onBatchSave={handleBatchSave} />
 
       {isReady && (
@@ -1973,7 +1879,7 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
       )}
       <CollabSessionModal
         visible={collabModalVisible}
-        onClose={() => setCollabModalVisible(false)}
+        onClose={closeCollabModal}
       />
 
       <FloatingObservationButton />

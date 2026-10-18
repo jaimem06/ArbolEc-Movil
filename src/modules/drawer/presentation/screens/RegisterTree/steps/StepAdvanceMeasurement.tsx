@@ -202,7 +202,7 @@ export default function StepAdvanceMeasurement({
   // ... (keep loading/error checks)
   if (loading) {
     return (
-      <SectionCard title="Mediciones Avanzadas" icon="straighten" subtitle="Cargando información...">
+      <SectionCard section="step-2" title="Mediciones Avanzadas" icon="straighten" subtitle="Cargando información...">
         <View style={{ alignItems: 'center' }}>
           <ActivityIndicator size="large" color={colors.primary.green} />
           <Text style={[globalTextStyles.bodyMedium, { marginTop: spacing.md, color: colors.text.primary }]}>Cargando datos...</Text>
@@ -213,7 +213,7 @@ export default function StepAdvanceMeasurement({
 
   if (error) {
     return (
-      <SectionCard title="Mediciones Avanzadas" icon="error" subtitle="Error al cargar">
+      <SectionCard section="step-2" title="Mediciones Avanzadas" icon="error" subtitle="Error al cargar">
         <View style={{ alignItems: 'center' }}>
           <MaterialIcons name="error-outline" size={48} color={colors.status.error} />
           <Text style={[globalTextStyles.bodyMedium, { color: colors.status.error, marginTop: spacing.md, textAlign: 'center' }]}>Error: {error}</Text>
@@ -223,7 +223,7 @@ export default function StepAdvanceMeasurement({
   }
 
   return (
-    <SectionCard title="Mediciones Avanzadas" icon="straighten" subtitle="Dimensiones y características del árbol">
+    <SectionCard section="step-2" title="Mediciones Avanzadas" icon="straighten" subtitle="Dimensiones y características del árbol">
       <View style={styles.formWrapper}>
 
         {/* Tablet: 4 columns for first few metrics */}

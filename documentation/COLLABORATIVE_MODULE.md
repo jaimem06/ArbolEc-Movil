@@ -1,90 +1,194 @@
 # Módulo de Registro Colaborativo P2P (Access Point)
 
-Este módulo permite que **hasta 3 usuarios (1 Maestro y hasta 2 Workers)** trabajen simultáneamente en el registro de un mismo árbol en campo, sin necesidad de conexión a internet, utilizando una red local privada (Hotspot Wi-Fi). Se ha rediseñado para implementar un **Control de Acceso basado en Secciones (Tarjetas)**, reasignación dinámica de permisos y sincronización concurrente robusta.
+Permite que un **líder y hasta 2 colaboradores** registren el mismo árbol (o una cola de árboles) en campo,
+sin internet, sobre la red local del hotspot del líder. Cada integrante edita solo su sección del
+formulario y los cambios se sincronizan por TCP entre teléfonos.
 
-## 1. Arquitectura Técnica y Tecnologías Utilizadas
+> Revisado contra el código el 2026-10-18 (protocolo v2). El modo cola tiene su propio documento:
+> [PIPELINE_MODULE.md](./PIPELINE_MODULE.md).
 
-El sistema emplea una arquitectura **Master-Worker** (Maestro-Colaborador) centralizada en el dispositivo que actúa como Access Point (Punto de acceso):
+## 1. Arquitectura
 
-- **Transporte de Red**: Sockets TCP nativos mediante `react-native-tcp-socket` para comunicación bidireccional, persistente y de baja latencia.
-- **Descubrimiento y Conexión**: Códigos QR generados dinámicamente con la IP y el puerto del servidor local del Maestro.
-- **Gestión de Estado Global**: `Zustand` (`collabSlice.ts`) para el control de la red, lista de pares, roles de sesión, y registro de observaciones (CRDT).
-- **Gestión de Formularios**: `Legend-State` (`CollabProvider.tsx`) para un manejo atómico y reactivo del estado del formulario, permitiendo actualizaciones de alto rendimiento en campos individuales sin renderizar toda la pantalla. Soporta **Smart Partial Merge** para campos anidados (ej. `fitosanitario.copa`) mediante notación por puntos, evitando pérdida de datos.
-- **Tolerancia a Fallos y Auto-Reasignación**: Sistema de detección de caídas mediante monitoreo de sockets y eventos `PEER_DISCONNECTED`.
-
-## 2. Sistema de Roles Especializados
-
-El modelo de seguridad se basa en tres roles forestales especializados principales (`collabConstants.ts`). La unidad de medida para los bloqueos son las **Pantallas y Secciones (Cards)**, no los campos individuales:
-
-1. **Rol Georreferencial**: Acceso a Pantalla 1 (Ubicación) y Pantalla 2 (Información general).
-2. **Rol Dasométrico**: Acceso a Pantalla 3 (Medidas avanzadas).
-3. **Rol Fitosanitario**: Acceso a Pantalla 4 (Enfermedades) y Pantalla 5 (Riesgos).
-4. *Pantalla 6 (Revisión)* es de solo lectura para todos.
-
-### Lógica de Asignación Automática y Resiliencia
-En la pantalla de asignación, el Maestro selecciona qué rol primario (base) desempeñará cada integrante conectado mediante una **interfaz compacta y adaptable**. El diseño emplea contenedores flexibles (`flex wrap`) que acomodan automáticamente a todos los trabajadores en pantalla completa, mostrando nombres completos sin necesidad de desplazamiento horizontal (scroll), agilizando la gestión. Además, **el sistema es resiliente a la falta de integrantes o a las desconexiones**:
-
-- **Fusión Automática (Menos de 3 usuarios)**: Si el Maestro inicia la sesión con solo 1 o 2 integrantes, el sistema ejecuta el algoritmo `autoAssignMissingRoles` (`collabUtils.ts`). Las pantallas del rol ausente son heredadas automáticamente siguiendo estas reglas:
-  1. Si falta **Dasométrico**, sus pantallas pasan a **Georreferencial**.
-  2. Si falta **Fitosanitario**, sus pantallas pasan a **Dasométrico** (si no existe, a Georreferencial).
-  3. Si falta **Georreferencial**, sus pantallas pasan a **Dasométrico** (si no existe, a Fitosanitario).
-
-### Validación Dinámica de Permisos en Red
-Anteriormente la red bloqueaba los datos basándose rígidamente en el título principal del usuario. Ahora el motor de red (`CollabProvider.tsx`) escanea dinámicamente los **candados de pantalla (roleLocks)** que el usuario posee en tiempo real. 
-- Al transmitirse una actualización de red (`STATE_UPDATE`), el paquete incluye ahora de forma estricta el identificador nominal del usuario (`msg.senderName`).
-- El nodo receptor cruza este `senderName` contra el mapa global de `roleLocks`. Si el usuario `Dasométrico` heredó las pantallas 4 y 5 (`Fitosanitario`), el motor receptor validará que los candados le pertenecen a ese nombre específico, permitiendo inyectar los datos en la base local sin pérdida de información heredada.
-
-### Tolerancia Mejorada a Suspensión (Doze Mode y Cámara)
-Para combatir el modo de suspensión profunda de Android/iOS (cuando los dispositivos bloquean su pantalla o abren aplicaciones nativas pesadas como la **Cámara**), el gestor de sockets (`CollabManager.ts`) ha sido reforzado drásticamente:
-- **Detección de Suspensión por Delta Matemático**: En lugar de confiar en eventos asíncronos (`AppState`), el "latido de corazón" (Heartbeat) de 10 segundos calcula dinámicamente su propio tiempo de ejecución (`deltaTick`). Si detecta que estuvo "congelado" por más de 15 segundos (debido al Doze Mode o uso de la cámara), el sistema omite inteligentemente el chequeo de desconexión, evitando falsos positivos de pérdida de conexión y manteniendo vivo el estado.
-- **Gracia de Reconexión de 30s**: Los trabajadores cuentan con una ventana masiva de 30 segundos (congelables en background) para abrir la cámara, tomar fotos y retornar sin que se cierre su sesión localmente.
-- **Supresión de Alertas en Maestro**: El dispositivo Maestro ha sido configurado para no lanzar modales bloqueantes de "Usuario Desconectado" inmediatamente, previniendo alarmar al Líder por desconexiones rutinarias del sistema operativo.
-
-### Reconexión Constante y Gestión de Memoria de Pares
-- **Protección contra Condiciones de Carrera (TCP Bind)**: La creación de sesiones maestras cuenta con un blindaje contra intentos superpuestos. Si el usuario reinicia rápidamente la sesión o el puerto está ocupado (error `EADDRINUSE`), el gestor `CollabManager` cancela proactivamente los temporizadores de reintento (`retryTimer`) y aniquila subprocesos de conexión "zombie". Esto garantiza que la aplicación no degrade su rol a `none` por culpa de procesos fantasma, asegurando que la transmisión de tareas y el broadcast P2P nunca se interrumpa internamente.
-- **Cierre Limpio de Trabajadores (Prevención de ECONNREFUSED)**: Cuando el Maestro finaliza una sesión de forma intencional (transmitiendo el mensaje `FINISH_SESSION`), los clientes (Trabajadores) interceptan este evento para apagar proactivamente todo su motor de red interno. Esto previene que los trabajadores interpreten el cierre del socket como un error de conexión, bloqueando así los bucles infinitos de reconexión fallida (`ECONNREFUSED`) y reduciendo el consumo de batería.
-- **Memoria de Identidad (Name Caching)**: Al desconectarse bruscamente, el `CollabManager` guarda en memoria la identidad real del usuario (`senderName`). Al reconectarse (incluso si cambia su puerto IP dinámico), transmite esta identidad exacta, permitiendo que el servidor Master localice su nodo anterior y lo reactive (pasando de rojo a verde) sin clonar ni generar usuarios duplicados ("Worker").
-- **Expulsión Definitiva (`removePeerCompletely`)**: Para casos de abandono real de la cuadrilla, el Maestro dispone de un mecanismo de eliminación permanente en el Modal de Equipo. Al presionar el botón de eliminar sobre un usuario offline, se purga de la lista, e internamente **se liberan forzosamente todos los bloqueos (roleLocks)** de las pantallas que tenía bajo su control, permitiendo reasignar sus tareas inmediatamente.
-
-## 3. Feedback Visual y Bloqueo a Nivel de Tarjeta (SectionCard)
-
-Para evitar una interfaz fragmentada, el bloqueo y la señalización visual se gestionan a nivel del contenedor principal de la interfaz: el componente `SectionCard`.
-
-- **Identificación de Permisos**: La tarjeta consume los datos de `roleLocks` (ej. `step-4`). Si el usuario actual no es el dueño de esa sección, se interceptan todos los toques mediante `pointerEvents="none"` aplicados a la tarjeta completa.
-- **Bordes Dinámicos**:
-  - **Borde Verde Brillante**: Si la tarjeta corresponde al rol del usuario actual, se ilumina con un marco verde neón para guiar su atención hacia dónde debe trabajar.
-  - **Borde Rojo Intenso**: Si la tarjeta está bloqueada (le pertenece a otra persona), recibe un marco rojo de alerta con opacidad de fondo.
-- **Banner Minimalista**: En la parte superior de cada tarjeta aparece un elegante listón que indica clara y directamente: *"Tu sección - [Tu Rol]"* o *"Asignado a: [Nombre del Otro Usuario] ([Su Rol])"*.
-
-## 4. Protocolo de Mensajería (TCP / JSON)
-
-Los datos se transmiten serializados en JSON con un delimitador personalizado `###EOM###` (End Of Message) para evitar la fragmentación de paquetes TCP grandes. El motor de red es capaz de construir estructuras anidadas completas (ej. convertir `{'fitosanitario.copa': 'Irregular'}` a un objeto JSON profundo `{ fitosanitario: { copa: 'Irregular' } }`) justo antes de su serialización, lo que garantiza que los campos anidados sobrevivan el transporte a través del Socket TCP.
-
-| Tipo | Dirección | Propósito |
+| Capa | Archivo | Responsabilidad |
 | :--- | :--- | :--- |
-| `JOIN` / `RECONNECT` | W → M | El Worker se conecta/reconecta enviando su identificador y nombre. |
-| `PEER_DISCONNECTED` | Evento M | Evento local del Maestro cuando se detecta el cierre de un socket de Worker. Dispara redistribución. |
-| `ROLE_ASSIGNMENT`| M → W | Distribuye la lista de pares y los candados correspondientes a cada sección y rol, además del estado global de `pipelineMode`. Activa la UI restrictiva. |
-| `STATE_UPDATE` | M ↔ W | Envía el estado del formulario parcial. Obligatoriamente inyecta `senderName` y `senderSpecializedRole` para que el receptor verifique la autoría cruzando con `roleLocks`. |
-| `OBS_SYNC` | M ↔ W | Sincroniza la bitácora de observaciones concurrente (CRDT). |
-| `FINISH_SESSION` | M → W | Finaliza la sesión por decisión del Maestro. |
+| Transporte | `src/modules/collab/CollabManager.ts` | Servidor/cliente TCP (`react-native-tcp-socket`), delimitador `###EOM###`, latido, reconexión, reenvío (relay) del líder. No conoce el formulario. |
+| Controlador | `src/modules/collab/collabSession.ts` | La sesión completa **fuera de React**: formulario compartido `collabForm$`, envío de la sección propia, manejo serializado de mensajes, acciones de líder/colaborador, cola y bitácora. Sigue funcionando aunque la pantalla se desmonte. |
+| Fotos | `src/modules/collab/collabPhotos.ts` | Formato de fotos en la red, nombres saneados, resolución por nombre. |
+| Utilidades puras | `src/modules/collab/collabUtils.ts` | Permisos por candados, `pickFields`/`deepMergeForm`, CRDT de observaciones, nombres únicos, etapas de la cola. |
+| Constantes | `src/modules/collab/collabConstants.ts` | Roles, pasos por rol (`ROLE_STEP_MAP`), campos por rol (`ROLE_FIELDS`), `COLLAB_PROTOCOL_VERSION = 2`, `SYNC_DEBOUNCE_MS = 400`. |
+| Estado | `src/store/slices/collabSlice.ts` | Zustand: rol de red, pares, candados, observaciones, cola. |
+| Puente React | `src/services/CollabProvider.tsx` | Inicializa el controlador una vez y expone `collabForm$` (`useCollabForm`). |
+| Obligatorios | `RegisterTree/data/requiredFields.ts` | `REQUIRED_FIELDS` y `getMissingRequiredFields`, compartidos por el registro, la revisión del pipeline y el guardado en lote. |
 
-## 5. Sincronización Avanzada de Fotografías y CRDT
-El sistema de transmisión P2P soporta captura, marcado interactivo y transmisión de fotografías en alta resolución para **todos los roles**, resolviendo las deficiencias de los CRDT tradicionales en campos de medios pesados:
-- **Prevención de Bucles de Transmisión (Base64 Delta)**: Las fotos locales (ej. `ImagePicker`) se codifican a Base64 y se envían por la red. Para evitar envíos recursivos (cuellos de botella por I/O), el nodo emisor mantiene un mapa interno (`syncedLocalUris`). Una foto se convierte a Base64 una única vez; las actualizaciones posteriores del formulario transmiten únicamente el nombre de archivo como una referencia de texto ultraligera.
-- **Protección de Rutas Locales y Alta Resolución**: Al recibir actualizaciones de otros dispositivos, el nodo receptor mapea los nombres de archivo entrantes contra su propio almacenamiento. Si detecta que la foto es propia, conserva su ruta local intacto sin sobrescribirlo con la ruta temporal de caché (`collab_tmp`) generada en el dispositivo destino.
-- **Bitácora Concurrente de Observaciones**: Para la colaboración escrita sin conflictos:
-  - Se mantiene un arreglo *append-only* de observaciones (`{ id, author, text, timestamp }`).
-  - Los comentarios usan UUIDs. En un `OBS_SYNC`, los IDs se fusionan descartando duplicados y ordenando cronológicamente, mostrándose en un chat lateral unificado.
+El formulario es un observable de Legend-State: los cambios locales se detectan con `onChange` y los
+remotos se aplican con `applyRemoteChange` (un contador dentro de `batch`), así no se reenvían. Antes
+una ventana de 100 ms descartaba también lo que el usuario tecleaba en ese intervalo.
 
-## 6. Flujo Práctico Consolidado
-1. **Configuración**: El Maestro activa el Hotspot y los Workers leen el QR.
-2. **Asignación Flexible**: El Maestro asigna roles base. El sistema rellena los huecos si faltan usuarios.
-3. **Colaboración Guiada**: Las `SectionCards` se pintan de verde o rojo según corresponda, habilitando o bloqueando las interacciones a nivel de contenedor.
-4. **Resiliencia P2P**: Si "Ana" (Fitosanitario) pierde la señal, el Maestro redistribuye silenciosamente sus pantallas a "Juan" (Dasométrico). Las tarjetas de Juan que antes eran rojas se vuelven verdes y se desbloquean.
-5. **Cierre**: El Maestro aprueba la revisión general y persiste los datos en su disco local.
-## 7. Modo Pipeline (Multilote)
+## 2. Roles y permisos
 
-El modo **Pipeline** optimiza la captura masiva de datos en campo permitiendo un trabajo continuo mediante colas de árboles asíncronas. Para comprender los detalles de diseño, arquitectura técnica (Zustand/TCP) y el comportamiento de sus componentes gráficos adaptativos (TreeQueueBar, PipelineReviewStep), por favor consulte el documento dedicado:
+- **Georreferencial** (pasos 0 y 1: ubicación e información general): siempre el líder.
+- **Dasométrico** (paso 2: medidas).
+- **Fitosanitario** (pasos 3 y 4: enfermedades y riesgos).
+- El paso 5 (revisión) es de lectura para todos.
 
-👉 **[Documentación del Módulo Pipeline](./PIPELINE_MODULE.md)**
+El líder asigna los roles en el lobby (`LeaderLobbyView`). `validateRoleDraft` exige ambos roles
+asignados y que **todos** los conectados tengan tarea; un integrante puede cubrir dasométrico y
+fitosanitario (y el líder puede quedarse con todo si trabaja solo). Por eso, en la práctica, el máximo
+es 1 líder + 2 colaboradores. `assignRoles` genera los candados `roleLocks` (`step-N → { lockedBy, role }`)
+y los envía en `ROLE_ASSIGNMENT`.
+
+**Permisos en la red**: los campos que alguien puede escribir salen de los candados que tiene a su
+nombre (`getAllowedFields`, con `ROLE_FIELDS`). Quien recibe un `STATE_UPDATE` o `QUEUE_UPDATE` filtra
+el delta con los campos permitidos del remitente (`pickFields`) antes de aplicarlo. `photoUris`
+pertenece a los tres roles.
+
+**Quitar a un integrante**: en `LeaderControlView` el líder puede quitar a un integrante desconectado
+(`removePeerFromSession`). Si tenía pantallas, quedan sin dueño y la sesión vuelve al lobby para
+reasignar.
+
+**SectionCard** pinta cada tarjeta con el color del rol dueño y bloquea los toques
+(`pointerEvents="none"`) si la sección es de otra persona.
+
+## 3. Sincronización del formulario
+
+- Cada teléfono envía **solo su sección** (`pickFields` de sus campos), agrupando los cambios con una
+  espera de 400 ms. `flushPendingSync()` envía lo pendiente de inmediato (antes de completar una
+  sección, cambiar de árbol, salir o guardar).
+- Los mensajes recibidos se procesan **en orden** en una cadena (`incomingChain`): escribir una foto es
+  asíncrono y un mensaje posterior no debe aplicarse antes. `whenIncomingProcessed()` espera esa cadena;
+  el líder la espera antes de guardar el árbol.
+- **Rondas (`roundId`)**: en el modo de un árbol a la vez, cada árbol tiene un id de ronda que cambia con
+  `startNextTree()`. Los `STATE_UPDATE` llevan la ronda en la que se escribieron y el receptor descarta
+  los de otra ronda. Sin esto, un envío que llegaba tarde (o de un teléfono que estuvo sin red) metía
+  datos del árbol ya guardado en el siguiente.
+
+## 4. Fotos por la red
+
+- Una foto local viaja **una sola vez** como `data:image/<ext>;name=<archivo>;base64,...`; después solo
+  viaja su ruta y cada teléfono la resuelve **por nombre de archivo** contra sus copias locales o la caché
+  de recibidas.
+- El nombre que llega de otro teléfono se sanea (`sanitizeFileName`): no puede salir de la caché.
+- Nunca quedan datos base64 en el formulario ni en la cola (se guardarían tal cual en SQLite). Una foto
+  de más de 20 M caracteres se descarta.
+- **Al que se une** se le mandan como datos las fotos que no tiene. En el JOIN/RECONNECT el colaborador
+  envía `knownPhotos` (lo que ya recibió en la sesión) y el líder solo reenvía lo que falta, con un tope
+  de 24 M caracteres por `JOIN_ACK`; lo que excede viaja como ruta.
+
+## 5. Bitácora de observaciones
+
+- CRDT *last-writer-wins* con **tombstones**: cada entrada tiene `id`, `author`, `text`, `timestamp`,
+  `updatedAt` y `deleted`. Al fusionar gana el `updatedAt` mayor y, en empate, el borrado. Las entradas
+  mal formadas que llegan de la red se ignoran.
+- Cada quien edita o borra lo suyo; el líder puede moderar toda la bitácora (`canModifyObservation`).
+- Al guardar, el texto de las observaciones visibles se agrega al comentario del árbol
+  (`observationsTextFor` + `appendObservations`). En el modo cola cada observación va solo a su árbol
+  (`queueId`); ver [PIPELINE_MODULE.md](./PIPELINE_MODULE.md).
+- `FloatingObservationButton`: burbuja arrastrable con la bitácora, autor, hora relativa y marca
+  "editado".
+
+## 6. Reconexión y tolerancia a cortes
+
+La cámara, el Doze de Android y el bloqueo de pantalla cortan la red con frecuencia; el módulo está
+pensado para que eso no pierda datos.
+
+- **Identidad del teléfono**: `deviceId` persistente (AsyncStorage `@arbolec:collab_device_id`). El líder
+  reconoce una reconexión por `deviceId` (o por nombre, para la app anterior) y conserva nombre y rol. Los
+  nombres son únicos en la sesión (`makeUniqueName`: "Ana", "Ana (2)") y el líder los comunica en el
+  `JOIN_ACK`.
+- **Transporte**: latido cada 10 s; un par sin señales por 25 s se da por caído, salvo que el propio
+  intervalo se haya retrasado más de 15 s (la app estuvo suspendida). Reintentos del colaborador con
+  espera creciente de 1 a 8 s (hasta 50). Un socket viejo que se cierra tarde ya no anula al nuevo.
+- **Gracia**: si el colaborador no logra reconectar en 90 s (`WORKER_GRACE_MS`), la sesión termina en
+  su teléfono con un aviso y sus datos quedan en el formulario.
+- **Al reconectar (`JOIN_ACK`)** el colaborador:
+  - toma lo del líder salvo **su sección**, que pudo cambiar sin red y se reenvía de inmediato; solo
+    cuenta como suya si la tenía antes y después (una reasignación hecha sin red no pisa al nuevo dueño);
+  - une las listas de fotos en vez de reemplazarlas;
+  - si el líder ya guardó el árbol y pasó al siguiente (otra ronda), descarta lo pendiente del árbol
+    viejo, toma el formulario actual y lo avisa;
+  - reenvía las observaciones que escribió sin red;
+  - en modo cola, además reconcilia la cola (sección [5 de PIPELINE_MODULE.md](./PIPELINE_MODULE.md)).
+- **Presencia**: cuando un integrante se desconecta, el líder lo quita de los "editando" de la cola; al
+  volver lo anuncia de nuevo.
+- **Fin de sesión**: el líder cierra con `endSession`, que entrega el último mensaje antes de cortar.
+  `FINISH_SESSION` lleva `reason`: `'saved'` (se guardó el árbol: los colaboradores reinician su
+  formulario) o `'ended'` (se cerró sin guardar: conservan sus datos). Ninguno queda reintentando.
+- **Mensajes malformados** (tipos desconocidos, campos con el tipo equivocado, candados inválidos,
+  árboles sin `queueId`) se ignoran sin frenar los siguientes.
+
+## 7. Protocolo (v2)
+
+JSON delimitado por `###EOM###`. El líder **reenvía** a los demás los mensajes de colaboración que le
+llegan de un colaborador (`STATE_UPDATE`, `OBS_SYNC` y todos los `QUEUE_*`), excepto al remitente.
+
+| Tipo | Dirección | Contenido |
+| :--- | :--- | :--- |
+| `JOIN` / `RECONNECT` | C → L | `senderName`; `data`: `deviceId`, `protocolVersion`, `knownPhotos`. |
+| `JOIN_ACK` | L → solo el que se une | `assignedName`, `roundId`, `form`, `peers`, `roleLocks`, `observations`, `treeQueue`, `removedQueueIds`, `pipelineMode`. |
+| `PEER_LIST` | L → todos | Lista de integrantes (al cambiar). |
+| `ROLE_ASSIGNMENT` | L → todos | `roleLocks`, `peers`, `pipelineMode`. |
+| `STATE_UPDATE` | ambos | Delta de la sección propia; `senderName`, `senderSpecializedRole`, `roundId`. |
+| `OBS_SYNC` | ambos | Bitácora completa (con tombstones). |
+| `NEXT_TREE` | L → todos | Árbol guardado, se sigue con el equipo; `data.roundId`. |
+| `FINISH_SESSION` | L → todos | `data.reason`: `'saved'` o `'ended'`. |
+| `QUEUE_*`, `BATCH_SAVE` | ver pipeline | Modo cola. |
+| `HEARTBEAT` | ambos | Latido. |
+| `PEER_DISCONNECTED` | evento local del líder | Un socket de colaborador se cerró. |
+
+Compatibilidad con la app anterior (v1): se acepta un `RECONNECT` sin `deviceId` y un `BATCH_SAVE` sin
+`savedQueueIds`, y los campos nuevos se ignoran si faltan. Aun así, **todos los teléfonos de una sesión
+deben tener la misma versión** (un teléfono v1 mostraría los tombstones como observaciones vacías).
+
+## 8. Interfaz
+
+Estilo oscuro (azul marino y verde) con tokens en `components/collab/collabUi.tsx` (`COLLAB_UI`,
+`MemberAvatar`, `RoleBadge`, `StatusDot`, `SectionProgress`).
+
+- `CollabSessionModal`: hoja inferior que orquesta las vistas según el estado: `SessionStartView`
+  (crear o unirse), `QrScanView` (permiso de cámara, aviso de QR ajeno), `LeaderLobbyView` (QR, equipo,
+  roles, modo), `LeaderControlView` (equipo con roles, quitar desconectados, reasignar, finalizar) y
+  `WorkerView`. Al quedar listo se cierra sola en 5 s, con opción "Quedarme aquí".
+- `CollabStatus`: botón del encabezado con punto de estado y franja de estado bajo el encabezado.
+- `FooterActions` adapta los botones al rol ("Solo el líder registra", "Enviar a la cola", "Completar mi
+  sección"…).
+
+## 9. Flujo en campo
+
+1. El líder activa el hotspot, abre **Registrar árbol**, toca el botón de grupo del encabezado, elige
+   **Crear grupo** y muestra el QR (`{ ip, port, leader }`, validado con `parseSessionQr`).
+2. Los colaboradores, conectados al hotspot, eligen **Unirme a un grupo** y escanean el QR.
+3. El líder asigna los roles y elige el modo: **Un árbol a la vez** o **En cadena (cola)**.
+4. Cada quien llena su sección; las tarjetas ajenas se ven pero no se editan.
+5. **Un árbol a la vez**: el líder registra el árbol y elige "Siguiente árbol" (`startNextTree`: todos
+   reinician el formulario) o "Finalizar sesión" (`finishSessionAfterSave`). Conviene que el líder
+   guarde cuando el equipo terminó: lo que un colaborador escriba después del guardado ya no entra.
+
+## 10. Pruebas
+
+`npm run test:optimization` (también en `npm test` y en el CI):
+
+- `scripts/optimization/collab-core.test.cjs`: transporte con una red TCP simulada (mensajes partidos,
+  relay, `sendToClient`, cierre ordenado, búfer máximo, reconexión sin sockets dobles, puerto ocupado),
+  permisos, mezcla de formularios, CRDT de observaciones, fotos y obligatorios.
+  `COLLAB_MANAGER_PATH=<archivo>` corre el transporte contra otra versión del manager.
+- `scripts/optimization/collab-session.test.cjs`: varios teléfonos completos en Node
+  (`collab-harness.cjs`: red TCP y sistema de archivos en memoria, módulos reales): unirse, roles,
+  sincronización, fotos, pipeline, lote, observaciones, reconexión (incluido lo hecho sin red), fin de
+  sesión, siguiente árbol, compatibilidad v1 y mensajes malformados. `COLLAB_SESSION_PATH=<archivo>`
+  corre las pruebas contra una variante del controlador (útil para comprobar que una prueba detecta
+  un fallo quitando la corrección).
+- `scripts/optimization/collab-dashboard.test.cjs`: tablero de la cola.
+
+## 11. Limitaciones conocidas
+
+- `senderName` no se autentica contra el socket: los permisos confían en el nombre declarado. Es
+  suficiente en un hotspot propio, no frente a un teléfono malicioso en la misma red.
+- Las fotos son el único campo compartido por los tres roles: con conexión gana el último envío; al
+  reconectar se unen las listas (una foto borrada sin red puede reaparecer).
+- El LWW de observaciones usa el reloj de cada teléfono.
+- Si el líder cierra la app, la sesión se pierde (el estado vive en memoria); los colaboradores terminan
+  tras la gracia de 90 s con sus datos en el formulario.
+- Lo que un colaborador escribió sin red para un árbol que el líder ya guardó no se incluye (se avisa).
+- Con más de 24 M caracteres de fotos pendientes, el que se une tarde recibe algunas como ruta y no las
+  ve; el líder guarda desde su propia copia, así que el registro no se afecta.
+- Falta verificación en teléfonos físicos (las pruebas simulan la red y el sistema de archivos).
