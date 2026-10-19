@@ -136,12 +136,11 @@ function TreeListToolbar({
 }
 
 const styles = StyleSheet.create({
+  // Transparente: el fondo y el redondeado inferior los pone la tarjeta del encabezado
+  // (TreeListScreen), así título y barra se ven como una sola pieza.
   container: {
-    paddingTop: spacing.md,
-    paddingBottom: spacing.xs,
-    backgroundColor: 'rgba(15, 33, 46, 0.92)',
-    borderBottomWidth: 1,
-    borderBottomColor: LIST_COLORS.divider,
+    paddingTop: spacing.xs,
+    paddingBottom: spacing.md,
   },
   searchRow: {
     flexDirection: 'row',

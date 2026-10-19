@@ -17,7 +17,7 @@ formulario y los cambios se sincronizan por TCP entre teléfonos.
 | Utilidades puras | `src/modules/collab/collabUtils.ts` | Permisos por candados, `pickFields`/`deepMergeForm`, CRDT de observaciones, nombres únicos, etapas de la cola. |
 | Constantes | `src/modules/collab/collabConstants.ts` | Roles, pasos por rol (`ROLE_STEP_MAP`), campos por rol (`ROLE_FIELDS`), `COLLAB_PROTOCOL_VERSION = 2`, `SYNC_DEBOUNCE_MS = 400`. |
 | Estado | `src/store/slices/collabSlice.ts` | Zustand: rol de red, pares, candados, observaciones, cola. |
-| Puente React | `src/services/CollabProvider.tsx` | Inicializa el controlador una vez y expone `collabForm$` (`useCollabForm`). |
+| Puente React | `src/services/CollabProvider.tsx` | Inicializa el controlador y da el formulario a la pantalla (`useCollabForm`): sin sesión, uno propio por pantalla (React Navigation 7 puede apilar dos registros); con sesión activa al montar, o tras `bindToSession()` al crear o unirse a un grupo, `collabForm$`. |
 | Obligatorios | `RegisterTree/data/requiredFields.ts` | `REQUIRED_FIELDS` y `getMissingRequiredFields`, compartidos por el registro, la revisión del pipeline y el guardado en lote. |
 
 El formulario es un observable de Legend-State: los cambios locales se detectan con `onChange` y los

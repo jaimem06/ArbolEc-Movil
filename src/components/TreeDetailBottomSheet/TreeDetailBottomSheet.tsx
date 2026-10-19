@@ -1,7 +1,8 @@
 import React, { useRef, useEffect, useState, useCallback, useMemo } from 'react';
 import { Modal, View, Text, TouchableOpacity, ScrollView, Animated, PanResponder, Platform, ActivityIndicator, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { treeDetailBottomSheetStyles as styles } from './TreeDetailBottomSheetStyles';
-import { colors } from '@styles/theme';
+import { colors, spacing } from '@styles/theme';
 import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { scale } from '@styles/utils';
 import * as Clipboard from 'expo-clipboard';
@@ -38,6 +39,8 @@ interface TreeDetailProps {
   editControl?: TreeEditControl;
   // Modo prueba: aviso de por qué NO hay controles (árbol real fuera de la sesión de evento).
   readOnlyHint?: string;
+  // Mapa público: abre el reporte ciudadano del árbol (se llama tras cerrar el panel). Sin él no hay botón.
+  onReport?: () => void;
 }
 
 // Umbral de velocidad del source (0.55): el 0.8 anterior exigia un flick muy agresivo en campo.
@@ -50,11 +53,15 @@ const TreeDetailBottomSheet = React.memo(({
   data,
   loadingDetail,
   editControl,
-  readOnlyHint
+  readOnlyHint,
+  onReport
 }: TreeDetailProps) => {
   // useWindowDimensions (no Dimensions.get congelado en render): el sheet responde a rotación
   // y a tablets con umbrales/tamaños propios (U-7).
   const { height: screenHeight, width: screenWidth } = useWindowDimensions();
+  // Con edge-to-edge el Modal se dibuja bajo la barra de navegación de Android: sin este margen los
+  // botones de editar/descargar quedaban detrás de los botones del sistema.
+  const insets = useSafeAreaInsets();
   const isTablet = screenWidth >= 768;
   const dragHandleHeight = isTablet ? 112 : 88;
   const closeThreshold = isTablet ? scale(108) : scale(72);
@@ -105,13 +112,24 @@ const TreeDetailBottomSheet = React.memo(({
     }
   }, [visible, screenHeight, opacity, translateY, scaleAnim]);
 
-  const closeModal = useCallback(() => {
+  const animateOut = useCallback((after?: () => void) => {
     Animated.parallel([
       Animated.timing(opacity, { toValue: 0, duration: 250, useNativeDriver: true }),
       Animated.timing(translateY, { toValue: screenHeight, duration: 250, useNativeDriver: true }),
       Animated.timing(scaleAnim, { toValue: 0.95, duration: 250, useNativeDriver: true })
-    ]).start(onClose);
+    ]).start(() => {
+      onClose();
+      after?.();
+    });
   }, [onClose, opacity, translateY, scaleAnim, screenHeight]);
+
+  // Sin argumentos: se usa directo como handler de onPress/onRequestClose (que pasan un evento).
+  const closeModal = useCallback(() => animateOut(), [animateOut]);
+
+  // Navegar con el Modal ya cerrado: abrir otra pantalla encima de un Modal visible lo deja tapándola.
+  const handleReport = useCallback(() => {
+    if (onReport) animateOut(onReport);
+  }, [animateOut, onReport]);
 
   const getHealthStatus = useCallback(() => {
     if (!data?.properties.health) return 'Excelente';
@@ -204,6 +222,7 @@ const TreeDetailBottomSheet = React.memo(({
         <Animated.View
           style={[
             styles.container,
+            { paddingBottom: spacing.xl + insets.bottom },
             { transform: [{ translateY }, { scale: scaleAnim }] },
           ]}
         >
@@ -566,17 +585,22 @@ const TreeDetailBottomSheet = React.memo(({
                       </TouchableOpacity>
                     ) : null}
                   </View>
-                  <TouchableOpacity
-                    style={styles.actionButton}
-                    activeOpacity={0.8}
-                  >
-                    <MaterialIcons
-                      name="visibility"
-                      size={getSecondaryIconSize()}
-                      color="white"
-                    />
-                    <Text style={styles.actionButtonText}>Ver más</Text>
-                  </TouchableOpacity>
+                  {onReport && (
+                    <TouchableOpacity
+                      style={[styles.actionButton, styles.reportButton]}
+                      activeOpacity={0.8}
+                      onPress={handleReport}
+                      accessibilityRole="button"
+                      accessibilityLabel="Reportar un problema de este árbol"
+                    >
+                      <MaterialIcons
+                        name="report-problem"
+                        size={getSecondaryIconSize()}
+                        color="white"
+                      />
+                      <Text style={styles.actionButtonText}>Reportar</Text>
+                    </TouchableOpacity>
+                  )}
                 </View>
 
                 {/* Eliminar full-width al pie (U-3): acción destructiva separada de las de edición

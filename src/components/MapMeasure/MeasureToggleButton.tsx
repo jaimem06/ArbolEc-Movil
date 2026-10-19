@@ -8,6 +8,7 @@ import {
   getMapFabMetrics,
   getMapFabSizeStyle,
   getMapFabSlotStyle,
+  useMapFabInsets,
 } from '@components/MapComponent/mapFabLayout';
 
 interface MeasureToggleButtonProps {
@@ -28,6 +29,7 @@ export default function MeasureToggleButton({
   style,
 }: MeasureToggleButtonProps) {
   const { width } = useWindowDimensions();
+  const fabInsets = useMapFabInsets();
   return (
     <TouchableOpacity
       onPress={onPress}
@@ -37,7 +39,7 @@ export default function MeasureToggleButton({
       accessibilityLabel="Medir distancia"
       style={[
         styles.toggleButton,
-        getMapFabSlotStyle(MAP_FAB_SLOT.measure, width),
+        getMapFabSlotStyle(MAP_FAB_SLOT.measure, width, fabInsets),
         getMapFabSizeStyle(width),
         active && styles.toggleButtonActive,
         style,

@@ -131,6 +131,26 @@ export const API_CONFIG = {
 
     // Count of trees registered by the current user in the active tenant
     MY_COUNT: `${API_BASE_URL}/tree/my-count`,
+
+    // Público: resuelve código, plus code o UUID → { found, tree: { id, code } }
+    RESOLVE: (identifier: string) => `${API_BASE_URL}/tree/resolve/${encodeURIComponent(identifier)}`,
+  },
+
+  // Reportes ciudadanos (crear y catálogo son públicos; el resto requiere sesión)
+  CITIZEN_REPORTS: {
+    PROBLEM_CATALOG: `${API_BASE_URL}/citizen-reports/problem-catalog`,
+    CREATE: `${API_BASE_URL}/citizen-reports`,
+    LIST: `${API_BASE_URL}/citizen-reports`,
+    MY_ASSIGNED: `${API_BASE_URL}/citizen-reports/my-assigned`,
+    DETAIL: (id: number) => `${API_BASE_URL}/citizen-reports/${id}`,
+    ASSIGN: (id: number) => `${API_BASE_URL}/citizen-reports/${id}/assign`,
+    STATUS: (id: number) => `${API_BASE_URL}/citizen-reports/${id}/status`,
+    DISCARD: (id: number) => `${API_BASE_URL}/citizen-reports/${id}/discard`,
+  },
+
+  // Asignaciones usuario ↔ tenant (admin)
+  USER_TENANTS: {
+    LIST_BY_TENANT: (tenantId: number) => `${API_BASE_URL}/user-tenants?tenantId=${tenantId}`,
   },
 
   // Public Reports

@@ -29,6 +29,7 @@ import { getMyRecordsTotalCount } from '../utils/myRecordsCount'
 import { getCorrectionCount } from '../screens/Corrections/data/correctionsService'
 import TestModeFeedbackModal from '@modules/auth/presentation/components/TestModeFeedbackModal'
 import DeveloperCredit from '@modules/about/presentation/components/DeveloperCredit'
+import { useCitizenReportBadgeStore } from '@store/index'
 
 interface CustomDrawerProps {
   navigation: any
@@ -56,6 +57,7 @@ export default function CustomDrawer({
   currentRoute,
 }: CustomDrawerProps) {
   const { width: screenWidth, isTablet } = useScreenDimensions()
+  const citizenReportCount = useCitizenReportBadgeStore((state) => state.count)
   const [userData, setUserData] = useState<UserData | null>(null)
   const [recordsCount, setRecordsCount] = useState(0)
   const [correctionsCount, setCorrectionsCount] = useState(0)
@@ -194,6 +196,8 @@ export default function CustomDrawer({
         recordsCount: count,
         correctionsCount: correctionsTotal,
       })
+      // Requiere red: después de los contadores locales y sin esperar (respeta su propio TTL).
+      useCitizenReportBadgeStore.getState().refresh()
 
       if (token) {
         const verifyResponse = await verifyToken(token)
@@ -313,6 +317,17 @@ export default function CustomDrawer({
       route: 'Corrections',
       badge: correctionsCount > 0 ? String(correctionsCount) : null,
     },
+    // Reportes ciudadanos asignados (y por asignar, si es admin). No aplica en modo pruebas.
+    ...(isPublicMode
+      ? []
+      : [
+          {
+            name: 'Reportes Ciudadanos',
+            icon: 'report-problem',
+            route: 'AssignedReports',
+            badge: citizenReportCount > 0 ? String(citizenReportCount) : null,
+          },
+        ]),
     // { name: 'Edicion de Árbol', icon: 'edit', route: 'EditTree', badge: null },
     { name: 'Configuración', icon: 'settings', route: 'Settings', badge: null },
   ]
@@ -337,6 +352,7 @@ export default function CustomDrawer({
   const doLogout = async () => {
     try {
       await StorageService.clearAll()
+      useCitizenReportBadgeStore.getState().reset()
       closeDrawer()
       setTimeout(() => {
         navigation.reset({
@@ -373,6 +389,7 @@ export default function CustomDrawer({
   const handleSessionExpiredClose = async () => {
     setSessionExpiredAlert(false)
     await StorageService.clearAll()
+    useCitizenReportBadgeStore.getState().reset()
     closeDrawer()
     setTimeout(() => {
       navigation.reset({
@@ -535,7 +552,9 @@ export default function CustomDrawer({
               )}
 
               {drawerItems.map((item, index) => {
-                const isActive = currentRoute === item.route
+                const isActive =
+                  currentRoute === item.route ||
+                  (item.route === 'AssignedReports' && currentRoute === 'AssignedReportDetail')
                 const isDisabledByTenant = shouldBlockRouteWithoutTenant(item.route)
                 const isBlockedByTestMode = shouldBlockRouteInTestMode(item.route)
                 const isDisabled = isDisabledByTenant || isBlockedByTestMode

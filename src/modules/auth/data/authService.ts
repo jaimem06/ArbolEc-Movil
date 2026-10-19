@@ -430,6 +430,16 @@ export const getTenantIdFromRawToken = (token: string): number | null => {
   }
 };
 
+/** id_u del usuario del JWT (o null). */
+export const getUserIdFromRawToken = (token: string): string | null => {
+  try {
+    const userId = decodeJWT(token)?.user?.id;
+    return userId === undefined || userId === null || userId === '' ? null : String(userId);
+  } catch {
+    return null;
+  }
+};
+
 interface PublicTokenTenant {
   tenantId: number;
   tenantSlug: string;

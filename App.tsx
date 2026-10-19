@@ -8,6 +8,7 @@ import { AlertProvider } from './src/components/Alerts/AlertProvider';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SyncProvider } from './src/services/SyncProvider';
+import { setupNotificationHandlers } from './src/services/NotificationService';
 import LaunchBackground from './src/modules/splash/presentation/components/LaunchBackground';
 import './src/config/mapbox';
 
@@ -26,6 +27,10 @@ function DrizzleStudio() {
 
 export default function App() {
   const [isDbReady, setIsDbReady] = useState(false);
+
+  // Antes de montar la navegación: un toque en una notificación con la app cerrada queda pendiente
+  // hasta que el Splash valida la sesión. Incluye el listener de `catalog_update`.
+  useEffect(() => setupNotificationHandlers(), []);
 
   useEffect(() => {
     const init = async () => {

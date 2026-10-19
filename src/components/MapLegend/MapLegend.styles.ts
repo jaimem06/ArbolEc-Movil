@@ -1,6 +1,8 @@
 import { StyleSheet } from 'react-native';
-import { colors, spacing, borderRadius, typography } from '@styles/theme';
+import { colors, spacing, borderRadius, typography, shadows } from '@styles/theme';
 import { scale } from '@styles/scaling';
+
+const MAP_GLASS = colors.secondary.mapGlass;
 
 export const createMapLegendStyles = (isTablet: boolean) =>
   StyleSheet.create({
@@ -11,31 +13,44 @@ export const createMapLegendStyles = (isTablet: boolean) =>
       alignItems: 'flex-end',
       maxWidth: scale(isTablet ? 220 : 190),
     },
+    // Píldora del mismo alto que la zona táctil recomendada (44): antes medía ~30 px y quedaba
+    // pegada a la barra de navegación.
     header: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: spacing.sm,
-      paddingVertical: spacing.sm,
-      paddingHorizontal: spacing.md,
-      backgroundColor: colors.secondary.darkOverlay,
-      borderRadius: borderRadius.base,
+      minHeight: isTablet ? 48 : 42,
+      paddingHorizontal: spacing.md + spacing.xs,
+      backgroundColor: MAP_GLASS,
+      borderRadius: borderRadius.full,
       borderWidth: 1,
       borderColor: colors.border.medium,
+      ...shadows.md,
+    },
+    headerActive: {
+      backgroundColor: colors.primary.green,
+      borderColor: colors.primary.green,
     },
     headerText: {
       color: colors.primary.white,
       fontSize: typography.fontSize.sm,
-      fontWeight: typography.fontWeight.semibold,
+      fontWeight: typography.fontWeight.bold,
+      letterSpacing: 0.2,
+    },
+    headerTextActive: {
+      color: colors.primary.dark,
     },
     body: {
-      marginTop: spacing.sm,
+      marginBottom: spacing.sm,
       width: '100%',
-      paddingVertical: spacing.base,
+      paddingTop: spacing.md,
+      paddingBottom: spacing.xs,
       paddingHorizontal: spacing.md,
-      backgroundColor: colors.secondary.darkOverlay,
-      borderRadius: borderRadius.base,
+      backgroundColor: MAP_GLASS,
+      borderRadius: borderRadius.lg,
       borderWidth: 1,
       borderColor: colors.border.medium,
+      ...shadows.md,
     },
     group: {
       marginBottom: spacing.base,

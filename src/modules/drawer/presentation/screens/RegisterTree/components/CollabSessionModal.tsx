@@ -11,6 +11,7 @@ import {
   startMasterSession,
 } from '@modules/collab/collabSession';
 import { showAlert, showConfirm } from '@components/Alerts';
+import { useCollabForm } from '@services/CollabProvider';
 import { getLocalIpAddress } from '@utils/networkService';
 import { COLLAB_UI, StatusDot } from './collab/collabUi';
 import SessionStartView from './collab/SessionStartView';
@@ -28,6 +29,7 @@ const AUTO_CLOSE_SECONDS = 5;
 
 const CollabSessionModal: React.FC<CollabSessionModalProps> = ({ visible, onClose }) => {
   const insets = useSafeAreaInsets();
+  const { bindToSession } = useCollabForm();
   const { networkRole, isConnected, rolesAssigned, specializedRole, sessionActive } = useCollabStore(useShallow((s) => ({
     networkRole: s.networkRole, isConnected: s.isConnected, rolesAssigned: s.rolesAssigned,
     specializedRole: s.specializedRole, sessionActive: s.sessionActive,
@@ -83,6 +85,7 @@ const CollabSessionModal: React.FC<CollabSessionModalProps> = ({ visible, onClos
         return;
       }
       setIp(address);
+      bindToSession();
       startMasterSession(address);
     } finally {
       setCreating(false);
@@ -91,8 +94,9 @@ const CollabSessionModal: React.FC<CollabSessionModalProps> = ({ visible, onClos
 
   const handleScanned = useCallback((config: SessionQrConfig) => {
     setScanning(false);
+    bindToSession();
     void joinSession(config);
-  }, []);
+  }, [bindToSession]);
 
   const confirmLeave = async () => {
     const isMaster = networkRole === 'master';

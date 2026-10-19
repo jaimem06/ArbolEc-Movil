@@ -10,6 +10,7 @@ import { RegisterTreeForm } from '../types';
 import { findPrincipalIndexInBatch } from './photoPrincipal';
 import { labelToEnum, cleanRevisionObservations, REGISTRATION_STATUS } from '../utils/registrationStatus';
 import { isUnconfirmedCatalogId } from './selectService';
+import { postMultipart, type MultipartResponse } from '@utils/multipartUpload';
 
 export { getAuthHeaders, type ApiHeaders };
 
@@ -620,6 +621,9 @@ export const registerNewPseudonymIfNeeded = async (
   }
 };
 
+/** Hasta 6 fotos de ~1,5 MB en redes de campo lentas: más margen que el timeout por defecto. */
+const PHOTO_UPLOAD_TIMEOUT_MS = 5 * 60 * 1000;
+
 export const registerTreePhotos = async (
   treeId: string,
   photoUris: string[],
@@ -657,39 +661,49 @@ export const registerTreePhotos = async (
 
   const tenantId = await StorageService.getSelectedTenantId();
 
-  const response = await fetch(API_CONFIG.TREE.PHOTO_UPLOAD(treeId), {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'multipart/form-data',
-      ...(tenantId ? { 'x-tenant-id': String(tenantId) } : {}),
-    },
-    body: multipartBody,
-  });
-
-  if (!response.ok) {
-    const errorBody = await response.text();
+  // XHR y no fetch: el fetch de Expo no admite archivos por URI en FormData (ver multipartUpload.ts).
+  // Sin Content-Type manual: lo genera RN con el boundary.
+  let response: MultipartResponse;
+  try {
+    response = await postMultipart(API_CONFIG.TREE.PHOTO_UPLOAD(treeId), multipartBody, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(tenantId ? { 'x-tenant-id': String(tenantId) } : {}),
+      },
+      timeoutMs: PHOTO_UPLOAD_TIMEOUT_MS,
+    });
+  } catch (error) {
+    // Red o timeout: el árbol ya existe en el servidor; las fotos quedan pendientes (reintentable).
     throw new PendingPhotoUploadError({
       treeId,
       expectedPhotoCount: photosToUpload.length,
       confirmedPhotoCount: 0,
       pendingPhotoUris: photosToUpload,
-      message: `Error de API (${response.status}) al subir fotos: ${errorBody || response.statusText}`,
+      message: 'No se pudo conectar con el servidor para subir las fotos.',
+      status: 0,
+      cause: error,
+    });
+  }
+
+  if (!response.ok) {
+    throw new PendingPhotoUploadError({
+      treeId,
+      expectedPhotoCount: photosToUpload.length,
+      confirmedPhotoCount: 0,
+      pendingPhotoUris: photosToUpload,
+      message: `Error de API (${response.status}) al subir fotos: ${response.text || 'sin detalle'}`,
       status: response.status,
     });
   }
 
-  let payload: TreePhotosUploadResponse;
-  try {
-    payload = (await response.json()) as TreePhotosUploadResponse;
-  } catch (error) {
+  const payload = response.body as TreePhotosUploadResponse | null;
+  if (!payload || typeof payload !== 'object') {
     throw new PendingPhotoUploadError({
       treeId,
       expectedPhotoCount: photosToUpload.length,
       confirmedPhotoCount: 0,
       pendingPhotoUris: photosToUpload,
       message: 'El servidor respondió, pero no confirmó el guardado de imágenes del árbol.',
-      cause: error,
     });
   }
   const savedPhotosCount = Array.isArray(payload?.photos) ? payload.photos.length : 0;

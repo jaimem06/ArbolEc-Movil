@@ -28,8 +28,13 @@ export type ProcessablePhoto = {
   fileSize?: number;
 };
 
+/** Formatos que el backend acepta tal cual; cualquier otro (HEIC, GIF…) se recodifica a JPEG. */
+const PASSTHROUGH_EXTENSION_RE = /\.(jpe?g|png|webp)$/i;
+
 const isAlreadySmall = (asset: ProcessablePhoto): boolean => {
   const { width, height, fileSize } = asset;
+  const path = String(asset.uri || '').split(/[?#]/)[0];
+  if (!PASSTHROUGH_EXTENSION_RE.test(path)) return false;
   const withinDimensions =
     typeof width === 'number' &&
     typeof height === 'number' &&
@@ -61,7 +66,7 @@ export const prepareTreePhoto = async (asset: ProcessablePhoto): Promise<string>
   const sourceUri = String(asset.uri || '').trim();
   if (!sourceUri) return sourceUri;
 
-  // Foto ya pequeña: evitar decodificarla. Cero trabajo en el caso típico.
+  // Foto ya pequeña y en un formato aceptado: evitar decodificarla. Cero trabajo en el caso típico.
   if (isAlreadySmall(asset)) {
     return sourceUri;
   }

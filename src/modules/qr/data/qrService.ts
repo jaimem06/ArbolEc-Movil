@@ -2,6 +2,9 @@ import { getDb } from '../../database/config';
 import { tb_arbol } from '../../../db/schema';
 import { eq } from 'drizzle-orm';
 import { QR_URL_PREFIXES } from '@env';
+import { API_CONFIG } from '@config/apiConfig';
+import { apiFetch, isApiError, PUBLIC_JSON_HEADERS } from '@utils/apiUtils';
+import { hasInternetConnection } from '@utils/networkService';
 
 // Tipos
 interface TreeData { 
@@ -58,8 +61,35 @@ export const findTreeByCode = async (code: string): Promise<TreeData | null> => 
   }
 };
 
+type ResolveResponse = { found?: boolean; tree?: { id?: string; code?: string | null } };
+
+const RESOLVE_TIMEOUT_MS = 10000;
+
 /**
- * Procesa QR y busca el árbol localmente
+ * Busca el árbol en el servidor (`GET /tree/resolve/:identifier`, público) cuando no está en la
+ * base local (árboles de otros tenants o aún no sincronizados). El backend responde 409 con
+ * `found: true` si encontró el árbol pero no su ruta territorial: también sirve.
+ */
+export const resolveTreeCodeRemote = async (code: string): Promise<TreeData | null> => {
+  if (!(await hasInternetConnection())) return null;
+  const toTree = (body: ResolveResponse | null): TreeData | null =>
+    body?.found && body.tree?.id ? { id: body.tree.id, code: body.tree.code ?? code } : null;
+  try {
+    const body = await apiFetch<ResolveResponse>(
+      API_CONFIG.TREE.RESOLVE(code),
+      { method: 'GET' },
+      PUBLIC_JSON_HEADERS,
+      RESOLVE_TIMEOUT_MS,
+    );
+    return toTree(body);
+  } catch (error) {
+    if (isApiError(error) && error.status === 409) return toTree(error.body);
+    return null;
+  }
+};
+
+/**
+ * Procesa QR y busca el árbol: primero en la base local y, si no está, en el servidor.
  * @param qrUrl - URL del QR
  * @returns Datos del árbol con ID o null
  */
@@ -68,6 +98,6 @@ export const processQRCode = async (qrUrl: string): Promise<TreeData | null> => 
   if (!code) {
     return null;
   }
-  
-  return await findTreeByCode(code);
+
+  return (await findTreeByCode(code)) ?? (await resolveTreeCodeRemote(code));
 };

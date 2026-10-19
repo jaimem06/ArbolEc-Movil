@@ -1,32 +1,49 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { observable } from '@legendapp/state';
 import type { ObservableObject } from '@legendapp/state';
 import { useCollabStore } from '../store/slices/collabSlice';
 import { RegisterTreeForm } from '../modules/drawer/presentation/screens/RegisterTree/types';
 import {
+  adoptFormForSession,
   collabForm$,
+  createEmptyCollabForm,
   initCollabSession,
-  prepareCollabFormForScreen,
 } from '../modules/collab/collabSession';
 import { StorageService } from '@utils/storage';
 
 interface CollabContextType {
   form$: ObservableObject<RegisterTreeForm>;
+  /** Antes de crear un grupo o unirse: la pantalla pasa a trabajar sobre el formulario de la sesión. */
+  bindToSession: () => void;
 }
 
 const CollabContext = createContext<CollabContextType | null>(null);
 
 /**
- * Expone el formulario compartido de RegisterTree. La lógica P2P vive en `collabSession` (fuera de
- * React): sigue funcionando si la pantalla se desmonta y el formulario de una sesión activa se
- * conserva al volver a entrar.
+ * Formulario de RegisterTree. Sin sesión cada pantalla tiene el suyo: React Navigation 7 apila una
+ * segunda pantalla de registro (p. ej. editar un borrador desde Mis registros) y, con un formulario
+ * único, esa pisaba los datos de la de abajo; además reiniciarlo durante el render actualizaba a la
+ * otra pantalla en pleno render ("Cannot update a component while rendering a different component").
+ * Con una sesión activa se usa el de la sesión (`collabForm$`), que vive fuera de React.
  */
 export const CollabProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  // Se resuelve en el render (antes de los efectos de los hijos, que hidratan borradores).
-  const [value] = useState<CollabContextType>(() => {
+  const [ownForm$] = useState(() => {
     initCollabSession();
-    prepareCollabFormForScreen();
-    return { form$: collabForm$ as ObservableObject<RegisterTreeForm> };
+    return observable<RegisterTreeForm>(createEmptyCollabForm());
   });
+  // Se decide al montar (sin efectos secundarios en el render): al volver a la pantalla durante una
+  // sesión se retoma su formulario. Después de la sesión se sigue en él: los datos se conservan.
+  const [bound, setBound] = useState(() => useCollabStore.getState().sessionActive);
+
+  const bindToSession = useCallback(() => {
+    if (!bound) adoptFormForSession(ownForm$.peek());
+    setBound(true);
+  }, [bound, ownForm$]);
+
+  const value = useMemo<CollabContextType>(() => ({
+    form$: (bound ? collabForm$ : ownForm$) as ObservableObject<RegisterTreeForm>,
+    bindToSession,
+  }), [bound, ownForm$, bindToSession]);
 
   // Nombre real del usuario. Durante una sesión no se toca: el líder pudo asignar uno único
   // ("Ana (2)") y los candados se identifican por ese nombre.

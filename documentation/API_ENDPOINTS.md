@@ -1,6 +1,6 @@
 # Endpoints de la API
 
-> Actualizado el 18 de octubre de 2026 contra `src/config/apiConfig.ts`.
+> Actualizado el 19 de octubre de 2026 contra `src/config/apiConfig.ts`.
 
 Todos los endpoints del backend se definen en `src/config/apiConfig.ts` (`API_CONFIG`). No se
 escriben URLs en otros archivos.
@@ -31,7 +31,9 @@ const url = API_CONFIG.TREE.PHOTO_LIST(treeId);
 | `TAXONOMY` | `FAMILY`, `FAMILY_REGISTER`, `SPECIE`, `SPECIE_REGISTER`, `SPECIE_BY_FAMILY(id)`, `PSEUDONYM`, `PSEUDONYM_REGISTER`, `PSEUDONYM_REGISTER_BATCH` |
 | `GEO` | `SITE`, `COUNTRIES`, `CANTONS_WITH_TENANTS`, `CANTON_BOUNDARY(slug)`, `SITE_REGISTER_GEO`, `SITE_REGISTER`, `SITE_UPDATE(id)` |
 | `TENANT` | `BOUNDARY(slug)` |
-| `TREE` | `REGISTER_COMPLETE` (alta unificada), `UPDATE(id)`, `DISABLE(id)`, `ENABLE(id)`, `IS_VALID(id)`, `PREVIEW_GOOGLE_CODE`, `MY_COUNT`, `TENANT_LOCATIONS` (sync de árboles), `FEATURE_GET(id)`, `FEATURE_CREATE(treeId)`, `FEATURE_UPDATE(treeId)`, `INCONVENIENCE_UPDATE(treeId)`, `PHOTO_UPLOAD(treeId)`, `PHOTO_LIST(treeId)`, `PHOTO_DELETE(photoId)`, `PHOTO_SET_PRINCIPAL(photoId)`, `REGISTER` y `LOCATIONS` (legado) |
+| `TREE` | `REGISTER_COMPLETE` (alta unificada), `UPDATE(id)`, `DISABLE(id)`, `ENABLE(id)`, `IS_VALID(id)`, `PREVIEW_GOOGLE_CODE`, `MY_COUNT`, `TENANT_LOCATIONS` (sync de árboles), `FEATURE_GET(id)`, `FEATURE_CREATE(treeId)`, `FEATURE_UPDATE(treeId)`, `INCONVENIENCE_UPDATE(treeId)`, `PHOTO_UPLOAD(treeId)`, `PHOTO_LIST(treeId)`, `PHOTO_DELETE(photoId)`, `PHOTO_SET_PRINCIPAL(photoId)`, `RESOLVE(identifier)` (público: código, plus code o UUID → `{found, tree}`; el 409 también trae `found`), `REGISTER` y `LOCATIONS` (legado) |
+| `CITIZEN_REPORTS` | `PROBLEM_CATALOG` y `CREATE` (públicos), `MY_ASSIGNED`, `DETAIL(id)`, `STATUS(id)` (sesión), `LIST`, `ASSIGN(id)`, `DISCARD(id)` (admin). Ver `REPORTES_CIUDADANOS.md` |
+| `USER_TENANTS` | `LIST_BY_TENANT(tenantId)` (admin: usuarios asignables del tenant) |
 | `REPORTS` | `DATA` (`/public-reports/data`, público; la lista de árboles ya no lo usa) |
 | `PUBLIC_EVENTS` | `FEEDBACK` |
 | `CATALOGS` | `ZONE_TYPES`, `SITE_TYPES` |
@@ -48,4 +50,8 @@ mapa ni la preparación offline.
 1. Ubicar el módulo (o crear uno nuevo) en `apiConfig.ts`.
 2. Construir la ruta con `API_BASE_URL`; si lleva parámetros, usar una función flecha
    (`encodeURIComponent` para slugs).
-3. Llamarlo con `apiFetch` (`src/utils/apiUtils.ts`) para heredar el manejo de `ApiError`.
+3. Llamarlo con `apiFetch` (`src/utils/apiUtils.ts`) para heredar el manejo de `ApiError`
+   (`getAuthHeaders()` con sesión, `PUBLIC_JSON_HEADERS` para endpoints públicos).
+4. Subidas de archivos (multipart con `{ uri, name, type }`): **`postMultipart`**
+   (`src/utils/multipartUpload.ts`, XMLHttpRequest) y nunca `fetch`, que en Expo es `expo/fetch` y
+   rechaza esos archivos (`Unsupported FormDataPart implementation`). Sin `Content-Type` manual.

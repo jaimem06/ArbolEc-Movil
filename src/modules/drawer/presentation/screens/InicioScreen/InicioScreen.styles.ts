@@ -1,6 +1,8 @@
 import { StyleSheet } from 'react-native';
 import { colors, spacing, borderRadius, shadows } from '@styles/theme';
 
+const MAP_GLASS = colors.secondary.mapGlass;
+
 export const createStyles = (isTablet: boolean) => StyleSheet.create({
   // Header Styles
   headerContainer: {
@@ -360,17 +362,12 @@ export const lightStyles = StyleSheet.create({
     textTransform: 'uppercase',
     letterSpacing: 0.3,
   },
+  // Selector de estilos sobre la vista previa: mismo vidrio oscuro que la barra del mapa abierto.
   mapHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
     marginBottom: spacing.md,
-    paddingHorizontal: spacing.sm,
-  },
-  mapHeaderFullscreen: {
-    marginBottom: 0,
-    paddingHorizontal: 0,
-    width: '100%',
+    padding: spacing.xs,
+    borderRadius: borderRadius.lg,
+    backgroundColor: `${colors.primary.dark}CC`,
   },
   sectionTitle: {
     fontSize: 16,
@@ -506,34 +503,6 @@ export const lightStyles = StyleSheet.create({
     fontWeight: '700',
   },
 
-  styleSelector: {
-    flexDirection: 'row',
-    backgroundColor: colors.primary.white,
-    borderRadius: borderRadius.base,
-    padding: spacing.xs,
-    ...shadows.sm,
-  },
-  styleSelectorFullscreen: {
-    backgroundColor: `${colors.primary.white}E6`,
-    flex: 1,
-    marginRight: spacing.sm,
-  },
-  styleButton: {
-    paddingVertical: spacing.xs,
-    paddingHorizontal: spacing.md,
-    borderRadius: borderRadius.sm,
-  },
-  styleButtonActive: {
-    backgroundColor: colors.primary.dark,
-  },
-  styleButtonText: {
-    fontSize: 12,
-    fontWeight: '500',
-    color: colors.text.medium,
-  },
-  styleButtonTextActive: {
-    color: colors.primary.white,
-  },
   mapContainerShadow: {
     borderRadius: borderRadius.lg,
     overflow: 'hidden',
@@ -548,25 +517,22 @@ export const lightStyles = StyleSheet.create({
   mapActivateButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.primary.dark,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.md,
-    borderRadius: borderRadius.lg,
+    backgroundColor: MAP_GLASS,
+    minHeight: 44,
+    paddingHorizontal: spacing.lg,
+    borderRadius: borderRadius.full,
+    borderWidth: 1,
+    borderColor: `${colors.primary.green}55`,
     gap: spacing.sm,
     ...shadows.md,
   },
   mapActivateText: {
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: '700',
     color: colors.primary.white,
+    letterSpacing: 0.2,
   },
   mapCloseButton: {
-    backgroundColor: `${colors.primary.dark}E6`,
-    borderRadius: borderRadius.full,
-    padding: spacing.sm,
-    ...shadows.md,
-  },
-  mapCloseButtonFullscreen: {
     backgroundColor: `${colors.primary.dark}E6`,
     borderRadius: borderRadius.full,
     padding: spacing.sm,
@@ -590,6 +556,60 @@ export const lightStyles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingTop: spacing.sm,
     zIndex: 40,
+  },
+  // Barra del mapa abierto: tarjeta de vidrio oscuro con título, conteo, cerrar y estilos.
+  mapToolbar: {
+    gap: spacing.md,
+    padding: spacing.md,
+    borderRadius: borderRadius.xl,
+    backgroundColor: MAP_GLASS,
+    borderWidth: 1,
+    borderColor: colors.border.light,
+    ...shadows.lg,
+  },
+  mapToolbarTablet: {
+    alignSelf: 'center',
+    width: '100%',
+    maxWidth: 620,
+  },
+  mapToolbarHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  mapToolbarIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: `${colors.primary.green}1F`,
+  },
+  mapToolbarText: {
+    flex: 1,
+    minWidth: 0,
+  },
+  mapToolbarTitle: {
+    color: colors.primary.white,
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  mapToolbarTitleTablet: {
+    fontSize: 18,
+  },
+  mapToolbarSubtitle: {
+    marginTop: 1,
+    color: colors.text.secondary,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  mapToolbarClose: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
   },
   speciesHeader: {
     marginBottom: spacing.md,
@@ -675,31 +695,6 @@ export const lightStyles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     letterSpacing: 0.3,
-  },
-  fieldProgressOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-    justifyContent: 'center',
-    paddingHorizontal: spacing.lg,
-  },
-  fieldProgressCard: {
-    backgroundColor: colors.primary.white,
-    borderRadius: borderRadius.lg,
-    padding: spacing.lg,
-    gap: spacing.md,
-    ...shadows.lg,
-  },
-  fieldProgressClose: {
-    alignSelf: 'flex-end',
-    paddingVertical: spacing.xs,
-    paddingHorizontal: spacing.md,
-    borderRadius: borderRadius.base,
-    backgroundColor: colors.primary.dark,
-  },
-  fieldProgressCloseText: {
-    color: colors.primary.white,
-    fontWeight: '700',
-    fontSize: 13,
   },
 });
 

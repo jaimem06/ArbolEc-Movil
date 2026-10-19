@@ -61,7 +61,7 @@ export const createEmptyCollabForm = (): RegisterTreeForm => ({
   acciones: '',
 });
 
-/** Formulario compartido de RegisterTree (uno solo: sobrevive a que la pantalla se desmonte). */
+/** Formulario de la sesión colaborativa (uno solo: sobrevive a que la pantalla se desmonte). */
 export const collabForm$ = observable<RegisterTreeForm>(createEmptyCollabForm());
 
 const store = () => useCollabStore.getState();
@@ -1157,7 +1157,11 @@ export const initCollabSession = () => {
   });
 };
 
-/** Al montar la pantalla sin sesión activa, empieza con un formulario limpio. */
-export const prepareCollabFormForScreen = () => {
-  if (!store().sessionActive) resetForm();
+/**
+ * La pantalla que crea un grupo o se une a uno le pasa lo que ya tenía escrito: desde ahí trabaja
+ * sobre `collabForm$`, que sobrevive a que la pantalla se desmonte. Sin sesión, cada pantalla usa su
+ * propio formulario (dos registros apilados no deben compartir datos).
+ */
+export const adoptFormForSession = (form: RegisterTreeForm) => {
+  applyRemoteChange(() => collabForm$.set(deepMergeForm(createEmptyCollabForm(), clone(form))));
 };

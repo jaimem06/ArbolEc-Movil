@@ -6,6 +6,8 @@ import TreeListScreen from '@modules/drawer/presentation/screens/TreeList/TreeLi
 import MyRecordsScreen from '@modules/drawer/presentation/screens/MyRecordsScreen';
 import CorrectionsScreen from '@modules/drawer/presentation/screens/Corrections/CorrectionsScreen';
 import SettingsScreen from '@modules/drawer/presentation/screens/SettingsScreen';
+import AssignedReportsScreen, { type ReportTabKey } from '@modules/citizenReport/presentation/screens/AssignedReportsScreen';
+import AssignedReportDetailScreen from '@modules/citizenReport/presentation/screens/AssignedReportDetailScreen';
 import CustomDrawer from '@modules/drawer/presentation/components/Drawer';
 import TenantPreparationBanner from '@modules/drawer/presentation/components/TenantPreparationBanner';
 import { TreeDataItem } from '@modules/drawer/presentation/screens/TreeList/data/treeListService';
@@ -19,6 +21,9 @@ export type DrawerParamList = {
   TreeList: undefined;
   Map3D: undefined;
   Settings: { requiredTenantSetup?: boolean } | undefined;
+  // Reportes ciudadanos: el push de asignación abre `AssignedReports` (nombre fijado por el backend).
+  AssignedReports: { initialTab?: ReportTabKey } | undefined;
+  AssignedReportDetail: { reportId: number };
 };
 
 const Stack = createNativeStackNavigator<DrawerParamList>();
@@ -69,6 +74,8 @@ export default function DrawerNavigator() {
       <Stack.Screen name="RegisterTree" component={withDrawer(RegisterTreeScreen)} />
       <Stack.Screen name="TreeList" component={withDrawer(TreeListScreen)} />
       <Stack.Screen name="Settings" component={withDrawer(SettingsScreen)} />
+      <Stack.Screen name="AssignedReports" component={withDrawer(AssignedReportsScreen)} />
+      <Stack.Screen name="AssignedReportDetail" component={withDrawer(AssignedReportDetailScreen)} />
     </Stack.Navigator>
   );
 }

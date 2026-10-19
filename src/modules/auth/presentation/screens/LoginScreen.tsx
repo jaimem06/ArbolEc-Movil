@@ -26,7 +26,11 @@ import {
 import { TenantPreparationService } from '@modules/auth/data/tenantPreparationService'
 import { StorageService } from '@utils/storage'
 import { SyncCoordinator } from '@sync/SyncCoordinator'
-import { registerForPushNotifications } from '@services/NotificationService'
+import {
+  consumePendingNotificationIntent,
+  notificationIntentToDrawerParams,
+  registerForPushNotifications,
+} from '@services/NotificationService'
 import { colors } from '@styles/theme'
 import { SuccessAlert, ErrorAlert } from '@components/Alerts'
 import TestModeModal from '@modules/auth/presentation/components/TestModeModal'
@@ -188,9 +192,11 @@ export default function LoginScreen() {
       return
     }
 
+    // Llegó una notificación de reporte ciudadano sin sesión: tras el login se abre el reporte.
+    const intent = consumePendingNotificationIntent()
     nav.reset({
       index: 0,
-      routes: [{ name: 'AppDrawer', params: { screen: 'Inicio' } }],
+      routes: [{ name: 'AppDrawer', params: intent ? notificationIntentToDrawerParams(intent) : { screen: 'Inicio' } }],
     })
   }
 

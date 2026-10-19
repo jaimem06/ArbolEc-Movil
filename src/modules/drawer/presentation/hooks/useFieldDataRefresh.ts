@@ -21,10 +21,10 @@ import { useTenantPreparationStore, TenantPreparationBusyError } from '@store/in
  * solo-lectura sin forma de repararse desde la app.
  */
 export function useFieldDataRefresh(onCompleted?: () => void) {
+  // Solo el estado, no el progreso: la pantalla no debe re-renderizarse con cada avance (lo muestra
+  // la franja global).
   const refreshing = useTenantPreparationStore((s) => s.status === 'running');
-  const progress = useTenantPreparationStore((s) => s.progress);
   const startPreparation = useTenantPreparationStore((s) => s.startPreparation);
-  const clearProgress = useTenantPreparationStore((s) => s.dismissResult);
 
   const refresh = useCallback(async () => {
     const selected = await StorageService.getSelectedTenant();
@@ -64,5 +64,5 @@ export function useFieldDataRefresh(onCompleted?: () => void) {
     }
   }, [onCompleted, startPreparation]);
 
-  return { refresh, refreshing, progress, clearProgress };
+  return { refresh, refreshing };
 }

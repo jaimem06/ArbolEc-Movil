@@ -16,7 +16,7 @@ import {
   View,
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
-import { borderRadius, colors, globalComponentStyles, spacing } from '@styles/theme';
+import { borderRadius, colors, globalComponentStyles, shadows, spacing } from '@styles/theme';
 import ScreenHeader from '@components/ScreenHeader';
 import { StorageService } from '@utils/storage';
 import { decodeJWT } from '@modules/auth/data/authService';
@@ -341,21 +341,24 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
       resizeMode="cover"
     >
       <View style={[globalComponentStyles.container, styles.transparent]}>
-        <ScreenHeader title="Inventario de Árboles" onToggleDrawer={onToggleDrawer} icon="park" />
+        {/* Título, búsqueda y filtros forman una sola tarjeta del color del encabezado. */}
+        <View style={styles.headerCard}>
+          <ScreenHeader title="Inventario de Árboles" onToggleDrawer={onToggleDrawer} icon="park" />
 
-        <TreeListToolbar
-          searchText={searchText}
-          onSearchChange={setSearchText}
-          filters={filters}
-          sort={sort}
-          counts={counts}
-          loading={loading}
-          onToggleQuickFilter={handleToggleQuickFilter}
-          onRemoveFilter={handleRemoveFilter}
-          onClearAll={handleClearAll}
-          onOpenFilters={() => setFilterModalVisible(true)}
-          onOpenSort={() => setSortModalVisible(true)}
-        />
+          <TreeListToolbar
+            searchText={searchText}
+            onSearchChange={setSearchText}
+            filters={filters}
+            sort={sort}
+            counts={counts}
+            loading={loading}
+            onToggleQuickFilter={handleToggleQuickFilter}
+            onRemoveFilter={handleRemoveFilter}
+            onClearAll={handleClearAll}
+            onOpenFilters={() => setFilterModalVisible(true)}
+            onOpenSort={() => setSortModalVisible(true)}
+          />
+        </View>
 
         {error ? (
           <View style={styles.errorContainer}>
@@ -459,8 +462,17 @@ const styles = StyleSheet.create({
   transparent: {
     backgroundColor: 'transparent',
   },
+  // Sin overflow: 'hidden' (en iOS recortaría la sombra); los hijos son transparentes o del mismo
+  // color, así que no se salen de las esquinas.
+  headerCard: {
+    backgroundColor: colors.primary.dark,
+    borderBottomLeftRadius: borderRadius['2xl'],
+    borderBottomRightRadius: borderRadius['2xl'],
+    zIndex: 2,
+    ...shadows.lg,
+  },
   listContent: {
-    paddingTop: spacing.md,
+    paddingTop: spacing.lg,
     paddingBottom: spacing['5xl'],
     flexGrow: 1,
   },

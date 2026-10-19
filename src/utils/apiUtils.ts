@@ -45,10 +45,13 @@ export class ApiError extends Error {
 export const isApiError = (err: unknown): err is ApiError =>
   err instanceof ApiError || (typeof err === 'object' && err !== null && (err as any).name === 'ApiError');
 
+/** Cabeceras para endpoints públicos (sin sesión). */
+export const PUBLIC_JSON_HEADERS: Record<string, string> = { 'Content-Type': 'application/json' };
+
 export const apiFetch = async <T>(
   endpoint: string,
   options: RequestInit = {},
-  headers: ApiHeaders,
+  headers: Record<string, string>,
   timeoutMs: number = DEFAULT_API_TIMEOUT_MS,
 ): Promise<T> => {
   const fullUrl = endpoint.startsWith('http') ? endpoint : `${API_CONFIG.BASE_URL}${endpoint}`;

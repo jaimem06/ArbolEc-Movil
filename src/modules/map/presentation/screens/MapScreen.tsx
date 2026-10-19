@@ -1,5 +1,8 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { View } from 'react-native';
+import { Text, TouchableOpacity, View } from 'react-native';
+import { MaterialIcons } from '@expo/vector-icons';
+import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import NetInfo, { type NetInfoState } from '@react-native-community/netinfo';
 import MapComponent from '@components/MapComponent';
 import MapStyleSelector from '@components/MapStyleSelector/MapStyleSelector';
@@ -20,12 +23,24 @@ import {
   type PublicTenantOption,
 } from '@modules/map/data/publicMapSelectorService';
 import { PublicBoundaryService } from '@modules/map/data/publicBoundaryService';
-import { useFocusEffect, useRoute, RouteProp, useIsFocused } from '@react-navigation/native';
-import { MainTabParamList } from '@navigation/AppNavigator';
+import {
+  useFocusEffect,
+  useRoute,
+  RouteProp,
+  useIsFocused,
+  useNavigation,
+  type CompositeNavigationProp,
+} from '@react-navigation/native';
+import type { MainTabParamList, RootStackParamList } from '@navigation/AppNavigator';
+import { isReportableTreeId } from '@modules/citizenReport/domain/reportRules';
 import { useMapStore, useMeasureStore, useMeasurement } from '@store/index';
 import { StorageService } from '@utils/storage';
 
 type LightingPreset = 'day' | 'night' | 'dawn' | 'dusk';
+type MapNavigation = CompositeNavigationProp<
+  BottomTabNavigationProp<MainTabParamList, 'Map'>,
+  NativeStackNavigationProp<RootStackParamList>
+>;
 
 const DEFAULT_PUBLIC_MAP_CONFIG = getDefaultTenantMapConfig();
 const DEFAULT_PUBLIC_COUNTRY_ISO2 = 'EC';
@@ -84,7 +99,12 @@ export default function MapScreen() {
   const [publicMapZoom, setPublicMapZoom] = useState(DEFAULT_PUBLIC_ZOOM);
   const [publicBoundaryGeoJson, setPublicBoundaryGeoJson] = useState<Record<string, any> | null>(null);
   const route = useRoute<RouteProp<MainTabParamList, 'Map'>>();
+  const navigation = useNavigation<MapNavigation>();
   const isFocused = useIsFocused();
+  // Modo prueba (sesión de evento): no se reportan árboles.
+  const [isTestMode, setIsTestMode] = useState(false);
+  // Llegada desde "Reportar sin QR" del escáner: aviso para tocar el árbol.
+  const [reportHintVisible, setReportHintVisible] = useState(false);
   const preferredMapStyleRef = useRef<any>(OFFLINE_MAP_CONFIG.STYLE_URL);
   const preForcedMapStyleRef = useRef<any>(OFFLINE_MAP_CONFIG.STYLE_URL);
   const currentMapStyleRef = useRef<any>(OFFLINE_MAP_CONFIG.STYLE_URL);
@@ -185,6 +205,7 @@ export default function MapScreen() {
 
         if (!mounted) return;
         setIsPublicMapMode(publicMapMode);
+        setIsTestMode(publicMode);
 
         if (publicMapMode) {
           setTenantMapConfig(DEFAULT_PUBLIC_MAP_CONFIG);
@@ -481,6 +502,35 @@ export default function MapScreen() {
     setSelectedTreeId(null);
   }, []);
 
+  useEffect(() => {
+    if (!route.params?.selectForReport) return;
+    setReportHintVisible(true);
+    navigation.setParams({ selectForReport: undefined });
+  }, [navigation, route.params?.selectForReport]);
+
+  // Solo árboles del servidor (UUID) y reales: los de una sesión de prueba tienen eventId.
+  const selectedLocation = useMemo(
+    () => publicLocations.find((location) => location.id === selectedTreeId) ?? null,
+    [publicLocations, selectedTreeId],
+  );
+  const canReportSelected =
+    !isTestMode && isReportableTreeId(selectedTreeId) && selectedLocation?.eventId == null;
+
+  const handleReportTree = useCallback(() => {
+    const detail = treeDetail?.properties;
+    if (!selectedTreeId || !detail) return;
+    setReportHintVisible(false);
+    navigation.navigate('CitizenReport', {
+      treeId: selectedTreeId,
+      treeCode: detail.code || undefined,
+      specieName: detail.specie?.commonName && detail.specie.commonName !== 'N/A'
+        ? detail.specie.commonName
+        : detail.specie?.scientificName || undefined,
+      treeLat: selectedLocation?.lat,
+      treeLng: selectedLocation?.lng,
+    });
+  }, [navigation, selectedLocation, selectedTreeId, treeDetail]);
+
   return (
     <View style={styles.container}>
       <MapStyleSelector
@@ -543,11 +593,26 @@ export default function MapScreen() {
         />
       )}
 
+      {reportHintVisible && !detailVisible && (
+        <View style={styles.reportHint}>
+          <MaterialIcons name="touch-app" size={20} color={styles.reportHintText.color} />
+          <Text style={styles.reportHintText}>Toca en el mapa el árbol que quieres reportar.</Text>
+          <TouchableOpacity
+            onPress={() => setReportHintVisible(false)}
+            hitSlop={10}
+            accessibilityLabel="Cerrar aviso"
+          >
+            <MaterialIcons name="close" size={18} color={styles.reportHintText.color} />
+          </TouchableOpacity>
+        </View>
+      )}
+
       <TreeDetailBottomSheet
         visible={detailVisible}
         onClose={handleCloseDetail}
         data={treeDetail}
         loadingDetail={loadingDetail}
+        onReport={canReportSelected && treeDetail ? handleReportTree : undefined}
       />
     </View>
   );

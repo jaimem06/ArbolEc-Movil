@@ -7,6 +7,7 @@ export {
   TenantPreparationBusyError,
 } from './slices/tenantPreparationSlice';
 export type { TenantPreparationStatus } from './slices/tenantPreparationSlice';
+export { useCitizenReportBadgeStore } from './slices/citizenReportBadgeSlice';
 export type {
   MeasureContext,
   MeasurePoint,

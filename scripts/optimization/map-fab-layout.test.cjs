@@ -6,6 +6,7 @@ const { loadTypescript } = require('./load-typescript.cjs');
 const spacing = { xs: 2, sm: 4, base: 8, md: 12, lg: 16, xl: 20, '2xl': 24, '3xl': 32, '4xl': 40, '5xl': 48 };
 
 const load = (os) => loadTypescript('src/components/MapComponent/mapFabLayout.ts', {
+  react: require('react'),
   'react-native': { Platform: { OS: os } },
   '@styles/theme': { spacing },
 });
@@ -44,6 +45,35 @@ test('la caja de la brújula está centrada sobre la columna de FAB', () => {
     const fabCenterFromRight = right + size / 2;
     assert.equal(box.right + box.width / 2, fabCenterFromRight, `centro alineado (${width}px)`);
   }
+});
+
+test('con márgenes del sistema la columna sube y se aparta del borde, sin perder la separación', () => {
+  for (const os of ['android', 'ios']) {
+    const layout = load(os);
+    // Barra de navegación de tres botones abajo (vertical) y a la derecha (horizontal).
+    const portrait = { bottom: 48, left: 0, right: 0 };
+    const landscape = { bottom: 0, left: 0, right: 48 };
+    const base = layout.getMapFabMetrics(360, { bottom: 0, left: 0, right: 0 });
+    const up = layout.getMapFabMetrics(360, portrait);
+    assert.equal(up.bottom, base.bottom + 48, `${os}: la leyenda y los FAB salvan la barra inferior`);
+    const side = layout.getMapFabMetrics(780, landscape);
+    assert.equal(side.right, layout.getMapFabMetrics(780, { bottom: 0, left: 0, right: 0 }).right + 48);
+    for (const insets of [portrait, landscape]) {
+      const { size, gap } = layout.getMapFabMetrics(360, insets);
+      const geo = layout.getMapFabSlotStyle(layout.MAP_FAB_SLOT.geolocation, 360, insets);
+      const measure = layout.getMapFabSlotStyle(layout.MAP_FAB_SLOT.measure, 360, insets);
+      assert.equal(measure.bottom - geo.bottom, size + gap);
+      const box = layout.getMapFabColumnBoxStyle(layout.MAP_FAB_SLOT.measureCompass, 360, insets);
+      const { right } = layout.getMapFabMetrics(360, insets);
+      assert.equal(box.right + box.width / 2, right + size / 2, 'brújula centrada con margen lateral');
+    }
+  }
+});
+
+test('sin proveedor de márgenes se conserva el comportamiento anterior', () => {
+  assert.equal(load('android').getMapFabMetrics(360).bottom, spacing.xl);
+  assert.equal(load('ios').getMapFabMetrics(360).bottom, spacing.xl + 34);
+  assert.equal(load('android').getMapFabMetrics(360).left, spacing.lg);
 });
 
 test('el tamaño de tablet se aplica desde 768px', () => {

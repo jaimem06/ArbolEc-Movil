@@ -21,7 +21,7 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
     borderTopLeftRadius: borderRadius['2xl'],
     borderTopRightRadius: borderRadius['2xl'],
     paddingHorizontal: spacing.lg,
-    paddingBottom: Platform.OS === 'ios' ? spacing.xl + 34 : spacing.xl,
+    // paddingBottom lo pone el componente: spacing.xl + margen inferior del sistema (insets).
     maxHeight: '85%',
     minHeight: height * 0.4,
     elevation: 20,
@@ -411,6 +411,11 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.lg,
     gap: spacing.xs,
+  },
+
+  // Reporte ciudadano: acción principal del panel en el mapa público.
+  reportButton: {
+    backgroundColor: colors.status.warningDark,
   },
 
   actionButtonText: {

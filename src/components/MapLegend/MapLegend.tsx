@@ -49,30 +49,34 @@ export default function MapLegend({ initiallyExpanded = false, containerStyle }:
     </View>
   );
 
+  // Anclada abajo: el cuadro se abre hacia arriba y el botón no se mueve, así se cierra con el
+  // mismo toque (antes empujaba el botón hacia arriba).
   return (
     <View style={[styles.container, containerStyle]} pointerEvents="box-none">
-      <TouchableOpacity
-        style={styles.header}
-        activeOpacity={0.85}
-        onPress={() => setExpanded((value) => !value)}
-        accessibilityRole="button"
-        accessibilityLabel="Leyenda de colores del mapa"
-      >
-        <MaterialIcons name="layers" size={isTablet ? 18 : 15} color={colors.primary.white} />
-        <Text style={styles.headerText}>Leyenda</Text>
-        <MaterialIcons
-          name={expanded ? 'keyboard-arrow-down' : 'keyboard-arrow-up'}
-          size={isTablet ? 20 : 17}
-          color={colors.primary.white}
-        />
-      </TouchableOpacity>
-
       {expanded && (
         <View style={styles.body} pointerEvents="none">
           {renderGroup('Estado', STATUS_ITEMS)}
           {renderGroup('Registro', REGISTER_ITEMS)}
         </View>
       )}
+
+      <TouchableOpacity
+        style={[styles.header, expanded && styles.headerActive]}
+        activeOpacity={0.85}
+        onPress={() => setExpanded((value) => !value)}
+        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
+        accessibilityLabel="Leyenda de colores del mapa"
+      >
+        <MaterialIcons name="layers" size={isTablet ? 20 : 17} color={expanded ? colors.primary.dark : colors.primary.green} />
+        <Text style={[styles.headerText, expanded && styles.headerTextActive]}>Leyenda</Text>
+        <MaterialIcons
+          name={expanded ? 'keyboard-arrow-down' : 'keyboard-arrow-up'}
+          size={isTablet ? 22 : 19}
+          color={expanded ? colors.primary.dark : colors.primary.white}
+        />
+      </TouchableOpacity>
     </View>
   );
 }

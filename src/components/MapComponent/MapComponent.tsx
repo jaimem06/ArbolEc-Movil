@@ -37,7 +37,7 @@ import {
 import MapLegend from '@components/MapLegend/MapLegend';
 import { is3DMapStyle, isStandardSatelliteStyle } from '@utils/mapStyles';
 import { MapComponentStyles as styles } from './MapComponentStyles';
-import { MAP_FAB_SLOT, getMapFabColumnBoxStyle, getMapFabMetrics } from './mapFabLayout';
+import { MAP_FAB_SLOT, getMapFabColumnBoxStyle, getMapFabMetrics, useMapFabInsets } from './mapFabLayout';
 
 const TREE_MODEL = require('../../assets/models/tree.glb');
 
@@ -251,7 +251,8 @@ export default function MapComponent({
   // --- Medición de distancia (dos fases: mira → marcadores) ---
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
-  const fabMetrics = getMapFabMetrics(windowWidth);
+  const fabInsets = useMapFabInsets();
+  const fabMetrics = getMapFabMetrics(windowWidth, fabInsets);
   const {
     enabled: measureEnabled,
     referenceFixed: measureFixed,
@@ -930,12 +931,13 @@ export default function MapComponent({
           </Mapbox.MapView>
         )}
 
-        {/* Leyenda abajo-izquierda: la derecha es la columna de FAB. Se oculta al medir para dejar
-            libre el mapa bajo el pin y los marcadores. */}
+        {/* Leyenda abajo-izquierda, a la altura del primer FAB (incluye el margen del sistema que
+            provea el host): la derecha es la columna de FAB. Se oculta al medir para dejar libre el
+            mapa bajo el pin y los marcadores. */}
         {showLegend && !measureInteractive && (
           <MapLegend
             containerStyle={{
-              left: fabMetrics.right,
+              left: fabMetrics.left,
               right: undefined,
               bottom: fabMetrics.bottom,
               alignItems: 'flex-start',
@@ -947,7 +949,7 @@ export default function MapComponent({
             que no choque con el panel ni con los controles superiores del host. */}
         {measureInteractive && (
           <View
-            style={[getMapFabColumnBoxStyle(MAP_FAB_SLOT.measureCompass, windowWidth), { zIndex: 20 }]}
+            style={[getMapFabColumnBoxStyle(MAP_FAB_SLOT.measureCompass, windowWidth, fabInsets), { zIndex: 20 }]}
             pointerEvents="none"
           >
             <MeasureHeadingCompass heading={deviceHeading} />

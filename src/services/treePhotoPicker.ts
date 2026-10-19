@@ -11,7 +11,8 @@
  *    (memoria baja al volver de WhatsApp). Cubre CÁMARA **y** GALERÍA con un único marcador y un
  *    único consumidor: `getPendingResultAsync` devuelve el resultado del último picker (cámara o
  *    galería) y el primer consumidor lo drena, así que tener dos consumidores separados perdería la
- *    foto del otro flujo. Por eso se unifica aquí.
+ *    foto del otro flujo. Por eso se unifica aquí. El marcador guarda además el dueño (`owner`) para
+ *    que una pantalla no recupere las fotos que lanzó otra (inventario vs. reporte ciudadano).
  *
  * El llamador (pantalla) decide cómo mostrar el feedback según el `status`.
  */
@@ -32,6 +33,8 @@ const LAST_PICKER_LAUNCH_KEY = '@arbolec:treePhotoPicker:lastPickerLaunch';
 
 export type PickStatus = 'ok' | 'canceled' | 'permission-denied' | 'error';
 export type PickerKind = 'camera' | 'gallery';
+/** Pantalla que lanzó el picker; los marcadores anteriores a este campo se tratan como 'tree'. */
+export type PickerOwner = 'tree' | 'citizenReport';
 
 export type PickResult = {
   status: PickStatus;
@@ -65,11 +68,11 @@ const logNativePickerError = (scope: string, error: unknown) => {
   console.warn(`[treePhotoPicker] ${scope}`, describeNativeError(error));
 };
 
-type PickerLaunchMark = { type: PickerKind; at: number };
+type PickerLaunchMark = { type: PickerKind; at: number; owner: PickerOwner };
 
-const rememberPickerLaunch = async (type: PickerKind): Promise<void> => {
+const rememberPickerLaunch = async (type: PickerKind, owner: PickerOwner): Promise<void> => {
   try {
-    await AsyncStorage.setItem(LAST_PICKER_LAUNCH_KEY, JSON.stringify({ type, at: Date.now() }));
+    await AsyncStorage.setItem(LAST_PICKER_LAUNCH_KEY, JSON.stringify({ type, at: Date.now(), owner }));
   } catch (error) {
     logNativePickerError('No se pudo registrar el inicio del picker:', error);
   }
@@ -93,7 +96,8 @@ const readRecentPickerLaunch = async (): Promise<PickerLaunchMark | null> => {
     const type = parsed?.type;
     if (!Number.isFinite(at) || Date.now() - at > PENDING_PICKER_WINDOW_MS) return null;
     if (type !== 'camera' && type !== 'gallery') return null;
-    return { type, at };
+    const owner: PickerOwner = parsed?.owner === 'citizenReport' ? 'citizenReport' : 'tree';
+    return { type, at, owner };
   } catch (error) {
     logNativePickerError('No se pudo leer el marcador del picker:', error);
     return null;
@@ -101,8 +105,8 @@ const readRecentPickerLaunch = async (): Promise<PickerLaunchMark | null> => {
 };
 
 /** Hay un resultado de picker (cámara o galería) potencialmente pendiente de recuperar en Android. */
-export const hasRecentPendingPicker = async (): Promise<boolean> =>
-  Platform.OS === 'android' && !isPickerActive && (await readRecentPickerLaunch()) !== null;
+export const hasRecentPendingPicker = async (owner: PickerOwner = 'tree'): Promise<boolean> =>
+  Platform.OS === 'android' && !isPickerActive && (await readRecentPickerLaunch())?.owner === owner;
 
 const isPendingErrorResult = (
   result: ImagePicker.ImagePickerResult | ImagePicker.ImagePickerErrorResult | null,
@@ -173,7 +177,10 @@ const processPickerResult = async (
  * Abre la galería (selección múltiple hasta `limit`), redimensiona las fotos elegidas y devuelve
  * sus URIs listas para el formulario.
  */
-export const pickPhotosFromGallery = async (limit: number): Promise<PickResult> => {
+export const pickPhotosFromGallery = async (
+  limit: number,
+  owner: PickerOwner = 'tree',
+): Promise<PickResult> => {
   if (!ImagePicker.launchImageLibraryAsync) {
     return { status: 'error', uris: [], message: NATIVE_UNAVAILABLE_MESSAGE };
   }
@@ -184,7 +191,7 @@ export const pickPhotosFromGallery = async (limit: number): Promise<PickResult> 
       return { status: 'permission-denied', uris: [], message: GALLERY_PERMISSION_MESSAGE };
     }
 
-    await rememberPickerLaunch('gallery');
+    await rememberPickerLaunch('gallery', owner);
     isPickerActive = true;
 
     const result = await ImagePicker.launchImageLibraryAsync({
@@ -200,7 +207,7 @@ export const pickPhotosFromGallery = async (limit: number): Promise<PickResult> 
   } catch (error) {
     logNativePickerError('Error al seleccionar fotos de galería:', error);
     // La Activity pudo destruirse durante la selección: intentar recuperar el resultado pendiente.
-    const pendingResult = await consumePendingPickerPhotos({ ignoreActive: true });
+    const pendingResult = await consumePendingPickerPhotos({ ignoreActive: true, owner });
     if (pendingResult.status === 'ok') return pendingResult;
     await clearPickerLaunch();
     return { status: 'error', uris: [], message: GENERIC_ERROR_MESSAGE };
@@ -210,7 +217,7 @@ export const pickPhotosFromGallery = async (limit: number): Promise<PickResult> 
 };
 
 /** Abre la cámara, redimensiona la foto tomada y devuelve su URI lista para el formulario. */
-export const capturePhotoFromCamera = async (): Promise<PickResult> => {
+export const capturePhotoFromCamera = async (owner: PickerOwner = 'tree'): Promise<PickResult> => {
   if (!ImagePicker.launchCameraAsync) {
     return { status: 'error', uris: [], message: NATIVE_UNAVAILABLE_MESSAGE };
   }
@@ -221,7 +228,7 @@ export const capturePhotoFromCamera = async (): Promise<PickResult> => {
       return { status: 'permission-denied', uris: [], message: CAMERA_PERMISSION_MESSAGE };
     }
 
-    await rememberPickerLaunch('camera');
+    await rememberPickerLaunch('camera', owner);
     isPickerActive = true;
 
     const result = await ImagePicker.launchCameraAsync({
@@ -234,7 +241,7 @@ export const capturePhotoFromCamera = async (): Promise<PickResult> => {
   } catch (error) {
     logNativePickerError('Error al tomar foto con la cámara:', error);
 
-    const pendingResult = await consumePendingPickerPhotos({ ignoreActive: true });
+    const pendingResult = await consumePendingPickerPhotos({ ignoreActive: true, owner });
     if (pendingResult.status === 'ok') {
       return pendingResult;
     }
@@ -250,9 +257,10 @@ export const capturePhotoFromCamera = async (): Promise<PickResult> => {
  * Recupera el resultado de un picker (cámara o galería) pendiente tras recreación de la Activity en
  * Android. Lee `getPendingResultAsync` UNA sola vez (el resultado se drena al leerlo) y procesa los
  * assets — soporta la selección múltiple de galería porque `ImagePickerResult.assets` es un arreglo.
+ * Si el picker lo lanzó otra pantalla (`owner` distinto) no lo toca: queda para su dueño.
  */
 export const consumePendingPickerPhotos = async (
-  options: { ignoreActive?: boolean } = {},
+  options: { ignoreActive?: boolean; owner?: PickerOwner } = {},
 ): Promise<PickResult> => {
   if (Platform.OS !== 'android' || !ImagePicker.getPendingResultAsync) {
     return { status: 'canceled', uris: [] };
@@ -263,7 +271,7 @@ export const consumePendingPickerPhotos = async (
   }
 
   const mark = await readRecentPickerLaunch();
-  if (!mark) {
+  if (!mark || mark.owner !== (options.owner ?? 'tree')) {
     return { status: 'canceled', uris: [] };
   }
 

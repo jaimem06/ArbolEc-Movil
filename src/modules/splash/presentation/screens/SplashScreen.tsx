@@ -12,6 +12,11 @@ import {
 import { hasInternetConnection } from '@utils/networkService';
 import { TenantLocalRepository } from '@modules/auth/data/tenantLocalRepository';
 import LaunchBackground from '../components/LaunchBackground';
+import {
+  consumePendingNotificationIntent,
+  notificationIntentToDrawerParams,
+  registerForPushNotifications,
+} from '@services/NotificationService';
 
 const MIN_SPLASH_MS = 1200;
 
@@ -73,7 +78,11 @@ export default function SplashScreen() {
 
             if (tokenTenantId) {
               await StorageService.saveSelectedTenantId(tokenTenantId);
-              navigation.replace('AppDrawer', { screen: 'Inicio' });
+              // Auto-login: también registra el token push (antes solo se hacía en el login manual).
+              registerForPushNotifications().catch(() => {});
+              // Arranque desde una notificación de reporte ciudadano: se abre el reporte sobre Inicio.
+              const intent = isPublicMode ? null : consumePendingNotificationIntent();
+              navigation.replace('AppDrawer', intent ? notificationIntentToDrawerParams(intent) : { screen: 'Inicio' });
               return;
             }
 

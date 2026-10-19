@@ -10,6 +10,7 @@ import {
   getMapFabSizeStyle,
   getMapFabSlotBottom,
   getMapFabSlotStyle,
+  useMapFabInsets,
 } from '@components/MapComponent/mapFabLayout';
 
 type LightingPreset = 'day' | 'night' | 'dawn' | 'dusk';
@@ -119,20 +120,21 @@ const MapStyleSelector = memo(function MapStyleSelector({
   };
 
   const currentStyle = mapStyles.find(opt => opt.value === mapStyle);
-  const fab = getMapFabMetrics(screenData.width);
+  const fabInsets = useMapFabInsets();
+  const fab = getMapFabMetrics(screenData.width, fabInsets);
   const isTablet = fab.isTablet;
   const isLandscape = screenData.width > screenData.height;
   // El menú se abre justo encima del FAB, alineado al mismo borde derecho de la columna.
   const menuPosition = {
     right: fab.right,
-    bottom: getMapFabSlotBottom(MAP_FAB_SLOT.styleSelector, screenData.width) + fab.size + fab.gap,
+    bottom: getMapFabSlotBottom(MAP_FAB_SLOT.styleSelector, screenData.width, fabInsets) + fab.size + fab.gap,
   };
 
   return (
     <>
       <View style={[
         styles.fabContainer,
-        getMapFabSlotStyle(MAP_FAB_SLOT.styleSelector, screenData.width),
+        getMapFabSlotStyle(MAP_FAB_SLOT.styleSelector, screenData.width, fabInsets),
       ]}>
         <TouchableOpacity
           style={[

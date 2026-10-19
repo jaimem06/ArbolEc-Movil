@@ -117,6 +117,11 @@ export default function QRScannerScreen() {
     setScanned(false);
   };
 
+  // QR dañado o ilegible: se elige el árbol en el mapa público para reportarlo.
+  const handleReportWithoutQr = () => {
+    navigation.navigate('MainTabs', { screen: 'Map', params: { selectForReport: true } });
+  };
+
   const scanLineTranslateY = scanAnimation.interpolate({
     inputRange: [0, 1],
     outputRange: [0, scanLineMaxY],
@@ -185,6 +190,15 @@ export default function QRScannerScreen() {
           <Text style={[styles.suggestionSmall, { fontSize: suggestionSmallFontSize, marginTop }]}>
             El escaneo es automático
           </Text>
+          <TouchableOpacity
+            style={styles.reportWithoutQrButton}
+            onPress={handleReportWithoutQr}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+          >
+            <MaterialIcons name="report-problem" size={scale(16)} color={colors.primary.green} />
+            <Text style={styles.reportWithoutQrText}>¿El QR no se lee? Reportar desde el mapa</Text>
+          </TouchableOpacity>
         </View>
       </View>
 
@@ -198,7 +212,7 @@ export default function QRScannerScreen() {
       <ErrorAlert
         visible={errorType === 'notFound'}
         title="Árbol no encontrado"
-        message="Este código QR no corresponde a ningún árbol en los datos locales"
+        message="No encontramos el árbol de este código QR. Revisa tu conexión e inténtalo de nuevo, o búscalo en el mapa."
         onClose={handleCloseError}
       />
 
