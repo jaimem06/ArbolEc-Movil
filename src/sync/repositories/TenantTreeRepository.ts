@@ -12,6 +12,7 @@ import { SyncSkipService, SyncSkipOrphan, SyncSkipReason } from '../services/Syn
 interface RemoteTree {
   id_a: string
   codigo: string | null
+  photoUris?: string[]
   arbolVerificado: boolean
   estadoRegistro: string | null
   observacionesRevision: unknown | null
@@ -329,6 +330,7 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
               .update(tb_arbol)
               .set({
                 codigo: r.codigo ?? null,
+                ...(Array.isArray(r.photoUris) ? { foto: JSON.stringify(r.photoUris) } : {}),
                 arbolVerificado: r.arbolVerificado,
                 estadoRegistro: r.estadoRegistro ?? 'no_verificado',
                 observacionesRevision: toObsJson(r.observacionesRevision),
@@ -370,6 +372,7 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
                     idInterno: nextInternalId++,
                     id_a: r.id_a,
                     codigo: r.codigo ?? null,
+                    foto: Array.isArray(r.photoUris) ? JSON.stringify(r.photoUris) : null,
                     arbolVerificado: r.arbolVerificado,
                     estadoRegistro: r.estadoRegistro ?? 'no_verificado',
                     observacionesRevision: toObsJson(r.observacionesRevision),
@@ -398,6 +401,7 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
                 target: tb_arbol.id_a,
                 set: {
                   codigo: sql`excluded.codigo`,
+                  foto: sql`COALESCE(excluded.foto, ${tb_arbol.foto})`,
                   arbolVerificado: sql`excluded.arbolVerificado`,
                   estadoRegistro: sql`excluded.estadoRegistro`,
                   observacionesRevision: sql`excluded.observacionesRevision`,

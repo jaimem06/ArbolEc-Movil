@@ -495,11 +495,11 @@ test('QR: primero la base local; si no está, el servidor (200 y 409 con found)'
 const setupNotifications = ({ token = 'jwt', publicMode = false, navReady = false, currentRoot = 'Splash', lastResponse = null } = {}) => {
   const calls = [];
   const navigations = [];
-  const state = { token, publicMode, navReady, currentRoot, lastResponse, handler: null, received: null, responded: null, badgeRefreshes: 0 };
+  const state = { token, publicMode, navReady, currentRoot, lastResponse, handler: null, received: null, responded: null, badgeRefreshes: 0, channels: [] };
   const Notifications = {
     AndroidImportance: { DEFAULT: 3, HIGH: 4 },
     setNotificationHandler: (handler) => { state.handler = handler; },
-    setNotificationChannelAsync: async (id) => { calls.push(`channel:${id}`); },
+    setNotificationChannelAsync: async (id, options) => { calls.push(`channel:${id}`); state.channels.push({ id, ...options }); },
     getPermissionsAsync: async () => { calls.push('getPermissions'); return { granted: false, canAskAgain: true }; },
     requestPermissionsAsync: async () => { calls.push('requestPermissions'); return { granted: true }; },
     getExpoPushTokenAsync: async (options) => { calls.push(`pushToken:${options?.projectId}`); return { data: 'ExponentPushToken[abc]' }; },
@@ -537,6 +537,9 @@ test('registro push: canales antes del permiso, projectId de EAS y un envío por
   await n.mod.registerForPushNotifications();
   assert.deepEqual(n.calls, ['channel:catalog-updates', 'channel:citizen-reports', 'getPermissions', 'requestPermissions', 'pushToken:eas-project']);
   assert.equal(n.fetchCalls.length, 1);
+  assert.equal(n.state.channels[1].importance > n.state.channels[0].importance, true);
+  assert.ok(n.state.channels.every(channel => channel.name.startsWith('ArbolEC') && channel.description && channel.lightColor === '#A0E67E'));
+  assert.ok(n.state.channels.every(channel => !Object.hasOwn(channel, 'sound')), 'los canales usan el sonido del sistema sin buscar un archivo nativo llamado default');
   assert.equal(n.fetchCalls[0].init.method, 'PATCH');
   assert.equal(n.fetchCalls[0].init.headers.Authorization, 'Bearer jwt');
   assert.deepEqual(JSON.parse(n.fetchCalls[0].init.body), { token: 'ExponentPushToken[abc]' });

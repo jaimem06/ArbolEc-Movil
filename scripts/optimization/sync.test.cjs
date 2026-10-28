@@ -13,6 +13,7 @@ function setup(overrides = {}) {
   const sent = [], successes = [], failures = [], resets = [], events = [];
   const state = { online: true, tenant: 7, selected: 7, pending: [11, 12], others: 0, ...overrides };
   const { SyncManager: manager } = loadTypescript('src/services/SyncManager.ts', {
+    './tenantContextLock': loadTypescript('src/services/tenantContextLock.ts', {}),
     '@react-native-async-storage/async-storage': { getItem: async () => 'true' },
     '../modules/drawer/presentation/screens/RegisterTree/data/localTreeService': {
       syncLocalTree: async (id) => { sent.push(id); await state.send?.(id); },

@@ -1,17 +1,17 @@
 import React from 'react';
-import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { MaterialIcons } from '@expo/vector-icons';
 import type { RootStackParamList } from '@navigation/AppNavigator';
 import { colors, typography } from '@styles/theme';
-import { developerProfile } from '../../data/developerProfile';
 
 interface DeveloperCreditProps {
   onPress?: () => void;
   disabled?: boolean;
 }
 
+/** Enlace discreto a la pantalla del desarrollador (Login y pie del menú lateral). */
 export default function DeveloperCredit({ onPress, disabled = false }: DeveloperCreditProps) {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
 
@@ -20,18 +20,15 @@ export default function DeveloperCredit({ onPress, disabled = false }: Developer
       onPress={onPress ?? (() => navigation.navigate('Developer'))}
       style={styles.button}
       disabled={disabled}
-      activeOpacity={0.7}
+      activeOpacity={0.6}
+      hitSlop={{ top: 4, bottom: 4, left: 8, right: 8 }}
       accessibilityRole="button"
       accessibilityState={{ disabled }}
-      accessibilityLabel={`Desarrollado por ${developerProfile.name}. Conoce al creador de ArbolEC.`}
+      accessibilityLabel="Acerca del desarrollador"
       accessibilityHint="Abre su presentación y datos de contacto."
     >
-      <Image source={developerProfile.portrait} style={styles.portrait} accessible={false} />
-      <View style={styles.copy}>
-        <Text style={styles.label}>Desarrollado por</Text>
-        <Text style={styles.name}>{developerProfile.name}</Text>
-      </View>
-      <MaterialIcons name="chevron-right" size={18} color={colors.text.secondary} />
+      <MaterialIcons name="info-outline" size={14} color={colors.text.secondary} />
+      <Text style={styles.label}>Acerca del desarrollador</Text>
     </TouchableOpacity>
   );
 }
@@ -41,29 +38,13 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 48,
+    minHeight: 40,
     paddingHorizontal: 8,
-    paddingVertical: 6,
-    gap: 10,
-  },
-  portrait: {
-    width: 30,
-    height: 30,
-    borderRadius: 10,
-  },
-  copy: {
-    flexShrink: 1,
-    gap: 2,
+    gap: 6,
   },
   label: {
     fontFamily: typography.fontFamily.primary,
-    fontSize: 10,
+    fontSize: 12,
     color: colors.text.secondary,
-  },
-  name: {
-    fontFamily: typography.fontFamily.primary,
-    fontSize: 13,
-    fontWeight: '600',
-    color: colors.primary.white,
   },
 });

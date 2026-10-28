@@ -19,12 +19,15 @@ import {
 const RECONCILE_DISABLED_REASON = 'No incluido en la sincronización completa del tenant.';
 
 const safeParsePhotoUris = (foto: string | null | undefined): string[] => {
-  try {
-    if (!foto) return [];
-    return JSON.parse(foto) as string[];
-  } catch {
-    return [];
-  }
+  if (!foto?.trim()) return [];
+  let parsed: unknown = foto;
+  try { parsed = JSON.parse(foto); } catch { /* Las filas antiguas también guardan una URI directa. */ }
+  const candidates = Array.isArray(parsed) ? parsed : [parsed];
+  return [...new Set(candidates.flatMap(value => {
+    const uri = typeof value === 'string' ? value
+      : value && typeof value === 'object' ? (value as { uri?: unknown; url?: unknown }).uri ?? (value as { url?: unknown }).url : null;
+    return typeof uri === 'string' && uri.trim() && uri !== 'null' && uri !== 'undefined' ? [uri.trim()] : [];
+  }))];
 };
 
 // Convierte un raw integer de SQLite (segundos o ms) a ISO string.

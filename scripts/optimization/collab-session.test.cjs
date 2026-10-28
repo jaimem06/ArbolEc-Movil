@@ -129,13 +129,21 @@ test('fotos: viajan una vez como datos, se guardan en caché y luego viajan como
     assert.equal(daso.fs.files.get(received[0]), 'Rk9UTzE=');
     assert.ok(noWirePhotos(daso.form()));
 
+    // Editar otro campo no reenvía las fotos: una lista vieja pisaría una foto recién agregada por otro.
     master.edit('sitio', 'Otro sitio');
     await master.session.flushPendingSync();
     await settle(all);
-    const updates = master.sent.filter((m) => m.type === 'STATE_UPDATE');
-    const last = updates[updates.length - 1];
+    const updates = () => master.sent.filter((m) => m.type === 'STATE_UPDATE');
+    assert.equal(updates().at(-1).data.sitio, 'Otro sitio');
+    assert.equal(updates().at(-1).data.photoUris, undefined, 'sin cambios en las fotos no viaja la lista');
+
+    master.addPhoto('IMG_2.jpg', 'Rk9UTzI=');
+    await master.session.flushPendingSync();
+    await settle(all);
+    const last = updates().at(-1);
     assert.equal(last.data.photoUris[0], uri, 'la segunda vez viaja la ruta, no los datos');
-    assert.deepEqual(daso.form().photoUris, received, 'la ruta del líder se resuelve a la copia local');
+    assert.ok(last.data.photoUris[1].startsWith('data:image/jpg;name=IMG_2.jpg;'), 'la foto nueva viaja como datos');
+    assert.deepEqual(daso.form().photoUris, [...received, `${daso.fs.api.cacheDirectory}IMG_2.jpg`], 'la ruta del líder se resuelve a la copia local');
   } finally {
     teardown(all);
   }

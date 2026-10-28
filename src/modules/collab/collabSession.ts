@@ -28,6 +28,8 @@ import {
   decodeIncomingPhotos,
   encodePhotosForWire,
   fileNameOf,
+  isWirePhoto,
+  parseWirePhoto,
   sanitizeFileName,
   WireEncodeOptions,
 } from './collabPhotos';
@@ -130,7 +132,24 @@ const localPhotoPaths = (): string[] => {
 
 // ---- Envío de la sección propia -------------------------------------------------------------
 
-type PendingSend = { delta: Record<string, any>; queueId: string | null; pipeline: boolean; roundId: string };
+type PendingSend = {
+  delta: Record<string, any>;
+  queueId: string | null;
+  pipeline: boolean;
+  roundId: string;
+  /** Enviar la lista de fotos aunque este teléfono no la haya cambiado (reconexión, roles). */
+  forcePhotos?: boolean;
+};
+
+/**
+ * Árboles (o ronda) en los que el usuario de este teléfono cambió las fotos y todavía no las envió.
+ * Solo entonces viaja `photoUris` en un envío normal: antes cada envío llevaba la lista completa, y si
+ * otro rol acababa de agregar una foto que aquí aún no llegaba, esta lista vieja la borraba en todos los
+ * teléfonos aunque aquí solo se hubiera editado otro campo.
+ */
+const photosDirty = new Set<string>();
+const photoTargetKey = (pipeline: boolean, queueId: string | null, round: string): string =>
+  pipeline ? `q:${queueId ?? ''}` : `r:${round}`;
 
 let pending: PendingSend | null = null;
 let sendTimer: ReturnType<typeof setTimeout> | null = null;
@@ -170,17 +189,27 @@ const sendJob = async (job: PendingSend) => {
   // Copia local de la cola con rutas locales (el lote del líder se guarda desde aquí).
   if (job.pipeline && job.queueId) s.updateQueueItemForm(job.queueId, job.delta);
 
-  const key = `${job.queueId ?? ''}|${JSON.stringify(job.delta)}`;
+  const photoKey = photoTargetKey(job.pipeline, job.queueId, job.roundId);
+  const withPhotos = Array.isArray(job.delta.photoUris) && (Boolean(job.forcePhotos) || photosDirty.has(photoKey));
+  const outgoing: Record<string, any> = { ...job.delta };
+  if (!withPhotos) delete outgoing.photoUris;
+
+  const key = `${job.queueId ?? ''}|${JSON.stringify(outgoing)}`;
   if (key === lastSentKey) return;
 
-  const wire: Record<string, any> = { ...job.delta };
-  if (Array.isArray(job.delta.photoUris)) {
-    wire.photoUris = await encodePhotosForWire(job.delta.photoUris, sharedPhotos);
+  const wire: Record<string, any> = { ...outgoing };
+  // Las fotos se dan por compartidas recién al enviar: si se marcaban al codificar y el envío se
+  // perdía por falta de red, después viajaban como ruta y el líder guardaba una foto inexistente.
+  const shared = new Set(sharedPhotos);
+  if (withPhotos) {
+    wire.photoUris = await encodePhotosForWire(job.delta.photoUris, shared);
   }
   const current = store();
   // Sin conexión el envío se pierde: no se marca como enviado para repetirlo al reconectar.
   if (current.networkRole === 'worker' && !current.isConnected) return;
   lastSentKey = key;
+  shared.forEach((uri) => sharedPhotos.add(uri));
+  if (withPhotos) photosDirty.delete(photoKey);
 
   const meta = {
     senderSpecializedRole: current.specializedRole,
@@ -210,8 +239,12 @@ export const flushPendingSync = (): Promise<void> => {
   return job ? enqueueSend(job) : sendChain;
 };
 
-const onLocalFormChange = (form: RegisterTreeForm) => {
+const onLocalFormChange = (form: RegisterTreeForm, previous?: RegisterTreeForm) => {
   if (applyingRemote > 0) return;
+  if (previous && JSON.stringify(previous.photoUris ?? []) !== JSON.stringify(form.photoUris ?? [])) {
+    const s = store();
+    photosDirty.add(photoTargetKey(s.pipelineMode, s.activeQueueId, roundId));
+  }
   const next = buildOutgoing(form);
   if (!next) return;
   if (pending && (pending.queueId !== next.queueId || pending.pipeline !== next.pipeline || pending.roundId !== next.roundId)) {
@@ -222,10 +255,11 @@ const onLocalFormChange = (form: RegisterTreeForm) => {
   sendTimer = setTimeout(() => { void flushPendingSync(); }, SYNC_DEBOUNCE_MS);
 };
 
-/** Reenvía la sección propia completa (tras reconectar o recibir roles). */
+/** Reenvía la sección propia completa, fotos incluidas (tras reconectar o recibir roles). */
 const resendOwnFields = () => {
   lastSentKey = '';
   onLocalFormChange(collabForm$.peek());
+  if (pending) pending = { ...pending, forcePhotos: true };
   return flushPendingSync();
 };
 
@@ -402,6 +436,20 @@ const ownSectionOver = (remoteForm: Record<string, any>, localForm: Record<strin
 const isQueueItem = (item: any): item is TreeQueueItem =>
   Boolean(item && typeof item === 'object' && typeof item.queueId === 'string' && item.queueId);
 
+/** Nombres (saneados) de las fotos que aparecen en listas recibidas, como ruta o como datos. */
+const photoNamesIn = (lists: unknown[]): Set<string> => {
+  const names = new Set<string>();
+  lists.forEach((list) => {
+    if (!Array.isArray(list)) return;
+    list.forEach((uri) => {
+      if (typeof uri !== 'string' || !uri) return;
+      const name = isWirePhoto(uri) ? parseWirePhoto(uri)?.fileName : fileNameOf(uri);
+      if (name) names.add(sanitizeFileName(name));
+    });
+  });
+  return names;
+};
+
 /** Árbol de la cola llegado de la red, con forma completa (la UI lee secciones y campos anidados). */
 const normalizeQueueItem = (item: TreeQueueItem, photoUris: string[]): TreeQueueItem => {
   const sections: Record<string, unknown> = isPlainObject(item.completedSections) ? item.completedSections : {};
@@ -444,8 +492,11 @@ const reconcileQueueAfterReconnect = async (
     // El árbol abierto lo reenvía resendOwnFields desde el formulario (puede ir más adelantado).
     if (local.queueId !== active && ownFields.length) {
       const mine = ownSectionOver(remote.form, local.form, ownFields);
-      if (JSON.stringify(mine) !== JSON.stringify(ownSectionOver(remote.form, remote.form, ownFields))) {
-        void enqueueSend({ delta: mine, queueId: local.queueId, pipeline: true, roundId });
+      const theirs = ownSectionOver(remote.form, remote.form, ownFields);
+      if (JSON.stringify(mine) !== JSON.stringify(theirs)) {
+        // Fotos agregadas sin red: la unión lleva alguna que el líder no tiene y debe viajar.
+        const forcePhotos = JSON.stringify(mine.photoUris ?? null) !== JSON.stringify(theirs.photoUris ?? null);
+        void enqueueSend({ delta: mine, queueId: local.queueId, pipeline: true, roundId, forcePhotos });
       }
     }
     roles
@@ -465,6 +516,20 @@ const handleJoinAck = async (msg: CollabMessage) => {
   const s = store();
   if (s.networkRole !== 'worker' || !msg.data) return;
   const data = msg.data;
+
+  // Tras una reconexión nada de lo enviado antes se puede dar por entregado: un mensaje escrito justo
+  // antes del corte se pierde con la conexión, y el filtro de repetidos impedía reenviarlo al conciliar.
+  lastSentKey = '';
+
+  // Fotos que este teléfono daba por compartidas pero el líder no tiene (el envío se perdió al caerse
+  // la red): vuelven a viajar como datos en el reenvío de abajo.
+  const leaderPhotos = photoNamesIn([
+    data.form?.photoUris,
+    ...(Array.isArray(data.treeQueue) ? data.treeQueue.map((item: any) => item?.form?.photoUris) : []),
+  ]);
+  Array.from(sharedPhotos).forEach((uri) => {
+    if (!leaderPhotos.has(sanitizeFileName(fileNameOf(uri)))) sharedPhotos.delete(uri);
+  });
 
   // Lo que este teléfono tenía antes del ACK: su sección puede traer cambios hechos sin conexión.
   const fieldsBefore = s.rolesAssigned ? getAllowedFields(s.roleLocks, s.myName, s.specializedRole) : [];
@@ -795,6 +860,7 @@ export const buildSessionQr = (ip: string): string =>
 export const startMasterSession = (ip: string) => {
   resetOutgoing();
   sharedPhotos.clear();
+  photosDirty.clear();
   removedQueueIds.clear();
   roundId = generateCollabId();
   const s = store();
@@ -808,6 +874,7 @@ export const joinSession = async (config: SessionQrConfig) => {
   const deviceId = await getCollabDeviceId();
   resetOutgoing();
   sharedPhotos.clear();
+  photosDirty.clear();
   removedQueueIds.clear();
   roundId = '';
   const s = store();
@@ -1010,15 +1077,28 @@ export const completeMySection = async (): Promise<{ next: TreeQueueItem | null 
 };
 
 export type BatchSaveResult = { saved: number; drafts: number; failed: number; savedIds: string[] };
+type SaveTreeFn = (form: RegisterTreeForm, options: { isDraft: boolean }) => Promise<void>;
+
+/** Guardado del lote en curso: un segundo "Guardar lote" mientras tanto duplicaba todos los árboles. */
+let batchInFlight: Promise<BatchSaveResult> | null = null;
+
+export const isBatchSaveInProgress = () => batchInFlight !== null;
 
 /**
  * Guarda la cola (solo el líder). Completo = todas las secciones y sin obligatorios pendientes; el
- * resto se guarda como borrador. Cada árbol guardado sale de la cola de inmediato: si uno falla,
- * reintentar no duplica los ya guardados.
+ * resto se guarda como borrador. Si uno falla, reintentar no duplica los ya guardados. Una sola
+ * ejecución a la vez: un pedido mientras otra sigue guardando recibe el resultado de esa.
  */
-export const runBatchSave = async (
-  saveTree: (form: RegisterTreeForm, options: { isDraft: boolean }) => Promise<void>,
-): Promise<BatchSaveResult> => {
+export const runBatchSave = (saveTree: SaveTreeFn): Promise<BatchSaveResult> => {
+  if (batchInFlight) return batchInFlight;
+  const run = saveQueueBatch(saveTree);
+  batchInFlight = run;
+  const clear = () => { if (batchInFlight === run) batchInFlight = null; };
+  run.then(clear, clear);
+  return run;
+};
+
+const saveQueueBatch = async (saveTree: SaveTreeFn): Promise<BatchSaveResult> => {
   if (store().networkRole !== 'master') throw new Error('Solo el líder puede guardar el lote.');
   await flushPendingSync();
   const { treeQueue, observations } = store();
@@ -1129,7 +1209,7 @@ export const initCollabSession = () => {
   );
   CollabManager.setJoinDataProvider(() => ({ knownPhotos: knownPhotoNames() }));
 
-  collabForm$.onChange(({ value }) => onLocalFormChange(value as RegisterTreeForm));
+  collabForm$.onChange(({ value, getPrevious }) => onLocalFormChange(value as RegisterTreeForm, getPrevious() as RegisterTreeForm));
 
   useCollabStore.subscribe((state, previous) => {
     if (state.networkRole === 'master' && state.sessionActive && state.peers !== previous.peers) {

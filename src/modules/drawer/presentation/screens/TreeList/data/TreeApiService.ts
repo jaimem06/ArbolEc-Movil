@@ -1,5 +1,5 @@
 import { API_CONFIG } from '../../../../../../config/apiConfig';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import SecureStorage from '@modules/auth/data/secureStorage';
 import { hasInternetConnection } from '../../../../../../utils/networkService';
 import { StorageService } from '@utils/storage';
 import { RegisterTreeForm } from '../../RegisterTree/types';
@@ -12,9 +12,12 @@ export interface TreeApiResponse {
   data?: any;
   message?: string;
   error?: string;
+  complete?: boolean;
 }
 
 export interface TreeServerData {
+  // Campos de la ficha que no representa el resumen anidado de TreeServerData.
+  formData?: Partial<RegisterTreeForm>;
   id: string;
   codigo: string;
   especie: {
@@ -100,22 +103,11 @@ export interface FieldDifference {
 }
 
 /**
- * Get auth token from storage
- */
-const getAuthToken = async (): Promise<string | null> => {
-  try {
-    return await AsyncStorage.getItem('accessToken');
-  } catch (error) {
-    console.error('Error getting auth token:', error);
-    return null;
-  }
-};
-
-/**
  * Build headers with auth token
  */
 const buildHeaders = async (): Promise<HeadersInit> => {
-  const token = await getAuthToken();
+  const token = await SecureStorage.getToken();
+  const tenantId = await StorageService.getSelectedTenantId();
   const headers: HeadersInit = {
     'Content-Type': 'application/json',
     'Accept': 'application/json',
@@ -123,6 +115,9 @@ const buildHeaders = async (): Promise<HeadersInit> => {
 
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
+  }
+  if (tenantId != null) {
+    headers['x-tenant-id'] = String(tenantId);
   }
 
   return headers;
@@ -191,6 +186,7 @@ const transformFormToApi = (form: RegisterTreeForm): Record<string, any> => {
  */
 interface FeatureApiResponse {
   properties: {
+    _dataType?: string;
     id: string;
     code: string;
     recorded: string;
@@ -218,6 +214,8 @@ interface FeatureApiResponse {
       name: string;
       type: string;
       siteAcronym: string;
+      zoneType?: string;
+      siteType?: string;
       section: string;
       parish?: {
         id: number;
@@ -233,6 +231,10 @@ interface FeatureApiResponse {
       };
     };
     dateLog: string;
+    estadoRegistro?: string;
+    observacionesRevision?: RegisterTreeForm['observacionesRevision'];
+    locationReference?: string;
+    prioridadAtencion?: string;
     treeVerified: boolean | 'Y' | 'N';
     alive: boolean;
     commit: string;
@@ -269,7 +271,7 @@ const transformFeatureResponseToServerData = (response: FeatureApiResponse): Tre
   const getAttrValue = (...keys: string[]): string => {
     for (const key of keys) {
       const attr = props.attributes?.find(a => a.metaFeature?.key === key);
-      if (attr?.value) return attr.value;
+      if (attr?.value != null) return String(attr.value);
     }
     return '';
   };
@@ -356,6 +358,30 @@ const transformFeatureResponseToServerData = (response: FeatureApiResponse): Tre
     fechaRegistro: props.dateLog || '',
     fechaActualizacion: props.dateLog || '',
     version: 1,
+    formData: {
+      // Mantener cadenas y valores cero; no sustituir mediciones ausentes por ceros.
+      lat: getAttrValue('latY', 'latitud', 'lat'),
+      lng: getAttrValue('longX', 'longitud', 'lng'),
+      altitud: getAttrValue('altitud'),
+      diametro: props.dap != null ? String(props.dap) : getAttrValue('dap'),
+      alturaTotal: props.ht != null ? String(props.ht) : getAttrValue('ht'),
+      alturaComercial: getAttrValue('hc'),
+      copaNS: getAttrValue('copaNS', 'copa_ns'),
+      copaEO: getAttrValue('copaEW', 'copa_ew', 'copaEO'),
+      circunferencia: getAttrValue('cap'),
+      bifurcaciones: getAttrValue('bifurcaciones') || '1',
+      inclArbol: getAttrValue('inclArbol'),
+      compInclArbol: getAttrValue('compInclArbol'),
+      ejeVerde: props.site?.zoneType || '',
+      emplazamiento: props.site?.siteType || '',
+      referencia_ubicacion: props.locationReference || '',
+      prioridadAtencion: props.prioridadAtencion || '',
+      estadoRegistro: props.estadoRegistro || (isVerified ? 'verificado' : 'no_verificado'),
+      observacionesRevision: props.observacionesRevision,
+      tipoEnfermedad: getInconvenienceValue('Estado fitosanitario', 'tipoEnfermedad'),
+      nivelRiesgoGeneral: ['nivelRiesgoGeneral', 'generalRiskLevel', 'nivel_riesgo_general', 'disabled_generalRiskLevel']
+        .map(key => getInconvenienceValue('Riesgos potenciales', key)).find(Boolean) || '',
+    },
   };
 };
 
@@ -370,6 +396,46 @@ const extractStringValue = (val: any): string => {
 };
 
 export const transformServerToForm = (item: any): RegisterTreeForm => {
+  // /feature se normaliza a TreeServerData anidado; otros callers usan campos planos.
+  // Hidratar ambas formas evita guardar una ficha descargada con mediciones vacías.
+  if (item.ubicacion && item.caracteristicas) {
+    const tree: TreeServerData = item;
+    const text = (value: unknown): string => value == null ? '' : String(value);
+    item = {
+      ...item,
+      familia: tree.especie?.familia?.nombre,
+      familiaId: tree.especie?.familia?.id,
+      especie: tree.especie?.nombre_cientifico,
+      especieId: tree.especie?.id,
+      nombreComun: tree.especie?.nombre_comun,
+      sitio: tree.sitio?.nombre,
+      sitioId: tree.sitio?.id,
+      estadoActual: tree.estado,
+      photoUris: tree.fotos,
+      lat: text(tree.ubicacion.latitud),
+      lng: text(tree.ubicacion.longitud),
+      altitud: text(tree.ubicacion.altitud),
+      diametro: text(tree.caracteristicas.dap),
+      alturaTotal: text(tree.caracteristicas.alturaTotal),
+      alturaComercial: text(tree.caracteristicas.alturaComercial),
+      copaNS: text(tree.caracteristicas.copaNS),
+      copaEO: text(tree.caracteristicas.copaEW),
+      madurez: tree.caracteristicas.madurez,
+      follaje: tree.caracteristicas.follaje,
+      floracion: tree.caracteristicas.floracion,
+      fructificacion: tree.caracteristicas.fructificacion,
+      rectitud: tree.caracteristicas.rectitud,
+      espacioCrec: tree.caracteristicas.espaciamiento,
+      tipoEnfermedad: tree.fitosanitario?.tipoEnfermedad,
+      enfermedades: tree.fitosanitario?.enfermedades,
+      ubicEnfermedades: tree.fitosanitario?.ubicEnfermedades,
+      plagas: tree.fitosanitario?.plagas,
+      ubicPlagas: tree.fitosanitario?.ubicPlagas,
+      problemasFisicos: tree.fitosanitario?.problemasFisicos,
+      acciones: tree.fitosanitario?.acciones,
+      ...tree.formData,
+    };
+  }
   return {
     familia: extractStringValue(item.familia),
     especie: extractStringValue(item.especie),
@@ -387,6 +453,9 @@ export const transformServerToForm = (item: any): RegisterTreeForm => {
     estadoRegistro: extractStringValue(item.estadoRegistro) || 'No verificado',
     colector: extractStringValue(item.colector),
     comentario: extractStringValue(item.comentario),
+    referencia_ubicacion: item.referencia_ubicacion || '',
+    prioridadAtencion: item.prioridadAtencion || '',
+    observacionesRevision: item.observacionesRevision,
     photoUris: item.photoUris || [],
 
     lat: item.lat || '',
@@ -969,12 +1038,29 @@ export const getTreeById = async (treeId: string): Promise<TreeApiResponse> => {
 
     const data = await response.json();
 
-    const responseData = data.properties ? data : { properties: data };
+    const responseData = data?.properties ? data : { properties: data };
+    const props = responseData.properties;
+    // /feature devuelve arrays vacíos cuando no hay características o inconvenientes.
+    // Un árbol inexistente devuelve HTTP 200 con ambos en null; un popup es parcial.
+    const complete = props != null
+      && props.id === treeId
+      && (props._dataType == null || props._dataType === 'full')
+      && Array.isArray(props.attributes)
+      && Array.isArray(props.inconveniences);
+    if (!complete) {
+      return {
+        success: false,
+        complete: false,
+        error: 'DETAIL_INCOMPLETE',
+        message: 'El servidor no devolvió el detalle completo de este árbol. Vuelve a intentarlo.',
+      };
+    }
     const serverData = transformFeatureResponseToServerData(responseData);
 
     return {
       success: true,
       data: serverData,
+      complete: true,
     };
   } catch (error) {
     console.error('Error fetching tree:', error);

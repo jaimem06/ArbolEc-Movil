@@ -153,7 +153,9 @@ export function useMyRecords(initialTab: TabKey = 'synced') {
     for (const r of serverTrees) {
       if (r.id_a && queuedStatusByTreeId.has(String(r.id_a))) continue;
       if (!r.id_a) continue;
-      const cachedPhotos = readyTreeIds.has(r.id_a) ? detailPhotosById.get(r.id_a) : undefined;
+      // Mostrar las fotos disponibles no exige que la ficha completa sea editable.
+      const cachedPhotos = !r.photoUris?.length || readyTreeIds.has(r.id_a)
+        ? detailPhotosById.get(r.id_a) : undefined;
       byId.set(r.id_a, cachedPhotos
         ? { ...r, recordSource: 'server', photoUris: cachedPhotos.photoUris, principalPhotoIndex: cachedPhotos.principalPhotoIndex }
         : { ...r, recordSource: 'server' });
@@ -408,13 +410,14 @@ export function useMyRecords(initialTab: TabKey = 'synced') {
   const handlePrepareTreeDetail = useCallback(
     async (item: any): Promise<boolean> => {
       const idA = resolveDetailCacheId(item);
-      if (!idA) {
+      const serverTreeId = resolveServerTreeId(item);
+      if (!idA || !serverTreeId) {
         setErrorAlert('El árbol no tiene identificador remoto; no se puede preparar para edición.');
         return false;
       }
       setPreparingTreeId(idA);
       try {
-        const result = await prepareTreeDetail(idA);
+        const result = await prepareTreeDetail(serverTreeId, idA);
         if (!result.success) {
           setErrorAlert(
             result.error === 'NO_CONNECTION'

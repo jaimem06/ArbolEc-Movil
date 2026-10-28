@@ -30,13 +30,17 @@ const PhotoCarousel = React.memo(({ uris, previewHeight = 200 }: PhotoCarouselPr
   const [containerWidth, setContainerWidth] = useState(SCREEN_W);
   const insets = useSafeAreaInsets();
 
-  if (!uris.length) return null;
-
   const total = uris.length;
-  const currentUri = uris[index];
+  const safeIndex = total > 0 ? Math.min(index, total - 1) : 0;
+  const currentUri = uris[safeIndex];
 
-  const prev = React.useCallback(() => setIndex((i) => (i - 1 + total) % total), [total]);
-  const next = React.useCallback(() => setIndex((i) => (i + 1) % total), [total]);
+  React.useEffect(() => {
+    setIndex(0);
+    setFullscreen(false);
+  }, [uris]);
+
+  const prev = React.useCallback(() => setIndex((i) => total ? (i - 1 + total) % total : 0), [total]);
+  const next = React.useCallback(() => setIndex((i) => total ? (i + 1) % total : 0), [total]);
 
   const handleScroll = React.useCallback((e: any) => {
     if (containerWidth > 0) {
@@ -47,7 +51,7 @@ const PhotoCarousel = React.memo(({ uris, previewHeight = 200 }: PhotoCarouselPr
     }
   }, [containerWidth, index, total]);
 
-  const renderItem = React.useCallback(({ item }: { item: string }) => {
+  const renderItem = React.useCallback(({ item, index: photoIndex }: { item: string; index: number }) => {
     const ImageComponent = (
       <Image
         source={{ uri: item }}
@@ -58,21 +62,25 @@ const PhotoCarousel = React.memo(({ uris, previewHeight = 200 }: PhotoCarouselPr
 
     return (
       <View style={{ width: containerWidth, height: previewHeight }}>
-        <TouchableOpacity activeOpacity={0.9} onPress={() => setFullscreen(true)}>
+        <TouchableOpacity activeOpacity={0.9} onPress={() => { setIndex(photoIndex); setFullscreen(true); }}>
           {ImageComponent}
         </TouchableOpacity>
       </View>
     );
   }, [containerWidth, previewHeight]);
 
+  if (!total) return null;
+
   return (
     <>
       <View 
-        style={styles.container} 
-        onLayout={(e) => setContainerWidth(e.nativeEvent.layout.width)}
+        style={[styles.container, { height: previewHeight }]}
+        onLayout={(e) => { if (e.nativeEvent.layout.width > 0) setContainerWidth(e.nativeEvent.layout.width); }}
       >
         <FlatList
           data={uris}
+          style={{ flex: 1, width: '100%' }}
+          extraData={containerWidth}
           keyExtractor={(uri, i) => `${uri}-${i}`}
           horizontal
           pagingEnabled
@@ -85,7 +93,7 @@ const PhotoCarousel = React.memo(({ uris, previewHeight = 200 }: PhotoCarouselPr
         {total > 1 && (
           <View style={styles.paginationContainer} pointerEvents="none">
             {uris.map((_, i) => (
-              <View key={i} style={[styles.dot, i === index && styles.dotActive]} />
+              <View key={i} style={[styles.dot, i === safeIndex && styles.dotActive]} />
             ))}
           </View>
         )}
@@ -149,7 +157,7 @@ const PhotoCarousel = React.memo(({ uris, previewHeight = 200 }: PhotoCarouselPr
           {/* Counter inside modal */}
           {total > 1 && (
             <Text style={[styles.modalCounter, { bottom: Math.max(insets.bottom, 16) + spacing.md }]}>
-              {index + 1} / {total}
+              {safeIndex + 1} / {total}
             </Text>
           )}
         </View>

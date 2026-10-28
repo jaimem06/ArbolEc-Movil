@@ -50,6 +50,11 @@ export const isPackUsable = (
   return true
 }
 
+/** Android v11 usa cadenas; las implementaciones anteriores pueden usar números.
+ * Los tipos publicados de Mapbox aún declaran state como number. */
+export const isKnownOfflinePackState = (state: unknown): boolean =>
+  Object.values(Mapbox.OfflinePackDownloadState).some(value => value === state)
+
 interface TenantOfflineInput {
   tenantId: number
   slug: string
@@ -63,7 +68,10 @@ interface OfflinePackInfo {
   metadata?: {
     name?: string
     version?: string | number | null
+    styleURL?: string | null
+    tenantId?: number
   }
+  status?: () => Promise<{ state: string | number }>
 }
 
 const getPackBounds = (
@@ -126,16 +134,18 @@ export const OfflineMapService = {
     const bounds = getPackBounds(input)
     const version = getOfflineMapPackVersion(input.version)
 
-    await deleteAllPacksExcept(packName)
-
     const existingPack = await getExistingPack(packName)
-    const existingVersion = existingPack?.metadata?.version
-      ? String(existingPack.metadata.version)
-      : null
-
-    if (existingPack && existingVersion === version) {
-      listener(100, 'Completado')
-      return { packName, reused: true }
+    if (existingPack && Number(existingPack.metadata?.tenantId) === input.tenantId &&
+      isPackUsable(existingPack, version, OFFLINE_MAP_CONFIG.STYLE_URL)) {
+      // La versión no demuestra que una descarga interrumpida haya terminado.
+      if (!existingPack.status) throw new Error('No se pudo comprobar el estado del mapa. Inténtalo de nuevo.')
+      const status = await existingPack.status()
+      if (!status || !isKnownOfflinePackState(status.state)) throw new Error('No se pudo comprobar el estado del mapa. Inténtalo de nuevo.')
+      if (status.state === Mapbox.OfflinePackDownloadState.Complete) {
+        await deleteAllPacksExcept(packName)
+        listener(100, 'Completado')
+        return { packName, reused: true }
+      }
     }
 
     if (existingPack) {
@@ -165,7 +175,7 @@ export const OfflineMapService = {
       Mapbox.offlineManager.createPack(
         options,
         (_region, status) => {
-          const percentage = status.percentage
+          const percentage = Number.isFinite(status.percentage) ? Math.max(0, Math.min(100, status.percentage)) : 0
           const isComplete = status.state === Mapbox.OfflinePackDownloadState.Complete
           if (isComplete) {
             listener(100, 'Completado')
@@ -178,9 +188,11 @@ export const OfflineMapService = {
           listener(0, 'Error')
           reject(err || new Error('Offline pack error'))
         },
-      )
+      ).catch(reject)
     })
 
+    // Conserva los mapas anteriores si la nueva descarga falla.
+    await deleteAllPacksExcept(packName)
     return { packName, reused: false }
   },
 

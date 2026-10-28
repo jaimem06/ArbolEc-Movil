@@ -57,7 +57,8 @@ interface TreeRecordIds {
  * (tb_arbol_detalle_local.id_a). Debe ser idéntico en las tres rutas o la card aparece
  * "Listo para editar" pero el editor no encuentra la fila (→ "Datos no preparados").
  * En cards locales sincronizadas id_a (UUID local) ≠ remoteTreeId (id del servidor);
- * la descarga usa id_a primero, así que la lectura DEBE usar la misma precedencia.
+ * la cache usa id_a primero, así que la lectura DEBE usar la misma precedencia.
+ * Las peticiones HTTP usan resolveServerTreeId, no necesariamente el id de cache.
  */
 export const resolveDetailCacheId = (item: TreeRecordIds): string | undefined =>
   item?.id_a || item?.remoteTreeId || undefined;
@@ -138,9 +139,8 @@ export interface DetailPhotos {
 
 /**
  * Mapa id_a -> fotos descargadas (tb_arbol_detalle_local), scope por tenant. Para PINTAR la card
- * y el visor en Mis Registros: el espejo (tb_arbol.foto) no incluye las fotos de /tree-photos, así
- * que tras "descargar datos" la card/visor deben leer las fotos completas desde esta cache.
- * Solo incluye filas con al menos una foto. La frescura se aplica fuera (gate por readiness).
+ * y el visor en Mis Registros. Complementa las fotos del espejo tras "descargar datos".
+ * Solo incluye filas con al menos una foto. Mostrar imágenes no habilita la edición del detalle.
  */
 export const getDetailPhotosMap = async (
   tenantId: number | null,
@@ -235,6 +235,7 @@ export const getTreeDetailCache = async (
  */
 export const prepareTreeDetail = async (
   remoteTreeId: string,
+  cacheId: string = remoteTreeId,
 ): Promise<PrepareTreeDetailResult> => {
   if (!remoteTreeId) {
     return { success: false, error: 'NO_REMOTE_ID', message: 'El árbol no tiene identificador remoto.' };
@@ -244,14 +245,14 @@ export const prepareTreeDetail = async (
   if (!detailResult.success || !detailResult.data) {
     return {
       success: false,
-      error: detailResult.error === 'NO_CONNECTION' ? 'NO_CONNECTION' : 'DETAIL_UNAVAILABLE',
+      error: detailResult.error === 'NO_CONNECTION' ? 'NO_CONNECTION'
+        : detailResult.error === 'DETAIL_INCOMPLETE' ? 'DETAIL_INCOMPLETE' : 'DETAIL_UNAVAILABLE',
       message: detailResult.message,
     };
   }
 
   // Completitud estructural: si /feature no devolvió la forma completa, NO persistir ni marcar
   // listo → la card queda en "descargar" y el usuario puede reintentar (evita editor con huecos).
-  // @ts-ignore
   if (!detailResult.complete) {
     return {
       success: false,
@@ -269,7 +270,6 @@ export const prepareTreeDetail = async (
   try {
     const serverPhotos = await getTreePhotos(remoteTreeId);
     photoUris = serverPhotos.map((p) => p.url);
-    // @ts-ignore
     const serverPrincipalIdx = serverPhotos.findIndex((p) => Boolean(Number(p.es_principal)));
     principalPhotoIndex = serverPrincipalIdx >= 0 ? serverPrincipalIdx : 0;
   } catch (photoErr) {
@@ -300,7 +300,7 @@ export const prepareTreeDetail = async (
 
   await getDb()
     .insert(tb_arbol_detalle_local)
-    .values({ id_a: remoteTreeId, ...cacheValues })
+    .values({ id_a: cacheId, ...cacheValues })
     .onConflictDoUpdate({ target: tb_arbol_detalle_local.id_a, set: cacheValues });
 
   return { success: true };

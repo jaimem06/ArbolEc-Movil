@@ -11,7 +11,9 @@ const TREE_CONTRACT_KEY = '@arbolec:sync_contract:trees'
 // (tree/controller.js, mapeo de getTenantLocations), así que este bump no espera deploy propio — pero
 // arrastra el re-pull de v11, que SÍ lo espera: si el `comentario` del backend no está desplegado, este
 // full re-pull graba comentario=null y no se repite. Desplegar backend ANTES de liberar la app con v12.
-const TREE_CONTRACT_VERSION = 'tenant_locations_v12'
+// v13: fotos del árbol en el espejo. Desplegar primero el backend que devuelve photoUris.
+// Fuerza una descarga completa para recuperar también fotos de registros antiguos.
+const TREE_CONTRACT_VERSION = 'tenant_locations_v13'
 const FK_CHAIN_CONTRACT_KEY = '@arbolec:sync_contract:fk_chain'
 // v2: re-pull única de toda la cadena FK para recuperar árboles omitidos por especie ausente.
 // El sync incremental de árboles no re-baja un árbol viejo aunque la especie ya esté completa;

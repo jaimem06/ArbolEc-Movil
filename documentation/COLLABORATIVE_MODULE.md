@@ -40,7 +40,7 @@ y los envía en `ROLE_ASSIGNMENT`.
 **Permisos en la red**: los campos que alguien puede escribir salen de los candados que tiene a su
 nombre (`getAllowedFields`, con `ROLE_FIELDS`). Quien recibe un `STATE_UPDATE` o `QUEUE_UPDATE` filtra
 el delta con los campos permitidos del remitente (`pickFields`) antes de aplicarlo. `photoUris`
-pertenece a los tres roles.
+pertenece a los tres roles, pero solo viaja cuando quien envía cambió las fotos (sección 4).
 
 **Quitar a un integrante**: en `LeaderControlView` el líder puede quitar a un integrante desconectado
 (`removePeerFromSession`). Si tenía pantallas, quedan sin dueño y la sesión vuelve al lobby para
@@ -53,7 +53,9 @@ reasignar.
 
 - Cada teléfono envía **solo su sección** (`pickFields` de sus campos), agrupando los cambios con una
   espera de 400 ms. `flushPendingSync()` envía lo pendiente de inmediato (antes de completar una
-  sección, cambiar de árbol, salir o guardar).
+  sección, cambiar de árbol, salir o guardar). Un envío idéntico al anterior no se repite
+  (`lastSentKey`), salvo tras una reconexión: ahí se reinicia, porque lo escrito justo antes del corte
+  se pierde con la conexión.
 - Los mensajes recibidos se procesan **en orden** en una cadena (`incomingChain`): escribir una foto es
   asíncrono y un mensaje posterior no debe aplicarse antes. `whenIncomingProcessed()` espera esa cadena;
   el líder la espera antes de guardar el árbol.
@@ -70,6 +72,13 @@ reasignar.
 - El nombre que llega de otro teléfono se sanea (`sanitizeFileName`): no puede salir de la caché.
 - Nunca quedan datos base64 en el formulario ni en la cola (se guardarían tal cual en SQLite). Una foto
   de más de 20 M caracteres se descarta.
+- **La lista de fotos solo viaja si este teléfono la cambió** (`photosDirty`, por árbol o ronda). Antes
+  cada envío llevaba la lista completa: si otro rol acababa de agregar una foto que aquí aún no llegaba,
+  editar cualquier campo propio la borraba en todos los teléfonos. Los reenvíos de reconexión y de
+  asignación de roles siguen llevando la lista (unida a la del líder).
+- Una foto se da por compartida recién cuando el mensaje sale. Si el envío se descartaba por falta de
+  red, después viajaba como ruta y el líder guardaba una foto inexistente; además, al reconectar el
+  colaborador deja de dar por compartidas las fotos que el `JOIN_ACK` del líder no trae.
 - **Al que se une** se le mandan como datos las fotos que no tiene. En el JOIN/RECONNECT el colaborador
   envía `knownPhotos` (lo que ya recibió en la sesión) y el líder solo reenvía lo que falta, con un tope
   de 24 M caracteres por `JOIN_ACK`; lo que excede viaja como ruta.
@@ -177,13 +186,24 @@ Estilo oscuro (azul marino y verde) con tokens en `components/collab/collabUi.ts
   sesión, siguiente árbol, compatibilidad v1 y mensajes malformados. `COLLAB_SESSION_PATH=<archivo>`
   corre las pruebas contra una variante del controlador (útil para comprobar que una prueba detecta
   un fallo quitando la corrección).
+- `scripts/optimization/collab-queue.test.cjs`: casos límite de la cola que en campo dependen del
+  tiempo (doble toque en "Completar mi sección" y en "Guardar lote", foto ajena pisada por otro rol,
+  foto agregada sin red, envío perdido con la conexión).
+- `scripts/optimization/collab-queue-fuzz.test.cjs`: **simulación de campo** del modo cola con reloj
+  simulado. Sesiones aleatorias reproducibles (C3 y C2) que mezclan encolar, corregir, editar, completar,
+  cambiar de árbol, fotos, observaciones, cortes de red de 3–40 s, lotes con fallos y dobles toques;
+  verifica invariantes en cada paso, convergencia de todos los teléfonos en puntos de calma y, al final,
+  que cada árbol se guarde una vez, completo y con el último valor de cada dueño. Por defecto 6 sesiones
+  por configuración; `COLLAB_FUZZ_SEEDS=200` para una corrida profunda, `COLLAB_FUZZ_SEED=<n>` y
+  `COLLAB_FUZZ_VERBOSE=1` para reproducir un fallo con su bitácora.
 - `scripts/optimization/collab-dashboard.test.cjs`: tablero de la cola.
 
 ## 11. Limitaciones conocidas
 
 - `senderName` no se autentica contra el socket: los permisos confían en el nombre declarado. Es
   suficiente en un hotspot propio, no frente a un teléfono malicioso en la misma red.
-- Las fotos son el único campo compartido por los tres roles: con conexión gana el último envío; al
+- Las fotos son el único campo compartido por los tres roles: si **dos roles cambian fotos del mismo
+  árbol** con menos de ~1 s de diferencia, gana el último envío (editar otros campos ya no las pisa); al
   reconectar se unen las listas (una foto borrada sin red puede reaparecer).
 - El LWW de observaciones usa el reloj de cada teléfono.
 - Si el líder cierra la app, la sesión se pierde (el estado vive en memoria); los colaboradores terminan
@@ -191,4 +211,6 @@ Estilo oscuro (azul marino y verde) con tokens en `components/collab/collabUi.ts
 - Lo que un colaborador escribió sin red para un árbol que el líder ya guardó no se incluye (se avisa).
 - Con más de 24 M caracteres de fotos pendientes, el que se une tarde recibe algunas como ruta y no las
   ve; el líder guarda desde su propia copia, así que el registro no se afecta.
-- Falta verificación en teléfonos físicos (las pruebas simulan la red y el sistema de archivos).
+- Falta verificación en teléfonos físicos (las pruebas simulan la red y el sistema de archivos): hotspot
+  real, Doze y segundo plano de Android, cámara que recrea la Activity, latencias reales y memoria con
+  fotos de 2048 px.

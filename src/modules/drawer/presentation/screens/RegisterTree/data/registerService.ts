@@ -753,7 +753,11 @@ export const getTreePhotos = async (treeId: string): Promise<UploadedPhoto[]> =>
   }
 
   const payload = await response.json();
-  return Array.isArray(payload?.photos) ? (payload.photos as UploadedPhoto[]) : [];
+  if (!Array.isArray(payload?.photos)
+    || payload.photos.some((photo: UploadedPhoto) => !photo || typeof photo.url !== 'string' || !photo.url.trim())) {
+    throw new Error('El servidor no devolvió una lista válida de fotos del árbol.');
+  }
+  return payload.photos as UploadedPhoto[];
 };
 
 export const deleteTreePhoto = async (photoId: number | string): Promise<void> => {

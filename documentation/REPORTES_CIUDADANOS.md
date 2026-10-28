@@ -173,7 +173,12 @@ Parámetros: `{treeId, treeCode?, specieName?, treeLat?, treeLng?}`.
 
 1. **Backend primero:** desplegar `b9e233f` con sus migraciones
    (`20260726001-create-citizen-report-tables.js`, `20260726002-alter-notifications-type-enum.js`)
-   antes de distribuir la app.
+   antes de distribuir la app. Correr `db:migrate` **antes** de arrancar la versión nueva: el servidor
+   hace `sequelize.sync({ alter: false })` al iniciar, que crea las tablas del reporte desde los
+   modelos (sin los índices del antispam, sin las FK ni el UNIQUE de problemas) pero no modifica
+   `notifications`. Resultado: la `20260726001` luego falla porque las tablas ya existen, y cada
+   notificación falla con `Data truncated for column 'type'` porque el ENUM sigue siendo
+   `('event_ended')`. Pasó en la base local el 2026-10-19.
 2. **JS (fases sin push):** funciona por OTA o reiniciando Metro sobre el dev client actual.
 3. **Push:** `google-services.json` (proyecto Firebase `arbolec-movil`, package `ec.arbolec.app`) y
    `android.googleServicesFile` en `app.json` cambian el fingerprint: hace falta **build nativo** (dev

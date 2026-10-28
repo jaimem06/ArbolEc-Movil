@@ -66,16 +66,24 @@ function getNotificationsModule(): NotificationsModule | null {
  */
 async function ensureNotificationChannels(Notifications: NotificationsModule): Promise<void> {
   if (Platform.OS !== 'android') return
+  // Omitir sound conserva el sonido del sistema. En los canales de este SDK,
+  // 'default' se interpreta como nombre de un archivo nativo personalizado.
   await Notifications.setNotificationChannelAsync('catalog-updates', {
-    name: 'Actualizaciones de catálogo',
+    name: 'ArbolEC · Actualizaciones',
+    description: 'Cambios en especies, sitios y datos del inventario.',
     importance: Notifications.AndroidImportance.DEFAULT,
-    vibrationPattern: [0, 250, 250, 250],
+    vibrationPattern: [0, 150],
+    lightColor: '#A0E67E',
+    showBadge: true,
   })
   // Reportes ciudadanos: importancia alta (las asignaciones pueden ser urgentes).
   await Notifications.setNotificationChannelAsync('citizen-reports', {
-    name: 'Reportes ciudadanos',
+    name: 'ArbolEC · Reportes ciudadanos',
+    description: 'Nuevos reportes y asignaciones que requieren atención.',
     importance: Notifications.AndroidImportance.HIGH,
-    vibrationPattern: [0, 250, 250, 250],
+    vibrationPattern: [0, 180, 100, 180],
+    lightColor: '#A0E67E',
+    showBadge: true,
   })
 }
 

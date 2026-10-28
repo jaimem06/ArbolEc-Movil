@@ -300,12 +300,13 @@ export interface Tenant {
  * Activa un tenant para el usuario autenticado.
  * Llama a /auth/activate-tenant y guarda el nuevo JWT (con tenantId embebido) en storage.
  */
-export const activateTenant = async (tenantId: number): Promise<{ token: string } | null> => {
+export const activateTenant = async (tenantId: number, options: { signal?: AbortSignal } = {}): Promise<{ token: string } | null> => {
   try {
     const token = await SecureStorage.getToken();
     if (!token) return null;
 
     const response = await fetch(API_CONFIG.AUTH.ACTIVATE_TENANT, {
+      signal: options.signal,
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -337,18 +338,33 @@ export const activateTenant = async (tenantId: number): Promise<{ token: string 
 /**
  * Obtiene los tenants accesibles al usuario autenticado desde el backend.
  */
-export const fetchMyTenants = async (): Promise<Tenant[]> => {
+export const fetchMyTenants = async (options: {
+  signal?: AbortSignal;
+  throwOnError?: boolean;
+} = {}): Promise<Tenant[]> => {
   try {
     const token = await SecureStorage.getToken();
-    if (!token) return [];
+    if (!token) {
+      if (options.throwOnError) throw new Error('La sesión no está disponible.');
+      return [];
+    }
 
     const response = await fetch(API_CONFIG.AUTH.MY_TENANTS, {
       headers: { Authorization: `Bearer ${token}` },
+      signal: options.signal,
     });
-    if (!response.ok) return [];
+    if (!response.ok) {
+      if (options.throwOnError) throw new Error('No se pudieron actualizar los tenants.');
+      return [];
+    }
     const data = await response.json();
-    return data.tenants ?? [];
+    if (!Array.isArray(data.tenants)) {
+      if (options.throwOnError) throw new Error('La respuesta de tenants no es válida.');
+      return [];
+    }
+    return data.tenants;
   } catch (error) {
+    if (options.throwOnError) throw error;
     console.error('Error fetching tenants:', error);
     return [];
   }
@@ -360,12 +376,13 @@ export const fetchMyTenants = async (): Promise<Tenant[]> => {
  * NO cambia el tenant activo de la sesión actual (para eso está `activateTenant`): el principal es el que
  * el backend embebe en el JWT al iniciar sesión, así que aplica desde el PRÓXIMO login.
  */
-export const setPrimaryTenant = async (tenantId: number): Promise<boolean> => {
+export const setPrimaryTenant = async (tenantId: number, options: { signal?: AbortSignal } = {}): Promise<boolean> => {
   try {
     const token = await SecureStorage.getToken();
     if (!token) return false;
 
     const response = await fetch(API_CONFIG.AUTH.SET_PRIMARY_TENANT(tenantId), {
+      signal: options.signal,
       method: 'PUT',
       headers: { Authorization: `Bearer ${token}` },
     });

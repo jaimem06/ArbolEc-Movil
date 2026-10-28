@@ -19,6 +19,12 @@ import { SiteTypeRepository } from './repositories/SiteTypeRepository'
 import { TenantTreeRepository } from './repositories/TenantTreeRepository'
 import NetInfo from '@react-native-community/netinfo'
 import { createSerialQueue } from './serialQueue'
+import {
+  getTenantContextRevision,
+  isTenantChangeActive,
+  TenantContextBusyError,
+  tryAcquireTenantDataAccess,
+} from '@services/tenantContextLock'
 
 const repositories = [
   new FamilyRepository(),
@@ -96,7 +102,20 @@ interface SyncCoordinatorOptions {
  */
 export const SyncCoordinator = {
   sync(scope?: string[], options: SyncCoordinatorOptions = {}): Promise<SyncResult[]> {
-    return enqueueSync(() => runSync(scope, options))
+    const requestedRevision = getTenantContextRevision()
+    const requestedWhileChanging = isTenantChangeActive()
+    return enqueueSync(async () => {
+      if (requestedWhileChanging || requestedRevision !== getTenantContextRevision()) {
+        throw new TenantContextBusyError('El tenant cambió mientras la sincronización esperaba. Vuelve a sincronizar los datos del tenant activo.')
+      }
+      const releaseContext = tryAcquireTenantDataAccess()
+      if (!releaseContext) throw new TenantContextBusyError()
+      try {
+        return await runSync(scope, options)
+      } finally {
+        releaseContext()
+      }
+    })
   },
 }
 

@@ -94,6 +94,9 @@ sesión). El colaborador:
 - Al comentario de cada árbol se agregan sus observaciones y las generales.
 - Cada árbol guardado sale de la cola; si uno falla, queda en la cola y reintentar no duplica los ya
   guardados.
+- Una sola ejecución a la vez (`isBatchSaveInProgress`): un segundo "Guardar lote" mientras el primero
+  sigue guardando recibe el resultado de ese. Antes ambos recorrían la misma cola y **duplicaban cada
+  árbol** en SQLite (guardar varios árboles con fotos tarda segundos y el botón seguía activo).
 - Las observaciones de los árboles guardados pasan a tombstone (y las generales, si no quedó ninguno
   pendiente), así un teléfono que no recibió el guardado no las resucita.
 - `BATCH_SAVE` informa al equipo cuántos se guardaron, cuántos como borrador y cuántos fallaron.

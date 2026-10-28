@@ -9,6 +9,7 @@ import { recordSyncSuccess, recordSyncFailure, resetForManualRetry } from './tre
 import { hasInternetConnection } from '@utils/networkService';
 import { getTenantIdFromToken } from '../modules/auth/data/authService';
 import { StorageService } from '@utils/storage';
+import { tryAcquireTenantDataAccess } from './tenantContextLock';
 
 const SYNC_SETTINGS_KEY = 'autoSyncEnabled';
 
@@ -51,6 +52,8 @@ class SyncManagerClass {
 
   // ── Getters ──────────────────────────────────────────────
   get isSyncing(): boolean { return this._isSyncing; }
+  /** Incluye la comprobación de conexión y contexto anterior a syncStart. */
+  get isBusy(): boolean { return this._syncClaimed; }
   get syncingId(): number | null { return this._syncingId; }
   get autoSync(): boolean { return this._autoSync; }
 
@@ -95,11 +98,17 @@ class SyncManagerClass {
    */
   async syncPendingTrees(): Promise<number> {
     if (this._syncClaimed) return 0;
+    const releaseContext = tryAcquireTenantDataAccess();
+    if (!releaseContext) {
+      this.emit({ type: 'syncInfo', info: 'tenantContextChanging' });
+      return 0;
+    }
     this._syncClaimed = true;
     try {
       return await this.performPendingSync();
     } finally {
       this._syncClaimed = false;
+      releaseContext();
     }
   }
 
@@ -180,11 +189,16 @@ class SyncManagerClass {
     if (this._syncClaimed) {
       return { ok: false, error: 'Hay una sincronización en curso. Intenta de nuevo en un momento.' };
     }
+    const releaseContext = tryAcquireTenantDataAccess();
+    if (!releaseContext) {
+      return { ok: false, error: 'Se está cambiando el tenant. Espera a que termine e inténtalo de nuevo.' };
+    }
     this._syncClaimed = true;
     try {
       return await this.performManualRetry(id);
     } finally {
       this._syncClaimed = false;
+      releaseContext();
     }
   }
 
@@ -224,13 +238,20 @@ class SyncManagerClass {
    * on foreground connectivity changes.
    */
   async runFullSyncCycle(): Promise<number> {
-    // Push-then-pull: enviar primero los cambios de estado (deshabilitar/rehabilitar) encolados.
-    // Independiente de autoSync: son acciones explícitas del usuario que deben propagarse.
-    await processTreeStatusChangeQueue();
-
-    if (!this._autoSync) return 0;
-
-    return this.syncPendingTrees();
+    const releaseContext = tryAcquireTenantDataAccess();
+    if (!releaseContext) {
+      this.emit({ type: 'syncInfo', info: 'tenantContextChanging' });
+      return 0;
+    }
+    try {
+      // Push-then-pull: enviar primero los cambios de estado (deshabilitar/rehabilitar) encolados.
+      // Independiente de autoSync: son acciones explícitas del usuario que deben propagarse.
+      await processTreeStatusChangeQueue();
+      if (!this._autoSync) return 0;
+      return await this.syncPendingTrees();
+    } finally {
+      releaseContext();
+    }
   }
 }
 

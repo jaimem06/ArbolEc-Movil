@@ -53,8 +53,8 @@
       [
         "expo-notifications",
         {
-          "icon": "./assets/logo-arbol-ec.png",
-          "color": "#2E7D32",
+          "icon": "./assets/notification-icon.png",
+          "color": "#1E3B4F",
           "defaultChannel": "catalog-updates"
         }
       ],

@@ -17,6 +17,7 @@ import {
   selectQueueItem,
   startNextTree,
   isQueueItemReady,
+  isBatchSaveInProgress,
   whenIncomingProcessed,
 } from '@modules/collab/collabSession';
 import { getOwnedSteps, observationsTextFor, appendObservations } from '@modules/collab/collabUtils';
@@ -1515,6 +1516,10 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
   const handleBatchSave = useCallback(async () => {
     const collab = useCollabStore.getState();
     if (collab.networkRole !== 'master') return;
+    if (isBatchSaveInProgress()) {
+      showAlert({ variant: 'warning', title: 'Guardando el lote', message: 'Espera a que termine el guardado en curso.' });
+      return;
+    }
     const queue = collab.treeQueue;
     if (queue.length === 0) {
       showAlert({ variant: 'warning', title: 'Cola vacía', message: 'No hay árboles para guardar.' });
