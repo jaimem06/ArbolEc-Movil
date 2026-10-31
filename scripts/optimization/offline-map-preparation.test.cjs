@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadTypescript } = require('./load-typescript.cjs');
 
-function setup({ complete = true, downloadFails = false, statusFails = false, android = false, creationThrows = false, invalidState = false } = {}) {
+function setup({ complete = true, downloadFails = false, statusFails = false, android = false, creationThrows = false, invalidState = false, mapboxAvailable = true } = {}) {
   const calls = [];
   let packs = [];
   const native = { StyleURL: { SatelliteStreet: 'mapbox://styles/mapbox/satellite-streets-v12' }, OfflinePackDownloadState: android ? { Complete: 'complete', Active: 'active', Inactive: 'inactive', Unknown: 'unkown' } : { Complete: 73, Active: 9, Inactive: 0 }, offlineManager: {
@@ -18,6 +18,7 @@ function setup({ complete = true, downloadFails = false, statusFails = false, an
   } };
   const mod = loadTypescript('src/utils/offlineMapService.ts', {
     '@rnmapbox/maps': native,
+    '@config/mapbox': { isMapboxAvailable: mapboxAvailable },
     '@utils/lojaGeoConfig': { getGeoJsonBounds: () => [[1, 1], [0, 0]] },
     '@utils/tenantMapConfig': { getTenantOfflinePackName: slug => `tenant_${slug}_offline` },
   });
@@ -66,4 +67,16 @@ test('rechazo de createPack llega al caller y conserva otros mapas', async () =>
   const s = setup({ android: true, complete: false, creationThrows: true });
   await assert.rejects(s.run(), /Fallo nativo/);
   assert.deepEqual(s.calls, ['delete:tenant_uno_offline', 'download']);
+});
+test('sin token público de Mapbox omite el mapa sin fallar y no borra ni descarga nada', async () => {
+  const s = setup({ complete: false, mapboxAvailable: false });
+  const result = await s.run();
+  assert.equal(result.skipped, true);
+  assert.equal(result.reused, false);
+  assert.deepEqual(s.calls, []);
+});
+test('sin token público un mapa completo ya descargado se sigue reutilizando', async () => {
+  const s = setup({ mapboxAvailable: false });
+  assert.equal((await s.run()).reused, true);
+  assert.equal(s.calls.includes('download'), false);
 });

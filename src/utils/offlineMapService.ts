@@ -1,6 +1,9 @@
 import Mapbox from '@rnmapbox/maps'
+import { isMapboxAvailable } from '@config/mapbox'
 import { getGeoJsonBounds } from '@utils/lojaGeoConfig'
 import { getTenantOfflinePackName } from '@utils/tenantMapConfig'
+
+export const OFFLINE_MAP_UNAVAILABLE_LABEL = 'Mapa offline no disponible en esta versión'
 
 export const OFFLINE_MAP_CONFIG = {
   STYLE_URL: Mapbox.StyleURL.SatelliteStreet,
@@ -128,7 +131,7 @@ export const OfflineMapService = {
   prepareTenantOffline: async (
     input: TenantOfflineInput,
     progressListener?: (percentage: number, status: string) => void,
-  ): Promise<{ packName: string; reused: boolean }> => {
+  ): Promise<{ packName: string; reused: boolean; skipped?: boolean }> => {
     const listener = progressListener || (() => {})
     const packName = getTenantOfflinePackName(input.slug, input.tenantId)
     const bounds = getPackBounds(input)
@@ -146,6 +149,13 @@ export const OfflineMapService = {
         listener(100, 'Completado')
         return { packName, reused: true }
       }
+    }
+
+    // Sin token público no hay descarga posible: se omite este paso sin borrar el paquete existente,
+    // para que la preparación siga con catálogos y árboles.
+    if (!isMapboxAvailable) {
+      listener(100, OFFLINE_MAP_UNAVAILABLE_LABEL)
+      return { packName, reused: false, skipped: true }
     }
 
     if (existingPack) {

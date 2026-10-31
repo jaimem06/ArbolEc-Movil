@@ -16,12 +16,21 @@ const getDevHost = (): string | null => {
   return hostUri.split(':')[0] || null;
 };
 
+const HTTPS_URL_PATTERN = /^https:\/\//i;
+
 const resolveBaseUrl = (rawBaseUrl: string): string => {
   const trimmed = (rawBaseUrl || '').trim();
   if (!trimmed) return '';
 
+  if (!__DEV__) {
+    // Solo HTTPS en release: por http el token viajaría en claro. Sin URL válida la app no llama a la API.
+    if (HTTPS_URL_PATTERN.test(trimmed)) return trimmed.replace(/\/+$/, '');
+    console.error('[API] BASE_URL debe usar https en release: el acceso a la API queda desactivado.');
+    return '';
+  }
+
   const isLocalhost = /:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(trimmed);
-  if (!__DEV__ || !isLocalhost) return trimmed.replace(/\/+$/, '');
+  if (!isLocalhost) return trimmed.replace(/\/+$/, '');
 
   // On Android, adb reverse tcp:4000 tcp:4000 tunnels localhost to the host machine.
   // Replacing localhost with the LAN IP bypasses the tunnel and fails if the backend

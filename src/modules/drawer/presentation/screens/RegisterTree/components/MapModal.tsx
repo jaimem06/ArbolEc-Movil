@@ -29,6 +29,9 @@ import {
 import { MEASURE_SNAP_METERS } from '@config/measureStyle';
 import type { MeasurePointInput } from '@store/index';
 import { TREE_CIRCLE_RADIUS, TREE_CIRCLE_STROKE_WIDTH } from '@components/MapComponent/treeLayerStyles';
+import MapUnavailableNotice from '@components/MapUnavailableNotice/MapUnavailableNotice';
+import { isMapboxAvailable } from '@config/mapbox';
+import { canConfirmLocation } from '../data/mapLessLocationPolicy';
 
 interface MapModalProps {
   visible: boolean;
@@ -46,6 +49,7 @@ export default function MapModal({
   const mapRef = useRef<Mapbox.MapView>(null);
   const cameraRef = useRef<Mapbox.Camera>(null);
   const [currentCenter, setCurrentCenter] = useState<[number, number] | undefined>(selectedLocation || undefined);
+  const [gpsFixTaken, setGpsFixTaken] = useState(false);
   const [mapTreesGeoJSON, setMapTreesGeoJSON] = useState<FeatureCollection | null>(null);
   const [tenantMapConfig, setTenantMapConfig] = useState(getUnresolvedTenantMapConfig());
   const [isBoundaryValidationReady, setIsBoundaryValidationReady] = useState(false);
@@ -276,6 +280,10 @@ export default function MapModal({
       });
     }
   }, [selectedLocation]);
+
+  useEffect(() => {
+    if (visible) setGpsFixTaken(false);
+  }, [visible]);
 
   useEffect(() => {
     if (!visible) return;
@@ -509,6 +517,7 @@ export default function MapModal({
   }, [extractCenter, extractCameraState]);
 
   const handleGeolocation = (userLocation: [number, number]) => {
+    setGpsFixTaken(true);
     setCurrentCenter(userLocation);
     const nextZoom = latestCameraStateRef.current?.zoom ?? inventoryCameraState?.zoom ?? 18;
     const nextPitch = latestCameraStateRef.current?.pitch ?? inventoryCameraState?.pitch ?? 0;
@@ -540,6 +549,11 @@ export default function MapModal({
   }, [onClose, setInventoryCameraState]);
 
   const formatCoordinate = (coord: number) => coord.toFixed(6);
+  const isConfirmEnabled = canConfirmLocation({
+    mapAvailable: isMapboxAvailable,
+    gpsFixTaken,
+    hasSelectedLocation: Boolean(selectedLocation),
+  });
 
   const isOutsideBoundary = useMemo(() => {
     if (!currentCenter) return false;
@@ -575,8 +589,16 @@ export default function MapModal({
     >
       <View style={styles.wrapper}>
         <View style={styles.container}>
+        {/* Sin token público de Mapbox no se monta el MapView (el SDK nativo cerraría la app): el
+            aviso queda bajo los botones superiores y la ubicación se toma con el GPS. */}
+        {everOpened && !isMapboxAvailable && (
+          <MapUnavailableNotice
+            style={[styles.mapUnavailableNotice, { paddingTop: insets.top + spacing['4xl'] + spacing.lg }]}
+          />
+        )}
+
         {/* Full Screen Map — solo se monta tras la primera apertura */}
-        {everOpened && <Mapbox.MapView
+        {everOpened && isMapboxAvailable && <Mapbox.MapView
           ref={mapRef}
           style={styles.map}
           styleURL={OFFLINE_MAP_CONFIG.STYLE_URL}
@@ -715,7 +737,7 @@ export default function MapModal({
 
         {/* --- FAB Medir distancia (arriba-izquierda, bajo el botón atrás; el
                 bottom-sheet ocupa todo el borde inferior) --- */}
-        {everOpened && (
+        {everOpened && isMapboxAvailable && (
           <MeasureToggleButton
             active={measureEnabled}
             onPress={() => toggleMeasure('register')}
@@ -734,13 +756,15 @@ export default function MapModal({
           </TouchableOpacity>
         </SafeAreaView>
 
-        {/* --- Center Target Indicator --- */}
-        <View style={styles.centerTargetContainer} pointerEvents="none">
-          <View style={styles.crosshairVertical} />
-          <View style={styles.crosshairHorizontal} />
-          <View style={styles.targetRing} />
-          <View style={styles.targetDot} />
-        </View>
+        {/* --- Center Target Indicator (solo sobre el mapa) --- */}
+        {isMapboxAvailable && (
+          <View style={styles.centerTargetContainer} pointerEvents="none">
+            <View style={styles.crosshairVertical} />
+            <View style={styles.crosshairHorizontal} />
+            <View style={styles.targetRing} />
+            <View style={styles.targetDot} />
+          </View>
+        )}
 
         {/* --- Bottom Action Panel --- */}
         <View style={styles.bottomSheetContainer} pointerEvents="box-none">
@@ -752,7 +776,9 @@ export default function MapModal({
             {/* Instruction message */}
             <View style={styles.instructionRow}>
               <MaterialIcons name="touch-app" size={18} color={colors.primary.green} />
-              <Text style={styles.instructionText}>Mueve el mapa para ajustar la Ubicación.</Text>
+              <Text style={styles.instructionText}>
+                {isMapboxAvailable ? 'Mueve el mapa para ajustar la Ubicación.' : 'Usa el GPS para fijar la ubicación.'}
+              </Text>
             </View>
 
             {isOutsideBoundary && (
@@ -771,14 +797,14 @@ export default function MapModal({
                   <View style={styles.coordBlock}>
                     <Text style={styles.coordLabel}>LATITUD</Text>
                     <Text style={styles.coordValue}>
-                      {currentCenter ? formatCoordinate(currentCenter[1]) : '...'}
+                      {currentCenter && isConfirmEnabled ? formatCoordinate(currentCenter[1]) : '...'}
                     </Text>
                   </View>
                   <View style={styles.divider} />
                   <View style={styles.coordBlock}>
                     <Text style={styles.coordLabel}>LONGITUD</Text>
                     <Text style={styles.coordValue}>
-                      {currentCenter ? formatCoordinate(currentCenter[0]) : '...'}
+                      {currentCenter && isConfirmEnabled ? formatCoordinate(currentCenter[0]) : '...'}
                     </Text>
                   </View>
                 </View>
@@ -798,7 +824,8 @@ export default function MapModal({
 
             <TouchableOpacity
               onPress={handleConfirm}
-              style={styles.confirmButton}
+              disabled={!isConfirmEnabled}
+              style={[styles.confirmButton, !isConfirmEnabled && styles.confirmButtonDisabled]}
               activeOpacity={0.8}
             >
               <MaterialIcons name="check-circle" size={22} color={colors.primary.dark} />
@@ -823,6 +850,10 @@ const styles = StyleSheet.create({
   },
   map: {
     flex: 1,
+  },
+  // Sin mapa: el aviso arriba, libre del panel inferior.
+  mapUnavailableNotice: {
+    justifyContent: 'flex-start',
   },
 
   // Header
@@ -1006,6 +1037,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     ...shadows.md,
+  },
+  confirmButtonDisabled: {
+    opacity: 0.5,
   },
   confirmButton: {
     backgroundColor: colors.primary.green,

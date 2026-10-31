@@ -27,7 +27,8 @@
         "INITIAL_LAT": "-3.9937270031046435",
         "DATABASE_URL": "./src/db/arbolec.db",
         "DATABASE_NAME": "arbolec.db",
-        "QR_URL_PREFIXES": "tree,loja,cuenca"
+        "QR_URL_PREFIXES": "tree,loja,cuenca",
+        "MAPBOX_PUBLIC_TOKEN": "REEMPLAZAR_POR_TOKEN_PUBLICO_PK"
       }
     },
     "production": {
@@ -40,7 +41,8 @@
         "INITIAL_LAT": "-3.9937270031046435",
         "DATABASE_URL": "./src/db/arbolec.db",
         "DATABASE_NAME": "arbolec.db",
-        "QR_URL_PREFIXES": "tree,loja,cuenca"
+        "QR_URL_PREFIXES": "tree,loja,cuenca",
+        "MAPBOX_PUBLIC_TOKEN": "REEMPLAZAR_POR_TOKEN_PUBLICO_PK"
       }
     }
   },

@@ -4,8 +4,9 @@ const assert = require('node:assert/strict');
 const zustand = require('zustand');
 const { loadTypescript } = require('./load-typescript.cjs');
 
-// apiConfig lee __DEV__ (global de RN) al resolver BASE_URL.
-globalThis.__DEV__ = false;
+// apiConfig lee __DEV__ (global de RN) al resolver BASE_URL: el backend de prueba va por http en la
+// LAN, que solo se admite en desarrollo (en release resolveBaseUrl exige https).
+globalThis.__DEV__ = true;
 
 const APP_BASE_URL = 'http://10.20.138.148:4000/app2';
 const TREE_ID = '3f2b8c1e-9d4a-4b6e-8f10-2a7c5d9e0b11';

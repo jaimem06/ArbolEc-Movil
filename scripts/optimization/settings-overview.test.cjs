@@ -61,6 +61,7 @@ function setup({ android = false } = {}) {
   };
   const offline = loadTypescript('src/utils/offlineMapService.ts', {
     '@rnmapbox/maps': mapbox,
+    '@config/mapbox': { isMapboxAvailable: true },
     '@utils/lojaGeoConfig': {},
     '@utils/tenantMapConfig': { getTenantOfflinePackName: slug => `tenant_${slug}_offline` },
   });

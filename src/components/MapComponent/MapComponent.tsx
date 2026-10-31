@@ -35,6 +35,8 @@ import {
   TREE_CIRCLE_STROKE_WIDTH,
 } from './treeLayerStyles';
 import MapLegend from '@components/MapLegend/MapLegend';
+import MapUnavailableNotice from '@components/MapUnavailableNotice/MapUnavailableNotice';
+import { isMapboxAvailable } from '@config/mapbox';
 import { is3DMapStyle, isStandardSatelliteStyle } from '@utils/mapStyles';
 import { MapComponentStyles as styles } from './MapComponentStyles';
 import { MAP_FAB_SLOT, getMapFabColumnBoxStyle, getMapFabMetrics, useMapFabInsets } from './mapFabLayout';
@@ -280,8 +282,9 @@ export default function MapComponent({
   const treePressGuardRef = useRef(0);
   const cameraThrottleRef = useRef(0);
 
-  // Modo medición interactivo: solo en mapas completos con el FAB de medir activo.
-  const measureInteractive = showMeasureButton && measureEnabled;
+  // Modo medición interactivo: solo en mapas completos con el FAB de medir activo (y con mapa: sin
+  // token público de Mapbox no hay nada que medir).
+  const measureInteractive = isMapboxAvailable && showMeasureButton && measureEnabled;
 
   // Con un punto "armado" para mover, se bloquean los gestos del mapa: el arrastre del pin no
   // debe competir con el desplazamiento del mapa.
@@ -781,7 +784,10 @@ export default function MapComponent({
           </View>
         )}
 
-        {layoutReady && (
+        {/* Sin token público de Mapbox no se monta el MapView: el SDK nativo cerraría la app. */}
+        {layoutReady && !isMapboxAvailable && <MapUnavailableNotice />}
+
+        {layoutReady && isMapboxAvailable && (
           <Mapbox.MapView
             ref={mapRef}
             style={styles.map}
@@ -934,7 +940,7 @@ export default function MapComponent({
         {/* Leyenda abajo-izquierda, a la altura del primer FAB (incluye el margen del sistema que
             provea el host): la derecha es la columna de FAB. Se oculta al medir para dejar libre el
             mapa bajo el pin y los marcadores. */}
-        {showLegend && !measureInteractive && (
+        {isMapboxAvailable && showLegend && !measureInteractive && (
           <MapLegend
             containerStyle={{
               left: fabMetrics.left,
@@ -976,7 +982,7 @@ export default function MapComponent({
           />
         )}
 
-        {showMeasureButton && (
+        {isMapboxAvailable && showMeasureButton && (
           <MeasureToggleButton
             active={measureEnabled}
             onPress={() => toggleMeasure(measureContext)}
