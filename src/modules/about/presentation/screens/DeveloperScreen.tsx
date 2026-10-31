@@ -16,7 +16,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Feather, MaterialIcons } from '@expo/vector-icons';
 import type { RootStackParamList } from '@navigation/AppNavigator';
 import { colors, typography } from '@styles/theme';
-import { developerProfile } from '../../data/developerProfile';
+import { developerProfile, projectTeam, TEAM_PAGE_URL } from '../../data/developerProfile';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Developer'>;
 
@@ -44,7 +44,7 @@ export default function DeveloperScreen({ navigation }: Props) {
         >
           <Feather name="arrow-left" size={22} color={colors.primary.white} />
         </TouchableOpacity>
-        <Text style={styles.headerTitle} accessibilityRole="header">El creador</Text>
+        <Text style={styles.headerTitle} accessibilityRole="header">El equipo</Text>
         <Text style={styles.wordmark}>ArbolEC</Text>
       </View>
 
@@ -94,22 +94,34 @@ export default function DeveloperScreen({ navigation }: Props) {
               </View>
               <Feather name="arrow-up-right" size={18} color={colors.text.secondary} />
             </TouchableOpacity>
-            <View style={styles.contactDivider} />
+          </View>
+
+          <Text style={styles.contactHeading} accessibilityRole="header">El equipo</Text>
+          <View style={styles.contacts}>
+            {projectTeam.map((member) => (
+              <React.Fragment key={member.name}>
+                <View style={styles.teamRow} accessible>
+                  <Text style={styles.contactLabel}>{member.name}</Text>
+                  <Text style={styles.contactValue}>{member.role}</Text>
+                </View>
+                <View style={styles.contactDivider} />
+              </React.Fragment>
+            ))}
             <TouchableOpacity
               style={styles.contactRow}
               activeOpacity={0.7}
               accessibilityRole="link"
-              accessibilityLabel={`Teléfono de ${developerProfile.name}: ${developerProfile.phone}`}
-              accessibilityHint="Abre el marcador con este número, sin iniciar una llamada."
+              accessibilityLabel="Ver el equipo completo"
+              accessibilityHint="Abre la página del equipo en el navegador."
               onPress={() => void openContact(
-                developerProfile.phoneUrl,
-                `Puedes contactar a ${developerProfile.name} en el ${developerProfile.phone}.`,
+                TEAM_PAGE_URL,
+                `Puedes visitar ${TEAM_PAGE_URL} desde tu navegador.`,
               )}
             >
-              <Feather name="phone" size={21} color={colors.primary.green} />
+              <Feather name="users" size={21} color={colors.primary.green} />
               <View style={styles.contactCopy}>
-                <Text style={styles.contactLabel}>Teléfono</Text>
-                <Text style={styles.contactValue}>{developerProfile.phone}</Text>
+                <Text style={styles.contactLabel}>Ver el equipo completo</Text>
+                <Text style={styles.contactValue}>arbolec.unl.edu.ec/equipo</Text>
               </View>
               <Feather name="arrow-up-right" size={18} color={colors.text.secondary} />
             </TouchableOpacity>
@@ -150,6 +162,7 @@ const styles = StyleSheet.create({
   contactHeading: { fontSize: 18, fontWeight: '600', color: colors.primary.white, marginTop: 28, marginBottom: 14 },
   contacts: { borderWidth: 1, borderColor: colors.border.light, borderRadius: 18 },
   contactRow: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 18, minHeight: 76 },
+  teamRow: { padding: 18, gap: 5 },
   contactCopy: { flex: 1, gap: 5 },
   contactLabel: { color: colors.primary.white, fontSize: 14, fontWeight: '500' },
   contactValue: { color: colors.text.secondary, fontSize: 13, lineHeight: 19 },

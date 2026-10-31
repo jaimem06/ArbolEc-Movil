@@ -11,7 +11,7 @@ interface DeveloperCreditProps {
   disabled?: boolean;
 }
 
-/** Enlace discreto a la pantalla del desarrollador (Login y pie del menú lateral). */
+/** Enlace discreto a la pantalla del equipo (Login y pie del menú lateral). */
 export default function DeveloperCredit({ onPress, disabled = false }: DeveloperCreditProps) {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
 
@@ -24,11 +24,11 @@ export default function DeveloperCredit({ onPress, disabled = false }: Developer
       hitSlop={{ top: 4, bottom: 4, left: 8, right: 8 }}
       accessibilityRole="button"
       accessibilityState={{ disabled }}
-      accessibilityLabel="Acerca del desarrollador"
-      accessibilityHint="Abre su presentación y datos de contacto."
+      accessibilityLabel="Acerca del equipo"
+      accessibilityHint="Abre la presentación del equipo del proyecto."
     >
       <MaterialIcons name="info-outline" size={14} color={colors.text.secondary} />
-      <Text style={styles.label}>Acerca del desarrollador</Text>
+      <Text style={styles.label}>Acerca del equipo</Text>
     </TouchableOpacity>
   );
 }
