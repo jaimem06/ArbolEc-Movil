@@ -8,6 +8,7 @@ import { Paths } from 'expo-file-system';
 import { showAlert, showConfirm } from '@components/Alerts';
 import { StorageService } from '@utils/storage';
 import { hasInternetConnection } from '@utils/networkService';
+import { ensureTenantBoundaryCached } from '@utils/tenantMapConfig';
 import { activateTenant, fetchMyTenants, setPrimaryTenant, type Tenant } from '@modules/auth/data/authService';
 import { TenantLocalRepository, mapLocalSelectorOptionToTenant } from '@modules/auth/data/tenantLocalRepository';
 import { TenantPreparationService } from '@modules/auth/data/tenantPreparationService';
@@ -119,6 +120,7 @@ export function useSettingsController() {
           setActiveTenant(remote.find(t => t.tenantId === context.tenantId) ?? saved);
           setVerifiedAssignments(true);
           await TenantLocalRepository.saveCurrentUserAssignments(remote);
+          if (context.tenantId) void ensureTenantBoundaryCached(context.tenantId);
         } catch {
           if (focused.current) setMessage('No se pudo actualizar la lista con el servidor. Puedes consultar los datos guardados y volver a intentar.');
         } finally { clearTimeout(timer); }

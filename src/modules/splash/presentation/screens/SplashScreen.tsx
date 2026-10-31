@@ -11,6 +11,7 @@ import {
 } from '@modules/auth/data/authService';
 import { hasInternetConnection } from '@utils/networkService';
 import { TenantLocalRepository } from '@modules/auth/data/tenantLocalRepository';
+import { ensureTenantBoundaryCached } from '@utils/tenantMapConfig';
 import LaunchBackground from '../components/LaunchBackground';
 import {
   consumePendingNotificationIntent,
@@ -67,6 +68,7 @@ export default function SplashScreen() {
               const isOnline = await hasInternetConnection();
               if (isOnline) {
                 await TenantLocalRepository.refreshCurrentUserAssignments();
+                if (tokenTenantId) void ensureTenantBoundaryCached(tokenTenantId);
               }
             } catch (tenantSyncError) {
               console.warn('[Splash] No se pudo refrescar snapshot local de tenants:', tenantSyncError);

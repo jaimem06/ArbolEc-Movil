@@ -134,7 +134,7 @@ Pruebas: `scripts/optimization/tenant-preparation-store.test.cjs` y `serial-queu
 ## Tablas locales relevantes
 
 - `tb_user_tenant_local`: snapshot local de tenants asignados al usuario. Tiene indices por `userId` y `cantonSlug`.
-- `tb_tenant`: tenant seed/local, incluye bounds, center, `boundary_geojson` y `fecha_actualizo`.
+- `tb_tenant`: tenants asignados y el seleccionado, incluye bounds, center, `boundary_geojson`, `boundaryVersion` y `fecha_actualizo`.
 - `tb_arbol`: arboles sincronizados por tenant, incluye `tenantId`, vivo, verificacion, biomasa, fechas y bajas.
 - `tb_caracteristica`: lat/lng se guardan como meta 3/2; dap/ht como meta 5/6 para arboles sincronizados.
 - `tb_familia`, `tb_especie`, `tb_pseudonimo`: catalogo taxonomico.
@@ -290,10 +290,7 @@ El script mide:
 - Implementado movil: el pack offline de Mapbox se reutiliza si ya existe para el mismo tenant y version.
 - Implementado movil: la UI muestra si esta preparando mapa offline, descargando/guardando cada recurso o si los datos ya estaban al dia.
 - Implementado movil: el pack offline mantiene calidad de campo con satelite puro y descarga hasta `OFFLINE_MAX_ZOOM = 22`. La reduccion de tiempo debe venir por menor area descargada o preparacion por zona/sitio, no por bajar detalle visual por defecto.
-- Pendiente: descargar boundary solo si:
-  - el tenant activo lo requiere,
-  - no existe localmente,
-  - o `mapVersion` cambio.
+- Implementado movil: `ensureTenantBoundaryCached` descarga el boundary solo si no existe localmente o si `mapVersion` cambio, y lo reemplaza cuando la descarga termina bien.
 - Pendiente: decidir si `dashboard meta` necesita persistencia propia o si basta calcularlo desde SQLite al abrir Inicio.
 
 ### Fase 4 - Delta sync correcto para arboles

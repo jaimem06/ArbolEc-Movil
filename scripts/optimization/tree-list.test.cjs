@@ -13,14 +13,11 @@ function loadSchema() {
   const load = (file, deps = {}) => loadTypescript(`src/db/schema/${file}.ts`, { ...base, ...deps });
   const familia = load('familia');
   const sitio = load('sitio');
-  const usuario = load('usuario');
   const especie = load('especie', { './familia': familia });
-  const arbol = load('arbol', { './especie': especie, './sitio': sitio, './usuario': usuario });
-  const caracteristica = load('caracteristica', { './arbol': arbol, './usuario': usuario });
+  const arbol = load('arbol', { './especie': especie, './sitio': sitio });
+  const caracteristica = load('caracteristica', { './arbol': arbol });
   const categorias = load('categorias');
-  const extras = load('extras', {
-    './arbol': arbol, './usuario': usuario, './especie': especie, './categorias': categorias,
-  });
+  const extras = load('extras', { './arbol': arbol, './especie': especie, './categorias': categorias });
   const geografia = load('geografia');
   const localDrafts = load('local_drafts');
   return {

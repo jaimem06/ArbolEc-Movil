@@ -21,7 +21,6 @@ no actualiza dependencias ni agrega índices o migraciones al esquema SQLite.
 | Versiones — `LocalVersionStore.ts` | Tres lecturas secuenciales de almacenamiento por consulta. Al migrar ambos contratos se escribía dos veces el mapa de versiones. | Una lectura `multiGet` para las tres claves; una escritura del mapa invalidado y un lote para los contratos que cambiaron. |
 | Envíos — `SyncManager.ts` | Dos llamadas podían superar la comprobación de exclusión mientras esperaban la red y enviar los mismos pendientes. | Reserva del turno antes del primer `await`, compartida por sincronización automática y reintentos manuales, con liberación en `finally`. |
 | Dashboard — `mapService.ts` | Varias pasadas y cuatro arreglos filtrados temporales para calcular los indicadores locales. | Una pasada para validar coordenadas, contar especies/estados y sumar biomasa. Conserva orden de suma, interpretación de booleanos y redondeo. |
-| Arranque — `SeedService.ts` | `COUNT(*)` para saber si había algún árbol. | `SELECT 1 ... LIMIT 1`; mantiene la siembra cuando la tabla está vacía o no existe y su transacción/rollback. |
 | Contexto — `SyncProvider.tsx` | Un objeto de contexto nuevo en cada render del proveedor. | `useMemo` conserva la referencia mientras no cambie el estado o las acciones expuestas. |
 | Animaciones — `OptionSelectModal.tsx`, `TreeQueueBar.tsx` | Los bucles no se detenían explícitamente al desmontar o cambiar la cola. | Se detiene cada bucle en la limpieza del efecto. La advertencia de cola deja de animarse cuando el modo pipeline está oculto. |
 
@@ -71,7 +70,5 @@ El estado de seguridad se documenta en [Mejoras de seguridad](MEJORAS_SEGURIDAD_
 Un override de `uuid` no garantiza cero vulnerabilidades y borrar la caché o el lockfile no
 soluciona los avisos restantes.
 
-**No eliminar ni mover `src/assets/bd/data_sqlite.sql` sin adaptar y probar la inicialización.**
-`SeedService.ts` lo carga cuando falta la tabla o está vacía, y la inicialización puede necesitarlo
-tras detectar esquemas antiguos. Tampoco se afirma que todos los componentes usen `React.memo`
-ni que todos los filtros con índices tengan automáticamente complejidad O(log n).
+No se afirma que todos los componentes usen `React.memo` ni que todos los filtros con índices tengan
+automáticamente complejidad O(log n).

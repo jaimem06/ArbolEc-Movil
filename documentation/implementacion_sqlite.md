@@ -1,12 +1,12 @@
 # Implementación de Base de Datos Local (SQLite)
 
-> Actualizado el 18 de octubre de 2026 contra el código actual.
+> Actualizado el 30 de octubre de 2026 contra el código actual. El APK ya no lleva base ni seed.
 
 ## 1. Tecnologías
 
 - **expo-sqlite**: driver nativo; base `arbolec.db` en `documentDirectory/SQLite/`.
 - **drizzle-orm**: esquema tipado y consultas (`drizzle-orm/expo-sqlite` en la app).
-- **drizzle-kit** + **better-sqlite3**: solo en la PC de desarrollo, para generar la base pre-poblada.
+- **drizzle-kit** + **better-sqlite3**: ya no intervienen en el arranque ni en el APK.
 
 ## 2. Archivos
 
@@ -16,38 +16,44 @@
 | `src/modules/database/config.ts` | `expoDb`, `db`, `getDb()`, `refreshDatabaseConnection()` e `initializeDatabase()`. |
 | `src/db/runtimeMigration.ts` | Sincroniza el esquema real con Drizzle en cada arranque (columnas e índices). |
 | `src/db/index.ts` | `runRuntimeMigrations(expoDb)`, envoltorio de `runSchemaSyncMigrations`. |
-| `src/modules/database/services/SeedService.ts` | Siembra desde `src/assets/bd/data_sqlite.sql` si la tabla de árboles está vacía o no existe. |
-| `scripts/generate-db.ts` | Genera `assets/arbolec.db` desde el dump MySQL `src/assets/bd/noviembre_20.sql`. |
-| `drizzle.config.ts` / `src/db/migrations/` | Migraciones SQL de drizzle-kit, usadas por `generate-db.ts`. |
+| `src/db/dataMigrations/legacySchemaGuard.ts` | Reconstruye el espejo de un APK anterior a `idSitioSeccion`, sin tocar el trabajo local. |
+| `src/db/dataMigrations/purgeBundledData.ts` | Purga única de lo que llegó en APK anteriores (marca `f0_bundled_data_v1`). |
+| `src/sync/services/publicCatalogBootstrap.ts` | Descarga los catálogos públicos del primer arranque y decide si la app puede abrir. |
+| `src/sync/services/MetaFeatureCatalogService.ts` | Descarga `tb_meta_caracteristica`, que el manifest no versiona. |
+| `drizzle.config.ts` / `src/db/migrations/` | Migraciones SQL de drizzle-kit. La app no las ejecuta. |
 
 ## 3. Arranque (`App.tsx`)
 
 ```typescript
 await initializeDatabase();
 runRuntimeMigrations(expoDb);
+await purgeBundledData(expoDb); // una sola vez, con todas las tablas ya creadas
 refreshDatabaseConnection(); // vacía la caché de sentencias preparadas tras cambios de esquema
 ```
 
 Mientras tanto se muestra `LaunchBackground`. No existe un `DatabaseProvider` ni se usa
 `useMigrations` de Drizzle en el dispositivo.
 
+Después, `FirstRunGate` retiene la navegación hasta que hay catálogos públicos locales (ver
+[Primer arranque](#primer-arranque)).
+
 ### `initializeDatabase()`
 
-1. Crea el directorio `SQLite/` si falta.
-2. Si `arbolec.db` no existe o pesa menos de 100 KB, copia el asset `assets/arbolec.db`
-   (`FileSystem.downloadAsync`, que soporta `asset://` en Android release).
-3. Cierra la conexión abierta al cargar el módulo y abre una nueva (en Android con New Architecture
-   el handle inicial puede ser inválido).
-4. `PRAGMA foreign_keys = ON`, detección de esquemas antiguos (p. ej. `tb_arbol` con `idSitio` sin
-   `idSitioSeccion` → re-seed de tablas de catálogo) y `ALTER TABLE` idempotentes para columnas de
-   tablas del servidor.
+1. Cierra la conexión abierta al cargar el módulo y abre una nueva (en Android con New Architecture
+   el handle inicial puede ser inválido). El archivo nace vacío: no se copia ninguna base.
+2. `PRAGMA foreign_keys = ON` y `runLegacySchemaGuard`: un `tb_arbol` con `idSitio` y sin
+   `idSitioSeccion` se borra junto con catálogos y geografía, y se fuerza una descarga completa.
+3. `ALTER TABLE` idempotentes para columnas de tablas del servidor, y creación de las tablas `_local`
+   y `tb_user_tenant_local`. Sobre un archivo vacío los `ALTER` no hacen nada: esas tablas las crea
+   `runSchemaSyncMigrations`.
 
 ### `runSchemaSyncMigrations()` (`runtimeMigration.ts`)
 
-- Recorre `LOCAL_TABLES` (borradores `*_local`, jerarquía de sitios, `tb_arbol`, `tb_caracteristica`,
-  `tb_inconveniente`, `tb_arbol_sync_skip`…), obtiene las columnas esperadas con `getTableConfig` de
-  Drizzle y las compara con `PRAGMA table_info`.
-- Aplica `ALTER TABLE ... ADD COLUMN` para las que faltan y `ensureIndexes` para los índices Drizzle.
+- Recorre `SCHEMA_TABLES`, todas las tablas que la app consulta salvo `tb_user_tenant_local`. Obtiene
+  las columnas esperadas con `getTableConfig` de Drizzle y las compara con `PRAGMA table_info`.
+- Crea las tablas que faltan con sus `DEFAULT`, sin FK. Es el único origen del esquema.
+- Aplica `ALTER TABLE ... ADD COLUMN` para las columnas que faltan y después `ensureIndexes`. Si se
+  crea alguna tabla, los índices corren aunque el hash coincida.
 - Guarda un hash del esquema para no repetir la verificación si no cambió.
 - Tipos: `integer()` plano → afinidad INTEGER, `text()` → TEXT. Las columnas booleanas añadidas
   por ALTER en instalaciones antiguas pueden tener afinidad TEXT: en SQL crudo usar
@@ -56,15 +62,44 @@ Mientras tanto se muestra `LaunchBackground`. No existe un `DatabaseProvider` ni
 ## 4. Cómo cambiar el esquema
 
 1. Editar el archivo correspondiente en `src/db/schema/`.
-2. Si la tabla es nueva y debe crearse/migrarse en dispositivos, añadirla a `LOCAL_TABLES`
-   (`runtimeMigration.ts`). Para tablas de catálogo del servidor, revisar también el DDL/ALTER de
-   `initializeDatabase()`.
+2. Si la tabla es nueva, añadirla a `SCHEMA_TABLES` (`runtimeMigration.ts`): sin eso no existe en
+   ningún teléfono. Los nombres de índice son globales en SQLite: un nombre repetido en otra tabla no
+   da error, pero el índice no se crea.
 3. Si el dato llega por sync, subir el contrato de versión correspondiente en
    `src/sync/LocalVersionStore.ts` (ver [BD_DOCUMENTATION.md](./BD_DOCUMENTATION.md)).
 4. Nunca hacer `DROP` de tablas con datos del usuario: comprobar `COUNT(*)` y migrar con `ALTER`.
-5. Para regenerar la base empaquetada: `npm run db:generate` (opcionalmente `npx drizzle-kit generate`
-   antes, para actualizar `src/db/migrations/`). Cambiar el asset solo afecta a instalaciones nuevas
-   o con base menor a 100 KB.
+5. No empaquetar datos: `metro.config.js` no admite `.db` ni `.sql` como assets, y
+   `npm run verify:artifact` rechaza un artefacto que los lleve.
+
+## Primer arranque
+
+Los datos llegan en tres momentos, nunca en el APK:
+
+| Momento | Qué llega | Disparador |
+|---|---|---|
+| A, sin sesión | `families`, `species`, `pseudonyms`, `categories`, `category_types`, `zone_types`, `site_types` y metacaracterísticas | `FirstRunGate` y `SyncProvider` (al montar, al recuperar la red y al volver a primer plano) |
+| B, login | Asignaciones, fila de `tb_tenant` y límite del tenant activo, con `ensureTenantBoundaryCached` | Login, Splash y Configuración |
+| C, «Preparar tenant» | Sitios, secciones, árboles, límite y mapa offline | Acción de la persona |
+
+- **Sin catálogos y sin red** la app muestra «Conéctate para la primera configuración», con Reintentar y
+  reintento automático al volver la red. Una instalación con catálogos nunca se bloquea.
+- `sites` queda fuera del momento A: `GET /site` no filtra los tenants privados.
+- El **límite** nunca se anula al cambiar `mapVersion`. Se guarda con su `boundaryVersion` y solo se
+  reemplaza cuando la descarga nueva termina bien. «Preparar tenant» falla si no hay ningún límite.
+
+## Purga única (`purgeBundledData`)
+
+Corre tras la migración runtime. Si algo falla no escribe la marca y reintenta en el siguiente arranque.
+
+- **Borra:** `tb_usuario`, `tb_rol`, `tb_tipo_solicitado`, `vw_location`, `__drizzle_migrations` y las
+  tablas sin uso. Si apareciera otra FK hacia la identidad, anonimiza `tb_usuario` en vez de borrarla.
+- **Fuera de alcance:** árboles, secciones y sitio-tenants de tenants que no estén sincronizados,
+  asignados, seleccionados ni con trabajo local. Invalida sus versiones para que el sync los vuelva a pedir.
+- **Restos del seed:** `tb_inconveniente`, geografía, metas distintas de 2, 3, 5 y 6, e `idParroquia`.
+- **No toca:** tablas `_local`, cola de estado, `tb_arbol_sync_skip`, `tb_user_tenant_local`,
+  `_schema_version`, `tb_tenant`, fotos, paquetes de mapa ni AsyncStorage (salvo esas versiones).
+- **`prioridadAtencion` se conserva:** el sync no la trae y una edición sin red la reenvía al servidor.
+- Usa `secure_delete` y vuelca el WAL: lo borrado no queda legible en el archivo.
 
 ## 5. Grupos de tablas
 

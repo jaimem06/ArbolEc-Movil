@@ -74,6 +74,21 @@ export const LocalVersionStore = {
     }
   },
 
+  /** Lee las versiones sin aplicar contratos. A diferencia de getAll, lanza si no puede leerlas. */
+  async peekAll(): Promise<VersionMap> {
+    const raw = await AsyncStorage.getItem(STORAGE_KEY)
+    return raw ? (JSON.parse(raw) as VersionMap) : {}
+  },
+
+  async removeKeys(versionKeys: string[]): Promise<void> {
+    if (versionKeys.length === 0) return
+    const versions = await LocalVersionStore.peekAll()
+    for (const versionKey of versionKeys) {
+      delete versions[versionKey]
+    }
+    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(versions))
+  },
+
   async get(resourceName: string): Promise<ResourceVersion | null> {
     const all = await LocalVersionStore.getAll()
     return all[resourceName] ?? null

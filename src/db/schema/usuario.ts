@@ -1,18 +1,6 @@
 import { sqliteTable, integer, text, real, uniqueIndex, index } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 
-export const tb_tipo_solicitado = sqliteTable("tb_tipo_solicitado", {
-  id_ts: text("id_ts", { length: 36 }).primaryKey(),
-  nombre: text("nombre", { length: 50 }).notNull(),
-  habilitado: integer("habilitado", { mode: "boolean" }).notNull(),
-});
-
-export const tb_rol = sqliteTable("tb_rol", {
-  id_r: text("id_r", { length: 36 }).primaryKey(),
-  tipo: text("tipo", { length: 20 }).notNull(),
-  habilitado: integer("habilitado", { mode: "boolean" }).default(true),
-});
-
 // Tenant (ciudad/organización que usa el sistema)
 export const tb_tenant = sqliteTable("tb_tenant", {
   id_t: integer("id_t").primaryKey({ autoIncrement: true }),
@@ -28,33 +16,13 @@ export const tb_tenant = sqliteTable("tb_tenant", {
   bounds_ne_lng: real("bounds_ne_lng").notNull(),
   bounds_ne_lat: real("bounds_ne_lat").notNull(),
   boundary_geojson: text("boundary_geojson"),
+  // mapVersion con la que se descargó el límite. Solo se reemplaza cuando la descarga nueva termina bien.
+  boundaryVersion: text("boundaryVersion"),
   orden: integer("orden").default(0),
   habilitado: integer("habilitado", { mode: "boolean" }).default(true),
   fecha_registro: text("fecha_registro"),
   fecha_actualizo: text("fecha_actualizo"),
 });
-
-export const tb_usuario = sqliteTable("tb_usuario", {
-  id_u: text("id_u", { length: 36 }).primaryKey(),
-  nombre: text("nombre", { length: 50 }).notNull(),
-  apellido: text("apellido", { length: 50 }).notNull(),
-  email: text("email", { length: 60 }).notNull(),
-  celular: text("celular", { length: 15 }),
-  contrasena: text("contrasena").notNull(),
-  estado_solicitud: text("estado_solicitud", { enum: ["pendiente", "aprobado", "rechazado"] }).notNull().default("pendiente"),
-  habilitado: integer("habilitado", { mode: "boolean" }).default(false),
-  fecha_registro: integer("fecha_registro", { mode: "timestamp" }).default(sql`(strftime('%s', 'now'))`),
-  fecha_actualizo: integer("fecha_actualizo", { mode: "timestamp" }),
-  foto: text("foto"),
-  idTipoSolicitado: text("idTipoSolicitado", { length: 36 }).references(() => tb_tipo_solicitado.id_ts),
-  idRol: text("idRol", { length: 36 }).notNull().references(() => tb_rol.id_r),
-  tenantId: integer("tenantId"),
-  aprobado_por: text("aprobado_por", { length: 36 }),
-}, (table) => ([
-  uniqueIndex("email").on(table.email),
-  index("idRol").on(table.idRol),
-  index("fk_usuario_tipoSolicitado").on(table.idTipoSolicitado),
-]));
 
 // Snapshot local de tenants asignados al usuario autenticado.
 export const tb_user_tenant_local = sqliteTable("tb_user_tenant_local", {
@@ -76,6 +44,7 @@ export const tb_user_tenant_local = sqliteTable("tb_user_tenant_local", {
   bounds_ne_lng: real("bounds_ne_lng"),
   bounds_ne_lat: real("bounds_ne_lat"),
   boundary_geojson: text("boundary_geojson"),
+  boundaryVersion: text("boundaryVersion"),
   mapVersion: text("mapVersion"),
   lastSyncedAt: text("lastSyncedAt").notNull().default(sql`(datetime('now', 'localtime'))`),
 }, (table) => ([

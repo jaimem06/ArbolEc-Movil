@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Image, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, StatusBar, StyleSheet, Text, View } from 'react-native';
 import * as NativeSplashScreen from 'expo-splash-screen';
 import { colors, spacing, typography } from '@styles/theme';
 
@@ -7,9 +7,11 @@ const backgroundImage = require('@assets/backgrounds/screen_splash.webp');
 
 interface LaunchBackgroundProps {
   statusText: string;
+  /** Sustituye al indicador de carga cuando la pantalla espera a la persona. */
+  action?: { label: string; onPress: () => void };
 }
 
-export default function LaunchBackground({ statusText }: LaunchBackgroundProps) {
+export default function LaunchBackground({ statusText, action }: LaunchBackgroundProps) {
   const [isImageReady, setIsImageReady] = useState(false);
   const [isLayoutReady, setIsLayoutReady] = useState(false);
 
@@ -36,8 +38,13 @@ export default function LaunchBackground({ statusText }: LaunchBackgroundProps) 
         accessible={false}
       />
       <View style={styles.status}>
-        <ActivityIndicator size="large" color={colors.primary.dark} />
+        {!action && <ActivityIndicator size="large" color={colors.primary.dark} />}
         <Text style={styles.statusText}>{statusText}</Text>
+        {action && (
+          <Pressable accessibilityRole="button" onPress={action.onPress} style={styles.actionButton}>
+            <Text style={styles.actionLabel}>{action.label}</Text>
+          </Pressable>
+        )}
       </View>
     </View>
   );
@@ -67,5 +74,16 @@ const styles = StyleSheet.create({
     fontSize: typography.fontSize.sm,
     fontWeight: typography.fontWeight.medium,
     textAlign: 'center',
+  },
+  actionButton: {
+    backgroundColor: colors.primary.dark,
+    borderRadius: spacing.sm,
+    paddingHorizontal: spacing['2xl'],
+    paddingVertical: spacing.md,
+  },
+  actionLabel: {
+    color: '#ffffff',
+    fontSize: typography.fontSize.sm,
+    fontWeight: typography.fontWeight.medium,
   },
 });

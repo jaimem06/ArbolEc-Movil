@@ -79,7 +79,7 @@ base es un snapshot anterior del mismo código del source, no mejoras propias). 
   jerarquía de sitios, expansión transitiva de scope, chequeo `TREES_REQUIRED_IN_MANIFEST`, y guardia FK
   que fuerza re-sync FULL de `species/site_tenants/site_sections` cuando sincroniza `trees`.
 - **Adaptación vs source:** se quitó el import+llamada a `ensureOfflinePreparationSchema` (el base ya crea
-  esas 4 tablas al arranque vía `runtimeMigration.runSchemaSyncMigrations` + asset `arbolec.db`; portar la
+  esas 4 tablas al arranque vía `runtimeMigration.runSchemaSyncMigrations`; portar la
   función habría duplicado ~400 ln de DDL contra la migración Drizzle del base). Schema, apiConfig y
   `LocalVersionStore` del base **ya tenían** las tablas/endpoints/scaffold FK → sin cambios.
 - `mapService.TENANT_PRELOAD_SYNC_RESOURCES`: +`zone_types`,`site_types` (match con source).

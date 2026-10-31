@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, ne, notInArray, sql } from 'drizzle-orm';
 import { getDb } from '@modules/database/config';
 import { tb_user_tenant_local, tb_tenant } from '../../../db/schema/usuario';
 import { tb_canton, tb_canton_tenant, tb_provincia } from '../../../db/schema/geografia';
@@ -57,6 +57,8 @@ interface TenantGeoInfo {
   cantonName: string | null;
   countryId: number | null;
 }
+
+const DEFAULT_TENANT_ZOOM = 12;
 
 const COUNTRY_MAP: Record<number, CountryOption> = {
   1: { id: 1, iso2: 'EC', name: 'Ecuador' },
@@ -164,36 +166,41 @@ const toTenantSelectorOption = (row: any): TenantSelectorOption => ({
   mapVersion: row.mapVersion ?? null,
 });
 
-const listFallbackTenantsFromSeed = async (): Promise<TenantSelectorOption[]> => {
-  const rows = await getDb()
-    .select({
-      tenantId: tb_tenant.id_t,
-      tenantSlug: tb_tenant.slug,
-      tenantName: tb_tenant.nombre,
-      center_lng: tb_tenant.center_lng,
-      center_lat: tb_tenant.center_lat,
-      zoom: tb_tenant.zoom,
-      bounds_sw_lng: tb_tenant.bounds_sw_lng,
-      bounds_sw_lat: tb_tenant.bounds_sw_lat,
-      bounds_ne_lng: tb_tenant.bounds_ne_lng,
-      bounds_ne_lat: tb_tenant.bounds_ne_lat,
-      boundary_geojson: tb_tenant.boundary_geojson,
-      mapVersion: tb_tenant.fecha_actualizo,
-      cantonId: tb_canton.id_ca,
-      cantonSlug: tb_canton.slug,
-      cantonName: tb_canton.nombre,
-      countryId: tb_provincia.idPais,
-      isPrimary: tb_canton_tenant.es_principal,
-    })
-    .from(tb_tenant)
-    .leftJoin(tb_canton_tenant, eq(tb_canton_tenant.id_tenant, tb_tenant.id_t))
-    .leftJoin(tb_canton, eq(tb_canton_tenant.id_canton, tb_canton.id_ca))
-    .leftJoin(tb_provincia, eq(tb_canton.idProvincia, tb_provincia.id_pv))
-    .where(eq(tb_tenant.habilitado, true))
-    .orderBy(desc(tb_canton_tenant.es_principal), asc(tb_tenant.nombre));
+type TenantGeometry = Pick<
+  typeof tb_tenant.$inferInsert,
+  'center_lng' | 'center_lat' | 'bounds_sw_lng' | 'bounds_sw_lat' | 'bounds_ne_lng' | 'bounds_ne_lat'
+>;
 
-  return rows.map(toTenantSelectorOption);
+/** tb_tenant exige centro y límites: /user-tenants/me puede enviarlos null. */
+const toTenantGeometry = (tenant: Tenant): TenantGeometry | null => {
+  const center_lng = tenant.center?.[0];
+  const center_lat = tenant.center?.[1];
+  const bounds_sw_lng = tenant.bounds?.[0]?.[0];
+  const bounds_sw_lat = tenant.bounds?.[0]?.[1];
+  const bounds_ne_lng = tenant.bounds?.[1]?.[0];
+  const bounds_ne_lat = tenant.bounds?.[1]?.[1];
+  if (
+    center_lng == null || center_lat == null ||
+    bounds_sw_lng == null || bounds_sw_lat == null ||
+    bounds_ne_lng == null || bounds_ne_lat == null
+  ) {
+    return null;
+  }
+  return { center_lng, center_lat, bounds_sw_lng, bounds_sw_lat, bounds_ne_lng, bounds_ne_lat };
 };
+
+const toTenantRow = (tenant: Tenant, geometry: TenantGeometry, syncedAt: string) => ({
+  ...geometry,
+  id_t: tenant.tenantId,
+  slug: tenant.tenantSlug,
+  nombre: tenant.tenantName,
+  zoom: tenant.zoom ?? DEFAULT_TENANT_ZOOM,
+  orden: 0,
+  habilitado: true,
+  // Explícita: el tb_tenant antiguo la declara NOT NULL y Drizzle insertaría NULL.
+  fecha_registro: syncedAt,
+  fecha_actualizo: tenant.mapVersion ?? null,
+});
 
 export const TenantLocalRepository = {
   async refreshCurrentUserAssignments(): Promise<number> {
@@ -206,6 +213,18 @@ export const TenantLocalRepository = {
     if (!userId) return 0;
 
     if (!Array.isArray(tenants) || tenants.length === 0) return 0;
+
+    const syncedAt = new Date().toISOString();
+    // El límite es pesado y se descarga aparte: un refresco no puede dejar al teléfono sin él.
+    const previousRows = await getDb()
+      .select({
+        tenantId: tb_user_tenant_local.tenantId,
+        boundary_geojson: tb_user_tenant_local.boundary_geojson,
+        boundaryVersion: tb_user_tenant_local.boundaryVersion,
+      })
+      .from(tb_user_tenant_local)
+      .where(eq(tb_user_tenant_local.userId, userId));
+    const previousByTenant = new Map(previousRows.map((row) => [row.tenantId, row]));
 
     const values = [] as Array<typeof tb_user_tenant_local.$inferInsert>;
     for (const tenant of tenants) {
@@ -231,18 +250,36 @@ export const TenantLocalRepository = {
         bounds_sw_lat: tenant.bounds?.[0]?.[1] ?? null,
         bounds_ne_lng: tenant.bounds?.[1]?.[0] ?? null,
         bounds_ne_lat: tenant.bounds?.[1]?.[1] ?? null,
-        // Evita guardar payloads muy grandes en snapshots locales.
-        boundary_geojson: null,
+        boundary_geojson: previousByTenant.get(tenant.tenantId)?.boundary_geojson ?? null,
+        boundaryVersion: previousByTenant.get(tenant.tenantId)?.boundaryVersion ?? null,
         mapVersion: tenant.mapVersion ?? null,
-        lastSyncedAt: new Date().toISOString(),
+        lastSyncedAt: syncedAt,
       });
     }
+
+    const selectedTenantId = await StorageService.getSelectedTenantId();
 
     await getDb().transaction(async (tx) => {
       await tx.delete(tb_user_tenant_local).where(eq(tb_user_tenant_local.userId, userId));
       if (values.length > 0) {
         await tx.insert(tb_user_tenant_local).values(values);
       }
+
+      for (const tenant of tenants) {
+        const geometry = toTenantGeometry(tenant);
+        if (!geometry) continue;
+        const { id_t, fecha_registro, ...updatableFields } = toTenantRow(tenant, geometry, syncedAt);
+        await tx
+          .insert(tb_tenant)
+          .values({ id_t, fecha_registro, ...updatableFields })
+          .onConflictDoUpdate({ target: tb_tenant.id_t, set: updatableFields });
+      }
+
+      // Tenants del seed o de cuentas anteriores: su fila no debe seguir en este teléfono.
+      await tx.delete(tb_tenant).where(and(
+        notInArray(tb_tenant.id_t, sql`(SELECT ${tb_user_tenant_local.tenantId} FROM ${tb_user_tenant_local})`),
+        selectedTenantId == null ? undefined : ne(tb_tenant.id_t, selectedTenantId),
+      ));
     });
 
     return values.length;
@@ -257,12 +294,10 @@ export const TenantLocalRepository = {
         .where(eq(tb_user_tenant_local.userId, userId))
         .orderBy(desc(tb_user_tenant_local.isPrimary), asc(tb_user_tenant_local.tenantName));
 
-      if (rows.length > 0) {
-        return rows.map(toTenantSelectorOption);
-      }
+      return rows.map(toTenantSelectorOption);
     }
 
-    return listFallbackTenantsFromSeed();
+    return [];
   },
 
   async getCountries(tenants?: TenantSelectorOption[]): Promise<CountryOption[]> {

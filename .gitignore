@@ -93,3 +93,7 @@ CLAUDE.md
 
 # Metadata for security scanning tools
 bom.json
+
+# Base y seed: el APK no lleva datos. Se descargan en el primer arranque.
+assets/*.db
+src/assets/bd/

@@ -8,11 +8,12 @@
  * - Detecta columnas faltantes comparando esquema Drizzle vs DB real
  * - Aplica ALTER TABLE ADD COLUMN solo para columnas nuevas
  * - Usa hash de esquema para evitar verificaciones innecesarias
- * - Soporta todas las tablas locales de la aplicación
+ * - Crea desde cero todas las tablas que la app consulta: el APK ya no trae base ni seed
  */
 
 import * as SQLite from 'expo-sqlite';
-import { getTableConfig } from 'drizzle-orm/sqlite-core';
+import { is, SQL } from 'drizzle-orm';
+import { getTableConfig, SQLiteSyncDialect } from 'drizzle-orm/sqlite-core';
 import {
   tb_sitio_local,
   tb_arbol_local,
@@ -29,9 +30,15 @@ import {
   tb_sitio_seccion,
 } from './schema/sitio';
 import { tb_arbol } from './schema/arbol';
-import { tb_caracteristica } from './schema/caracteristica';
-import { tb_inconveniente } from './schema/extras';
+import { tb_caracteristica, tb_meta_caracteristica } from './schema/caracteristica';
+import { tb_categoria, tb_tipo_categoria } from './schema/categorias';
+import { tb_especie } from './schema/especie';
+import { tb_inconveniente, tb_pseudonimo } from './schema/extras';
+import { tb_familia } from './schema/familia';
+import { tb_canton, tb_canton_tenant, tb_parroquia, tb_provincia } from './schema/geografia';
+import { tb_public_tree_location_cache } from './schema/publicCache';
 import { tb_arbol_sync_skip } from './schema/syncSkip';
+import { tb_tenant } from './schema/usuario';
 
 // Types
 interface ColumnInfo {
@@ -48,6 +55,7 @@ interface ExpectedColumn {
   sqlType: string;
   isPrimary?: boolean;
   notNull?: boolean;
+  defaultSql?: string | null;
 }
 
 interface SchemaDiff {
@@ -55,13 +63,20 @@ interface SchemaDiff {
   missingColumns: ExpectedColumn[];
 }
 
+interface SchemaInspection {
+  diffs: SchemaDiff[];
+  createdTables: number;
+  failedTables: number;
+}
+
 interface ApplyResult {
   columnsAdded: number;
   failures: number;
 }
 
-// All local tables that should be synchronized
-const LOCAL_TABLES = [
+// Todas las tablas que la app consulta: el esquema nace aquí, no en un archivo empaquetado.
+// tb_user_tenant_local sigue en src/modules/database/config.ts.
+const SCHEMA_TABLES = [
   tb_sitio_local,
   tb_arbol_local,
   tb_arbol_detalle_local,
@@ -77,7 +92,21 @@ const LOCAL_TABLES = [
   tb_caracteristica,
   tb_inconveniente,
   tb_arbol_sync_skip,
+  tb_familia,
+  tb_especie,
+  tb_pseudonimo,
+  tb_categoria,
+  tb_tipo_categoria,
+  tb_meta_caracteristica,
+  tb_tenant,
+  tb_canton_tenant,
+  tb_canton,
+  tb_provincia,
+  tb_parroquia,
+  tb_public_tree_location_cache,
 ];
+
+const sqlDialect = new SQLiteSyncDialect();
 
 /**
  * Mapea los tipos de Drizzle a tipos SQLite
@@ -106,6 +135,18 @@ const mapDrizzleTypeToSQLite = (drizzleType: string): string => {
 };
 
 /**
+ * Traduce el default de una columna Drizzle a SQL. Una tabla creada sin él deja NULL donde las
+ * consultas esperan valor (p. ej. tb_tipo_zona.color o tb_arbol.codeMode).
+ */
+const toDefaultSql = (columnDefault: unknown): string | null => {
+  if (is(columnDefault, SQL)) return `(${sqlDialect.sqlToQuery(columnDefault).sql})`;
+  if (typeof columnDefault === 'boolean') return columnDefault ? '1' : '0';
+  if (typeof columnDefault === 'number') return String(columnDefault);
+  if (typeof columnDefault === 'string') return `'${columnDefault.replace(/'/g, "''")}'`;
+  return null;
+};
+
+/**
  * Obtiene las columnas esperadas de una tabla Drizzle
  */
 const getExpectedColumns = (table: any): ExpectedColumn[] => {
@@ -118,6 +159,7 @@ const getExpectedColumns = (table: any): ExpectedColumn[] => {
       sqlType: mapDrizzleTypeToSQLite(column.columnType),
       isPrimary: !!column.primary,
       notNull: !!column.notNull,
+      defaultSql: toDefaultSql(column.default),
     });
   }
 
@@ -142,10 +184,12 @@ const getActualColumns = (db: SQLite.SQLiteDatabase, tableName: string): string[
  */
 const calculateSchemaDiff = (
   db: SQLite.SQLiteDatabase
-): SchemaDiff[] => {
+): SchemaInspection => {
   const diffs: SchemaDiff[] = [];
+  let createdTables = 0;
+  let failedTables = 0;
 
-  for (const table of LOCAL_TABLES) {
+  for (const table of SCHEMA_TABLES) {
     const config = getTableConfig(table);
     const tableName = config.name;
 
@@ -160,13 +204,16 @@ const calculateSchemaDiff = (
           let def = `${c.name} ${c.sqlType}`;
           if (c.isPrimary) def += ' PRIMARY KEY';
           if (c.notNull) def += ' NOT NULL';
+          if (c.defaultSql) def += ` DEFAULT ${c.defaultSql}`;
           return def;
         }).join(', ');
         const sql = `CREATE TABLE IF NOT EXISTS ${tableName} (${createCols})`;
         console.log(`[Schema Sync] Executing: ${sql}`);
         db.execSync(sql);
         console.log(`[Schema Sync] ✓ Created table ${tableName}`);
+        createdTables++;
       } catch (e) {
+        failedTables++;
         console.error(`[Schema Sync] ✗ Failed to create table ${tableName}`, e);
       }
       continue;
@@ -185,7 +232,7 @@ const calculateSchemaDiff = (
     }
   }
 
-  return diffs;
+  return { diffs, createdTables, failedTables };
 };
 
 /**
@@ -232,7 +279,7 @@ const applyMissingColumns = (
  * Idempotente y barato; corre ANTES de sellar el hash (que incluye los nombres de índices).
  */
 const ensureIndexes = (db: SQLite.SQLiteDatabase): void => {
-  for (const table of LOCAL_TABLES) {
+  for (const table of SCHEMA_TABLES) {
     const config = getTableConfig(table);
     for (const ix of config.indexes ?? []) {
       try {
@@ -254,7 +301,7 @@ const ensureIndexes = (db: SQLite.SQLiteDatabase): void => {
 };
 
 const computeSchemaHash = (): string => {
-  const schemaString = LOCAL_TABLES.map(table => {
+  const schemaString = SCHEMA_TABLES.map(table => {
     const columns = getExpectedColumns(table);
     const config = getTableConfig(table);
     // Los nombres de índices entran al hash: agregar un index() nuevo invalida el short-circuit
@@ -331,38 +378,30 @@ export const runSchemaSyncMigrations = (db: SQLite.SQLiteDatabase): void => {
     console.log(`[Schema Sync] Current schema hash: ${currentHash}`);
     console.log(`[Schema Sync] Stored schema hash: ${storedHash || 'none'}`);
 
-    const diffs = calculateSchemaDiff(db);
+    const { diffs, createdTables, failedTables } = calculateSchemaDiff(db);
 
-    // Short-circuit seguro: las tablas faltantes ya se crearon DENTRO de calculateSchemaDiff
-    // (corre arriba), y el hash solo se persiste cuando una corrida terminó con failures === 0,
-    // así que un hash igual + diff vacío garantiza esquema completo. La doble condición cubre
-    // el caso histórico de "hash sellado tras migración parcial": si faltan columnas, diffs
-    // no está vacío y se sigue de largo.
-    if (storedHash === currentHash && diffs.length === 0) {
+    // Short-circuit seguro: las tablas faltantes se crean DENTRO de calculateSchemaDiff (corre
+    // arriba) y el hash solo se persiste cuando una corrida terminó sin fallos, así que un hash
+    // igual + diff vacío garantiza esquema completo. Si se creó alguna tabla no se sale: le faltan
+    // sus índices aunque el hash coincida.
+    if (storedHash === currentHash && diffs.length === 0 && createdTables === 0 && failedTables === 0) {
       console.log('[Schema Sync] Schema up to date (hash match, no diffs)');
       return;
     }
 
     console.log('[Schema Sync] Checking for missing columns...');
 
-    // Índices ANTES de sellar el hash: si esta corrida falla a medias, el hash no se guarda y el
-    // próximo arranque reintenta también los índices.
+    const { columnsAdded, failures } = applyMissingColumns(db, diffs);
+    console.log(`[Schema Sync] Added ${columnsAdded} columns successfully`);
+
+    // Después de las columnas: un índice sobre una columna recién añadida fallaría antes de crearla.
+    // Y antes de sellar el hash: si esta corrida falla a medias, el próximo arranque los reintenta.
     ensureIndexes(db);
 
-    if (diffs.length === 0) {
-      console.log('[Schema Sync] No missing columns found');
+    if (failures === 0 && failedTables === 0) {
       storeSchemaHash(db, currentHash);
     } else {
-      console.log(`[Schema Sync] Found ${diffs.reduce((acc, d) => acc + d.missingColumns.length, 0)} missing columns in ${diffs.length} tables`);
-
-      // Aplicar migraciones
-      const { columnsAdded, failures } = applyMissingColumns(db, diffs);
-      console.log(`[Schema Sync] Added ${columnsAdded} columns successfully`);
-      if (failures === 0) {
-        storeSchemaHash(db, currentHash);
-      } else {
-        console.warn(`[Schema Sync] ${failures} column migration(s) failed; schema hash not updated so the next startup can retry.`);
-      }
+      console.warn(`[Schema Sync] ${failures + failedTables} migration(s) failed; schema hash not updated so the next startup can retry.`);
     }
 
     console.log('[Schema Sync] Schema synchronization completed');

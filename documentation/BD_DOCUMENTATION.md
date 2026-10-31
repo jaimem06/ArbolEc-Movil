@@ -38,8 +38,6 @@ Traducciones de tipos MySQL → SQLite usadas: `INT AUTO_INCREMENT` → `integer
 - `drizzle.config.ts`: esquema `./src/db/schema.ts`, salida `./src/db/migrations`, dialecto `sqlite`,
   driver `expo`.
 - `npx drizzle-kit generate`: genera SQL de migración en `src/db/migrations/`.
-- `npm run db:generate` → `tsx scripts/generate-db.ts`: aplica esas migraciones sobre una base nueva con
-  better-sqlite3, importa `src/assets/bd/noviembre_20.sql` y escribe `assets/arbolec.db`.
 - En el dispositivo el esquema lo mantiene `runtimeMigration.ts` (reflexión del esquema Drizzle), no
   las migraciones SQL.
 

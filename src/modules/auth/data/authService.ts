@@ -397,15 +397,21 @@ export const setPrimaryTenant = async (tenantId: number, options: { signal?: Abo
  * Obtiene el boundary del tenant solo cuando el flujo de mapa/validacion lo necesita.
  * `/user-tenants/me` debe mantenerse liviano para no cargar GeoJSON grande en el login.
  */
+// El límite de un tenant grande pesa cientos de KB: con mala cobertura no puede quedar colgado.
+const TENANT_BOUNDARY_TIMEOUT_MS = 30_000;
+
 export const fetchTenantBoundary = async (tenantSlug: string): Promise<Record<string, any> | null> => {
   const slug = tenantSlug.trim();
   if (!slug) return null;
 
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TENANT_BOUNDARY_TIMEOUT_MS);
   try {
     const response = await fetch(API_CONFIG.TENANT.BOUNDARY(slug), {
       headers: {
         Accept: 'application/geo+json, application/json',
       },
+      signal: controller.signal,
     });
 
     if (!response.ok) return null;
@@ -418,6 +424,8 @@ export const fetchTenantBoundary = async (tenantSlug: string): Promise<Record<st
   } catch (error) {
     console.error('Error fetching tenant boundary:', error);
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 };
 

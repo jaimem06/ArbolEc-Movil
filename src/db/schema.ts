@@ -6,7 +6,5 @@ export * from "./schema/usuario";
 export * from "./schema/arbol";
 export * from "./schema/caracteristica";
 export * from "./schema/categorias";
-export * from "./schema/descripciones";
 export * from "./schema/extras";
-export * from "./schema/views";
 export * from "./schema/local_drafts";

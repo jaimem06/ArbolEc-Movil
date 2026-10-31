@@ -25,6 +25,7 @@ import {
 } from '@modules/auth/data/authService'
 import { TenantPreparationService } from '@modules/auth/data/tenantPreparationService'
 import { StorageService } from '@utils/storage'
+import { ensureTenantBoundaryCached } from '@utils/tenantMapConfig'
 import { SyncCoordinator } from '@sync/SyncCoordinator'
 import {
   consumePendingNotificationIntent,
@@ -131,6 +132,7 @@ export default function LoginScreen() {
       if (tokenTenantId) {
         const activeTenant = await TenantPreparationService.resolveAndSaveActiveTenant(tokenTenantId)
         activeTenantReady = activeTenant !== null
+        if (activeTenantReady) void ensureTenantBoundaryCached(tokenTenantId)
       }
 
       // 7. Obtener datos del usuario usando el ID del token decodificado

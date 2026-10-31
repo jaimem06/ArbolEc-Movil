@@ -90,6 +90,7 @@ function setup(overrides = {}) {
       clearMapDataCaches: async () => {},
     } },
     '@utils/networkService': { hasInternetConnection: async () => state.online },
+    '@utils/tenantMapConfig': { ensureTenantBoundaryCached: async () => {} },
     '@modules/auth/data/authService': {
       fetchMyTenants: async options => { calls.remote.push(options); if (state.remoteError) throw state.remoteError; return state.remote; },
       activateTenant: async () => ({ token: 'test-only' }), setPrimaryTenant: async () => true,
