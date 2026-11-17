@@ -140,6 +140,27 @@ Parámetros: `{treeId, treeCode?, specieName?, treeLat?, treeLng?}`.
   busca primero en `tb_arbol` y, si no está, consulta `GET /tree/resolve/:code` (acepta 200 y 409
   con `found`).
 
+- Escáner (17-nov-2026): al leer un QR ya no abre la ficha `QRInfo`; valida el árbol con
+  `fetchTreeDetailById`, navega a la pestaña Mapa con `targetId` y `centerLat`/`centerLng`, y el mapa
+  centra la cámara en el árbol y abre su tarjeta inferior. `QRInfo` sigue en uso desde la bandeja de
+  reportes (`hideReport`).
+- `QRInfoScreen` (17-nov-2026): ficha rediseñada (identidad, métricas, ubicación y salud en bloques
+  separados) con el carbono real: `GET /feature/:id` entrega la biomasa válida en
+  `properties.carbon.value` (kg/árbol) y el espejo la tiene en `tb_arbol.biomasaCalculada`;
+  `utils/carbonEstimate.ts` aplica el factor IPCC del backend (carbono = biomasa × 0,47) y
+  `fetchTreeDetailById` ya no devuelve "Sin estimar" fijo. Botón **Ver detalle completo**: con sesión
+  abre `AppDrawer › TreeList` con `focusTreeId`/`focusCode` (búsqueda por código y tarjeta desplegada);
+  sin sesión guarda la intención con `setPendingNavigationIntent` y abre el Login, que la consume igual
+  que las de push. Oculto en modo prueba.
+
+- **Etiqueta QR** (`components/TreeQrLabel`): la ficha por QR y la tarjeta del mapa tienen "Generar
+  etiqueta QR". El backend no genera imágenes de QR: la etiqueta física codifica la URL pública del
+  árbol, `https://<host de BASE_URL>/<primer prefijo de QR_URL_PREFIXES>/<código>` (lo mismo que lee
+  `extractTreeCodeFromUrl`). `TreeQrLabel` pinta nombre común, científico, QR (`react-native-qrcode-svg`)
+  y código sobre `assets/plantilla_qr.png` (825 × 1150) en porcentajes medidos de la plantilla; el modal
+  se monta solo al pulsar y "Compartir PNG" captura la vista a 2× con `react-native-view-shot` y la
+  entrega con `expo-sharing`.
+
 ### Bandeja y detalle (Drawer, con sesión)
 
 - Menú "Reportes Ciudadanos" (no en modo prueba; requiere tenant activo como el resto). Badge =

@@ -19,7 +19,8 @@ export type DrawerParamList = {
   MyRecords: { initialTab?: 'synced' | 'pending' | 'draft' } | undefined;
   Corrections: undefined;
   RegisterTree: { localTreeId?: number; initialData?: RegisterTreeForm; formSessionKey?: string; preserveCode?: boolean; editSyncStatus?: string; fromCorrection?: boolean } | undefined;
-  TreeList: undefined;
+  /** focusTreeId/focusCode: abrir la lista buscando ese árbol y con su tarjeta desplegada (ficha QR). */
+  TreeList: { focusTreeId?: string; focusCode?: string | null; refreshAt?: number } | undefined;
   Map3D: undefined;
   Settings: { requiredTenantSetup?: boolean } | undefined;
   // Reportes ciudadanos: el push de asignación abre `AssignedReports` (nombre fijado por el backend).

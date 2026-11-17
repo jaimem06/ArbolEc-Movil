@@ -22,6 +22,8 @@ interface TreeCardProps {
   item: TreeDataItem;
   /** Sin definir, la tarjeta no muestra el botón de editar (p. ej. modo prueba fuera de la sesión). */
   onEdit?: (item: TreeDataItem) => void;
+  /** Montar la tarjeta ya desplegada (árbol pedido desde la ficha pública por QR). */
+  autoExpand?: boolean;
 }
 
 /**
@@ -29,8 +31,8 @@ interface TreeCardProps {
  * medidas clave y la sanidad siempre visibles; el resto de atributos al expandir.
  * Memo con comparación por identidad del item: la lista reemplaza el objeto solo si cambia.
  */
-function TreeCard({ item, onEdit }: TreeCardProps) {
-  const [expanded, setExpanded] = useState(false);
+function TreeCard({ item, onEdit, autoExpand = false }: TreeCardProps) {
+  const [expanded, setExpanded] = useState(autoExpand);
   const status = STATUS_META[item.registrationStatus];
   const riskColor = getRiskColor(item.riskLevel);
   const crown = getCrownDiameter(item);

@@ -27,7 +27,7 @@ import {
   pickPhotosFromGallery,
   type PickResult,
 } from '@services/treePhotoPicker';
-import { spacing } from '@styles/theme';
+import { colors, spacing } from '@styles/theme';
 import { scale } from '@styles/utils';
 import { haversineMeters } from '@utils/distanceUtils';
 import { hasInternetConnection } from '@utils/networkService';
@@ -47,8 +47,7 @@ import {
   validateCitizenForm,
   validateContact,
 } from '../../domain/reportRules';
-import { lightUi } from '../components/reportUi';
-import { styles } from './CitizenReportScreen.styles';
+import { reportUi, styles } from './CitizenReportScreen.styles';
 
 type CitizenReportRoute = RouteProp<RootStackParamList, 'CitizenReport'>;
 type SectionKey = 'problemas' | 'descripcion' | 'fotos' | 'contacto';
@@ -383,7 +382,7 @@ const CitizenReportScreen: React.FC = () => {
           accessibilityRole="button"
           accessibilityLabel="Volver"
         >
-          <MaterialIcons name="arrow-back" size={scale(20)} color={lightUi.textStrong} />
+          <MaterialIcons name="arrow-back" size={scale(20)} color={reportUi.text} />
         </TouchableOpacity>
         <Text style={styles.headerTitle} pointerEvents="none">
           Reportar un problema
@@ -399,45 +398,44 @@ const CitizenReportScreen: React.FC = () => {
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.content}>
-            <View style={styles.treeCard}>
+            <View style={styles.treeHeader}>
               <View style={styles.treeIcon}>
-                <MaterialCommunityIcons name="tree" size={scale(24)} color={lightUi.accentLeaf} />
+                <MaterialCommunityIcons name="tree" size={scale(22)} color={reportUi.accent} />
               </View>
               <View style={styles.treeInfo}>
                 <Text style={styles.treeLabel}>Árbol reportado</Text>
-                <Text style={styles.treeCode}>{treeCode || 'Sin código'}</Text>
-                {!!specieName && specieName !== 'N/A' && <Text style={styles.treeSpecie}>{specieName}</Text>}
+                <View style={styles.treeTitleRow}>
+                  <Text style={styles.treeCode}>{treeCode || 'Sin código'}</Text>
+                  {!!specieName && specieName !== 'N/A' && (
+                    <Text style={styles.treeSpecie} numberOfLines={1}>{specieName}</Text>
+                  )}
+                </View>
+                {distance !== null && (
+                  <Text style={[styles.treeDistance, { color: isFar ? reportUi.warning : reportUi.textSubtle }]}>
+                    {isFar
+                      ? `Estás a unos ${distance} m de este árbol: verifica que sea el correcto.`
+                      : `Estás a unos ${distance} m del árbol.`}
+                  </Text>
+                )}
               </View>
             </View>
 
-            {distance !== null && (
-              <View style={[styles.notice, isFar ? styles.noticeWarning : styles.noticeOk]}>
-                <MaterialIcons
-                  name={isFar ? 'warning-amber' : 'my-location'}
-                  size={scale(16)}
-                  color={isFar ? lightUi.warningText : lightUi.okText}
-                />
-                <Text style={[styles.noticeText, { color: isFar ? lightUi.warningText : lightUi.okText }]}>
-                  {isFar
-                    ? `Estás a unos ${distance} m de este árbol. Verifica que sea el correcto.`
-                    : `Estás a unos ${distance} m del árbol.`}
-                </Text>
-              </View>
-            )}
-
             {/* Problemas */}
             <View style={styles.section} onLayout={rememberOffset('problemas')}>
-              <Text style={styles.sectionTitle}>¿Qué observas?</Text>
+              <View style={styles.sectionHeader}>
+                <View style={styles.sectionStep}><Text style={styles.sectionStepText}>1</Text></View>
+                <Text style={styles.sectionTitle}>¿Qué observas?</Text>
+              </View>
               <Text style={styles.sectionHint}>Marca uno o varios problemas.</Text>
               {catalogStatus === 'loading' && catalog.length === 0 && (
                 <View style={styles.stateBox}>
-                  <ActivityIndicator color={lightUi.textMuted} />
+                  <ActivityIndicator color={reportUi.textMuted} />
                   <Text style={styles.stateText}>Cargando la lista de problemas…</Text>
                 </View>
               )}
               {catalogStatus === 'error' && catalog.length === 0 && (
                 <TouchableOpacity style={styles.stateBox} onPress={() => loadCatalog(true)} activeOpacity={0.7}>
-                  <MaterialIcons name="refresh" size={scale(18)} color={lightUi.textMuted} />
+                  <MaterialIcons name="refresh" size={scale(18)} color={reportUi.textMuted} />
                   <Text style={styles.stateText}>
                     No se pudo cargar la lista. Toca para reintentar, o describe el problema abajo.
                   </Text>
@@ -458,7 +456,7 @@ const CitizenReportScreen: React.FC = () => {
                           accessibilityRole="checkbox"
                           accessibilityState={{ checked: selected }}
                         >
-                          {selected && <MaterialIcons name="check" size={scale(14)} color="#FFFFFF" />}
+                          {selected && <MaterialIcons name="check" size={scale(14)} color={colors.primary.dark} />}
                           <Text style={[styles.chipText, selected && styles.chipTextSelected]}>{tipo.descripcion}</Text>
                         </TouchableOpacity>
                       );
@@ -473,14 +471,17 @@ const CitizenReportScreen: React.FC = () => {
 
             {/* Descripción */}
             <View style={styles.section} onLayout={rememberOffset('descripcion')}>
-              <Text style={styles.sectionTitle}>Cuéntanos qué pasa</Text>
+              <View style={styles.sectionHeader}>
+                <View style={styles.sectionStep}><Text style={styles.sectionStepText}>2</Text></View>
+                <Text style={styles.sectionTitle}>Describe el problema</Text>
+              </View>
               <Text style={styles.sectionHint}>
                 Opcional si marcaste un problema. Si no está en la lista, descríbelo aquí.
               </Text>
               <TextInput
                 style={[styles.input, styles.textArea, showErrors && validation.errors.descripcion && styles.inputError]}
                 placeholder="Ej. Una rama grande está a punto de caer sobre la vereda."
-                placeholderTextColor={lightUi.textHint}
+                placeholderTextColor={reportUi.inputHint}
                 multiline
                 maxLength={REPORT_LIMITS.descripcion}
                 value={descripcion}
@@ -495,6 +496,7 @@ const CitizenReportScreen: React.FC = () => {
             {/* Fotos */}
             <View style={styles.section} onLayout={rememberOffset('fotos')}>
               <View style={styles.sectionHeader}>
+                <View style={styles.sectionStep}><Text style={styles.sectionStepText}>3</Text></View>
                 <Text style={styles.sectionTitle}>Fotos del problema</Text>
                 <View style={[styles.photoCounter, photos.length >= REPORT_LIMITS.minPhotos && styles.photoCounterReady]}>
                   <Text
@@ -508,8 +510,9 @@ const CitizenReportScreen: React.FC = () => {
                 </View>
               </View>
               <Text style={styles.sectionHint}>
-                Agrega entre {REPORT_LIMITS.minPhotos} y {REPORT_LIMITS.maxPhotos} fotos donde se vea el problema.
+                Entre {REPORT_LIMITS.minPhotos} y {REPORT_LIMITS.maxPhotos} fotos donde se vea el problema.
               </Text>
+              <View style={styles.photoRow}>
               <View style={styles.photoGrid}>
                 {photos.map((uri, index) => (
                   <View key={uri} style={styles.photoThumbWrapper}>
@@ -522,15 +525,16 @@ const CitizenReportScreen: React.FC = () => {
                       hitSlop={8}
                       accessibilityLabel={`Quitar foto ${index + 1}`}
                     >
-                      <MaterialIcons name="close" size={scale(13)} color="#FFFFFF" />
+                      <MaterialIcons name="close" size={scale(13)} color={reportUi.accent} />
                     </TouchableOpacity>
                   </View>
                 ))}
                 {Array.from({ length: Math.max(0, REPORT_LIMITS.minPhotos - photos.length) }).map((_, index) => (
                   <View key={`slot-${index}`} style={styles.photoSlot}>
-                    <MaterialIcons name="add-a-photo" size={scale(22)} color={lightUi.textHint} />
+                    <MaterialIcons name="add-a-photo" size={scale(20)} color={reportUi.textSubtle} />
                   </View>
                 ))}
+              </View>
               </View>
               <View style={styles.photoButtons}>
                 <TouchableOpacity
@@ -539,7 +543,7 @@ const CitizenReportScreen: React.FC = () => {
                   disabled={remainingPhotos <= 0 || picking || submitting}
                   activeOpacity={0.75}
                 >
-                  <MaterialIcons name="photo-camera" size={scale(18)} color={lightUi.textStrong} />
+                  <MaterialIcons name="photo-camera" size={scale(18)} color={reportUi.accent} />
                   <Text style={styles.photoButtonText}>Tomar foto</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
@@ -548,14 +552,14 @@ const CitizenReportScreen: React.FC = () => {
                   disabled={remainingPhotos <= 0 || picking || submitting}
                   activeOpacity={0.75}
                 >
-                  <MaterialIcons name="photo-library" size={scale(18)} color={lightUi.textStrong} />
+                  <MaterialIcons name="photo-library" size={scale(18)} color={reportUi.accent} />
                   <Text style={styles.photoButtonText}>Galería</Text>
                 </TouchableOpacity>
               </View>
               {picking && (
                 <View style={[styles.notice, styles.noticeOk]}>
-                  <ActivityIndicator size="small" color={lightUi.okText} />
-                  <Text style={[styles.noticeText, { color: lightUi.okText }]}>Preparando fotos…</Text>
+                  <ActivityIndicator size="small" color={reportUi.accent} />
+                  <Text style={[styles.noticeText, { color: reportUi.accent }]}>Preparando fotos…</Text>
                 </View>
               )}
               {showErrors && !!validation.errors.fotos && <Text style={styles.fieldError}>{validation.errors.fotos}</Text>}
@@ -563,36 +567,45 @@ const CitizenReportScreen: React.FC = () => {
 
             {/* Datos de contacto */}
             <View style={styles.section} onLayout={rememberOffset('contacto')}>
-              <Text style={styles.sectionTitle}>Tus datos (opcional)</Text>
-              <Text style={styles.sectionHint}>Déjalos si quieres que el equipo te contacte sobre este reporte.</Text>
-              <Text style={styles.inputLabel}>Nombre</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Ej. María Pérez"
-                placeholderTextColor={lightUi.textHint}
-                value={nombre}
-                onChangeText={(text) => setNombre(sanitizeNameInput(text))}
-                onFocus={() => scrollToSection('contacto')}
-                autoCapitalize="words"
-                autoComplete="name"
-                maxLength={REPORT_LIMITS.nombre}
-              />
-              <Text style={styles.inputLabel}>Teléfono o correo</Text>
-              <TextInput
-                style={[styles.input, !!contactError && styles.inputError]}
-                placeholder="Ej. 0991234567 o maria@correo.com"
-                placeholderTextColor={lightUi.textHint}
-                value={contacto}
-                onChangeText={setContacto}
-                onFocus={() => scrollToSection('contacto')}
-                onBlur={() => setContactTouched(true)}
-                autoCapitalize="none"
-                autoCorrect={false}
-                maxLength={REPORT_LIMITS.contacto}
-              />
+              <View style={styles.sectionHeader}>
+                <View style={styles.sectionStep}><Text style={styles.sectionStepText}>4</Text></View>
+                <Text style={styles.sectionTitle}>Tus datos</Text>
+              </View>
+              <Text style={styles.sectionHint}>Opcional. Solo si quieres que el equipo te contacte.</Text>
+              <View style={styles.fieldRow}>
+                <View style={styles.field}>
+                  <Text style={styles.inputLabel}>Nombre</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="María Pérez"
+                    placeholderTextColor={reportUi.inputHint}
+                    value={nombre}
+                    onChangeText={(text) => setNombre(sanitizeNameInput(text))}
+                    onFocus={() => scrollToSection('contacto')}
+                    autoCapitalize="words"
+                    autoComplete="name"
+                    maxLength={REPORT_LIMITS.nombre}
+                  />
+                </View>
+                <View style={styles.field}>
+                  <Text style={styles.inputLabel}>Teléfono o correo</Text>
+                  <TextInput
+                    style={[styles.input, !!contactError && styles.inputError]}
+                    placeholder="0991234567"
+                    placeholderTextColor={reportUi.inputHint}
+                    value={contacto}
+                    onChangeText={setContacto}
+                    onFocus={() => scrollToSection('contacto')}
+                    onBlur={() => setContactTouched(true)}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    maxLength={REPORT_LIMITS.contacto}
+                  />
+                </View>
+              </View>
               {!!contactError && <Text style={styles.fieldError}>{contactError}</Text>}
               <View style={styles.privacyNote}>
-                <MaterialIcons name="lock-outline" size={scale(14)} color={lightUi.textSubtle} />
+                <MaterialIcons name="lock-outline" size={scale(14)} color={reportUi.textSubtle} />
                 <Text style={styles.privacyText}>
                   Solo el personal municipal que atiende el reporte verá tu nombre y contacto.
                 </Text>
@@ -610,9 +623,9 @@ const CitizenReportScreen: React.FC = () => {
             accessibilityRole="button"
           >
             {submitting ? (
-              <ActivityIndicator color="#FFFFFF" />
+              <ActivityIndicator color={colors.primary.dark} />
             ) : (
-              <MaterialIcons name="send" size={scale(18)} color="#FFFFFF" />
+              <MaterialIcons name="send" size={scale(18)} color={colors.primary.dark} />
             )}
             <Text style={styles.submitText}>{submitLabel}</Text>
           </TouchableOpacity>

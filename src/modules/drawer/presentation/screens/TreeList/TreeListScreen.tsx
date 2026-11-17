@@ -67,6 +67,9 @@ const parseDate = (iso: string | null): Date | null => {
 export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListScreenProps) {
   const route = useRoute<any>();
   const refreshAt = route.params?.refreshAt;
+  // Llegada desde la ficha pública ("Ver detalle completo"): se busca el código y se despliega la tarjeta.
+  const focusTreeId: string | undefined = route.params?.focusTreeId;
+  const focusCode: string | null | undefined = route.params?.focusCode;
 
   const [trees, setTrees] = useState<TreeDataItem[]>([]);
   const [counts, setCounts] = useState<TreeListCounts | null>(null);
@@ -102,6 +105,15 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
   // corre, la lista avisa y el panel de filtros pospone el conteo: un conteo a medias daría cifras parciales.
   const [inventoryRefreshing, setInventoryRefreshing] = useState(false);
   const [inventoryRevision, setInventoryRevision] = useState(0);
+
+  useEffect(() => {
+    if (!focusTreeId) return;
+    // Sin debounce: la búsqueda por código debe aplicarse antes de la primera carga.
+    const code = focusCode?.trim() ?? '';
+    setFilters({});
+    setSearchText(code);
+    setDebouncedSearch(code);
+  }, [focusTreeId, focusCode]);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(searchText.trim()), SEARCH_DEBOUNCE_MS);
@@ -324,8 +336,10 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
   }, [testSession, canUpdate, activeTenantId]);
 
   const renderItem = useCallback(
-    ({ item }: { item: TreeDataItem }) => <TreeCard item={item} onEdit={canEdit(item) ? handleEditTree : undefined} />,
-    [canEdit, handleEditTree],
+    ({ item }: { item: TreeDataItem }) => (
+      <TreeCard item={item} onEdit={canEdit(item) ? handleEditTree : undefined} autoExpand={item.id === focusTreeId} />
+    ),
+    [canEdit, handleEditTree, focusTreeId],
   );
 
   const keyExtractor = useCallback((item: TreeDataItem) => `${item.source}:${item.id}`, []);

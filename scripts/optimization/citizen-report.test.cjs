@@ -565,6 +565,11 @@ test('arranque en frío desde la notificación: el Splash recibe el reporte una 
   assert.deepEqual(intent, { screen: 'AssignedReportDetail', params: { reportId: 42 } });
   assert.equal(n.mod.consumePendingNotificationIntent(), null);
   assert.deepEqual(n.mod.notificationIntentToDrawerParams(intent), { screen: 'AssignedReportDetail', params: { reportId: 42 }, initial: false });
+  // "Ver detalle completo" de la ficha QR sin sesión: la misma cola que el push, consumida tras el login.
+  n.mod.setPendingNavigationIntent({ screen: 'TreeList', params: { focusTreeId: 'tree-1', focusCode: 'LOJ-1' } });
+  const treeIntent = n.mod.consumePendingNotificationIntent();
+  assert.deepEqual(n.mod.notificationIntentToDrawerParams(treeIntent), { screen: 'TreeList', params: { focusTreeId: 'tree-1', focusCode: 'LOJ-1' }, initial: false });
+  assert.equal(n.mod.consumePendingNotificationIntent(), null);
 
   n.state.responded(response('n1', { type: 'citizen_report_assigned', reportId: 42 }));
   await flush();

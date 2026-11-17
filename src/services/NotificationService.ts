@@ -23,7 +23,8 @@ const isCitizenReportType = (type: unknown): boolean =>
   typeof type === 'string' && CITIZEN_REPORT_TYPES.includes(type)
 
 /** El push es personal: sin sesión (o en modo pruebas) no se muestra en primer plano. */
-async function hasStaffSession(): Promise<boolean> {
+/** Sesión de personal: token presente y fuera del modo evento/prueba. */
+export async function hasStaffSession(): Promise<boolean> {
   const [token, publicMode] = await Promise.all([StorageService.getToken(), StorageService.getPublicMode()])
   return Boolean(token) && !publicMode
 }
@@ -149,9 +150,16 @@ export async function registerForPushNotifications(): Promise<void> {
 export type NotificationIntent =
   | { screen: 'AssignedReportDetail'; params: { reportId: number } }
   | { screen: 'AssignedReports'; params?: undefined }
+  /** "Ver detalle completo" de la ficha pública: abre el inventario con el árbol buscado y desplegado. */
+  | { screen: 'TreeList'; params: { focusTreeId: string; focusCode: string | null } }
 
 /** Intención recibida antes de tener sesión lista: arranque en frío (Splash) o sin sesión (Login). */
 let pendingIntent: NotificationIntent | null = null
+
+/** Guarda una navegación para después del login (la consume el Login o el Splash como las de push). */
+export function setPendingNavigationIntent(intent: NotificationIntent): void {
+  pendingIntent = intent
+}
 const handledResponseIds = new Set<string>()
 
 const intentFromData = (data: Record<string, unknown> | undefined): NotificationIntent | null => {
@@ -171,9 +179,9 @@ export function consumePendingNotificationIntent(): NotificationIntent | null {
 
 /** Parámetros del Drawer para abrir el reporte; `initial: false` deja Inicio debajo para poder volver. */
 export function notificationIntentToDrawerParams(intent: NotificationIntent): NavigatorScreenParams<DrawerParamList> {
-  return intent.screen === 'AssignedReportDetail'
-    ? { screen: 'AssignedReportDetail', params: intent.params, initial: false }
-    : { screen: 'AssignedReports', initial: false }
+  if (intent.screen === 'AssignedReportDetail') return { screen: 'AssignedReportDetail', params: intent.params, initial: false }
+  if (intent.screen === 'TreeList') return { screen: 'TreeList', params: intent.params, initial: false }
+  return { screen: 'AssignedReports', initial: false }
 }
 
 async function openIntent(intent: NotificationIntent): Promise<void> {

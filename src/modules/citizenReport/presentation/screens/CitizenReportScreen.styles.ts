@@ -1,33 +1,56 @@
 import { StyleSheet } from 'react-native';
-import { borderRadius, shadows, spacing, typography } from '@styles/theme';
+import { borderRadius, colors, spacing, typography } from '@styles/theme';
 import { scale } from '@styles/utils';
-import { lightUi } from '../components/reportUi';
 
-const PHOTO_SIZE = scale(92);
+/**
+ * Formulario ciudadano con la paleta de la app (azul oscuro + verde), sin tarjetas: las secciones
+ * se separan con líneas finas y un número de paso; los campos van sobre superficies claras para
+ * que el texto se lea en campo. Mismos tonos que el panel del árbol en el mapa.
+ */
+export const reportUi = {
+  background: colors.primary.dark,
+  hairline: 'rgba(160, 230, 126, 0.18)',
+  hairlineSoft: 'rgba(255, 255, 255, 0.08)',
+  accent: colors.primary.green,
+  text: colors.text.primary,
+  textMuted: colors.text.secondary,
+  textSubtle: colors.text.tertiary,
+  input: 'rgba(255, 255, 255, 0.94)',
+  inputText: '#1E293B',
+  inputHint: '#94A3B8',
+  chipBg: 'rgba(255, 255, 255, 0.06)',
+  chipBorder: 'rgba(255, 255, 255, 0.18)',
+  warning: colors.status.warning,
+  error: '#FF8A80',
+};
+
+const PHOTO_SIZE = scale(72);
 
 export const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: lightUi.background,
+    backgroundColor: reportUi.background,
   },
   flex: {
     flex: 1,
   },
 
+  // ---- cabecera -----------------------------------------------------------------------------
   headerBar: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.md,
-    backgroundColor: lightUi.background,
+    backgroundColor: reportUi.background,
     borderBottomWidth: 1,
-    borderBottomColor: lightUi.surfaceMuted,
+    borderBottomColor: reportUi.hairline,
   },
   backButton: {
     width: scale(36),
     height: scale(36),
     borderRadius: borderRadius.full,
-    backgroundColor: lightUi.surfaceMuted,
+    borderWidth: 1,
+    borderColor: reportUi.hairline,
     justifyContent: 'center',
     alignItems: 'center',
     zIndex: 10,
@@ -39,15 +62,14 @@ export const styles = StyleSheet.create({
     textAlign: 'center',
     fontSize: typography.fontSize.base,
     fontWeight: typography.fontWeight.bold,
-    color: lightUi.textStrong,
+    color: reportUi.text,
     fontFamily: typography.fontFamily.primary,
-    textTransform: 'uppercase',
-    letterSpacing: 1,
+    letterSpacing: 0.6,
   },
 
   scrollContent: {
     paddingHorizontal: spacing.xl,
-    paddingTop: spacing.lg,
+    paddingTop: spacing.md,
   },
   content: {
     width: '100%',
@@ -55,104 +77,111 @@ export const styles = StyleSheet.create({
     alignSelf: 'center',
   },
 
-  treeCard: {
+  // ---- árbol reportado: una línea, sin tarjeta --------------------------------------------------
+  treeHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: spacing.lg,
-    borderRadius: borderRadius.lg,
-    backgroundColor: lightUi.surface,
-    borderWidth: 1,
-    borderColor: lightUi.border,
     gap: spacing.md,
+    paddingVertical: spacing.md,
+    borderBottomWidth: 1,
+    borderBottomColor: reportUi.hairline,
   },
   treeIcon: {
-    width: scale(44),
-    height: scale(44),
+    width: scale(40),
+    height: scale(40),
     borderRadius: borderRadius.full,
-    backgroundColor: lightUi.okSurface,
+    borderWidth: 1,
+    borderColor: 'rgba(160, 230, 126, 0.45)',
     justifyContent: 'center',
     alignItems: 'center',
   },
   treeInfo: {
     flex: 1,
+    minWidth: 0,
   },
   treeLabel: {
     fontSize: scale(10),
-    color: lightUi.textHint,
+    color: reportUi.textSubtle,
     textTransform: 'uppercase',
     letterSpacing: 1,
     fontWeight: typography.fontWeight.bold,
   },
+  treeTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: spacing.sm,
+    flexWrap: 'wrap',
+  },
   treeCode: {
     fontSize: typography.fontSize.lg,
     fontWeight: typography.fontWeight.bold,
-    color: lightUi.text,
-    marginTop: spacing.xs,
+    color: reportUi.text,
+    letterSpacing: 0.5,
   },
   treeSpecie: {
     fontSize: typography.fontSize.sm,
-    color: lightUi.textMuted,
+    color: reportUi.accent,
     fontStyle: 'italic',
-    marginTop: spacing.xs,
+    fontFamily: typography.fontFamily.elegant,
+    flexShrink: 1,
+  },
+  treeDistance: {
+    fontSize: scale(11),
+    marginTop: 2,
   },
 
-  notice: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    marginTop: spacing.md,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.base,
-    borderRadius: borderRadius.md,
-    borderWidth: 1,
-  },
-  noticeOk: {
-    backgroundColor: lightUi.okSurface,
-    borderColor: lightUi.okBorder,
-  },
-  noticeWarning: {
-    backgroundColor: lightUi.warningSurface,
-    borderColor: lightUi.warningBorder,
-  },
-  noticeText: {
-    flex: 1,
-    fontSize: typography.fontSize.sm,
-    lineHeight: typography.fontSize.sm * 1.4,
-  },
-
+  // ---- secciones: número de paso + título, separadas por líneas ---------------------------------
   section: {
-    marginTop: spacing['2xl'],
+    paddingTop: spacing.lg,
+    paddingBottom: spacing.lg,
+    borderBottomWidth: 1,
+    borderBottomColor: reportUi.hairline,
   },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: spacing.sm,
+    gap: spacing.sm,
+    marginBottom: spacing.xs,
+  },
+  sectionStep: {
+    width: scale(22),
+    height: scale(22),
+    borderRadius: borderRadius.full,
+    backgroundColor: reportUi.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sectionStepText: {
+    color: colors.primary.dark,
+    fontSize: scale(11),
+    fontWeight: typography.fontWeight.bold,
   },
   sectionTitle: {
+    flex: 1,
     fontSize: typography.fontSize.base,
     fontWeight: typography.fontWeight.bold,
-    color: lightUi.text,
+    color: reportUi.text,
   },
   sectionHint: {
     fontSize: typography.fontSize.sm,
-    color: lightUi.textSubtle,
+    color: reportUi.textSubtle,
     marginBottom: spacing.md,
     lineHeight: typography.fontSize.sm * 1.4,
   },
   fieldError: {
     fontSize: typography.fontSize.sm,
-    color: lightUi.errorText,
+    color: reportUi.error,
     marginTop: spacing.sm,
   },
 
+  // ---- problemas -----------------------------------------------------------------------------
   categoryBlock: {
     marginBottom: spacing.md,
   },
   categoryTitle: {
     fontSize: scale(10),
     fontWeight: typography.fontWeight.bold,
-    color: lightUi.textHint,
+    color: reportUi.accent,
     textTransform: 'uppercase',
     letterSpacing: 1,
     marginBottom: spacing.sm,
@@ -167,94 +196,109 @@ export const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.xs,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.base,
+    paddingVertical: 7,
     borderRadius: borderRadius.full,
-    backgroundColor: lightUi.surfaceMuted,
+    backgroundColor: reportUi.chipBg,
     borderWidth: 1,
-    borderColor: lightUi.border,
+    borderColor: reportUi.chipBorder,
   },
   chipSelected: {
-    backgroundColor: lightUi.accent,
-    borderColor: lightUi.accent,
+    backgroundColor: reportUi.accent,
+    borderColor: reportUi.accent,
   },
   chipText: {
     fontSize: typography.fontSize.sm,
-    color: lightUi.textMuted,
+    color: reportUi.textMuted,
     fontWeight: typography.fontWeight.medium,
   },
   chipTextSelected: {
-    color: '#FFFFFF',
+    color: colors.primary.dark,
     fontWeight: typography.fontWeight.bold,
   },
   stateBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
     gap: spacing.sm,
-    paddingVertical: spacing.lg,
-    borderRadius: borderRadius.md,
-    backgroundColor: lightUi.surface,
-    borderWidth: 1,
-    borderColor: lightUi.border,
+    paddingVertical: spacing.sm,
   },
   stateText: {
     fontSize: typography.fontSize.sm,
-    color: lightUi.textMuted,
+    color: reportUi.textMuted,
     flexShrink: 1,
   },
 
+  // ---- campos --------------------------------------------------------------------------------
   input: {
-    backgroundColor: lightUi.surface,
-    borderRadius: borderRadius.lg,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-    color: lightUi.text,
+    backgroundColor: reportUi.input,
+    borderRadius: borderRadius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm + 2,
+    color: reportUi.inputText,
     fontSize: typography.fontSize.base,
     borderWidth: 1,
-    borderColor: lightUi.border,
+    borderColor: 'transparent',
   },
   inputError: {
-    borderColor: lightUi.errorText,
+    borderColor: reportUi.error,
   },
   textArea: {
-    minHeight: scale(110),
+    minHeight: scale(96),
     textAlignVertical: 'top',
   },
   counter: {
     alignSelf: 'flex-end',
     fontSize: scale(11),
-    color: lightUi.textHint,
+    color: reportUi.textSubtle,
     marginTop: spacing.xs,
   },
+  fieldRow: {
+    flexDirection: 'row',
+    gap: spacing.md,
+  },
+  field: {
+    flex: 1,
+    minWidth: 0,
+  },
   inputLabel: {
-    fontSize: typography.fontSize.sm,
-    fontWeight: typography.fontWeight.semibold,
-    color: lightUi.textMuted,
-    marginBottom: spacing.sm,
-    marginTop: spacing.md,
+    fontSize: scale(10),
+    fontWeight: typography.fontWeight.bold,
+    color: reportUi.textSubtle,
+    textTransform: 'uppercase',
+    letterSpacing: 0.8,
+    marginBottom: spacing.xs,
+    marginTop: spacing.sm,
   },
 
+  // ---- fotos ---------------------------------------------------------------------------------
   photoCounter: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 2,
     borderRadius: borderRadius.full,
-    backgroundColor: lightUi.surfaceMuted,
+    borderWidth: 1,
+    borderColor: reportUi.chipBorder,
   },
   photoCounterReady: {
-    backgroundColor: lightUi.okSurface,
+    borderColor: reportUi.accent,
   },
   photoCounterText: {
     fontSize: typography.fontSize.sm,
     fontWeight: typography.fontWeight.bold,
-    color: lightUi.textMuted,
+    color: reportUi.textMuted,
   },
   photoCounterTextReady: {
-    color: lightUi.okText,
+    color: reportUi.accent,
+  },
+  photoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginTop: spacing.xs,
   },
   photoGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: spacing.md,
+    gap: spacing.sm,
+    flex: 1,
   },
   photoThumbWrapper: {
     width: PHOTO_SIZE,
@@ -264,18 +308,18 @@ export const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
     borderRadius: borderRadius.md,
-    backgroundColor: lightUi.surfaceMuted,
+    backgroundColor: reportUi.chipBg,
   },
   photoRemove: {
     position: 'absolute',
-    top: -spacing.sm,
-    right: -spacing.sm,
-    width: scale(24),
-    height: scale(24),
+    top: -6,
+    right: -6,
+    width: scale(22),
+    height: scale(22),
     borderRadius: borderRadius.full,
-    backgroundColor: lightUi.textStrong,
-    borderWidth: 2,
-    borderColor: lightUi.background,
+    backgroundColor: colors.primary.dark,
+    borderWidth: 1.5,
+    borderColor: reportUi.accent,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -285,35 +329,55 @@ export const styles = StyleSheet.create({
     borderRadius: borderRadius.md,
     borderWidth: 1,
     borderStyle: 'dashed',
-    borderColor: lightUi.borderStrong,
-    backgroundColor: lightUi.surface,
+    borderColor: reportUi.chipBorder,
     justifyContent: 'center',
     alignItems: 'center',
   },
   photoButtons: {
     flexDirection: 'row',
-    gap: spacing.md,
-    marginTop: spacing.lg,
+    gap: spacing.sm,
+    marginTop: spacing.md,
   },
   photoButton: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: spacing.sm,
-    paddingVertical: spacing.md,
+    gap: spacing.xs,
+    minHeight: 42,
     borderRadius: borderRadius.full,
     borderWidth: 1,
-    borderColor: lightUi.border,
-    backgroundColor: lightUi.background,
+    borderColor: 'rgba(160, 230, 126, 0.45)',
   },
   photoButtonText: {
     fontSize: typography.fontSize.sm,
     fontWeight: typography.fontWeight.bold,
-    color: lightUi.textStrong,
+    color: reportUi.accent,
   },
   disabled: {
     opacity: 0.45,
+  },
+
+  // ---- avisos --------------------------------------------------------------------------------
+  notice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginTop: spacing.md,
+    paddingLeft: spacing.md,
+    borderLeftWidth: 2,
+  },
+  noticeOk: {
+    borderLeftColor: reportUi.accent,
+  },
+  noticeWarning: {
+    borderLeftColor: reportUi.warning,
+  },
+  noticeText: {
+    flex: 1,
+    fontSize: typography.fontSize.sm,
+    lineHeight: typography.fontSize.sm * 1.4,
+    color: reportUi.textMuted,
   },
 
   privacyNote: {
@@ -325,16 +389,17 @@ export const styles = StyleSheet.create({
   privacyText: {
     flex: 1,
     fontSize: scale(11),
-    color: lightUi.textSubtle,
+    color: reportUi.textSubtle,
     lineHeight: scale(11) * 1.45,
   },
 
+  // ---- pie ------------------------------------------------------------------------------------
   footer: {
     paddingHorizontal: spacing.xl,
     paddingTop: spacing.md,
-    backgroundColor: lightUi.background,
+    backgroundColor: reportUi.background,
     borderTopWidth: 1,
-    borderTopColor: lightUi.surfaceMuted,
+    borderTopColor: reportUi.hairline,
   },
   submitButton: {
     width: '100%',
@@ -344,20 +409,19 @@ export const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.sm,
-    paddingVertical: spacing.lg,
+    minHeight: 50,
     borderRadius: borderRadius.full,
-    backgroundColor: lightUi.accent,
-    ...shadows.sm,
+    backgroundColor: reportUi.accent,
   },
   submitText: {
-    color: '#FFFFFF',
+    color: colors.primary.dark,
     fontSize: typography.fontSize.base,
     fontWeight: typography.fontWeight.bold,
   },
   submitHint: {
     textAlign: 'center',
     fontSize: scale(11),
-    color: lightUi.textHint,
+    color: reportUi.textSubtle,
     marginTop: spacing.sm,
   },
 });

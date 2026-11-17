@@ -70,14 +70,40 @@ const toObsJson = (value: unknown): string | null => {
   }
 }
 
-const CHUNK = 50
-const PROGRESS_EVERY = 2
+// 200 árboles por transacción: ~5 000 parámetros en el upsert de tb_arbol y menos de 15 000 en
+// inconvenientes, lejos del límite de SQLite 3.50 (32 766). Cada chunk es atómico (árbol +
+// coordenadas + inconvenientes) y entre chunks se cede el hilo a la interfaz.
+const CHUNK = 200
+const PROGRESS_EVERY = 1
 const RECONCILE_CHUNK = 500
 const COORD_AND_MEASURE_META_IDS = [2, 3, 5, 6]
 const PAGE_LIMIT = 500
 const MAX_RETRIES = 3
 const RETRY_DELAY_MS = 700
 const RETRYABLE_HTTP_STATUS = new Set([408, 429])
+
+/**
+ * Transacción real sobre el driver síncrono de expo-sqlite. `db.transaction(async () => …)` de
+ * Drizzle hace COMMIT nada más invocar la callback (el driver es síncrono), así que todo lo que se
+ * escribía con `await` dentro corría en autocommit: un fsync por sentencia y el hilo de JavaScript
+ * bloqueado durante toda la descarga del tenant. Aquí BEGIN/COMMIT envuelven de verdad la callback.
+ * Regla: dentro solo sentencias de la base (sus `await` son microtareas que no ceden a la UI); el
+ * `setTimeout` que cede el hilo va siempre FUERA, entre transacciones.
+ */
+const runInTransaction = async <T>(db: ReturnType<typeof getDb>, work: () => Promise<T>): Promise<T> => {
+  await db.run(sql`BEGIN IMMEDIATE`)
+  try {
+    const result = await work()
+    await db.run(sql`COMMIT`)
+    return result
+  } catch (error) {
+    try { await db.run(sql`ROLLBACK`) } catch { /* ya revertida */ }
+    throw error
+  }
+}
+
+/** Cede el hilo de JavaScript a la interfaz (gestos, animaciones) entre dos chunks. */
+const yieldToUi = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 0))
 
 interface TenantTreePageResponse {
   trees?: RemoteTree[]
@@ -214,14 +240,17 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
     // true si alguna página activa llegó sin `inconveniences` en ningún árbol (backend anterior a v14).
     let backendWithoutInconveniences = false
 
-    await getDb().transaction(async (tx) => {
+    const tx = getDb()
+    const skippedOrphanIds = new Set<string>()
+
+    // Fase 1 (una transacción): guardia de FK y reconcile de los árboles que ya no vienen.
+    await runInTransaction(tx, async () => {
       // ── GUARDIA FK: omitir árboles con especie/sección ausente en vez de abortar el sync ──
       // Un árbol que el servidor devolvió pero cuya especie/sección no está en el catálogo local
       // (catálogo global incompleto, o sección de otro tenant) haría fallar el INSERT y abortaría
       // toda la preparación del tenant. En su lugar se OMITE y se registra para diagnóstico; cuando su
       // especie/sección baje en un sync posterior, aterriza. skippedOrphanIds evita que el reconcile
       // de abajo los marque "deshabilitados" (no fueron eliminados; solo no se pudieron insertar aún).
-      const skippedOrphanIds = new Set<string>()
       const activeRecordsForValidation = records.filter(r => r.habilitado && !r.deleted_at)
       if (activeRecordsForValidation.length > 0) {
         const uniqueSectionIds = [...new Set(activeRecordsForValidation.map(r => r.idSitioSeccion))]
@@ -309,268 +338,231 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
         }
       }
 
-      // Tipos de categoría presentes en los inconvenientes de esta sincronización que existen en el
-      // catálogo local (una consulta para todas las páginas). PRAGMA foreign_keys = ON: un tipo ausente
-      // abortaría la transacción, así que solo se insertan los conocidos; el resto llega en el próximo pull.
-      const requestedTypeIds = Array.from(new Set(
-        records.flatMap(r => (r.inconveniences ?? []).map(inc => Number(inc.idTipoCategoria)))
-          .filter(id => Number.isFinite(id) && id > 0),
-      ))
-      const knownTypeIds = new Set<number>()
-      for (let i = 0; i < requestedTypeIds.length; i += 500) {
-        const rows = await tx
-          .select({ id: tb_tipo_categoria.id_ctgT })
-          .from(tb_tipo_categoria)
-          .where(inArray(tb_tipo_categoria.id_ctgT, requestedTypeIds.slice(i, i + 500)))
-        rows.forEach(row => knownTypeIds.add(Number(row.id)))
+    })
+
+    // Tipos de categoría presentes en los inconvenientes de esta sincronización que existen en el
+    // catálogo local (una consulta para todas las páginas). PRAGMA foreign_keys = ON: un tipo ausente
+    // abortaría la transacción, así que solo se insertan los conocidos; el resto llega en el próximo pull.
+    const requestedTypeIds = Array.from(new Set(
+      records.flatMap(r => (r.inconveniences ?? []).map(inc => Number(inc.idTipoCategoria)))
+        .filter(id => Number.isFinite(id) && id > 0),
+    ))
+    const knownTypeIds = new Set<number>()
+    for (let i = 0; i < requestedTypeIds.length; i += 500) {
+      const rows = await tx
+        .select({ id: tb_tipo_categoria.id_ctgT })
+        .from(tb_tipo_categoria)
+        .where(inArray(tb_tipo_categoria.id_ctgT, requestedTypeIds.slice(i, i + 500)))
+      rows.forEach(row => knownTypeIds.add(Number(row.id)))
+    }
+    const unknownTypeIds = new Set<number>()
+
+    // Fase 2: cada chunk es una transacción propia; entre chunks se cede el hilo a la interfaz.
+    for (let i = 0; i < records.length; i += CHUNK) {
+      const chunk = records.slice(i, i + CHUNK)
+      await runInTransaction(tx, async () => {
+      const activeRecords = chunk.filter(r => r.habilitado && !r.deleted_at)
+      const inactiveIds = chunk
+        .filter(r => !r.habilitado || r.deleted_at)
+        .map(r => r.id_a)
+
+      const activeIds = activeRecords.map(r => r.id_a)
+
+      // ── LIBERAR SLOT codigo_UNIQUE ──
+      // codigo tiene índice UNIQUE GLOBAL. El upsert mergea por id_a, pero un codigo entrante
+      // puede estar ocupado por OTRA fila local (fantasma deshabilitado, sobrante de otro tenant,
+      // o codigo reasignado en el servidor). Sin liberar, el UPDATE/INSERT de abajo choca con
+      // "UNIQUE constraint failed: tb_arbol.codigo" y aborta toda la transacción.
+      // Se libera con NULL (no DELETE: tb_arbol.id_a tiene FKs entrantes). Cada fila cuyo codigo
+      // se nulea aquí o (a) se reescribe en este mismo chunk con su codigo correcto, o (b) es un
+      // fantasma que el reconcile ya marcó habilitado=false y queda sin codigo (correcto).
+      const incomingCodigos = activeRecords
+        .map(r => r.codigo)
+        .filter((c): c is string => c != null)
+
+      if (incomingCodigos.length > 0) {
+        await tx
+          .update(tb_arbol)
+          .set({ codigo: null })
+          .where(inArray(tb_arbol.codigo, incomingCodigos))
       }
-      const unknownTypeIds = new Set<number>()
 
-      for (let i = 0; i < records.length; i += CHUNK) {
-        const chunk = records.slice(i, i + CHUNK)
-        const activeRecords = chunk.filter(r => r.habilitado && !r.deleted_at)
-        const inactiveIds = chunk
-          .filter(r => !r.habilitado || r.deleted_at)
-          .map(r => r.id_a)
-
-        const activeIds = activeRecords.map(r => r.id_a)
-
-        // ── LIBERAR SLOT codigo_UNIQUE ──
-        // codigo tiene índice UNIQUE GLOBAL. El upsert mergea por id_a, pero un codigo entrante
-        // puede estar ocupado por OTRA fila local (fantasma deshabilitado, sobrante de otro tenant,
-        // o codigo reasignado en el servidor). Sin liberar, el UPDATE/INSERT de abajo choca con
-        // "UNIQUE constraint failed: tb_arbol.codigo" y aborta toda la transacción.
-        // Se libera con NULL (no DELETE: tb_arbol.id_a tiene FKs entrantes). Cada fila cuyo codigo
-        // se nulea aquí o (a) se reescribe en este mismo chunk con su codigo correcto, o (b) es un
-        // fantasma que el reconcile ya marcó habilitado=false y queda sin codigo (correcto).
-        const incomingCodigos = activeRecords
-          .map(r => r.codigo)
-          .filter((c): c is string => c != null)
-
-        if (incomingCodigos.length > 0) {
-          await tx
-            .update(tb_arbol)
-            .set({ codigo: null })
-            .where(inArray(tb_arbol.codigo, incomingCodigos))
-        }
-
-        if (activeRecords.length > 0) {
-          const existingInternalIds = await tx
+      if (activeRecords.length > 0) {
+        // Un solo upsert para nuevos y existentes: ON CONFLICT(id_a) actualiza la fila (idInterno
+        // se conserva); los ids internos nuevos salen de MAX+1 y los que conflictúan no se consumen.
+        // Antes cada árbol ya presente era un UPDATE aparte: miles de sentencias en un re-pull.
+        {
+          const maxInternalIdResult = await tx
             .select({
-              id_a: tb_arbol.id_a,
-              idInterno: tb_arbol.idInterno,
+              value: sql<number>`COALESCE(MAX(${tb_arbol.idInterno}), 0)`,
             })
             .from(tb_arbol)
-            .where(inArray(tb_arbol.id_a, activeIds))
+          let nextInternalId = Number(maxInternalIdResult[0]?.value ?? 0) + 1
 
-          const internalIdByTreeId = new Map(
-            existingInternalIds.map(row => [row.id_a, row.idInterno])
-          )
-          const recordsToUpdate = activeRecords.filter(r => internalIdByTreeId.has(r.id_a))
-          const recordsToInsert = activeRecords.filter(r => !internalIdByTreeId.has(r.id_a))
-
-          for (const r of recordsToUpdate) {
-            await tx
-              .update(tb_arbol)
-              .set({
-                codigo: r.codigo ?? null,
-                ...(Array.isArray(r.photoUris) ? { foto: JSON.stringify(r.photoUris) } : {}),
-                arbolVerificado: r.arbolVerificado,
-                estadoRegistro: r.estadoRegistro ?? 'no_verificado',
-                observacionesRevision: toObsJson(r.observacionesRevision),
-                comentario: r.comentario ?? null,
-                eventId: r.eventId ?? null,
-                googleCode: r.googleCode ?? null,
-                googleCodeSuffix: r.googleCodeSuffix ?? null,
-                codeMode: r.codeMode ?? 'PLUS_CODE',
-                vivo: r.vivo,
-                idEspecie: r.idEspecie,
-                idSitioSeccion: r.idSitioSeccion,
-                tenantId: resolveTenantId(r),
-                habilitado: r.habilitado,
-                colectorRegistro: r.colectorRegistro,
-                idUsuarioHabilito: r.idUsuarioHabilito,
-                fechaRegistro: toDate(r.fechaRegistro),
-                fecha_actualizo: toDate(r.fecha_actualizo),
-                deleted_at: r.deleted_at ?? null,
-                reason_deleted: r.reason_deleted ?? null,
-                biomasaCalculada: r.biomasaCalculada ?? null,
-                biomasaValida: r.biomasaValida,
-              })
-              .where(eq(tb_arbol.id_a, r.id_a))
-          }
-
-          if (recordsToInsert.length > 0) {
-            const maxInternalIdResult = await tx
-              .select({
-                value: sql<number>`COALESCE(MAX(${tb_arbol.idInterno}), 0)`,
-              })
-              .from(tb_arbol)
-            let nextInternalId = Number(maxInternalIdResult[0]?.value ?? 0) + 1
-
-            await tx
-              .insert(tb_arbol)
-              .values(
-                recordsToInsert.map(r => {
-                  return {
-                    idInterno: nextInternalId++,
-                    id_a: r.id_a,
-                    codigo: r.codigo ?? null,
-                    foto: Array.isArray(r.photoUris) ? JSON.stringify(r.photoUris) : null,
-                    arbolVerificado: r.arbolVerificado,
-                    estadoRegistro: r.estadoRegistro ?? 'no_verificado',
-                    observacionesRevision: toObsJson(r.observacionesRevision),
-                    comentario: r.comentario ?? null,
-                    eventId: r.eventId ?? null,
-                    googleCode: r.googleCode ?? null,
-                    googleCodeSuffix: r.googleCodeSuffix ?? null,
-                    codeMode: r.codeMode ?? 'PLUS_CODE',
-                    vivo: r.vivo,
-                    idEspecie: r.idEspecie,
-                    idSitioSeccion: r.idSitioSeccion,
-                    tenantId: resolveTenantId(r),
-                    habilitado: r.habilitado,
-                    colectorRegistro: r.colectorRegistro,
-                    idUsuarioHabilito: r.idUsuarioHabilito,
-                    fechaRegistro: toDate(r.fechaRegistro),
-                    fecha_actualizo: toDate(r.fecha_actualizo),
-                    deleted_at: r.deleted_at ?? null,
-                    reason_deleted: r.reason_deleted ?? null,
-                    biomasaCalculada: r.biomasaCalculada ?? null,
-                    biomasaValida: r.biomasaValida,
-                  }
-                })
-              )
-              .onConflictDoUpdate({
-                target: tb_arbol.id_a,
-                set: {
-                  codigo: sql`excluded.codigo`,
-                  foto: sql`COALESCE(excluded.foto, ${tb_arbol.foto})`,
-                  arbolVerificado: sql`excluded.arbolVerificado`,
-                  estadoRegistro: sql`excluded.estadoRegistro`,
-                  observacionesRevision: sql`excluded.observacionesRevision`,
-                  comentario: sql`excluded.comentario`,
-                  eventId: sql`excluded.eventId`,
-                  googleCode: sql`excluded.googleCode`,
-                  googleCodeSuffix: sql`excluded.googleCodeSuffix`,
-                  codeMode: sql`excluded.codeMode`,
-                  vivo: sql`excluded.vivo`,
-                  idEspecie: sql`excluded.idEspecie`,
-                  idSitioSeccion: sql`excluded.idSitioSeccion`,
-                  tenantId: sql`excluded.tenantId`,
-                  habilitado: sql`excluded.habilitado`,
-                  colectorRegistro: sql`excluded.colectorRegistro`,
-                  idUsuarioHabilito: sql`excluded.idUsuarioHabilito`,
-                  fechaRegistro: sql`excluded.fechaRegistro`,
-                  fecha_actualizo: sql`excluded.fecha_actualizo`,
-                  deleted_at: sql`excluded.deleted_at`,
-                  reason_deleted: sql`excluded.reason_deleted`,
-                  biomasaCalculada: sql`excluded.biomasaCalculada`,
-                  biomasaValida: sql`excluded.biomasaValida`,
-                },
-              })
-          }
-        }
-
-        if (inactiveIds.length > 0) {
-          for (const id of inactiveIds) {
-            const record = chunk.find(r => r.id_a === id)
-            await tx
-              .update(tb_arbol)
-              .set({
-                habilitado: false,
-                deleted_at: record?.deleted_at ?? null,
-                reason_deleted: record?.reason_deleted ?? null,
-                fecha_actualizo: toDate(record?.fecha_actualizo),
-              })
-              .where(eq(tb_arbol.id_a, id))
-          }
-        }
-
-        if (activeIds.length > 0) {
           await tx
-            .delete(tb_caracteristica)
-            .where(
-              and(
-                inArray(tb_caracteristica.idArbol, activeIds),
-                inArray(tb_caracteristica.idMetaCaracteristica, COORD_AND_MEASURE_META_IDS)
-              )
+            .insert(tb_arbol)
+            .values(
+              activeRecords.map(r => {
+                return {
+                  idInterno: nextInternalId++,
+                  id_a: r.id_a,
+                  codigo: r.codigo ?? null,
+                  foto: Array.isArray(r.photoUris) ? JSON.stringify(r.photoUris) : null,
+                  arbolVerificado: r.arbolVerificado,
+                  estadoRegistro: r.estadoRegistro ?? 'no_verificado',
+                  observacionesRevision: toObsJson(r.observacionesRevision),
+                  comentario: r.comentario ?? null,
+                  eventId: r.eventId ?? null,
+                  googleCode: r.googleCode ?? null,
+                  googleCodeSuffix: r.googleCodeSuffix ?? null,
+                  codeMode: r.codeMode ?? 'PLUS_CODE',
+                  vivo: r.vivo,
+                  idEspecie: r.idEspecie,
+                  idSitioSeccion: r.idSitioSeccion,
+                  tenantId: resolveTenantId(r),
+                  habilitado: r.habilitado,
+                  colectorRegistro: r.colectorRegistro,
+                  idUsuarioHabilito: r.idUsuarioHabilito,
+                  fechaRegistro: toDate(r.fechaRegistro),
+                  fecha_actualizo: toDate(r.fecha_actualizo),
+                  deleted_at: r.deleted_at ?? null,
+                  reason_deleted: r.reason_deleted ?? null,
+                  biomasaCalculada: r.biomasaCalculada ?? null,
+                  biomasaValida: r.biomasaValida,
+                }
+              })
             )
+            .onConflictDoUpdate({
+              target: tb_arbol.id_a,
+              set: {
+                codigo: sql`excluded.codigo`,
+                foto: sql`COALESCE(excluded.foto, ${tb_arbol.foto})`,
+                arbolVerificado: sql`excluded.arbolVerificado`,
+                estadoRegistro: sql`excluded.estadoRegistro`,
+                observacionesRevision: sql`excluded.observacionesRevision`,
+                comentario: sql`excluded.comentario`,
+                eventId: sql`excluded.eventId`,
+                googleCode: sql`excluded.googleCode`,
+                googleCodeSuffix: sql`excluded.googleCodeSuffix`,
+                codeMode: sql`excluded.codeMode`,
+                vivo: sql`excluded.vivo`,
+                idEspecie: sql`excluded.idEspecie`,
+                idSitioSeccion: sql`excluded.idSitioSeccion`,
+                tenantId: sql`excluded.tenantId`,
+                habilitado: sql`excluded.habilitado`,
+                colectorRegistro: sql`excluded.colectorRegistro`,
+                idUsuarioHabilito: sql`excluded.idUsuarioHabilito`,
+                fechaRegistro: sql`excluded.fechaRegistro`,
+                fecha_actualizo: sql`excluded.fecha_actualizo`,
+                deleted_at: sql`excluded.deleted_at`,
+                reason_deleted: sql`excluded.reason_deleted`,
+                biomasaCalculada: sql`excluded.biomasaCalculada`,
+                biomasaValida: sql`excluded.biomasaValida`,
+              },
+            })
         }
+      }
 
-        const coordValues: (typeof tb_caracteristica.$inferInsert)[] = []
-        for (const r of activeRecords) {
-          if (r.lat != null) {
-            coordValues.push({ idArbol: r.id_a, idMetaCaracteristica: 3, valor: String(r.lat), habilitado: true })
-          }
-          if (r.lng != null) {
-            coordValues.push({ idArbol: r.id_a, idMetaCaracteristica: 2, valor: String(r.lng), habilitado: true })
-          }
-          if (r.dap != null) {
-            coordValues.push({ idArbol: r.id_a, idMetaCaracteristica: 5, valor: String(r.dap), habilitado: true })
-          }
-          if (r.ht != null) {
-            coordValues.push({ idArbol: r.id_a, idMetaCaracteristica: 6, valor: String(r.ht), habilitado: true })
-          }
-        }
-        if (coordValues.length > 0) {
-          await tx.insert(tb_caracteristica).values(coordValues)
-        }
-
-        // Inconvenientes del espejo (sanidad, problemas físicos, riesgos): alimentan los filtros de la
-        // lista y los contadores del mapa sin conexión. Solo cuando el backend los envía (contrato v14);
-        // un backend anterior no trae el campo y se conservan las filas existentes.
-        const withInconveniences = activeRecords.filter(r => Array.isArray(r.inconveniences))
-        if (withInconveniences.length > 0) {
+      if (inactiveIds.length > 0) {
+        for (const id of inactiveIds) {
+          const record = chunk.find(r => r.id_a === id)
           await tx
-            .delete(tb_inconveniente)
-            .where(inArray(tb_inconveniente.idArbol, withInconveniences.map(r => r.id_a)))
+            .update(tb_arbol)
+            .set({
+              habilitado: false,
+              deleted_at: record?.deleted_at ?? null,
+              reason_deleted: record?.reason_deleted ?? null,
+              fecha_actualizo: toDate(record?.fecha_actualizo),
+            })
+            .where(eq(tb_arbol.id_a, id))
+        }
+      }
 
-          const inconvenienceValues: (typeof tb_inconveniente.$inferInsert)[] = []
-          for (const r of withInconveniences) {
-            for (const inc of r.inconveniences!) {
-              const typeId = Number(inc.idTipoCategoria)
-              if (!knownTypeIds.has(typeId)) {
-                unknownTypeIds.add(typeId)
-                continue
-              }
-              inconvenienceValues.push({
-                idArbol: r.id_a,
-                idTipoCategoria: typeId,
-                inforExtra: inc.inforExtra ?? null,
-                habilitado: true,
-              })
+      if (activeIds.length > 0) {
+        await tx
+          .delete(tb_caracteristica)
+          .where(
+            and(
+              inArray(tb_caracteristica.idArbol, activeIds),
+              inArray(tb_caracteristica.idMetaCaracteristica, COORD_AND_MEASURE_META_IDS)
+            )
+          )
+      }
+
+      const coordValues: (typeof tb_caracteristica.$inferInsert)[] = []
+      for (const r of activeRecords) {
+        if (r.lat != null) {
+          coordValues.push({ idArbol: r.id_a, idMetaCaracteristica: 3, valor: String(r.lat), habilitado: true })
+        }
+        if (r.lng != null) {
+          coordValues.push({ idArbol: r.id_a, idMetaCaracteristica: 2, valor: String(r.lng), habilitado: true })
+        }
+        if (r.dap != null) {
+          coordValues.push({ idArbol: r.id_a, idMetaCaracteristica: 5, valor: String(r.dap), habilitado: true })
+        }
+        if (r.ht != null) {
+          coordValues.push({ idArbol: r.id_a, idMetaCaracteristica: 6, valor: String(r.ht), habilitado: true })
+        }
+      }
+      if (coordValues.length > 0) {
+        await tx.insert(tb_caracteristica).values(coordValues)
+      }
+
+      // Inconvenientes del espejo (sanidad, problemas físicos, riesgos): alimentan los filtros de la
+      // lista y los contadores del mapa sin conexión. Solo cuando el backend los envía (contrato v14);
+      // un backend anterior no trae el campo y se conservan las filas existentes.
+      const withInconveniences = activeRecords.filter(r => Array.isArray(r.inconveniences))
+      if (withInconveniences.length > 0) {
+        await tx
+          .delete(tb_inconveniente)
+          .where(inArray(tb_inconveniente.idArbol, withInconveniences.map(r => r.id_a)))
+
+        const inconvenienceValues: (typeof tb_inconveniente.$inferInsert)[] = []
+        for (const r of withInconveniences) {
+          for (const inc of r.inconveniences!) {
+            const typeId = Number(inc.idTipoCategoria)
+            if (!knownTypeIds.has(typeId)) {
+              unknownTypeIds.add(typeId)
+              continue
             }
+            inconvenienceValues.push({
+              idArbol: r.id_a,
+              idTipoCategoria: typeId,
+              inforExtra: inc.inforExtra ?? null,
+              habilitado: true,
+            })
           }
-          if (inconvenienceValues.length > 0) {
-            await tx.insert(tb_inconveniente).values(inconvenienceValues)
-          }
-        } else if (activeRecords.length > 0) {
-          // Sin el campo en ningún árbol: el backend que responde es anterior al contrato v14.
-          backendWithoutInconveniences = true
         }
-
-        const chunkIndex = Math.floor(i / CHUNK) + 1
-        const isLast = i + CHUNK >= records.length
-        if (isLast || chunkIndex % PROGRESS_EVERY === 0) {
-          options.onProgress?.({
-            resource: this.resourceName,
-            phase: 'persisting',
-            count: Math.min(i + CHUNK, records.length),
-            totalCount: records.length,
-          })
-          await new Promise<void>(resolve => setTimeout(resolve, 0))
+        if (inconvenienceValues.length > 0) {
+          await tx.insert(tb_inconveniente).values(inconvenienceValues)
         }
+      } else if (activeRecords.length > 0) {
+        // Sin el campo en ningún árbol: el backend que responde es anterior al contrato v14.
+        backendWithoutInconveniences = true
       }
 
-      // Los árboles que sí aterrizaron dejan de ser huérfanos: purgar su registro de skip para que el
-      // conteo (SyncSkipService.countByReason) refleje el estado actual y mida el efecto del fix.
-      await SyncSkipService.clearResolved(tx, records.map(r => r.id_a))
+      })
 
-      if (unknownTypeIds.size > 0) {
-        console.warn(`[TreeSync] inconvenientes con tipos ausentes del catálogo local (se omiten): [${[...unknownTypeIds].join(', ')}]`)
+      const chunkIndex = Math.floor(i / CHUNK) + 1
+      const isLast = i + CHUNK >= records.length
+      if (isLast || chunkIndex % PROGRESS_EVERY === 0) {
+        options.onProgress?.({
+          resource: this.resourceName,
+          phase: 'persisting',
+          count: Math.min(i + CHUNK, records.length),
+          totalCount: records.length,
+        })
       }
-    })
+      if (!isLast) await yieldToUi()
+    }
+
+    // Los árboles que sí aterrizaron dejan de ser huérfanos: purgar su registro de skip para que el
+    // conteo (SyncSkipService.countByReason) refleje el estado actual y mida el efecto del fix.
+    await runInTransaction(tx, () => SyncSkipService.clearResolved(tx, records.map(r => r.id_a)))
+
+    if (unknownTypeIds.size > 0) {
+      console.warn(`[TreeSync] inconvenientes con tipos ausentes del catálogo local (se omiten): [${[...unknownTypeIds].join(', ')}]`)
+    }
 
     if (backendWithoutInconveniences && !legacyBackendRepullRequested) {
       legacyBackendRepullRequested = true

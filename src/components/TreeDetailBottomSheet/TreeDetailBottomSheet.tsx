@@ -1,11 +1,13 @@
 import React, { useRef, useEffect, useState, useCallback, useMemo } from 'react';
-import { Modal, View, Text, TouchableOpacity, ScrollView, Animated, PanResponder, Platform, ActivityIndicator, useWindowDimensions } from 'react-native';
+import { Modal, View, Text, TouchableOpacity, Pressable, ScrollView, Animated, PanResponder, Platform, ActivityIndicator, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { treeDetailBottomSheetStyles as styles } from './TreeDetailBottomSheetStyles';
 import { colors, spacing } from '@styles/theme';
 import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { scale } from '@styles/utils';
 import * as Clipboard from 'expo-clipboard';
+import TreeQrLabelModal from '@components/TreeQrLabel/TreeQrLabelModal';
+import { formatKg } from '@utils/carbonEstimate';
 
 export interface TreeDetailData {
   properties: {
@@ -13,6 +15,8 @@ export interface TreeDetailData {
     specie: { commonName: string; scientificName: string; family: string; };
     site: { name: string; section: string; };
     diameter: string; totalHeight: string; carbonStored: string;
+    carbon?: { biomassKg: number; carbonKg: number } | null;
+    location?: { lat: number; lng: number } | null;
     health: { disease: number; pest: number; physicalProblem: number; risks: string; };
     corrections?: { id?: string; texto: string }[];
     /** El servidor devolvió solo la proyección pública: la ficha completa es para cuentas autorizadas. */
@@ -45,6 +49,13 @@ interface TreeDetailProps {
   onReport?: () => void;
 }
 
+const EMPTY_VALUES = new Set(['', 'N/A', 'Sin estimar']);
+const clean = (value: string | null | undefined): string => {
+  const text = (value ?? '').trim();
+  return EMPTY_VALUES.has(text) ? '' : text;
+};
+const isEmptyValue = (value: string | null | undefined): boolean => !clean(value);
+
 // Umbral de velocidad del source (0.55): el 0.8 anterior exigia un flick muy agresivo en campo.
 const VELOCITY_THRESHOLD = 0.55;
 const COPIED_FEEDBACK_DURATION = 1500;
@@ -76,6 +87,8 @@ const TreeDetailBottomSheet = React.memo(({
   const isScrollAtTopRef = useRef(true);
   const scrollViewRef = useRef<ScrollView>(null);
   const [codeCopied, setCodeCopied] = useState(false);
+  // Etiqueta QR del árbol sobre la plantilla: se monta solo al pulsar el botón.
+  const [qrLabelVisible, setQrLabelVisible] = useState(false);
   const copiedTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Limpia el timeout del feedback "Copiado" al desmontar.
@@ -204,12 +217,42 @@ const TreeDetailBottomSheet = React.memo(({
     isScrollAtTopRef.current = event.nativeEvent.contentOffset.y <= 5;
   }, []);
 
-  // Responsive sizes
-  const getIconSize = () => scale(38);
-  const getSecondaryIconSize = () => scale(22);
-  const getSuperscriptSize = () => (isTablet ? scale(8) : scale(10));
-
   if (!visible) return null;
+
+  const props = data?.properties;
+  const health = props?.health ?? { disease: 0, pest: 0, physicalProblem: 0, risks: '' };
+  const healthStatus = getHealthStatus();
+  const healthColor = getHealthColor();
+  const commonName = clean(props?.specie?.commonName);
+  const scientificName = clean(props?.specie?.scientificName);
+  const title = commonName || scientificName || 'Especie no identificada';
+  const subtitle = commonName ? scientificName : '';
+  const familyName = clean(props?.specie?.family);
+
+  const healthChips: { key: string; label: string; icon: keyof typeof MaterialIcons.glyphMap; color: string }[] = [];
+  if (health.disease > 0) healthChips.push({ key: 'disease', label: `${health.disease} ${health.disease === 1 ? 'enfermedad' : 'enfermedades'}`, icon: 'coronavirus', color: colors.status.error });
+  if (health.pest > 0) healthChips.push({ key: 'pest', label: `${health.pest} ${health.pest === 1 ? 'plaga' : 'plagas'}`, icon: 'bug-report', color: colors.status.warning });
+  if (health.physicalProblem > 0) healthChips.push({ key: 'physical', label: `${health.physicalProblem} ${health.physicalProblem === 1 ? 'daño físico' : 'daños físicos'}`, icon: 'healing', color: colors.status.info });
+  if (health.risks) healthChips.push({ key: 'risks', label: 'Riesgos evaluados', icon: 'shield', color: colors.primary.green });
+
+  const metrics: { key: string; label: string; value: string; caption?: string; icon: React.ReactNode }[] = props ? [
+    { key: 'dap', label: 'Diámetro', value: props.diameter, icon: <MaterialIcons name="straighten" size={scale(18)} color={colors.primary.green} /> },
+    { key: 'ht', label: 'Altura', value: props.totalHeight, icon: <MaterialIcons name="height" size={scale(18)} color={colors.primary.green} /> },
+    {
+      key: 'carbon', label: 'Carbono', value: props.carbonStored,
+      caption: props.carbon ? `Biomasa ${formatKg(props.carbon.biomassKg)}` : undefined,
+      icon: <MaterialCommunityIcons name="molecule-co2" size={scale(18)} color={colors.primary.green} />,
+    },
+  ] : [];
+
+  const facts: { key: string; label: string; value: string }[] = props ? [
+    { key: 'family', label: 'Familia', value: familyName || 'Sin registrar' },
+    { key: 'site', label: 'Sitio', value: clean(props.site?.name) || 'Sin registrar' },
+    { key: 'section', label: 'Sección', value: clean(props.site?.section) || 'Sin registrar' },
+    { key: 'health', label: 'Estado general', value: healthStatus },
+  ] : [];
+
+  const editDisabled = Boolean(editControl?.downloadable && editControl.state !== 'ready');
 
   return (
     <Modal
@@ -221,33 +264,42 @@ const TreeDetailBottomSheet = React.memo(({
       hardwareAccelerated
     >
       <Animated.View style={[styles.overlay, { opacity }]}>
+        {/* Tocar fuera del panel también lo cierra: sustituye a la X. */}
+        <Pressable style={styles.backdrop} onPress={closeModal} accessibilityLabel="Cerrar detalle del árbol" />
         <Animated.View
           style={[
             styles.container,
-            { paddingBottom: spacing.xl + insets.bottom },
+            isTablet && styles.containerTablet,
+            { paddingBottom: spacing.lg + insets.bottom },
             { transform: [{ translateY }, { scale: scaleAnim }] },
           ]}
         >
-          {/* Botón X: alternativa accesible al gesto (el arrastre exige pulso fino en campo). */}
-          <TouchableOpacity
-            style={[styles.closeButton, isTablet && { width: 44, height: 44, borderRadius: 22 }]}
-            onPress={closeModal}
-            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            accessibilityRole="button"
-            accessibilityLabel="Cerrar detalle del árbol"
-          >
-            <MaterialIcons name="close" size={isTablet ? 26 : 22} color="rgba(255,255,255,0.9)" />
-          </TouchableOpacity>
-
-          {/* Drag Handle (ancho completo: toda la franja superior arrastra) */}
-          <View
-            style={[styles.dragHandle, { height: dragHandleHeight }]}
-            {...panResponder.panHandlers}
-          >
+          {/* Franja superior completa de arrastre: deslizar hacia abajo cierra. */}
+          <View style={[styles.dragHandle, { height: dragHandleHeight }]} {...panResponder.panHandlers}>
             <View style={[styles.dragIndicator, isTablet && { width: 76, height: 6 }]} />
+            {props ? (
+              <TouchableOpacity
+                style={styles.codePill}
+                activeOpacity={0.7}
+                onPress={handleCopyCode}
+                disabled={!props.code}
+                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                accessibilityRole="button"
+                accessibilityLabel={props.code ? 'Copiar código del árbol' : 'Árbol sin código'}
+              >
+                <MaterialIcons name="qr-code-2" size={scale(14)} color={colors.primary.green} />
+                <Text style={styles.codePillText} selectable>{props.code || 'Sin código'}</Text>
+                {props.code ? (
+                  <MaterialIcons
+                    name={codeCopied ? 'check' : 'content-copy'}
+                    size={scale(13)}
+                    color={codeCopied ? colors.status.success : 'rgba(255,255,255,0.5)'}
+                  />
+                ) : null}
+              </TouchableOpacity>
+            ) : null}
           </View>
 
-          {/* ScrollView */}
           <ScrollView
             ref={scrollViewRef}
             showsVerticalScrollIndicator={false}
@@ -259,372 +311,169 @@ const TreeDetailBottomSheet = React.memo(({
             keyboardShouldPersistTaps="handled"
           >
             {loadingDetail ? (
-              <View style={styles.loadingContainer}>
-                <MaterialCommunityIcons
-                  name="tree"
-                  size={getIconSize()}
-                  color={colors.primary.green}
-                />
-                <Text style={styles.loadingText}>
-                  Cargando detalles del árbol...
-                </Text>
+              <View style={styles.stateContainer}>
+                <ActivityIndicator size="large" color={colors.primary.green} />
+                <Text style={styles.stateText}>Cargando el detalle del árbol…</Text>
               </View>
-            ) : data ? (
+            ) : props ? (
               <>
-                {/* Header */}
-                <View style={styles.header}>
-                  <View style={styles.titleRow}>
-                    <View
-                      style={[
-                        styles.treeIconContainer,
-                        { width: scale(48), height: scale(48), borderRadius: scale(24) }
-                      ]}
-                    >
-                      <MaterialCommunityIcons
-                        name="tree"
-                        size={getIconSize()}
-                        color={colors.primary.green}
-                      />
-                    </View>
-                    <View style={styles.titleContent}>
-                      <Text style={styles.commonName}>
-                        {data.properties.specie?.commonName || 'Especie no identificada'}
-                      </Text>
-                      <Text style={styles.scientificName}>
-                        {data.properties.specie?.scientificName || 'N/A'}
-                      </Text>
-                    </View>
-                  </View>
-                  <View style={styles.statusRow}>
-                    <View style={[styles.healthStatusBadge, { backgroundColor: getHealthColor() }]}>
-                      <MaterialIcons
-                        name="health-and-safety"
-                        size={getSecondaryIconSize()}
-                        color="white"
-                      />
-                      <Text style={styles.healthStatusText}>{getHealthStatus()}</Text>
-                    </View>
-
-                    {!editControl && readOnlyHint ? (
-                      <View style={styles.readOnlyHintRow}>
-                        <MaterialIcons name="lock-outline" size={16} color="rgba(255,255,255,0.8)" />
-                        <Text style={styles.readOnlyHintText}>{readOnlyHint}</Text>
-                      </View>
-                    ) : null}
-                    {editControl && (
-                      <View style={styles.editControlGroup}>
-                        {editControl.state === 'checking' ? (
-                          <View style={styles.editControlButton}>
-                            <ActivityIndicator size="small" color="white" />
-                          </View>
-                        ) : (
-                          <>
-                            {editControl.downloadable && (
-                              <TouchableOpacity
-                                style={styles.editControlButton}
-                                activeOpacity={0.8}
-                                disabled={editControl.state === 'preparing'}
-                                onPress={editControl.onPrepare}
-                                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                                accessibilityRole="button"
-                                accessibilityLabel="Descargar datos del árbol"
-                              >
-                                {editControl.state === 'preparing' ? (
-                                  <ActivityIndicator size="small" color="white" />
-                                ) : (
-                                  <>
-                                    <MaterialIcons
-                                      name="cloud-download"
-                                      size={getSecondaryIconSize()}
-                                      color="white"
-                                    />
-                                  </>
-                                )}
-                              </TouchableOpacity>
-                            )}
-
-                            <TouchableOpacity
-                              style={[
-                                styles.editControlButton,
-                                styles.editControlButtonReady,
-                                editControl.downloadable &&
-                                  editControl.state !== 'ready' &&
-                                  styles.editControlButtonDisabled,
-                              ]}
-                              activeOpacity={0.8}
-                              disabled={editControl.downloadable && editControl.state !== 'ready'}
-                              onPress={editControl.onEdit}
-                              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                              accessibilityRole="button"
-                              accessibilityLabel="Editar árbol"
-                            >
-                              <MaterialIcons name="edit" size={getSecondaryIconSize()} color="white" />
-                            </TouchableOpacity>
-
-                          </>
-                        )}
-                      </View>
-                    )}
-                  </View>
-                </View>
-
-                {/* Stats */}
-                <View style={styles.statsContainer}>
-                  <View style={styles.statCard}>
-                    <MaterialIcons
-                      name="straighten"
-                      size={getSecondaryIconSize()}
-                      color={colors.primary.green}
-                    />
-                    <Text style={styles.statLabel}>Diámetro</Text>
-                    <Text style={styles.statValue}>
-                      {data.properties.diameter || 'N/A'}
-                    </Text>
-                  </View>
-                  <View style={styles.statCard}>
-                    <MaterialIcons
-                      name="height"
-                      size={getSecondaryIconSize()}
-                      color={colors.primary.green}
-                    />
-                    <Text style={styles.statLabel}>Altura</Text>
-                    <Text style={styles.statValue}>
-                      {data.properties.totalHeight || 'N/A'}
-                    </Text>
-                  </View>
-                  <View style={styles.statCard}>
-                    <MaterialCommunityIcons
-                      name="molecule-co2"
-                      size={getSecondaryIconSize()}
-                      color={colors.primary.green}
-                    />
-                    <Text style={styles.statLabel}>Carbono</Text>
-                    <Text style={styles.statValue}>
-                      {data.properties.carbonStored || 'N/A'}
-                    </Text>
-                  </View>
-                </View>
-
-                {/* Ficha restringida: sin asignación activa al tenant del árbol solo llega la vista pública */}
-                {data.properties.accessRestricted && (
-                  <View style={styles.infoSection}>
-                    <View style={styles.correctionItem}>
-                      <MaterialIcons
-                        name="lock-outline"
-                        size={getSecondaryIconSize()}
-                        color={colors.status.warning}
-                      />
-                      <Text style={styles.correctionText}>
-                        Detalle solo para cuentas autorizadas. Se muestra la información pública del árbol.
-                      </Text>
-                    </View>
-                  </View>
-                )}
-
-                {/* Correcciones por aplicar (solo logueados, árboles en revisión) */}
-                {data.properties.corrections && data.properties.corrections.length > 0 && (
-                  <View style={styles.infoSection}>
-                    <Text style={styles.sectionTitle}>Correcciones por aplicar</Text>
-                    {data.properties.corrections.map((correction, index) => (
-                      <View
-                        key={correction.id ?? `correction-${index}`}
-                        style={styles.correctionItem}
-                      >
-                        <MaterialIcons
-                          name="error-outline"
-                          size={getSecondaryIconSize()}
-                          color={colors.status.warning}
-                        />
-                        <Text style={styles.correctionText}>{correction.texto}</Text>
-                      </View>
-                    ))}
-                  </View>
-                )}
-
-                {/* Info */}
-                <View style={styles.infoSection}>
-                  <Text style={styles.sectionTitle}>Información General</Text>
-                  <View style={styles.infoItem}>
-                    <MaterialIcons
-                      name="forest"
-                      size={getSecondaryIconSize()}
-                      color={colors.primary.green}
-                    />
-                    <Text style={styles.infoLabel}>Familia:</Text>
-                    <Text style={styles.infoValue}>{data.properties.specie?.family || 'N/A'}</Text>
-                  </View>
-                  <View style={styles.infoItem}>
-                    <MaterialIcons
-                      name="location-on"
-                      size={getSecondaryIconSize()}
-                      color={colors.primary.green}
-                    />
-                    <Text style={styles.infoLabel}>Sitio:</Text>
-                    <Text style={styles.infoValue}>{data.properties.site?.name || 'N/A'}</Text>
-                  </View>
-                  <View style={styles.infoItem}>
-                    <MaterialIcons
-                      name="map"
-                      size={getSecondaryIconSize()}
-                      color={colors.primary.green}
-                    />
-                    <Text style={styles.infoLabel}>Sección:</Text>
-                    <Text style={styles.infoValue}>{data.properties.site?.section || 'N/A'}</Text>
-                  </View>
-                </View>
-
-                {/* Health Problems */}
-                {(data.properties.health?.disease > 0 ||
-                  data.properties.health?.pest > 0 ||
-                  data.properties.health?.physicalProblem > 0 ||
-                  data.properties.health?.risks) && (
-                  <View style={styles.healthSection}>
-                    <Text style={styles.sectionTitle}>Estado de Salud</Text>
-                    <View style={styles.healthTags}>
-                      {data.properties.health?.disease > 0 && (
-                        <View style={styles.healthTag}>
-                          <MaterialIcons
-                            name="coronavirus"
-                            size={getSecondaryIconSize()}
-                            color="white"
-                          />
-                          <Text style={styles.healthTagText}>Enfermedad</Text>
-                          <View style={[
-                            styles.healthTagBadge,
-                            { 
-                              width: scale(14), 
-                              height: scale(14),
-                              borderRadius: scale(7)
-                            }
-                          ]}>
-                            <Text style={[
-                              styles.healthTagSuperscript,
-                              { fontSize: getSuperscriptSize() }
-                            ]}>
-                              {data.properties.health.disease}
-                            </Text>
-                          </View>
-                        </View>
-                      )}
-                      {data.properties.health?.pest > 0 && (
-                        <View style={styles.healthTag}>
-                          <MaterialCommunityIcons
-                            name="bacteria"
-                            size={getSecondaryIconSize()}
-                            color="white"
-                          />
-                          <Text style={styles.healthTagText}>Plaga</Text>
-                          <View style={[
-                            styles.healthTagBadge,
-                            { 
-                              width: scale(14), 
-                              height: scale(14),
-                              borderRadius: scale(7)
-                            }
-                          ]}>
-                            <Text style={[
-                              styles.healthTagSuperscript,
-                              { fontSize: getSuperscriptSize() }
-                            ]}>
-                              {data.properties.health.pest}
-                            </Text>
-                          </View>
-                        </View>
-                      )}
-                      {data.properties.health?.physicalProblem > 0 && (
-                        <View style={styles.healthTag}>
-                          <MaterialIcons
-                            name="warning"
-                            size={getSecondaryIconSize()}
-                            color="white"
-                          />
-                          <Text style={styles.healthTagText}>Problema Físico</Text>
-                          <View style={[
-                            styles.healthTagBadge,
-                            { 
-                              width: scale(14), 
-                              height: scale(14),
-                              borderRadius: scale(7)
-                            }
-                          ]}>
-                            <Text style={[
-                              styles.healthTagSuperscript,
-                              { fontSize: getSuperscriptSize() }
-                            ]}>
-                              {data.properties.health.physicalProblem}
-                            </Text>
-                          </View>
-                        </View>
-                      )}
-                      {data.properties.health?.risks && data.properties.health.risks !== '' && (
-                        <View style={styles.healthTagWarning}>
-                          <MaterialIcons
-                            name="priority-high"
-                            size={getSecondaryIconSize()}
-                            color="white"
-                          />
-                          <Text style={styles.healthTagText}>
-                            Riesgos: {data.properties.health.risks}
-                          </Text>
-                        </View>
-                      )}
-                    </View>
-                  </View>
-                )}
-
-                {/* Footer */}
-                <View style={styles.footer}>
-                  <View style={styles.codeContainer}>
-                    <MaterialIcons
-                      name="qr-code"
-                      size={getSecondaryIconSize()}
-                      color={colors.primary.green}
-                    />
-                    <Text style={styles.codeText} selectable>
-                      {data.properties.code || 'Sin código'}
-                    </Text>
-                    {data.properties.code ? (
-                      <TouchableOpacity
-                        style={styles.copyButton}
-                        activeOpacity={0.7}
-                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                        accessibilityRole="button"
-                        accessibilityLabel="Copiar código del árbol"
-                        onPress={handleCopyCode}
-                      >
-                        <MaterialIcons
-                          name={codeCopied ? 'check' : 'content-copy'}
-                          size={getSecondaryIconSize()}
-                          color={codeCopied ? colors.status.success : colors.primary.green}
-                        />
-                        {codeCopied && (
-                          <Text style={styles.copyFeedbackText}>Copiado</Text>
-                        )}
-                      </TouchableOpacity>
+                {/* Identidad, centrada */}
+                <View style={styles.identity}>
+                  <Text style={[styles.commonName, isTablet && styles.commonNameTablet]} numberOfLines={2}>{title}</Text>
+                  {subtitle ? <Text style={styles.scientificName} numberOfLines={2}>{subtitle}</Text> : null}
+                  <View style={styles.identityMetaRow}>
+                    <View style={[styles.healthDot, { backgroundColor: healthColor }]} />
+                    <Text style={[styles.identityMeta, { color: healthColor }]}>{healthStatus}</Text>
+                    {familyName ? (
+                      <>
+                        <Text style={styles.identityMetaSeparator}>·</Text>
+                        <Text style={styles.identityMeta} numberOfLines={1}>{familyName}</Text>
+                      </>
                     ) : null}
                   </View>
-                  {onReport && (
+                </View>
+
+                {/* Métricas: tres columnas iguales separadas por líneas finas, sin tarjetas. */}
+                <View style={styles.metricsRow}>
+                  {metrics.map((metric, index) => {
+                    const empty = isEmptyValue(metric.value);
+                    return (
+                      <View key={metric.key} style={[styles.metric, index > 0 && styles.metricDivider]}>
+                        {metric.icon}
+                        <Text style={[styles.metricValue, empty && styles.metricValueEmpty]} numberOfLines={1} adjustsFontSizeToFit>
+                          {empty ? 'Sin dato' : metric.value}
+                        </Text>
+                        <Text style={styles.metricLabel}>{metric.label}</Text>
+                        {metric.caption && !empty ? <Text style={styles.metricCaption} numberOfLines={1}>{metric.caption}</Text> : null}
+                      </View>
+                    );
+                  })}
+                </View>
+
+                {/* Avisos: línea lateral de color, sin recuadro. */}
+                {props.accessRestricted ? (
+                  <View style={[styles.notice, { borderLeftColor: colors.status.info }]}>
+                    <MaterialIcons name="lock-outline" size={scale(16)} color={colors.status.info} />
+                    <Text style={styles.noticeText}>Ficha pública. El detalle completo es para cuentas con asignación en la institución del árbol.</Text>
+                  </View>
+                ) : null}
+                {!editControl && readOnlyHint ? (
+                  <View style={[styles.notice, { borderLeftColor: 'rgba(255,255,255,0.35)' }]}>
+                    <MaterialIcons name="lock-outline" size={scale(16)} color="rgba(255,255,255,0.7)" />
+                    <Text style={styles.noticeText}>{readOnlyHint}</Text>
+                  </View>
+                ) : null}
+                {props.corrections && props.corrections.length > 0 ? (
+                  <View style={[styles.notice, { borderLeftColor: colors.status.warning }]}>
+                    <MaterialIcons name="rate-review" size={scale(16)} color={colors.status.warning} />
+                    <View style={styles.noticeBody}>
+                      <Text style={styles.noticeTitle}>Correcciones por aplicar</Text>
+                      {props.corrections.map((correction, index) => (
+                        <Text key={correction.id ?? `correction-${index}`} style={styles.noticeText}>• {correction.texto}</Text>
+                      ))}
+                    </View>
+                  </View>
+                ) : null}
+
+                {/* Datos en cuadrícula 2 × 2: etiqueta arriba, valor abajo. */}
+                <View style={styles.factsGrid}>
+                  {facts.map((fact) => (
+                    <View key={fact.key} style={[styles.fact, isTablet && styles.factTablet]}>
+                      <Text style={styles.factLabel}>{fact.label}</Text>
+                      <Text style={[styles.factValue, fact.key === 'health' && { color: healthColor }]} numberOfLines={2}>
+                        {fact.value}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+
+                {/* Salud */}
+                <View style={styles.healthRow}>
+                  {healthChips.length > 0 ? (
+                    healthChips.map((chip) => (
+                      <View key={chip.key} style={[styles.healthChip, { borderColor: `${chip.color}66` }]}>
+                        <MaterialIcons name={chip.icon} size={scale(14)} color={chip.color} />
+                        <Text style={[styles.healthChipText, { color: chip.color }]}>{chip.label}</Text>
+                      </View>
+                    ))
+                  ) : (
+                    <View style={styles.healthOk}>
+                      <MaterialIcons name="check-circle" size={scale(16)} color={colors.primary.green} />
+                      <Text style={styles.healthOkText}>Sin enfermedades, plagas ni daños físicos registrados</Text>
+                    </View>
+                  )}
+                </View>
+
+                {/* Acciones: botones del mismo ancho. */}
+                <View style={styles.actions}>
+                  {props.code ? (
                     <TouchableOpacity
-                      style={[styles.actionButton, styles.reportButton]}
+                      style={styles.actionButton}
+                      activeOpacity={0.8}
+                      onPress={() => setQrLabelVisible(true)}
+                      accessibilityRole="button"
+                      accessibilityLabel="Generar etiqueta QR del árbol"
+                    >
+                      <MaterialIcons name="qr-code-2" size={scale(18)} color={colors.primary.green} />
+                      <Text style={styles.actionButtonText}>Etiqueta QR</Text>
+                    </TouchableOpacity>
+                  ) : null}
+
+                  {onReport ? (
+                    <TouchableOpacity
+                      style={[styles.actionButton, styles.actionButtonWarning]}
                       activeOpacity={0.8}
                       onPress={handleReport}
                       accessibilityRole="button"
                       accessibilityLabel="Reportar un problema de este árbol"
                     >
-                      <MaterialIcons
-                        name="report-problem"
-                        size={getSecondaryIconSize()}
-                        color="white"
-                      />
-                      <Text style={styles.actionButtonText}>Reportar</Text>
+                      <MaterialIcons name="report-problem" size={scale(18)} color={colors.status.warning} />
+                      <Text style={[styles.actionButtonText, { color: colors.status.warning }]}>Reportar</Text>
                     </TouchableOpacity>
-                  )}
+                  ) : null}
+
+                  {editControl ? (
+                    editControl.state === 'checking' ? (
+                      <View style={styles.actionButton}>
+                        <ActivityIndicator size="small" color={colors.primary.green} />
+                      </View>
+                    ) : (
+                      <>
+                        {editControl.downloadable && editControl.state !== 'ready' ? (
+                          <TouchableOpacity
+                            style={styles.actionButton}
+                            activeOpacity={0.8}
+                            disabled={editControl.state === 'preparing'}
+                            onPress={editControl.onPrepare}
+                            accessibilityRole="button"
+                            accessibilityLabel="Descargar datos del árbol"
+                          >
+                            {editControl.state === 'preparing' ? (
+                              <ActivityIndicator size="small" color={colors.primary.green} />
+                            ) : (
+                              <MaterialIcons name="cloud-download" size={scale(18)} color={colors.primary.green} />
+                            )}
+                            <Text style={styles.actionButtonText}>{editControl.state === 'preparing' ? 'Descargando' : 'Descargar'}</Text>
+                          </TouchableOpacity>
+                        ) : null}
+                        <TouchableOpacity
+                          style={[styles.actionButton, styles.actionButtonPrimary, editDisabled && styles.actionButtonDisabled]}
+                          activeOpacity={0.8}
+                          disabled={editDisabled}
+                          onPress={editControl.onEdit}
+                          accessibilityRole="button"
+                          accessibilityLabel="Editar árbol"
+                        >
+                          <MaterialIcons name="edit" size={scale(18)} color={colors.primary.dark} />
+                          <Text style={[styles.actionButtonText, styles.actionButtonPrimaryText]}>Editar</Text>
+                        </TouchableOpacity>
+                      </>
+                    )
+                  ) : null}
                 </View>
 
-                {/* Eliminar full-width al pie (U-3): acción destructiva separada de las de edición
-                    del header — en la misma fila era fácil tocarla por error. Solo llega onDelete
-                    para árboles de prueba de la sesión. */}
-                {editControl?.onDelete && (
+                {/* Eliminar: acción destructiva separada, solo para árboles de prueba de la sesión. */}
+                {editControl?.onDelete ? (
                   <TouchableOpacity
                     style={styles.deleteButton}
                     activeOpacity={0.85}
@@ -633,29 +482,32 @@ const TreeDetailBottomSheet = React.memo(({
                     accessibilityRole="button"
                     accessibilityLabel="Eliminar árbol"
                   >
-                    <MaterialIcons name="delete" size={getSecondaryIconSize()} color="white" />
+                    <MaterialIcons name="delete-outline" size={scale(18)} color={colors.status.error} />
                     <Text style={styles.deleteButtonText}>Eliminar árbol</Text>
                   </TouchableOpacity>
-                )}
+                ) : null}
+
+                {props.code ? (
+                  <TreeQrLabelModal
+                    visible={qrLabelVisible}
+                    onClose={() => setQrLabelVisible(false)}
+                    code={props.code}
+                    commonName={props.specie?.commonName}
+                    scientificName={props.specie?.scientificName}
+                  />
+                ) : null}
               </>
             ) : (
-              <View style={styles.errorContainer}>
-                <MaterialIcons
-                  name="error-outline"
-                  size={getIconSize()}
-                  color={colors.status.error}
-                />
-                <Text style={styles.errorText}>
-                  No hay información disponible.
-                  Verifique su conexión o intente nuevamente más tarde.
-                </Text>
+              <View style={styles.stateContainer}>
+                <MaterialIcons name="cloud-off" size={scale(34)} color={colors.status.warning} />
+                <Text style={styles.stateText}>No hay información disponible. Verifica la conexión e inténtalo de nuevo.</Text>
               </View>
             )}
           </ScrollView>
         </Animated.View>
       </Animated.View>
     </Modal>
-    );
-    });
+  );
+});
 
 export default TreeDetailBottomSheet;

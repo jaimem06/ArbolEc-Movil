@@ -25,6 +25,8 @@ export type MainTabParamList = {
         centerLng?: number;
         targetId?: string;
         targetCode?: string;
+        /** Marca de tiempo del destino: permite volver a centrar aunque sea el mismo árbol. */
+        targetAt?: number;
         /** Llega desde "Reportar sin QR": el mapa pide tocar el árbol a reportar. */
         selectForReport?: boolean;
       }
@@ -55,6 +57,8 @@ export type RootStackParamList = {
         diameter: string;
         totalHeight: string;
         carbonStored: string;
+        carbon?: { biomassKg: number; carbonKg: number } | null;
+        location?: { lat: number; lng: number } | null;
         health: {
           disease: number;
           pest: number;

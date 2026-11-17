@@ -41,8 +41,6 @@ import { is3DMapStyle, isStandardSatelliteStyle } from '@utils/mapStyles';
 import { MapComponentStyles as styles } from './MapComponentStyles';
 import { MAP_FAB_SLOT, getMapFabColumnBoxStyle, getMapFabMetrics, useMapFabInsets } from './mapFabLayout';
 
-const TREE_MODEL = require('../../assets/models/tree.glb');
-
 type LightingPreset = 'day' | 'night' | 'dawn' | 'dusk';
 
 const DEFAULT_TENANT_MAP_CONFIG = getDefaultTenantMapConfig();
@@ -849,30 +847,6 @@ export default function MapComponent({
                   {...overlaySlotProps}
                   id="tenantBoundaryLabels"
                   style={TENANT_BOUNDARY_LAYER_STYLES.label}
-                />
-              </Mapbox.ShapeSource>
-            )}
-
-            {loadTrees && is3DStyle && (
-              <Mapbox.ShapeSource
-                id="trees-3d"
-                key="trees-3d"
-                shape={shapeSourceData}
-                onPress={handleTreePress}
-                // Sin registrar el modelo en la fuente, el ModelLayer (modelId: 'tree') no
-                // renderiza nada: el .glb existe pero la capa no sabe de dónde sacarlo.
-                {...({ models: { tree: TREE_MODEL } } as any)}
-              >
-                <Mapbox.ModelLayer
-                  {...overlaySlotProps}
-                  id="treeModels"
-                  style={{
-                    modelId: 'tree',
-                    modelScale: [1.5, 1.5, 1.5],
-                    modelTranslation: [0, 0, 0],
-                    modelRotation: [0, 0, 0],
-                    modelOpacity: 1,
-                  }}
                 />
               </Mapbox.ShapeSource>
             )}

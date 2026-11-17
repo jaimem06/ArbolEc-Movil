@@ -46,7 +46,9 @@ const AnimatedCounter: React.FC<{ value: number; style: any; suffix?: string }> 
 
   useEffect(() => {
     let startTimestamp: number | null = null;
-    const duration = 1000;
+    // 650 ms: las donas y los contadores animan por el hilo JS (react-native-svg no admite el
+    // driver nativo); un segundo entero competía con la carga del dashboard al iniciar sesión.
+    const duration = 650;
     const endValue = value;
     let animationFrameId: number;
 
@@ -108,7 +110,7 @@ const DonutSegment = React.memo(({
   useEffect(() => {
     RNAnimated.timing(progress, {
       toValue: 1,
-      duration: 1000,
+      duration: 650,
       delay: delay,
       easing: RNEasing.out(RNEasing.cubic),
       useNativeDriver: false,
@@ -185,7 +187,7 @@ const DonutChart = React.memo(({ segments, calculationTotal, displayTotal, radiu
             color={seg.color}
             startAngle={seg.startAngle}
             angle={seg.angle}
-            delay={index * 200} // Staggered animation
+            delay={index * 120} // Escalonado corto: la dona completa termina en menos de un segundo
           />
         ))}
       </Svg>

@@ -34,7 +34,9 @@ function setup() {
     db.exec(`CREATE TABLE ${name} (${columns.map(c => `"${c.name}"${c.primary ? ' PRIMARY KEY' : ''}`).join(', ')})`);
   }
   db.exec('INSERT INTO tb_especie VALUES (1); INSERT INTO tb_sitio_seccion VALUES (1); INSERT INTO tb_tipo_categoria VALUES (60), (62)');
+  const executed = [];
   const proxy = drizzle(async (query, params, method) => {
+    executed.push(query.trim().toLowerCase());
     const stmt = db.prepare(query); stmt.setReturnArrays(true);
     if (method === 'run') { stmt.run(...params); return { rows: [] }; }
     const rows = stmt.all(...params); return { rows: method === 'get' ? rows[0] : rows };
@@ -51,7 +53,7 @@ function setup() {
     '../LocalVersionStore': { LocalVersionStore: { requestTreeContractRepull: async () => { repullRequests.count += 1; } } },
     '../inventoryScope': { INVENTORY_SCOPE_QUERY: 'scope=canton', getInventoryTenantIds: async (id) => [id], rememberInventoryTenantIds: async () => {} },
   });
-  return { db, repository: new TenantTreeRepository(), repullRequests };
+  return { db, repository: new TenantTreeRepository(), repullRequests, executed };
 }
 const tree = extras => ({ id_a: 'remote-1', codigo: 'LOJ-001', idEspecie: 1, idSitioSeccion: 1,
   tenantId: 7, habilitado: true, vivo: true, arbolVerificado: false, biomasaValida: false, ...extras });
@@ -106,4 +108,25 @@ test('los inconvenientes del árbol aterrizan en tb_inconveniente, se reemplazan
     await s.repository.upsertAll([tree({})]);
     assert.equal(s.repullRequests.count, 1, 'una sola vez por ejecución');
   } finally { s.db.close(); }
+});
+
+test('cada chunk se escribe en una transacción real (BEGIN IMMEDIATE … COMMIT) y los árboles existentes van en el mismo upsert', async () => {
+  const s = setup();
+  await s.repository.upsertAll([tree(), tree({ id_a: 'remote-2', codigo: 'LOJ-002' })]);
+  s.executed.length = 0;
+  // Re-pull con un árbol existente y uno nuevo: ni un UPDATE por fila ni sentencias fuera de transacción.
+  await s.repository.upsertAll([tree({ codigo: 'LOJ-001-B' }), tree({ id_a: 'remote-3', codigo: 'LOJ-003' })]);
+  const writes = s.executed.filter(q => /^(insert|update|delete)/.test(q));
+  assert.ok(writes.length > 0);
+  let open = false; let begins = 0;
+  for (const q of s.executed) {
+    if (q.startsWith('begin')) { assert.equal(open, false, 'transacciones anidadas'); open = true; begins += 1; }
+    else if (q.startsWith('commit')) { assert.equal(open, true); open = false; }
+    else if (/^(insert|update|delete)/.test(q)) assert.equal(open, true, `escritura fuera de transacción: ${q.slice(0, 60)}`);
+  }
+  assert.equal(open, false, 'transacción sin cerrar');
+  assert.ok(begins >= 2, 'fase de reconcile y al menos un chunk');
+  assert.equal(s.executed.filter(q => q.startsWith('update "tb_arbol" set "codigo" = ?, "foto"')).length, 0, 'sin UPDATE por árbol existente');
+  assert.equal(s.executed.filter(q => q.startsWith('insert into "tb_arbol"')).length, 1, 'un solo upsert para nuevos y existentes');
+  assert.deepEqual(s.db.prepare('SELECT id_a, codigo FROM tb_arbol ORDER BY id_a').all().map(r => `${r.id_a}:${r.codigo}`), ['remote-1:LOJ-001-B', 'remote-2:LOJ-002', 'remote-3:LOJ-003']);
 });

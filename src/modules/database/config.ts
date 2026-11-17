@@ -13,10 +13,25 @@ export function getDb() {
   return db;
 }
 
+/**
+ * Modo WAL + synchronous NORMAL: las escrituras del sync (miles de filas por tenant) dejan de
+ * reescribir el journal y de hacer dos fsync por transacción, y las lecturas del mapa o la lista no
+ * esperan a que termine una escritura. Idempotente: se aplica en cada apertura de la conexión.
+ */
+const applyConnectionPragmas = () => {
+  try {
+    expoDb.execSync("PRAGMA foreign_keys = ON;");
+    expoDb.execSync("PRAGMA journal_mode = WAL;");
+    expoDb.execSync("PRAGMA synchronous = NORMAL;");
+  } catch (error) {
+    console.warn('[database] No se pudieron aplicar los PRAGMA de la conexión:', error);
+  }
+};
+
 export const refreshDatabaseConnection = () => {
   try { expoDb.closeSync(); } catch (_) {}
   expoDb = openDatabaseSync(DATABASE_NAME);
-  expoDb.execSync("PRAGMA foreign_keys = ON;");
+  applyConnectionPragmas();
   db = drizzle(expoDb, { schema });
 };
 
@@ -29,7 +44,7 @@ export const initializeDatabase = async () => {
   db = drizzle(expoDb, { schema });
 
   try {
-    expoDb.execSync("PRAGMA foreign_keys = ON;");
+    applyConnectionPragmas();
 
     try {
       await runLegacySchemaGuard(expoDb);

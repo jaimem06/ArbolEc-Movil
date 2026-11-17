@@ -1,47 +1,71 @@
 import { StyleSheet } from 'react-native';
-import { colors, typography, spacing, borderRadius, shadows } from '@styles/theme';
+import { colors, typography, spacing, borderRadius } from '@styles/theme';
 import { scale } from '@styles/utils';
+
+/** Paleta clara de la ficha pública: verde del tema para lo identitario, grises fríos para el resto. */
+export const QR_COLORS = {
+  background: '#F6F8F7',
+  surface: '#FFFFFF',
+  border: '#E3E8E5',
+  heroBg: '#EAF5EA',
+  heroBorder: '#CFE6D0',
+  textStrong: '#0F172A',
+  textBody: '#334155',
+  textMuted: '#64748B',
+  textSubtle: '#94A3B8',
+  green: colors.primary.green,
+  greenDark: '#1F6B3A',
+  warning: '#B45309',
+  warningBg: '#FFF7ED',
+  warningBorder: '#FED7AA',
+  danger: '#B91C1C',
+  dangerBg: '#FEF2F2',
+  dangerBorder: '#FECACA',
+  info: '#1D4ED8',
+  infoBg: '#EFF6FF',
+  infoBorder: '#BFDBFE',
+};
 
 export const qrInfoScreenStyles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: QR_COLORS.background,
   },
-  
+
+  // ---- cabecera ------------------------------------------------------------------------------
   headerBar: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.md,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: QR_COLORS.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: QR_COLORS.border,
   },
-
   backButton: {
     zIndex: 10,
   },
-
   backButtonContainer: {
     width: scale(36),
     height: scale(36),
     borderRadius: borderRadius.full,
-    backgroundColor: '#F1F5F9',
+    backgroundColor: QR_COLORS.background,
+    borderWidth: 1,
+    borderColor: QR_COLORS.border,
     justifyContent: 'center',
     alignItems: 'center',
   },
-
   headerTitle: {
-    fontSize: typography.fontSize.base,
-    fontWeight: typography.fontWeight.bold,
-    color: '#1E293B',
-    fontFamily: typography.fontFamily.primary,
     position: 'absolute',
     left: 0,
     right: 0,
     textAlign: 'center',
-    textTransform: 'uppercase',
-    letterSpacing: 1,
+    fontSize: typography.fontSize.base,
+    fontWeight: typography.fontWeight.bold,
+    color: QR_COLORS.textStrong,
+    fontFamily: typography.fontFamily.primary,
+    letterSpacing: 0.6,
   },
-
   headerTitleTablet: {
     fontSize: typography.fontSize.lg,
   },
@@ -49,242 +73,283 @@ export const qrInfoScreenStyles = StyleSheet.create({
   scrollContainer: {
     flex: 1,
   },
-
   scrollContent: {
-    paddingHorizontal: spacing.xl,
-    paddingBottom: spacing.xl,
+    padding: spacing.lg,
+    gap: spacing.lg,
+  },
+  scrollContentTablet: {
+    maxWidth: 720,
+    width: '100%',
+    alignSelf: 'center',
+    padding: spacing.xl,
   },
 
-  // Hero Header - Compact & Elegant
-  heroHeader: {
-    paddingVertical: spacing.xl,
-    alignItems: 'center',
-    borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
-    marginBottom: spacing.xl,
-  },
-
-  treeIconContainer: {
-    width: scale(60),
-    height: scale(60),
-    borderRadius: borderRadius.full,
-    backgroundColor: '#F8FAFC',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: spacing.lg,
+  // ---- hero ----------------------------------------------------------------------------------
+  hero: {
+    backgroundColor: QR_COLORS.heroBg,
+    borderRadius: borderRadius.lg,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: QR_COLORS.heroBorder,
+    padding: spacing.lg,
+    alignItems: 'center',
   },
-
+  heroIcon: {
+    width: scale(64),
+    height: scale(64),
+    borderRadius: borderRadius.full,
+    backgroundColor: QR_COLORS.surface,
+    borderWidth: 2,
+    borderColor: QR_COLORS.green,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: spacing.md,
+  },
   commonName: {
     fontSize: typography.fontSize['2xl'],
     fontWeight: typography.fontWeight.bold,
-    color: '#0F172A',
+    color: QR_COLORS.textStrong,
     textAlign: 'center',
-    marginBottom: spacing.xs,
     fontFamily: typography.fontFamily.primary,
   },
-
   commonNameTablet: {
     fontSize: typography.fontSize['3xl'],
   },
-
   scientificName: {
-    fontSize: typography.fontSize.sm,
+    marginTop: 2,
+    fontSize: typography.fontSize.base,
     fontStyle: 'italic',
-    color: colors.primary.green,
+    color: QR_COLORS.greenDark,
     textAlign: 'center',
-    marginBottom: spacing.lg,
     fontFamily: typography.fontFamily.elegant,
   },
-
   scientificNameTablet: {
-    fontSize: typography.fontSize.base,
+    fontSize: typography.fontSize.lg,
   },
-
-  statusRow: {
+  familyName: {
+    marginTop: 4,
+    fontSize: typography.fontSize.sm,
+    color: QR_COLORS.textMuted,
+    textAlign: 'center',
+    fontFamily: typography.fontFamily.primary,
+  },
+  chipRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    flexWrap: 'wrap',
     justifyContent: 'center',
     gap: spacing.sm,
+    marginTop: spacing.md,
   },
-
-  healthStatusBadge: {
+  chip: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 6,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
+    paddingVertical: 6,
     borderRadius: borderRadius.full,
+    borderWidth: 1,
+    backgroundColor: QR_COLORS.surface,
+    borderColor: QR_COLORS.border,
   },
-
-  healthStatusText: {
-    color: '#FFFFFF',
-    fontSize: typography.fontSize.xs,
-    fontWeight: typography.fontWeight.bold,
-    marginLeft: spacing.xs,
-    fontFamily: typography.fontFamily.primary,
-    textTransform: 'uppercase',
-  },
-
-  codeTag: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#F1F5F9',
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
-    borderRadius: borderRadius.full,
-  },
-
-  codeTagText: {
-    fontSize: typography.fontSize.xs,
-    fontWeight: typography.fontWeight.bold,
-    color: '#64748B',
-    marginLeft: spacing.xs,
-    fontFamily: typography.fontFamily.primary,
-  },
-
-  // Stats Row - Minimalist
-  statsContainer: {
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    marginBottom: spacing['3xl'],
-    paddingVertical: spacing.md,
-    backgroundColor: '#F8FAFC',
-    borderRadius: borderRadius.lg,
-  },
-
-  statCard: {
-    alignItems: 'center',
-    flex: 1,
-  },
-
-  statLabel: {
-    fontSize: scale(9),
-    color: '#94A3B8',
-    marginBottom: spacing.xs,
-    fontFamily: typography.fontFamily.primary,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-
-  statValue: {
-    fontSize: typography.fontSize.base,
-    fontWeight: typography.fontWeight.bold,
-    color: '#334155',
-    fontFamily: typography.fontFamily.primary,
-  },
-
-  // Content Sections - No Cards, just dividers
-  infoSection: {
-    marginBottom: spacing['2xl'],
-  },
-
-  sectionTitle: {
-    fontSize: typography.fontSize.xs,
-    fontWeight: typography.fontWeight.bold,
-    color: '#94A3B8',
-    marginBottom: spacing.lg,
-    textTransform: 'uppercase',
-    letterSpacing: 1.5,
-  },
-
-  infoItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
-  },
-
-  infoLabelContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-
-  infoLabel: {
+  chipText: {
     fontSize: typography.fontSize.sm,
-    color: '#475569',
-    marginLeft: spacing.md,
+    fontWeight: typography.fontWeight.bold,
+    color: QR_COLORS.textBody,
     fontFamily: typography.fontFamily.primary,
   },
 
-  infoValue: {
-    fontSize: typography.fontSize.sm,
-    color: '#1E293B',
-    fontWeight: typography.fontWeight.semibold,
-    fontFamily: typography.fontFamily.primary,
-  },
-
-  // Health Section
-  healthSection: {
-    marginBottom: spacing['3xl'],
-  },
-
-  healthTags: {
-    flexDirection: 'column',
+  // ---- métricas ------------------------------------------------------------------------------
+  statsRow: {
+    flexDirection: 'row',
     gap: spacing.sm,
   },
+  statTile: {
+    flex: 1,
+    backgroundColor: QR_COLORS.surface,
+    borderRadius: borderRadius.lg,
+    borderWidth: 1,
+    borderColor: QR_COLORS.border,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.sm,
+    alignItems: 'center',
+    gap: 4,
+  },
+  statValue: {
+    fontSize: typography.fontSize.lg,
+    fontWeight: typography.fontWeight.bold,
+    color: QR_COLORS.textStrong,
+    fontFamily: typography.fontFamily.primary,
+    textAlign: 'center',
+  },
+  statValueEmpty: {
+    fontSize: typography.fontSize.sm,
+    color: QR_COLORS.textSubtle,
+    fontWeight: typography.fontWeight.semibold,
+  },
+  statLabel: {
+    fontSize: scale(10),
+    color: QR_COLORS.textMuted,
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+    fontWeight: typography.fontWeight.bold,
+    fontFamily: typography.fontFamily.primary,
+    textAlign: 'center',
+  },
+  statCaption: {
+    fontSize: scale(10),
+    color: QR_COLORS.textSubtle,
+    fontFamily: typography.fontFamily.primary,
+    textAlign: 'center',
+  },
 
+  // ---- secciones -----------------------------------------------------------------------------
+  section: {
+    backgroundColor: QR_COLORS.surface,
+    borderRadius: borderRadius.lg,
+    borderWidth: 1,
+    borderColor: QR_COLORS.border,
+    padding: spacing.lg,
+    gap: spacing.md,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  sectionTitle: {
+    fontSize: typography.fontSize.sm,
+    fontWeight: typography.fontWeight.bold,
+    color: QR_COLORS.greenDark,
+    textTransform: 'uppercase',
+    letterSpacing: 0.8,
+    fontFamily: typography.fontFamily.primary,
+  },
+  infoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  infoIcon: {
+    width: scale(34),
+    height: scale(34),
+    borderRadius: borderRadius.base,
+    backgroundColor: QR_COLORS.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  infoLabel: {
+    fontSize: scale(11),
+    color: QR_COLORS.textMuted,
+    fontFamily: typography.fontFamily.primary,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  infoValue: {
+    fontSize: typography.fontSize.base,
+    fontWeight: typography.fontWeight.semibold,
+    color: QR_COLORS.textStrong,
+    fontFamily: typography.fontFamily.primary,
+  },
+  infoDivider: {
+    height: 1,
+    backgroundColor: QR_COLORS.border,
+  },
+
+  // ---- salud ---------------------------------------------------------------------------------
+  healthTags: {
+    gap: spacing.sm,
+  },
   healthTag: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FEF2F2',
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-    borderRadius: borderRadius.md,
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: borderRadius.base,
     borderWidth: 1,
-    borderColor: '#FEE2E2',
   },
-
   healthTagText: {
-    color: '#991B1B',
+    flex: 1,
     fontSize: typography.fontSize.sm,
-    fontWeight: typography.fontWeight.bold,
-    marginLeft: spacing.md,
+    fontWeight: typography.fontWeight.semibold,
+    fontFamily: typography.fontFamily.primary,
+  },
+  healthOk: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  healthOkText: {
+    flex: 1,
+    fontSize: typography.fontSize.sm,
+    color: QR_COLORS.textBody,
     fontFamily: typography.fontFamily.primary,
   },
 
-  // Footer Actions
-  footer: {
-    marginTop: spacing.xl,
-    gap: spacing.md,
+  // ---- avisos --------------------------------------------------------------------------------
+  notice: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+    padding: spacing.md,
+    borderRadius: borderRadius.base,
+    borderWidth: 1,
+  },
+  noticeText: {
+    flex: 1,
+    fontSize: typography.fontSize.sm,
+    lineHeight: 19,
+    fontFamily: typography.fontFamily.primary,
   },
 
-  mainButton: {
+  // ---- acciones ------------------------------------------------------------------------------
+  footer: {
+    gap: spacing.sm,
+    marginTop: spacing.xs,
+  },
+  primaryButton: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#1E293B',
+    gap: spacing.sm,
+    backgroundColor: QR_COLORS.greenDark,
     paddingVertical: spacing.lg,
     borderRadius: borderRadius.full,
-    ...shadows.sm,
   },
-
-  mainButtonText: {
+  primaryButtonText: {
     color: '#FFFFFF',
     fontSize: typography.fontSize.base,
     fontWeight: typography.fontWeight.bold,
-    marginLeft: spacing.sm,
     fontFamily: typography.fontFamily.primary,
   },
-
+  primaryHint: {
+    textAlign: 'center',
+    fontSize: scale(11),
+    color: QR_COLORS.textMuted,
+    fontFamily: typography.fontFamily.primary,
+    marginTop: -2,
+  },
   secondaryButton: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#FFFFFF',
+    gap: spacing.sm,
+    backgroundColor: QR_COLORS.surface,
     paddingVertical: spacing.lg,
     borderRadius: borderRadius.full,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: QR_COLORS.border,
   },
-
   secondaryButtonText: {
-    color: '#475569',
+    color: QR_COLORS.textBody,
     fontSize: typography.fontSize.base,
     fontWeight: typography.fontWeight.bold,
-    marginLeft: spacing.sm,
     fontFamily: typography.fontFamily.primary,
+  },
+  reportButton: {
+    borderColor: QR_COLORS.warningBorder,
+    backgroundColor: QR_COLORS.warningBg,
+  },
+  reportButtonText: {
+    color: QR_COLORS.warning,
   },
 });

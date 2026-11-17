@@ -77,7 +77,7 @@ function AccordionItem({
   children,
   viewKey,
   style,
-  duration = 500,
+  duration = 300,
 }: any) {
   const [contentHeight, setContentHeight] = useState(0);
   const animatedHeight = useRef(new RNAnimated.Value(0)).current;
@@ -167,6 +167,10 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
 
 
   const [isMapOpen, setIsMapOpen] = useState(false);
+  // El mapa del acordeón se monta la primera vez que se abre y se queda montado. Antes se montaba
+  // oculto desde el primer render (MapView de Mapbox + miles de puntos + estilo 3D) aunque el
+  // usuario nunca lo abriera: era lo que frenaba la pantalla al iniciar sesión.
+  const [mapMounted, setMapMounted] = useState(false);
   const styles = useMemo(() => createStyles(isTablet), [isTablet]);
 
   // Índice id→eventId de los marcadores, en ref: `mapLocations` se define más abajo y meterlo en las
@@ -188,8 +192,9 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
 
   // Descargar/editar un árbol desde el detalle del mapa (cualquier árbol del tenant). onBeforeEditNavigate
   // cierra el mapa fullscreen (Modal RN) antes de navegar para que no tape la pantalla de edición.
+  const closeFullscreenMap = useCallback(() => setMapInteractive(false), []);
   const { getEditState, checkReadiness, prepare, edit, disable, isServerBackedDelete, errorAlert, setErrorAlert } =
-    useMapTreeEdit(navigation, publicMode, sessionEventId, getTreeEventId, () => setMapInteractive(false), ownership);
+    useMapTreeEdit(navigation, publicMode, sessionEventId, getTreeEventId, closeFullscreenMap, ownership);
 
   // Modo prueba: re-preparar el tenant del evento ("traer datos nuevamente"). Al completar, recarga
   // el mapa desde el espejo local ya actualizado (con el eventId corregido → edición por evento).
@@ -208,13 +213,16 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
       ]);
       setTenantName(selectedTenant?.tenantName ?? null);
       setPublicMode(publicMode);
-      // Sesión de prueba activa: discrimina qué árboles del mapa son editables/eliminables.
-      setSessionEventId(publicMode ? await StorageService.getEventId() : null);
       // Resolver canónico (clave escalar > objeto): leer solo el objeto reintroducía el bug
       // "el mapa muestra borradores que Mis Registros no encuentra" cuando las claves divergen.
       const tenantId = tenantContext.tenantId;
       setActiveTenantId(tenantId ?? null);
-      const localTenantReady = tenantId ? await isTenantDashboardLocalReady(tenantId) : false;
+      // Sesión de prueba activa: discrimina qué árboles del mapa son editables/eliminables.
+      const [eventId, localTenantReady] = await Promise.all([
+        publicMode ? StorageService.getEventId() : Promise.resolve(null),
+        tenantId ? isTenantDashboardLocalReady(tenantId) : Promise.resolve(false),
+      ]);
+      setSessionEventId(eventId);
       const cachedDashboardData = forceRefresh || publicMode || (tenantId && !localTenantReady)
         ? null
         : getCachedDashboardData(tenantId);
@@ -359,6 +367,7 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
   };
 
   const toggleMap = () => {
+    setMapMounted(true);
     setIsMapOpen(prev => !prev);
   };
 
@@ -559,7 +568,7 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
 
                 <AccordionItem isExpanded={isMapOpen} viewKey="mapAccordion">
                   <View style={{ paddingTop: 10 }}>
-                    {mapContent}
+                    {mapMounted ? mapContent : null}
                   </View>
                 </AccordionItem>
               </View>

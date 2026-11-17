@@ -12,6 +12,7 @@ import { LocalVersionStore } from '@sync/LocalVersionStore';
 import { getServerTreeRegistrationById } from '@modules/drawer/presentation/screens/RegisterTree/data/serverTreeService';
 import { handleAccountDisabledResponse } from '@services/sessionGuard';
 import { getInventoryTenantIds } from '@sync/inventoryScope';
+import { estimateCarbon, formatKg } from './carbonEstimate';
 
 export interface DashboardFilters {
   countryId?: number | null;
@@ -169,6 +170,8 @@ interface RawTreeDetailResponse {
         u_medida: string;
       };
     }> | null;
+    /** Biomasa válida (kg/árbol) de las ecuaciones alométricas; null si no se pudo calcular. */
+    carbon?: { value: number | string | null; unit?: string | null } | null;
     inconveniences: Array<{
       id: number;
       name: string; // "Presencia de enfermedades", "Presencia de plagas", "Problemas físicos", "Riesgos potenciales"
@@ -199,7 +202,12 @@ interface TransformedTreeDetail {
     };
     diameter: string;
     totalHeight: string;
+    /** Carbono almacenado ya formateado ("12,3 kg") o "Sin estimar". */
     carbonStored: string;
+    /** Biomasa y carbono numéricos (kg/árbol) cuando el backend calculó la biomasa. */
+    carbon?: { biomassKg: number; carbonKg: number } | null;
+    /** Posición del árbol (atributos latY/longX o espejo): "Ver en el mapa" centra la cámara aquí. */
+    location?: { lat: number; lng: number } | null;
     health: {
       disease: number;
       pest: number;
@@ -315,6 +323,16 @@ const isValidCoordinate = (lat: unknown, lng: unknown): lat is number => {
   );
 };
 
+/**
+ * Coordenada del árbol como subconsulta escalar sobre el índice (idArbol, meta, habilitado). Antes
+ * la consulta hacía JOIN con tb_caracteristica y GROUP BY de 11 columnas: SQLite construía un árbol
+ * temporal para agrupar decenas de miles de filas y el dashboard tardaba el doble en abrir.
+ */
+const coordinateSql = (metaId: number) =>
+  sql<number | null>`(SELECT CAST(c.valor AS REAL) FROM tb_caracteristica c
+    WHERE c.idArbol = ${tb_arbol.id_a} AND c.idMetaCaracteristica = ${metaId}
+      AND COALESCE(c.habilitado, 1) = 1 LIMIT 1)`;
+
 const fetchLocalTreeRows = async (tenantId: number | null): Promise<LocalTreeRow[]> => {
   const rows = await getDb()
     .select({
@@ -329,33 +347,12 @@ const fetchLocalTreeRows = async (tenantId: number | null): Promise<LocalTreeRow
       speciesName: tb_especie.nombre_cientifico,
       eventId: tb_arbol.eventId,
       tenantId: sql<number | null>`CAST(${tb_arbol.tenantId} AS INTEGER)`,
-      lng: sql<number | null>`MAX(CASE WHEN ${tb_caracteristica.idMetaCaracteristica} = 2 THEN CAST(${tb_caracteristica.valor} AS REAL) ELSE NULL END)`,
-      lat: sql<number | null>`MAX(CASE WHEN ${tb_caracteristica.idMetaCaracteristica} = 3 THEN CAST(${tb_caracteristica.valor} AS REAL) ELSE NULL END)`,
+      lng: coordinateSql(LOCATION_META_IDS[0]),
+      lat: coordinateSql(LOCATION_META_IDS[1]),
     })
     .from(tb_arbol)
-    .leftJoin(
-      tb_caracteristica,
-      and(
-        eq(tb_arbol.id_a, tb_caracteristica.idArbol),
-        inArray(tb_caracteristica.idMetaCaracteristica, LOCATION_META_IDS),
-        eq(tb_caracteristica.habilitado, true)
-      )
-    )
     .leftJoin(tb_especie, eq(tb_arbol.idEspecie, tb_especie.id_e))
-    .where(await buildTreeWhereClause(tenantId))
-    .groupBy(
-      tb_arbol.id_a,
-      tb_arbol.codigo,
-      tb_arbol.arbolVerificado,
-      tb_arbol.estadoRegistro,
-      tb_arbol.correccionAplicadaAt,
-      tb_arbol.vivo,
-      tb_arbol.biomasaCalculada,
-      tb_arbol.biomasaValida,
-      tb_especie.nombre_cientifico,
-      tb_arbol.eventId,
-      tb_arbol.tenantId,
-    );
+    .where(await buildTreeWhereClause(tenantId));
 
   return rows;
 };
@@ -694,6 +691,54 @@ export async function preloadTenantLocationsForOffline(
   }
 }
 
+const toLocation = (lat: unknown, lng: unknown): { lat: number; lng: number } | null => {
+  const latNum = Number(String(lat ?? '').replace(',', '.'));
+  const lngNum = Number(String(lng ?? '').replace(',', '.'));
+  // (0, 0) es el "sin dato" del backend (`parseFloat(...) || 0`), no una posición real.
+  return isValidCoordinate(latNum, lngNum) && (latNum !== 0 || lngNum !== 0) ? { lat: latNum, lng: lngNum } : null;
+};
+
+/** Posición del árbol en el espejo (tb_caracteristica meta 2 = lng, 3 = lat). */
+const getMirrorLocation = async (id: string): Promise<{ lat: number; lng: number } | null> => {
+  try {
+    const rows = await getDb()
+      .select({ meta: tb_caracteristica.idMetaCaracteristica, valor: tb_caracteristica.valor })
+      .from(tb_caracteristica)
+      .where(and(
+        eq(tb_caracteristica.idArbol, id),
+        inArray(tb_caracteristica.idMetaCaracteristica, LOCATION_META_IDS),
+        sql`COALESCE(${tb_caracteristica.habilitado}, 1) = 1`,
+      ));
+    const lat = rows.find(r => r.meta === 3)?.valor;
+    const lng = rows.find(r => r.meta === 2)?.valor;
+    return toLocation(lat, lng);
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Posición de un árbol conocida en el teléfono: espejo (tb_caracteristica) o borrador local
+ * (`local:<id_a>`, JSON de características). Para centrar el mapa cuando el servidor no devolvió
+ * coordenadas (la proyección pública de /feature no las incluye).
+ */
+export async function fetchTreeLocationById(id: string): Promise<{ lat: number; lng: number } | null> {
+  if (id.startsWith('local:')) {
+    try {
+      const rows = await getDb()
+        .select({ contenido: tb_caracteristica_local.contenido })
+        .from(tb_caracteristica_local)
+        .where(eq(tb_caracteristica_local.idArbol, id.slice(6)))
+        .limit(1);
+      const features = rows[0]?.contenido ? (JSON.parse(rows[0].contenido) as Record<string, unknown>) : null;
+      return features ? toLocation(features.lat, features.lng) : null;
+    } catch {
+      return null;
+    }
+  }
+  return getMirrorLocation(id);
+}
+
 /**
  * Obtiene el detalle de un árbol desde la base de datos local.
  */
@@ -708,6 +753,8 @@ export async function fetchLocalTreeDetailById(id: string): Promise<TransformedT
         siteName: tb_sitio.nombre,
         siteSection: tb_sitio_seccion.nombre,
         commonName: tb_pseudonimo.nombre_comun,
+        biomasaCalculada: tb_arbol.biomasaCalculada,
+        biomasaValida: tb_arbol.biomasaValida,
       })
       .from(tb_arbol)
       .leftJoin(tb_especie, eq(tb_arbol.idEspecie, tb_especie.id_e))
@@ -738,6 +785,7 @@ export async function fetchLocalTreeDetailById(id: string): Promise<TransformedT
 
     const dap = getCharValue(META_IDS.DAP);
     const ht = getCharValue(META_IDS.HT);
+    const carbon = estimateCarbon(tree.biomasaCalculada, tree.biomasaValida);
 
     // Fetch inconveniences
     const inconveniences = await getDb()
@@ -771,7 +819,9 @@ export async function fetchLocalTreeDetailById(id: string): Promise<TransformedT
         },
         diameter: dap ? `${dap} cm` : 'Sin estimar',
         totalHeight: ht ? `${ht} m` : 'Sin estimar',
-        carbonStored: 'Sin estimar',
+        carbonStored: formatKg(carbon?.carbonKg),
+        carbon,
+        location: toLocation(getCharValue(3), getCharValue(2)),
         health: {
           disease: diseaseCount,
           pest: pestCount,
@@ -819,11 +869,13 @@ async function fetchLocalDraftDetailById(localId: string): Promise<TransformedTr
 
     let dap: string | null = null;
     let ht: string | null = null;
+    let draftLocation: { lat: number; lng: number } | null = null;
     if (charRows.length > 0) {
       try {
         const features = JSON.parse(charRows[0].contenido) as Record<string, unknown>;
         dap = typeof features.dap === 'string' && features.dap.trim() ? features.dap : null;
         ht = typeof features.ht === 'string' && features.ht.trim() ? features.ht : null;
+        draftLocation = toLocation(features.lat, features.lng);
       } catch {
         // JSON local malformado: se conserva el resto del detalle.
       }
@@ -875,7 +927,10 @@ async function fetchLocalDraftDetailById(localId: string): Promise<TransformedTr
         },
         diameter: dap ? `${dap} cm` : 'Sin estimar',
         totalHeight: ht ? `${ht} m` : 'Sin estimar',
+        // La biomasa la calcula el servidor al sincronizar: un borrador local aún no la tiene.
         carbonStored: 'Sin estimar',
+        carbon: null,
+        location: draftLocation,
         health: {
           disease: diseaseCount,
           pest: pestCount,
@@ -953,6 +1008,11 @@ export async function fetchTreeDetailById(id: string): Promise<TransformedTreeDe
 
         const hasRisks = inconveniences.some(inc => inc.name === 'Riesgos potenciales');
         const risksValue = hasRisks ? 'B' : '';
+        // `carbon.value` es la biomasa válida (kg/árbol); el carbono se deriva con el factor IPCC.
+        const carbon = estimateCarbon(properties.carbon?.value);
+        const attrValue = (...keys: string[]) => attributes.find(attr => keys.includes(attr.metaFeature?.key))?.value;
+        const location = toLocation(attrValue('latY', 'latitud', 'lat'), attrValue('longX', 'longitud', 'lng'))
+          ?? await getMirrorLocation(id);
 
         return {
           properties: {
@@ -969,7 +1029,9 @@ export async function fetchTreeDetailById(id: string): Promise<TransformedTreeDe
             },
             diameter: diameterAttr ? `${diameterAttr.value} ${diameterAttr.metaFeature.u_medida}` : 'Sin estimar',
             totalHeight: totalHeightAttr ? `${totalHeightAttr.value} ${totalHeightAttr.metaFeature.u_medida}` : 'Sin estimar',
-            carbonStored: 'Sin estimar',
+            carbonStored: formatKg(carbon?.carbonKg),
+            carbon,
+            location,
             health: {
               disease: diseaseCount,
               pest: pestCount,

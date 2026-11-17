@@ -53,6 +53,7 @@ const { __test: { buildDashboardMeta } } = loadTypescript('src/utils/mapService.
   '@sync/inventoryScope': {},
   '@modules/drawer/presentation/screens/RegisterTree/data/serverTreeService': {},
   '@services/sessionGuard': { handleAccountDisabledResponse: () => false },
+  './carbonEstimate': loadTypescript('src/utils/carbonEstimate.ts', {}),
 }, ['buildDashboardMeta']);
 
 function meta(rows) {

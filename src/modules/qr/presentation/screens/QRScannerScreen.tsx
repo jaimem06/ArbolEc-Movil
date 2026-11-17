@@ -97,10 +97,20 @@ export default function QRScannerScreen() {
       const treeData = await processQRCode(data);
 
       if (treeData?.id) {
+        // Se pide el detalle aquí para validar el árbol y conocer su posición; el mapa abre su
+        // tarjeta (targetId) y centra la cámara (centerLat/centerLng) sin pasar por la ficha QR.
         const detailedTreeInfo = await fetchTreeDetailById(treeData.id);
 
         if (detailedTreeInfo) {
-          navigation.navigate('QRInfo', { treeData: detailedTreeInfo });
+          const location = detailedTreeInfo.properties.location;
+          navigation.navigate('MainTabs', {
+            screen: 'Map',
+            params: {
+              targetId: detailedTreeInfo.properties.id,
+              targetAt: Date.now(),
+              ...(location ? { centerLat: location.lat, centerLng: location.lng } : {}),
+            },
+          });
         } else {
           setErrorType('detail');
         }
