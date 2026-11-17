@@ -119,6 +119,16 @@ export const describeActiveFilters = (filters: TreeFilters): { key: keyof TreeFi
   if (filters.registrationStatus) chips.push({ key: 'registrationStatus', label: STATUS_META[filters.registrationStatus].label });
   if (filters.alive !== undefined) chips.push({ key: 'alive', label: filters.alive ? 'Vivos' : 'Muertos' });
   if (filters.riesgo) chips.push({ key: 'riesgo', label: `Riesgo ${filters.riesgo.toLowerCase()}` });
+  // Varios problemas físicos se combinan con O; varios riesgos con Y (misma semántica que la web).
+  if (filters.problemasFisicos?.length) {
+    chips.push({ key: 'problemasFisicos', label: filters.problemasFisicos.join(' o ') });
+  }
+  if (filters.riesgos?.length) {
+    chips.push({
+      key: 'riesgos',
+      label: filters.riesgos.map((r) => (r.nivel ? `${r.tipo}: ${r.nivel.toLowerCase()}` : r.tipo)).join(' y '),
+    });
+  }
   if (filters.madurez) chips.push({ key: 'madurez', label: filters.madurez });
   if (filters.familia) chips.push({ key: 'familia', label: filters.familia });
   if (filters.sitio) chips.push({ key: 'sitio', label: filters.sitio });

@@ -18,6 +18,7 @@ import {
   notificationIntentToDrawerParams,
   registerForPushNotifications,
 } from '@services/NotificationService';
+import { useTenantPermissionsStore } from '@store/slices/tenantPermissionsSlice';
 
 const MIN_SPLASH_MS = 1200;
 
@@ -73,6 +74,14 @@ export default function SplashScreen() {
             } catch (tenantSyncError) {
               console.warn('[Splash] No se pudo refrescar snapshot local de tenants:', tenantSyncError);
             }
+            // Permisos de la asignación (canRegister/canUpdate) y contraseña temporal: is-verify los
+            // devuelve en cada arranque; la UI los usa para ocultar acciones y forzar el cambio.
+            if (!isPublicMode) {
+              const temporaryPassword =
+                verifyResponse.contrasena_temporal === true || verifyResponse.user?.contrasena_temporal === true;
+              useTenantPermissionsStore.getState().setMustChangePassword(temporaryPassword);
+            }
+            void useTenantPermissionsStore.getState().refresh();
 
             await ensureMinimumSplash(startTime);
 
@@ -94,6 +103,10 @@ export default function SplashScreen() {
               params: { requiredTenantSetup: true },
             } as any);
           } else {
+            // Incluye 401 accountDisabled (usuario o rol deshabilitados aunque el JWT siga vigente).
+            if (verifyResponse.error === 'accountDisabled') {
+              setStatusText(verifyResponse.userMessage || 'Tu cuenta no está habilitada. Contacta al administrador.');
+            }
             await StorageService.clearAll();
             await ensureMinimumSplash(startTime);
             if (!mounted) return;

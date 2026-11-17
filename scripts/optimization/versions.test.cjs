@@ -8,7 +8,7 @@ const FK = '@arbolec:sync_contract:fk_chain';
 const version = { version: '1', updatedAt: '2026-10-18', count: 10 };
 
 function setup(versions = {}, contracts = {}) {
-  const data = new Map([[VERSIONS, JSON.stringify(versions)], [TREES, 'tenant_locations_v13'], [FK, 'v2']]);
+  const data = new Map([[VERSIONS, JSON.stringify(versions)], [TREES, 'tenant_locations_v16'], [FK, 'v2']]);
   Object.entries(contracts).forEach(([key, value]) => data.set(key, value));
   const calls = [];
   const storage = {
@@ -31,9 +31,9 @@ test('lee versiones y ambos contratos en una llamada, sin escrituras cuando est�
 });
 
 test('v12 fuerza recuperar fotos una vez sin eliminar versiones de otros catálogos', async () => {
-  const s = setup({ 'trees:tenant:7': version, species: version }, { [TREES]: 'tenant_locations_v12' });
+  const s = setup({ 'trees:tenant:7': version, species: version }, { [TREES]: 'tenant_locations_v15' });
   assert.deepEqual(await s.store.getAll(), { species: version });
-  assert.equal(s.data.get(TREES), 'tenant_locations_v13');
+  assert.equal(s.data.get(TREES), 'tenant_locations_v16');
   await s.store.getAll();
   assert.equal(s.calls.filter(call => call[0] === 'multiSet').length, 1);
 });
@@ -55,7 +55,7 @@ for (const [name, contracts, expectedKeys] of [
     if (name === 'árboles') for (const key of ['families', 'sites', 'site_tenants', 'site_sections']) expected[key] = version;
     assert.deepEqual(result, expected);
     assert.deepEqual(JSON.parse(s.data.get(VERSIONS)), expected);
-    assert.equal(s.data.get(TREES), 'tenant_locations_v13');
+    assert.equal(s.data.get(TREES), 'tenant_locations_v16');
     assert.equal(s.data.get(FK), 'v2');
     assert.deepEqual(s.calls.map(call => call[0]), ['multiGet', 'setItem', 'multiSet']);
     await s.store.getAll();
@@ -88,7 +88,7 @@ test('un fallo al guardar la invalidación nunca marca los contratos como migrad
   assert.equal(s.calls.some(call => call[0] === 'multiSet'), false);
   s.storage.setItem = original;
   assert.deepEqual(await s.store.getAll(), {});
-  assert.equal(s.data.get(TREES), 'tenant_locations_v13');
+  assert.equal(s.data.get(TREES), 'tenant_locations_v16');
   assert.equal(s.data.get(FK), 'v2');
 });
 

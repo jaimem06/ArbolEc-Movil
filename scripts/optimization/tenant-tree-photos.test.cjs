@@ -24,25 +24,34 @@ function setup() {
   });
   const tb_especie = core.sqliteTable('tb_especie', { id_e: core.integer('id_e') });
   const tb_sitio_seccion = core.sqliteTable('tb_sitio_seccion', { id_ss: core.integer('id_ss') });
-  for (const table of [tb_arbol, tb_caracteristica, tb_especie, tb_sitio_seccion]) {
+  const tb_tipo_categoria = core.sqliteTable('tb_tipo_categoria', { id_ctgT: core.integer('id_ctgT').primaryKey() });
+  const tb_inconveniente = core.sqliteTable('tb_inconveniente', {
+    id_i: core.integer('id_i').primaryKey({ autoIncrement: true }), idArbol: core.text('idArbol'),
+    idTipoCategoria: core.integer('idTipoCategoria'), inforExtra: core.text('inforExtra'), habilitado: core.integer('habilitado'),
+  });
+  for (const table of [tb_arbol, tb_caracteristica, tb_especie, tb_sitio_seccion, tb_tipo_categoria, tb_inconveniente]) {
     const { name, columns } = core.getTableConfig(table);
     db.exec(`CREATE TABLE ${name} (${columns.map(c => `"${c.name}"${c.primary ? ' PRIMARY KEY' : ''}`).join(', ')})`);
   }
-  db.exec('INSERT INTO tb_especie VALUES (1); INSERT INTO tb_sitio_seccion VALUES (1)');
+  db.exec('INSERT INTO tb_especie VALUES (1); INSERT INTO tb_sitio_seccion VALUES (1); INSERT INTO tb_tipo_categoria VALUES (60), (62)');
   const proxy = drizzle(async (query, params, method) => {
     const stmt = db.prepare(query); stmt.setReturnArrays(true);
     if (method === 'run') { stmt.run(...params); return { rows: [] }; }
     const rows = stmt.all(...params); return { rows: method === 'get' ? rows[0] : rows };
   });
+  const repullRequests = { count: 0 };
   const { TenantTreeRepository } = loadTypescript('src/sync/repositories/TenantTreeRepository.ts', {
     '@modules/database/config': { getDb: () => proxy }, '@db/schema/arbol': { tb_arbol },
     '@db/schema/caracteristica': { tb_caracteristica }, '@db/schema/especie': { tb_especie }, '@db/schema/sitio': { tb_sitio_seccion },
+    '@db/schema/extras': { tb_inconveniente }, '@db/schema/categorias': { tb_tipo_categoria },
     'drizzle-orm': orm, '../SyncableRepository': { SyncableRepository: class {} },
     '@config/apiConfig': { API_CONFIG: { TREE: { TENANT_LOCATIONS: 'https://example.test/tree/tenant-locations' } } },
     '@utils/storage': { StorageService: { getSelectedTenantId: async () => 7 } },
     '../services/SyncSkipService': { SyncSkipService: { clearResolved: async () => {} } },
+    '../LocalVersionStore': { LocalVersionStore: { requestTreeContractRepull: async () => { repullRequests.count += 1; } } },
+    '../inventoryScope': { INVENTORY_SCOPE_QUERY: 'scope=canton', getInventoryTenantIds: async (id) => [id], rememberInventoryTenantIds: async () => {} },
   });
-  return { db, repository: new TenantTreeRepository() };
+  return { db, repository: new TenantTreeRepository(), repullRequests };
 }
 const tree = extras => ({ id_a: 'remote-1', codigo: 'LOJ-001', idEspecie: 1, idSitioSeccion: 1,
   tenantId: 7, habilitado: true, vivo: true, arbolVerificado: false, biomasaValida: false, ...extras });
@@ -69,5 +78,32 @@ test('backend anterior sin photoUris conserva fotos; lista vacía explícita sí
     assert.deepEqual(JSON.parse(s.db.prepare('SELECT foto FROM tb_arbol').get().foto), photos);
     await s.repository.upsertAll([tree({ photoUris: [] })]);
     assert.deepEqual(JSON.parse(s.db.prepare('SELECT foto FROM tb_arbol').get().foto), []);
+  } finally { s.db.close(); }
+});
+
+test('los inconvenientes del árbol aterrizan en tb_inconveniente, se reemplazan al re-sincronizar y omiten tipos desconocidos', async () => {
+  const s = setup();
+  const rows = () => s.db.prepare('SELECT idTipoCategoria, inforExtra, habilitado FROM tb_inconveniente ORDER BY idTipoCategoria').all().map(row => ({ ...row }));
+  try {
+    await s.repository.upsertAll([tree({ inconveniences: [
+      { idTipoCategoria: 60, inforExtra: null }, { idTipoCategoria: 62, inforExtra: 'cerca de la vía' },
+      // Tipo ausente del catálogo local (FK activa en el teléfono): se omite sin abortar el resto.
+      { idTipoCategoria: 999, inforExtra: null },
+    ] })]);
+    assert.deepEqual(rows(), [{ idTipoCategoria: 60, inforExtra: null, habilitado: 1 }, { idTipoCategoria: 62, inforExtra: 'cerca de la vía', habilitado: 1 }]);
+    // Re-sincronizar reemplaza el conjunto (sin duplicar) y una lista vacía explícita lo limpia.
+    await s.repository.upsertAll([tree({ inconveniences: [{ idTipoCategoria: 62 }] })]);
+    assert.deepEqual(rows(), [{ idTipoCategoria: 62, inforExtra: null, habilitado: 1 }]);
+    await s.repository.upsertAll([tree({ inconveniences: [] })]);
+    assert.deepEqual(rows(), []);
+    // Backend anterior (sin el campo): conserva lo que había y programa UNA descarga completa de
+    // árboles (contrato pendiente) para cuando el backend se actualice; no se repite en la misma sesión.
+    await s.repository.upsertAll([tree({ inconveniences: [{ idTipoCategoria: 60 }] })]);
+    assert.equal(s.repullRequests.count, 0);
+    await s.repository.upsertAll([tree({})]);
+    assert.deepEqual(rows(), [{ idTipoCategoria: 60, inforExtra: null, habilitado: 1 }]);
+    assert.equal(s.repullRequests.count, 1);
+    await s.repository.upsertAll([tree({})]);
+    assert.equal(s.repullRequests.count, 1, 'una sola vez por ejecución');
   } finally { s.db.close(); }
 });

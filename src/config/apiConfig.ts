@@ -66,6 +66,9 @@ export const API_CONFIG = {
     // (eso es ACTIVATE_TENANT): aplica desde el próximo login, que es cuando el JWT embebe el principal.
     SET_PRIMARY_TENANT: (tenantId: number) => `${API_BASE_URL}/user-tenants/me/primary/${tenantId}`,
     PUBLIC_TOKEN: `${API_BASE_URL}/auth/public-token`,
+    // Cambia la contraseña de la cuenta con sesión (`contrasena`): deja como definitiva la temporal
+    // que el administrador envió por correo al crear la cuenta. No disponible en sesión de evento.
+    UPDATE_ACCOUNT: `${API_BASE_URL}/app-user/update-account`,
   },
 
   // Metadata & Catalogs
@@ -107,8 +110,8 @@ export const API_CONFIG = {
 
   // Trees & Features
   TREE: {
-    // Standard endpoints
-    REGISTER: `${API_BASE_URL}/tree/register-tree`,
+    // Standard endpoints. POST /tree/register-tree quedó solo para administrador y no se usa: el
+    // registro va por REGISTER_COMPLETE.
     UPDATE: (id: string) => `${API_BASE_URL}/tree/update-tree/${id}`,
     DISABLE: (id: string) => `${API_BASE_URL}/tree/delete/${id}`,
     ENABLE: (id: string) => `${API_BASE_URL}/tree/enable/${id}`,

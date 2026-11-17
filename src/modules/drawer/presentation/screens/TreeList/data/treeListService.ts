@@ -1,8 +1,8 @@
 import { getDb } from '../../../../../database/config';
 import {
   tb_arbol, tb_especie, tb_familia, tb_sitio,
-  tb_sitio_seccion, tb_sitio_tenant, tb_caracteristica,
-  tb_parroquia, tb_inconveniente, tb_tipo_categoria,
+  tb_sitio_seccion, tb_sitio_tenant, tb_caracteristica, tb_meta_caracteristica,
+  tb_parroquia, tb_inconveniente, tb_tipo_categoria, tb_categoria,
 } from '../../../../../../db/schema';
 import {
   tb_arbol_local, tb_sitio_local,
@@ -11,6 +11,15 @@ import {
 import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { unionAll } from 'drizzle-orm/sqlite-core';
 import { StorageService } from '@utils/storage';
+import { getInventoryTenantIds } from '@sync/inventoryScope';
+import type { TreeRecordDetailFields } from '../../RegisterTree/utils/mapFormToRecordFields';
+import {
+  mapLocalJsonToRecordFields,
+  mapMirrorCharacteristics,
+  mapMirrorInconveniences,
+  type MirrorCharacteristicRow,
+  type MirrorInconvenienceRow,
+} from '../../RegisterTree/utils/mirrorRecordFields';
 
 export type TreeSource = 'synced' | 'local';
 export type TreeRegistrationStatus = 'verificado' | 'no_verificado' | 'en_revision';
@@ -23,6 +32,8 @@ export interface TreeDataItem {
   localId: number | null;
   source: TreeSource;
   isLocal: boolean;
+  /** Tenant dueño del árbol. La lista incluye los tenants del cantón; solo se edita el del tenant activo. */
+  tenantId: number | null;
   code: string | null;
   specieName: string;
   familyName: string;
@@ -55,7 +66,12 @@ export interface TreeDataItem {
   biomass: number | null;
   lat: number | null;
   lng: number | null;
+  /** Primera foto (principal): miniatura de la tarjeta. */
   photoUri: string | null;
+  /** Todas las fotos conocidas (ficha descargada o espejo): galería al expandir la tarjeta. */
+  photoUris: string[];
+  /** Ficha del árbol que el teléfono ya tiene (mediciones, sanidad, riesgos, acciones). */
+  detail: TreeRecordDetailFields;
   commit: string;
   dateLog: string;
   registeredByUserId: string;
@@ -87,6 +103,23 @@ export interface TreeFilters {
   parroquia?: string;
   madurez?: string;
   riesgo?: string;
+  /**
+   * Problemas físicos (descripciones de la categoría 6, p. ej. "Anillamiento"). Misma semántica que la
+   * búsqueda avanzada de la web: varios valores se combinan con O (el árbol tiene alguno de ellos).
+   */
+  problemasFisicos?: string[];
+  /**
+   * Riesgos potenciales (categoría 7), cada uno con su nivel opcional. Como las filas de la web, se
+   * combinan con Y: el árbol debe cumplir todos. Sin nivel, basta con que el riesgo esté evaluado.
+   */
+  riesgos?: RiskFilter[];
+}
+
+export interface RiskFilter {
+  /** Descripción del tipo de riesgo (p. ej. "Caida"). */
+  tipo: string;
+  /** Nivel (`enum` del catálogo: Bajo/Medio/Alto/Crítico); se compara sin mayúsculas ni tildes. */
+  nivel?: string;
 }
 
 /** Ids de tb_meta_caracteristica. */
@@ -116,6 +149,10 @@ const PARTIAL_RISK_KEYS = ['rsgoCaida', 'rsgoAfeccionConstr', 'rsgoInterfCircula
 const RISK_RANK: Record<string, number> = { bajo: 1, medio: 2, alto: 3, extremo: 4 };
 
 const GENERAL_RISK_KEYS_SQL = sql.join(GENERAL_RISK_KEYS.map((key) => sql`${key}`), sql`, `);
+
+/** Tipos de texto libre ("Otros…"): no son opciones de filtro. */
+const FREE_TEXT_CATEGORY_KEYS = ['probFisicosOtros', 'riesgoOtros'];
+const FREE_TEXT_CATEGORY_KEYS_SQL = sql.join(FREE_TEXT_CATEGORY_KEYS.map((key) => sql`${key}`), sql`, `);
 
 // ---- utilidades ---------------------------------------------------------------------------
 
@@ -185,12 +222,52 @@ export const formatDateLog = (value: unknown): string => {
  * Condiciones de tb_arbol (sincronizados). Las de texto se aplican sobre los joins del branch.
  * CAST por afinidad TEXT/INTEGER de columnas creadas en runtime.
  */
-const buildSyncedConditions = (tenantId: number, filters: TreeFilters): SQL[] => {
+/**
+ * El nombre del tipo de riesgo puede escribirse distinto en el catálogo y en el formulario
+ * ("Caida"/"Caída", "Inteferencia"/"Interferencia"): se compara sin tildes, mayúsculas ni espacios
+ * dobles, como hace la web con su normalización de etiquetas.
+ */
+const foldText = (value: string): string =>
+  value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+/** Versión SQL de `foldText` para columnas (SQLite no normaliza Unicode): cubre las vocales con tilde. */
+const foldSql = (column: SQL | unknown): SQL => {
+  let expr = sql`LOWER(TRIM(${column as SQL}))`;
+  for (const [accented, plain] of [['á', 'a'], ['é', 'e'], ['í', 'i'], ['ó', 'o'], ['ú', 'u'], ['ñ', 'n']]) {
+    expr = sql`REPLACE(${expr}, ${accented}, ${plain})`;
+  }
+  return expr;
+};
+
+/**
+ * Ids de tb_tipo_categoria de una categoría cuya descripción es alguna de `labels` y, si se pide, cuyo
+ * `enum` coincide con `level`. Subconsulta sin correlación: SQLite la resuelve una sola vez sobre el
+ * catálogo (≈100 filas), así la normalización de texto no se evalúa por cada árbol.
+ */
+const categoryTypeIdsSql = (categoryId: number, labels: string[], level?: string): SQL => {
+  const folded = sql.join(labels.map((label) => sql`${foldText(label)}`), sql`, `);
+  return sql`(SELECT c.id_ctgT FROM tb_tipo_categoria c
+       WHERE c.idCategoria = ${categoryId} AND COALESCE(c.habilitado, 1) = 1
+         AND ${foldSql(sql`c.descripcion`)} IN (${folded})${level ? sql` AND ${foldSql(sql`c.enum`)} = ${foldText(level)}` : sql``})`;
+};
+
+/** El árbol del espejo tiene un inconveniente activo de alguno de esos tipos (usa idx_inconveniente_idArbol). */
+const hasInconvenienceOfTypesSql = (typeIdsSql: SQL): SQL =>
+  sql`EXISTS (SELECT 1 FROM tb_inconveniente ti WHERE ti.idArbol = ${tb_arbol.id_a}
+    AND COALESCE(ti.habilitado, 1) = 1 AND ti.idTipoCategoria IN ${typeIdsSql})`;
+
+/** `IN (...)` sobre los tenants del alcance (tenant activo + tenants del cantón). */
+const tenantIdsSql = (tenantIds: number[]): SQL => sql.join(tenantIds.map((id) => sql`${id}`), sql`, `);
+
+const buildSyncedConditions = (tenantIds: number[], filters: TreeFilters): SQL[] => {
   const conditions: SQL[] = [
     sql`CAST(COALESCE(${tb_arbol.habilitado}, 1) AS INTEGER) = 1`,
-    sql`CAST(${tb_arbol.tenantId} AS INTEGER) = ${tenantId}`,
+    sql`CAST(${tb_arbol.tenantId} AS INTEGER) IN (${tenantIdsSql(tenantIds)})`,
   ];
-  const { search, registrationStatus, alive, familia, sitio, section, parroquia, madurez, riesgo } = filters;
+  const {
+    search, registrationStatus, alive, familia, sitio, section, parroquia, madurez, riesgo,
+    problemasFisicos, riesgos,
+  } = filters;
 
   if (search?.trim()) {
     const pattern = likeParam(search);
@@ -229,8 +306,29 @@ const buildSyncedConditions = (tenantId: number, filters: TreeFilters): SQL[] =>
         AND ttc.key IN (${GENERAL_RISK_KEYS_SQL})
         AND (ttc.enum = ${riesgo} OR ti.inforExtra = ${riesgo}))`);
   }
+  // Igual que la búsqueda avanzada de la web (geojson-filters-advanced): dentro de una fila los valores
+  // se combinan con O y las filas con Y. Problemas físicos = una fila con varios valores; cada riesgo
+  // (con su nivel en `enum`) = una fila. Se compara por descripción, que es lo que ve el usuario.
+  if (problemasFisicos?.length) {
+    conditions.push(hasInconvenienceOfTypesSql(categoryTypeIdsSql(CATEGORY.PHYSICAL, problemasFisicos)));
+  }
+  for (const riesgoPotencial of riesgos ?? []) {
+    if (!riesgoPotencial?.tipo) continue;
+    conditions.push(hasInconvenienceOfTypesSql(categoryTypeIdsSql(CATEGORY.RISK, [riesgoPotencial.tipo], riesgoPotencial.nivel)));
+  }
   return conditions;
 };
+
+/**
+ * Clave JSON de tb_inconveniente_local para un tipo de riesgo del catálogo: `mapFormToInconveniences`
+ * guarda cada riesgo bajo su `key` de tb_tipo_categoria (rsgoCaida…) y el nivel general bajo
+ * `nivelRiesgoGeneral`, sea cual sea la variante de clave que use el servidor.
+ */
+const localRiskJsonPathSql = (riesgoTipo: string): SQL =>
+  sql`(SELECT CASE WHEN c.key IN (${GENERAL_RISK_KEYS_SQL}) THEN '$.nivelRiesgoGeneral' ELSE '$.' || c.key END
+       FROM tb_tipo_categoria c
+       WHERE c.idCategoria = ${CATEGORY.RISK} AND ${foldSql(sql`c.descripcion`)} = ${foldText(riesgoTipo)}
+         AND COALESCE(c.habilitado, 1) = 1 LIMIT 1)`;
 
 /**
  * Condiciones de tb_arbol_local. Se excluyen las filas cuyo remoto ya está en el espejo: o las
@@ -242,8 +340,11 @@ const buildLocalConditions = (tenantId: number, filters: TreeFilters): SQL[] => 
     eq(tb_arbol_local.tenantId, tenantId),
     sql`NOT EXISTS (SELECT 1 FROM tb_arbol a WHERE a.id_a = ${tb_arbol_local.remoteTreeId})`,
   ];
-  const { search, registrationStatus, alive, familia, sitio, section, parroquia, madurez, riesgo } = filters;
-  const localJson = (table: 'tb_caracteristica_local' | 'tb_inconveniente_local', path: string) =>
+  const {
+    search, registrationStatus, alive, familia, sitio, section, parroquia, madurez, riesgo,
+    problemasFisicos, riesgos,
+  } = filters;
+  const localJson = (table: 'tb_caracteristica_local' | 'tb_inconveniente_local', path: string | SQL) =>
     sql`(SELECT json_extract(j.contenido, ${path}) FROM ${sql.raw(table)} j
          WHERE j.idArbol = ${tb_arbol_local.id_a} AND COALESCE(j.habilitado, 1) = 1 LIMIT 1)`;
 
@@ -273,6 +374,20 @@ const buildLocalConditions = (tenantId: number, filters: TreeFilters): SQL[] => 
   if (section || parroquia) conditions.push(sql`0 = 1`);
   if (madurez) conditions.push(sql`${localJson('tb_caracteristica_local', '$.madurez')} = ${madurez}`);
   if (riesgo) conditions.push(sql`${localJson('tb_inconveniente_local', '$.nivelRiesgoGeneral')} = ${riesgo}`);
+  if (problemasFisicos?.length) {
+    // El borrador guarda los problemas físicos como CSV de descripciones ("Anillamiento, Descortezamiento").
+    // Se normaliza a ",a,b," sin espacios tras la coma para buscar valores exactos (sin tildes ni
+    // mayúsculas); varios problemas se combinan con O, como en la web.
+    const csv = sql`',' || REPLACE(${foldSql(localJson('tb_inconveniente_local', '$.problemasFisicos'))}, ', ', ',') || ','`;
+    conditions.push(sql`(${sql.join(problemasFisicos.map((p) => sql`${csv} LIKE ${`%,${foldText(p)},%`}`), sql` OR `)})`);
+  }
+  for (const riesgoPotencial of riesgos ?? []) {
+    if (!riesgoPotencial?.tipo) continue;
+    const value = localJson('tb_inconveniente_local', localRiskJsonPathSql(riesgoPotencial.tipo));
+    conditions.push(riesgoPotencial.nivel
+      ? sql`${foldSql(value)} = ${foldText(riesgoPotencial.nivel)}`
+      : sql`COALESCE(${value}, '') <> ''`);
+  }
   return conditions;
 };
 
@@ -292,7 +407,7 @@ const localMetricSql = (path: string) =>
       AND json_extract(c.contenido, ${path}) IS NOT NULL AND json_extract(c.contenido, ${path}) <> '' LIMIT 1), -1)`;
 
 /** Selección mínima por fila: solo lo necesario para ordenar y paginar. */
-const buildSyncedPageQuery = (tenantId: number, filters: TreeFilters, sort: TreeSort) =>
+const buildSyncedPageQuery = (tenantIds: number[], filters: TreeFilters, sort: TreeSort) =>
   getDb()
     .select({
       src: sql<TreeSource>`'synced'`.as('src'),
@@ -311,7 +426,7 @@ const buildSyncedPageQuery = (tenantId: number, filters: TreeFilters, sort: Tree
     .leftJoin(tb_sitio_tenant, eq(tb_sitio_seccion.idSitioTenant, tb_sitio_tenant.id_st))
     .leftJoin(tb_sitio, eq(tb_sitio_tenant.idSitio, tb_sitio.id_s))
     .leftJoin(tb_parroquia, eq(tb_arbol.idParroquia, tb_parroquia.id_pa))
-    .where(and(...buildSyncedConditions(tenantId, filters)));
+    .where(and(...buildSyncedConditions(tenantIds, filters)));
 
 const buildLocalPageQuery = (tenantId: number, filters: TreeFilters, sort: TreeSort) =>
   getDb()
@@ -340,7 +455,7 @@ const ORDER_BY: Record<TreeSort, SQL> = {
   height: sql`sortHt DESC, sortCode ASC`,
 };
 
-const countQuery = async (source: TreeSource, tenantId: number, filters: TreeFilters): Promise<number> => {
+const countQuery = async (source: TreeSource, tenantId: number, tenantIds: number[], filters: TreeFilters): Promise<number> => {
   const query = source === 'synced'
     ? getDb()
       .select({ count: sql<number>`COUNT(*)` })
@@ -351,7 +466,7 @@ const countQuery = async (source: TreeSource, tenantId: number, filters: TreeFil
       .leftJoin(tb_sitio_tenant, eq(tb_sitio_seccion.idSitioTenant, tb_sitio_tenant.id_st))
       .leftJoin(tb_sitio, eq(tb_sitio_tenant.idSitio, tb_sitio.id_s))
       .leftJoin(tb_parroquia, eq(tb_arbol.idParroquia, tb_parroquia.id_pa))
-      .where(and(...buildSyncedConditions(tenantId, filters)))
+      .where(and(...buildSyncedConditions(tenantIds, filters)))
     : getDb()
       .select({ count: sql<number>`COUNT(*)` })
       .from(tb_arbol_local)
@@ -364,6 +479,20 @@ const countQuery = async (source: TreeSource, tenantId: number, filters: TreeFil
 };
 
 // ---- hidratación de la página -------------------------------------------------------------
+
+const PHOTO_URI_RE = /^(https?|file|content):\/\//;
+
+/** Lista de fotos del primer candidato que tenga alguna (JSON de URIs o una URI directa). */
+const allPhotos = (...candidates: unknown[]): string[] => {
+  for (const candidate of candidates) {
+    if (!candidate || typeof candidate !== 'string') continue;
+    const parsed = safeJson<unknown>(candidate);
+    const uris = (Array.isArray(parsed) ? parsed : [candidate])
+      .filter((u): u is string => typeof u === 'string' && PHOTO_URI_RE.test(u));
+    if (uris.length) return [...new Set(uris)];
+  }
+  return [];
+};
 
 const firstPhoto = (...candidates: unknown[]): string | null => {
   for (const candidate of candidates) {
@@ -406,6 +535,7 @@ const hydrateSynced = async (ids: string[]): Promise<Map<string, TreeDataItem>> 
         comentario: tb_arbol.comentario,
         foto: tb_arbol.foto,
         registeredBy: tb_arbol.idUsuarioHabilito,
+        tenantId: sql<number | null>`CAST(${tb_arbol.tenantId} AS INTEGER)`,
         fecha: sql<number | null>`CAST(${tb_arbol.fechaRegistro} AS INTEGER)`,
       })
       .from(tb_arbol)
@@ -417,8 +547,14 @@ const hydrateSynced = async (ids: string[]): Promise<Map<string, TreeDataItem>> 
       .leftJoin(tb_parroquia, eq(tb_arbol.idParroquia, tb_parroquia.id_pa))
       .where(inArray(tb_arbol.id_a, ids)),
     getDb()
-      .select({ idArbol: tb_caracteristica.idArbol, meta: tb_caracteristica.idMetaCaracteristica, valor: tb_caracteristica.valor })
+      .select({
+        idArbol: tb_caracteristica.idArbol,
+        meta: tb_caracteristica.idMetaCaracteristica,
+        metaKey: tb_meta_caracteristica.key,
+        valor: tb_caracteristica.valor,
+      })
       .from(tb_caracteristica)
+      .leftJoin(tb_meta_caracteristica, eq(tb_caracteristica.idMetaCaracteristica, tb_meta_caracteristica.id_mc))
       .where(and(inArray(tb_caracteristica.idArbol, ids), sql`COALESCE(${tb_caracteristica.habilitado}, 1) = 1`)),
     getDb()
       .select({
@@ -427,9 +563,12 @@ const hydrateSynced = async (ids: string[]): Promise<Map<string, TreeDataItem>> 
         key: tb_tipo_categoria.key,
         enumValue: tb_tipo_categoria.enum,
         idCategoria: tb_tipo_categoria.idCategoria,
+        descripcion: tb_tipo_categoria.descripcion,
+        categoria: tb_categoria.nombre,
       })
       .from(tb_inconveniente)
       .innerJoin(tb_tipo_categoria, eq(tb_inconveniente.idTipoCategoria, tb_tipo_categoria.id_ctgT))
+      .leftJoin(tb_categoria, eq(tb_tipo_categoria.idCategoria, tb_categoria.id_ctg))
       .where(and(inArray(tb_inconveniente.idArbol, ids), sql`COALESCE(${tb_inconveniente.habilitado}, 1) = 1`)),
     getDb()
       .select({ id: tb_arbol_detalle_local.id_a, photoUris: tb_arbol_detalle_local.photoUris })
@@ -438,10 +577,14 @@ const hydrateSynced = async (ids: string[]): Promise<Map<string, TreeDataItem>> 
   ]);
 
   const charsById = new Map<string, Map<number, string>>();
+  const charRowsById = new Map<string, MirrorCharacteristicRow[]>();
   for (const c of characteristics) {
     const byMeta = charsById.get(c.idArbol) ?? new Map<number, string>();
     if (!byMeta.has(c.meta)) byMeta.set(c.meta, c.valor);
     charsById.set(c.idArbol, byMeta);
+    const rowsForTree = charRowsById.get(c.idArbol) ?? [];
+    rowsForTree.push({ key: c.metaKey, valor: c.valor });
+    charRowsById.set(c.idArbol, rowsForTree);
   }
   const incsById = new Map<string, typeof inconveniences>();
   for (const inc of inconveniences) {
@@ -459,12 +602,18 @@ const hydrateSynced = async (ids: string[]): Promise<Map<string, TreeDataItem>> 
     const partials = incs.filter((inc) => inc.key && PARTIAL_RISK_KEYS.includes(inc.key)).map(valueOf);
     const isIssue = (categoryId: number) => (inc: (typeof incs)[number]) =>
       Number(inc.idCategoria) === categoryId && !/^ningun/i.test(valueOf(inc) || toText(inc.key));
+    const photoUris = allPhotos(photoById.get(row.id), row.foto);
+    const detail: TreeRecordDetailFields = {
+      ...mapMirrorCharacteristics(charRowsById.get(row.id) ?? []),
+      ...mapMirrorInconveniences(incs as MirrorInconvenienceRow[]),
+    };
 
     result.set(row.id, {
       id: row.id,
       localId: null,
       source: 'synced',
       isLocal: false,
+      tenantId: toNumber(row.tenantId),
       code: row.code,
       specieName: toText(row.specieName),
       familyName: toText(row.familyName),
@@ -495,7 +644,9 @@ const hydrateSynced = async (ids: string[]): Promise<Map<string, TreeDataItem>> 
       biomass: Number(row.biomasaValida) === 1 ? toNumber(row.biomasa) : null,
       lat: toNumber(chars.get(META.LAT)),
       lng: toNumber(chars.get(META.LNG)),
-      photoUri: firstPhoto(photoById.get(row.id), row.foto),
+      photoUri: photoUris[0] ?? null,
+      photoUris,
+      detail,
       commit: toText(row.comentario),
       dateLog: formatDateLog(row.fecha),
       registeredByUserId: toText(row.registeredBy),
@@ -538,6 +689,7 @@ const hydrateLocal = async (ids: string[]): Promise<Map<string, TreeDataItem>> =
         principalPhotoUri: tb_arbol_local.principalPhotoUri,
         syncStatus: tb_arbol_local.syncStatus,
         registeredBy: tb_arbol_local.idUsuarioHabilito,
+        tenantId: tb_arbol_local.tenantId,
         fecha: tb_arbol_local.fechaRegistro,
       })
       .from(tb_arbol_local)
@@ -570,6 +722,7 @@ const hydrateLocal = async (ids: string[]): Promise<Map<string, TreeDataItem>> =
       localId: row.localId,
       source: 'local',
       isLocal: true,
+      tenantId: toNumber(row.tenantId),
       code: row.code,
       specieName: toText(row.specieName),
       familyName: toText(row.familyName),
@@ -601,6 +754,9 @@ const hydrateLocal = async (ids: string[]): Promise<Map<string, TreeDataItem>> =
       lat: toNumber(f.lat),
       lng: toNumber(f.lng),
       photoUri: firstPhoto(row.principalPhotoUri, row.foto),
+      // Principal primero y el resto del álbum (sin repetir la principal).
+      photoUris: [...new Set([...allPhotos(row.principalPhotoUri), ...allPhotos(row.foto)])],
+      detail: mapLocalJsonToRecordFields(f, inc),
       commit: toText(row.comentario),
       dateLog: formatDateLog(row.fecha),
       registeredByUserId: toText(row.registeredBy),
@@ -636,17 +792,18 @@ export const fetchTreeData = async (
     const wantSynced = filters.source !== 'local';
     const wantLocal = filters.source !== 'synced';
     const offset = (Math.max(page, 1) - 1) * limit;
+    const tenantIds = await getInventoryTenantIds(tenantId);
 
     const [syncedCount, localCount] = await Promise.all([
-      wantSynced ? countQuery('synced', tenantId, filters) : Promise.resolve(0),
-      wantLocal ? countQuery('local', tenantId, filters) : Promise.resolve(0),
+      wantSynced ? countQuery('synced', tenantId, tenantIds, filters) : Promise.resolve(0),
+      wantLocal ? countQuery('local', tenantId, tenantIds, filters) : Promise.resolve(0),
     ]);
     const counts = { total: syncedCount + localCount, synced: syncedCount, local: localCount };
     if (counts.total === 0 || offset >= counts.total) {
       return { resultALL: [], total: counts.total, counts, page, limit };
     }
 
-    const syncedQuery = buildSyncedPageQuery(tenantId, filters, sort);
+    const syncedQuery = buildSyncedPageQuery(tenantIds, filters, sort);
     const localQuery = buildLocalPageQuery(tenantId, filters, sort);
     const base = wantSynced && wantLocal
       ? unionAll(syncedQuery, localQuery)
@@ -672,28 +829,85 @@ export const fetchTreeData = async (
 export const countTrees = async (filters: TreeFilters = {}): Promise<number> => {
   const tenantId = await StorageService.getSelectedTenantId();
   if (typeof tenantId !== 'number' || !Number.isFinite(tenantId) || tenantId <= 0) return 0;
+  const tenantIds = await getInventoryTenantIds(tenantId);
   const [synced, local] = await Promise.all([
-    filters.source !== 'local' ? countQuery('synced', tenantId, filters) : Promise.resolve(0),
-    filters.source !== 'synced' ? countQuery('local', tenantId, filters) : Promise.resolve(0),
+    filters.source !== 'local' ? countQuery('synced', tenantId, tenantIds, filters) : Promise.resolve(0),
+    filters.source !== 'synced' ? countQuery('local', tenantId, tenantIds, filters) : Promise.resolve(0),
   ]);
   return synced + local;
 };
 
-export interface TreeFilterOptions {
-  families: string[];
-  sites: string[];
-  parishes: string[];
-  maturities: string[];
+export interface RiskTypeOption {
+  /** Descripción del tipo (lo que elige el usuario y lo que guarda el filtro). */
+  label: string;
+  /** Niveles disponibles (enum de tb_tipo_categoria) en el orden del catálogo. */
+  levels: string[];
 }
+
+export interface TreeFilterOptions {
+  parishes: string[];
+  /** Catálogo de problemas físicos (categoría 6), sin el tipo de texto libre. */
+  physicalProblems: string[];
+  /** Catálogo de riesgos potenciales (categoría 7) con sus niveles, sin el tipo de texto libre. */
+  riskTypes: RiskTypeOption[];
+}
+
+/** Un `enum` puede venir como texto plano o como JSON `[{ value }]` (ver registerService). */
+const enumToLevel = (value: unknown): string => {
+  const text = toText(value);
+  if (!text.startsWith('[')) return text;
+  try {
+    const parsed = JSON.parse(text);
+    const first = Array.isArray(parsed) ? parsed[0] : null;
+    return toText(first && typeof first === 'object' ? first.value : first);
+  } catch {
+    return text;
+  }
+};
+
+/**
+ * Opciones de los filtros "Problemas físicos" y "Riesgos potenciales" desde el catálogo local
+ * (tb_tipo_categoria, sincronizado en la preparación del tenant): disponibles sin conexión.
+ */
+const fetchInconvenienceFilterOptions = async (): Promise<Pick<TreeFilterOptions, 'physicalProblems' | 'riskTypes'>> => {
+  const rows = await getDb()
+    .select({
+      idCategoria: tb_tipo_categoria.idCategoria,
+      key: tb_tipo_categoria.key,
+      descripcion: tb_tipo_categoria.descripcion,
+      enumValue: tb_tipo_categoria.enum,
+    })
+    .from(tb_tipo_categoria)
+    .where(sql`${tb_tipo_categoria.idCategoria} IN (${CATEGORY.PHYSICAL}, ${CATEGORY.RISK})
+      AND COALESCE(${tb_tipo_categoria.habilitado}, 1) = 1
+      AND COALESCE(${tb_tipo_categoria.key}, '') NOT IN (${FREE_TEXT_CATEGORY_KEYS_SQL})`)
+    .orderBy(tb_tipo_categoria.id_ctgT);
+
+  const physicalProblems: string[] = [];
+  const riskTypes = new Map<string, RiskTypeOption>();
+  for (const row of rows) {
+    const label = toText(row.descripcion);
+    if (!label) continue;
+    if (Number(row.idCategoria) === CATEGORY.PHYSICAL) {
+      if (!physicalProblems.some((p) => foldText(p) === foldText(label))) physicalProblems.push(label);
+      continue;
+    }
+    const existing = riskTypes.get(foldText(label)) ?? { label, levels: [] };
+    const level = enumToLevel(row.enumValue);
+    if (level && !existing.levels.some((l) => foldText(l) === foldText(level))) existing.levels.push(level);
+    riskTypes.set(foldText(label), existing);
+  }
+  return { physicalProblems, riskTypes: Array.from(riskTypes.values()) };
+};
 
 /** Valores reales presentes en el inventario del tenant, para los selectores de filtros. */
 export const fetchTreeFilterOptions = async (): Promise<TreeFilterOptions> => {
-  const empty: TreeFilterOptions = { families: [], sites: [], parishes: [], maturities: [] };
+  const empty: TreeFilterOptions = { parishes: [], physicalProblems: [], riskTypes: [] };
   const tenantId = await StorageService.getSelectedTenantId();
   if (typeof tenantId !== 'number' || !Number.isFinite(tenantId) || tenantId <= 0) return empty;
 
-  const syncedTenant = sql`CAST(COALESCE(a.habilitado, 1) AS INTEGER) = 1 AND CAST(a.tenantId AS INTEGER) = ${tenantId}`;
-  const localTenant = sql`CAST(COALESCE(l.habilitado, 1) AS INTEGER) = 1 AND l.tenantId = ${tenantId}`;
+  const tenantIds = await getInventoryTenantIds(tenantId);
+  const syncedTenant = sql`CAST(COALESCE(a.habilitado, 1) AS INTEGER) = 1 AND CAST(a.tenantId AS INTEGER) IN (${tenantIdsSql(tenantIds)})`;
   const distinct = async (query: SQL): Promise<string[]> => {
     const rows = await getDb().select({ value: sql<string>`v.value` }).from(sql`(${query}) v`);
     return Array.from(new Set(rows.map((r) => toText(r.value)).filter(Boolean)))
@@ -701,25 +915,12 @@ export const fetchTreeFilterOptions = async (): Promise<TreeFilterOptions> => {
   };
 
   try {
-    const [families, sites, parishes, maturities] = await Promise.all([
-      distinct(sql`SELECT f.nombre AS value FROM tb_arbol a JOIN tb_especie e ON e.id_e = a.idEspecie
-        JOIN tb_familia f ON f.id_f = e.idFamilia WHERE ${syncedTenant}
-        UNION SELECT COALESCE(f.nombre, l.familia_nombre) AS value FROM tb_arbol_local l
-        LEFT JOIN tb_especie e ON e.id_e = l.idEspecie LEFT JOIN tb_familia f ON f.id_f = e.idFamilia
-        WHERE ${localTenant}`),
-      distinct(sql`SELECT s.nombre AS value FROM tb_arbol a JOIN tb_sitio_seccion ss ON ss.id_ss = a.idSitioSeccion
-        JOIN tb_sitio_tenant st ON st.id_st = ss.idSitioTenant JOIN tb_sitio s ON s.id_s = st.idSitio
-        WHERE ${syncedTenant}
-        UNION SELECT sl.nombre AS value FROM tb_arbol_local l JOIN tb_sitio_local sl ON sl.id_s = l.idSitio
-        WHERE ${localTenant}`),
+    const [parishes, inconvenienceOptions] = await Promise.all([
       distinct(sql`SELECT p.nombre AS value FROM tb_arbol a JOIN tb_parroquia p ON p.id_pa = a.idParroquia
         WHERE ${syncedTenant}`),
-      distinct(sql`SELECT tc.valor AS value FROM tb_arbol a JOIN tb_caracteristica tc ON tc.idArbol = a.id_a
-        AND tc.idMetaCaracteristica = ${META.MADUREZ} AND COALESCE(tc.habilitado, 1) = 1 WHERE ${syncedTenant}
-        UNION SELECT json_extract(c.contenido, '$.madurez') AS value FROM tb_arbol_local l
-        JOIN tb_caracteristica_local c ON c.idArbol = l.id_a WHERE ${localTenant}`),
+      fetchInconvenienceFilterOptions(),
     ]);
-    return { families, sites, parishes, maturities };
+    return { parishes, ...inconvenienceOptions };
   } catch (error) {
     console.warn('[treeListService] no se pudieron cargar las opciones de filtro', error);
     return empty;

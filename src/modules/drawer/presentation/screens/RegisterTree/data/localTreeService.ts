@@ -31,6 +31,8 @@ import {
   submitFullRegistration,
   type SubmitFullRegistrationResult,
 } from './registerService';
+import { ApiError, isApiError } from '@utils/apiUtils';
+import { getApiErrorCode } from '@utils/apiErrorCodes';
 import { updateTree } from '../../TreeList/data/TreeApiService';
 import { getLocalZoneTypes, getLocalSiteTypes, findLocalSpecieByName, markLocalSiteVerifiedByName } from './localSelectService';
 import { isUnconfirmedCatalogId } from './selectService';
@@ -1299,10 +1301,30 @@ export const syncLocalTree = async (id: number): Promise<void> => {
           await deleteLocalTree(id);
           throw new Error('Este árbol fue deshabilitado en el servidor; no se puede actualizar la edición.');
         }
+        // Rechazo del servidor con status/body: propagarlo como ApiError para que classifySyncError
+        // decida por `body.error` (403 updateNotAllowed = rechazo definitivo por permiso, 401
+        // accountDisabled = sesión cerrada) en vez de tratarlo como error transitorio y quemar reintentos.
+        if (typeof updateResult.status === 'number') {
+          throw new ApiError(updateResult.status, updateResult.body, updateResult.message || 'Error al actualizar el árbol en el servidor.');
+        }
         throw new Error(updateResult.message || 'Error al actualizar el árbol en el servidor.');
       }
       // El servidor aceptó la edición: si llevaba un sitio nuevo, ya existe allá → promover local.
       await markLocalSiteVerifiedByName(updateFormData.sitio);
+      // La clasificación del sitio la decide el servidor (configuración resuelta por acrónimo): puede
+      // diferir de la elegida en el formulario. Guardar la suya en local para no reenviar la otra.
+      if (updateResult.warnings?.length) {
+        console.warn('[localTreeService] Avisos del servidor al actualizar el sitio:', updateResult.warnings.join(' | '));
+      }
+      const siteConfig = updateResult.siteConfig;
+      if (siteConfig && (siteConfig.idTipoZona != null || siteConfig.idTipoSitio != null)) {
+        await getDb().update(tb_sitio_local)
+          .set({
+            ...(siteConfig.idTipoZona != null ? { idTipoZona: siteConfig.idTipoZona } : {}),
+            ...(siteConfig.idTipoSitio != null ? { idTipoSitio: siteConfig.idTipoSitio } : {}),
+          })
+          .where(eq(tb_sitio_local.idArbol, tree.id_a));
+      }
 
       // Reconciliar fotos con el servidor.
       // Correcciones: el set incluye URLs del servidor (cargadas al adoptar). reconcileTreePhotos
@@ -1342,12 +1364,18 @@ export const syncLocalTree = async (id: number): Promise<void> => {
         if (isPendingPhotoUploadError(photoError)) {
           throw photoError;
         }
+        // Conservar status y código del rechazo (p. ej. 403 updateNotAllowed al borrar o marcar
+        // principal): sin ellos el sync lo reintentaría como si fuera un corte de red.
         throw new PendingPhotoUploadError({
           treeId: tree.remoteTreeId,
           expectedPhotoCount: photoUris.length,
           confirmedPhotoCount: 0,
           pendingPhotoUris: photoUris.filter(uri => uri.startsWith('file://')),
-          message: 'El árbol se actualizó, pero falta subir las fotos. Reintenta desde Mis Registros.',
+          message: isApiError(photoError) && photoError.status >= 400 && photoError.status < 500
+            ? photoError.message
+            : 'El árbol se actualizó, pero falta subir las fotos. Reintenta desde Mis Registros.',
+          status: isApiError(photoError) ? photoError.status : undefined,
+          code: isApiError(photoError) ? getApiErrorCode(photoError.body) : undefined,
           cause: photoError,
         });
       }

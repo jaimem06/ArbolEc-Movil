@@ -8,6 +8,8 @@ interface LoginResponse {
   accountLogin: 'approved' | 'pending' | 'rejected';
   token?: string;
   message?: string;
+  /** true si la cuenta sigue usando el código temporal que envió el administrador: hay que cambiarlo. */
+  contrasena_temporal?: boolean;
 }
 
 interface UserResponse {
@@ -16,10 +18,25 @@ interface UserResponse {
   message?: string;
 }
 
+/** Asignación tal como la devuelve `user.assignedTenants` en GET /auth/is-verify. */
+export interface VerifiedTenantAssignment {
+  tenantId: number;
+  tenantSlug?: string;
+  tenantName?: string;
+  isPrimary?: boolean;
+  canRegister?: boolean;
+  canUpdate?: boolean;
+}
+
 interface VerifyResponse {
   auth: boolean;
   message?: string;
   isOffline?: boolean;
+  /** Código estable del rechazo (p. ej. 'accountDisabled'). */
+  error?: string;
+  userMessage?: string;
+  contrasena_temporal?: boolean;
+  user?: { assignedTenants?: VerifiedTenantAssignment[]; contrasena_temporal?: boolean; [key: string]: unknown };
 }
 
 // Decodificar JWT sin verificar firma (solo para extraer payload)
@@ -163,9 +180,13 @@ export const verifyToken = async (token: string): Promise<VerifyResponse> => {
     const data = await response.json();
 
     if (!response.ok) {
+      // 401 accountDisabled: usuario o rol deshabilitados aunque el JWT siga vigente. El caller limpia
+      // la sesión; se conservan `error`/`userMessage` para mostrar el motivo.
       return {
         auth: false,
         message: data.message || 'Token inválido',
+        error: typeof data.error === 'string' ? data.error : undefined,
+        userMessage: typeof data.userMessage === 'string' ? data.userMessage : undefined,
       };
     }
 
@@ -294,7 +315,38 @@ export interface Tenant {
   bounds?: [[number | null, number | null], [number | null, number | null]] | null;
   boundaryGeoJson?: string | Record<string, any> | null;
   mapVersion?: string | null;
+  /**
+   * Permisos efectivos de la asignación (`puede_registrar` / `puede_actualizar`, elegidos por el
+   * administrador). Ausentes en un backend sin permisos por asignación: se tratan como true.
+   */
+  canRegister?: boolean;
+  canUpdate?: boolean;
 }
+
+/**
+ * Cambia la contraseña de la cuenta con sesión (PUT /app-user/update-account). Se usa para dejar como
+ * definitiva la contraseña temporal que el administrador envió por correo al crear la cuenta.
+ * Devuelve null si no hay sesión; lanza con el mensaje del backend si rechaza el cambio.
+ */
+export const updateAccountPassword = async (newPassword: string): Promise<boolean> => {
+  const token = await SecureStorage.getToken();
+  if (!token) return false;
+
+  const response = await fetch(API_CONFIG.AUTH.UPDATE_ACCOUNT, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ contrasena: newPassword }),
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    const message = data?.userMessage || data?.message || `No se pudo cambiar la contraseña (HTTP ${response.status}).`;
+    throw new Error(message);
+  }
+  return true;
+};
 
 /**
  * Activa un tenant para el usuario autenticado.

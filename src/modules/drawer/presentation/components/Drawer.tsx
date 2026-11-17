@@ -10,7 +10,7 @@ import {
   Alert,
 } from 'react-native'
 import type { GestureResponderEvent, PanResponderGestureState } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { MaterialIcons } from '@expo/vector-icons'
 import { colors } from '@styles/theme'
 import { useScreenDimensions } from '../hooks/useScreenDimensions'
@@ -29,7 +29,7 @@ import { getMyRecordsTotalCount } from '../utils/myRecordsCount'
 import { getCorrectionCount } from '../screens/Corrections/data/correctionsService'
 import TestModeFeedbackModal from '@modules/auth/presentation/components/TestModeFeedbackModal'
 import DeveloperCredit from '@modules/about/presentation/components/DeveloperCredit'
-import { useCitizenReportBadgeStore } from '@store/index'
+import { useCitizenReportBadgeStore, useTenantPermissionsStore } from '@store/index'
 
 interface CustomDrawerProps {
   navigation: any
@@ -57,6 +57,9 @@ export default function CustomDrawer({
   currentRoute,
 }: CustomDrawerProps) {
   const { width: screenWidth, isTablet } = useScreenDimensions()
+  // Insets como padding desde el primer render: el SafeAreaView nativo los aplicaba tras el primer
+  // layout y el menú cambiaba de alto un instante al abrirse.
+  const insets = useSafeAreaInsets()
   const citizenReportCount = useCitizenReportBadgeStore((state) => state.count)
   const [userData, setUserData] = useState<UserData | null>(null)
   const [recordsCount, setRecordsCount] = useState(0)
@@ -72,6 +75,9 @@ export default function CustomDrawer({
   const [logoutErrorAlert, setLogoutErrorAlert] = useState(false)
   const [feedbackModalVisible, setFeedbackModalVisible] = useState(false)
   const [testSessionExpiredModalVisible, setTestSessionExpiredModalVisible] = useState(false)
+  // Permiso de registrar en el tenant activo: sin él se oculta "Registrar Árbol" (la API respondería
+  // 422 registerNotAllowed). Se refresca al abrir el menú junto con el resto de datos.
+  const canRegister = useTenantPermissionsStore((s) => s.canRegister)
   const testSessionExpiredShownRef = useRef(false)
   const testSessionCheckIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const isOpenRef = useRef(isOpen)
@@ -198,6 +204,8 @@ export default function CustomDrawer({
       })
       // Requiere red: después de los contadores locales y sin esperar (respeta su propio TTL).
       useCitizenReportBadgeStore.getState().refresh()
+      // Permisos de la asignación en el tenant activo (lectura local, sin red).
+      void useTenantPermissionsStore.getState().refresh()
 
       if (token) {
         const verifyResponse = await verifyToken(token)
@@ -304,7 +312,7 @@ export default function CustomDrawer({
   const drawerItems = [
     { name: 'Inicio', icon: 'home', route: 'Inicio', badge: null },
     { name: 'Lista de Árboles', icon: 'list', route: 'TreeList', badge: null },
-    { name: 'Registrar Árbol', icon: 'nature', route: 'RegisterTree', badge: null },
+    ...(canRegister ? [{ name: 'Registrar Árbol', icon: 'nature', route: 'RegisterTree', badge: null }] : []),
     {
       name: 'Mis Registros',
       icon: 'list-alt',
@@ -353,6 +361,7 @@ export default function CustomDrawer({
     try {
       await StorageService.clearAll()
       useCitizenReportBadgeStore.getState().reset()
+      useTenantPermissionsStore.getState().reset()
       closeDrawer()
       setTimeout(() => {
         navigation.reset({
@@ -425,7 +434,7 @@ export default function CustomDrawer({
           drawerStyles.drawerContainer,
           { width: drawerWidth, transform: [{ translateX: slideAnim }] },
         ]}>
-        <SafeAreaView edges={['left', 'top', 'bottom']} style={drawerStyles.safeArea}>
+        <View style={[drawerStyles.safeArea, { paddingTop: insets.top, paddingBottom: insets.bottom, paddingLeft: insets.left }]}>
           {isPublicMode && (
             <View
               style={{
@@ -649,11 +658,6 @@ export default function CustomDrawer({
 
           <View style={[drawerStyles.footer, isTablet && { paddingVertical: 24 }]}>
             <DeveloperCredit onPress={() => closeDrawer(() => navigation.navigate('Developer'))} />
-            <View style={drawerStyles.logoContainer}>
-              <Text style={[drawerStyles.versionText, isTablet && { fontSize: 12 }]}>
-                v1.0.0
-              </Text>
-            </View>
 
             <TouchableOpacity
               style={[drawerStyles.logoutButton, isTablet && { paddingVertical: 12 }]}
@@ -669,7 +673,7 @@ export default function CustomDrawer({
               </Text>
             </TouchableOpacity>
           </View>
-        </SafeAreaView>
+        </View>
       </Animated.View>
 
       {/* Alertas Personalizadas */}

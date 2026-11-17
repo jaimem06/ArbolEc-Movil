@@ -51,7 +51,9 @@ export const recordSyncSuccess = async (idInterno: number): Promise<void> => {
 /**
  * Registra un intento fallido y decide el siguiente paso según la clasificación del error:
  * - `terminal_tenant`: no penaliza (se resuelve activando el tenant correcto); backoff suave.
- * - terminal duro (`terminal_conflict`/`terminal_deleted`): "necesita atención" inmediato (centinela).
+ * - terminal duro (`terminal_conflict`/`terminal_deleted`/`terminal_permission`): "necesita atención"
+ *   inmediato (centinela). Un rechazo por permiso (`updateNotAllowed`, `registerNotAllowed`) no se
+ *   resuelve cambiando de tenant ni reenviando: solo un administrador puede ampliar la asignación.
  * - `transient`: incrementa el contador con backoff exponencial; al agotar el tope, "necesita atención".
  */
 export const recordSyncFailure = async (idInterno: number, error: unknown): Promise<void> => {
@@ -162,7 +164,9 @@ export const deriveSyncHealth = (input: {
   const base = { retryCount, maxRetries: MAX_AUTO_RETRIES, message, kind };
 
   if (kind === 'terminal_tenant') return { ...base, health: 'tenant_blocked' };
-  if (kind === 'terminal_conflict' || kind === 'terminal_deleted') return { ...base, health: 'needs_attention' };
+  if (kind === 'terminal_conflict' || kind === 'terminal_deleted' || kind === 'terminal_permission') {
+    return { ...base, health: 'needs_attention' };
+  }
   if (retryCount >= MAX_AUTO_RETRIES) return { ...base, health: 'needs_attention' };
   if (retryCount >= 1) return { ...base, health: 'retrying' };
   return { ...base, health: 'pending', message: null };

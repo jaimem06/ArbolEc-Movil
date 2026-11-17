@@ -1,35 +1,54 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Modal,
-  ScrollView,
+  Animated,
+  BackHandler,
+  Easing,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
   View,
+  useWindowDimensions,
 } from 'react-native';
+// Gestos con gesture-handler y `.runOnJS(true)` (callbacks en el hilo JS, sin worklets/reanimated): la
+// detección es nativa y convive con el scroll del cuerpo, a diferencia de un PanResponder, que en
+// Android pierde el gesto frente al ScrollView.
+import { Gesture, GestureDetector, ScrollView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { borderRadius, spacing } from '@styles/theme';
+import { dismissDuration, shouldDismiss } from '@utils/swipeToDismiss';
 import {
   countTrees,
   fetchTreeFilterOptions,
   type TreeFilterOptions,
   type TreeFilters,
 } from '../data/treeListService';
-import { LIST_COLORS, RISK_OPTIONS, STATUS_META, formatCount } from './treeListUi';
+import { LIST_COLORS, RISK_OPTIONS, STATUS_META, formatCount, getRiskColor } from './treeListUi';
 
 interface FilterModalProps {
   visible: boolean;
   onClose: () => void;
   onApply: (filters: TreeFilters) => void;
   initialFilters: TreeFilters;
+  /** La pantalla está descargando el inventario: el conteo se pospone hasta que termine. */
+  inventoryRefreshing?: boolean;
+  /** Cambia cuando el inventario local se actualizó: recalcula opciones y conteo. */
+  inventoryRevision?: number;
 }
 
 /** Máximo de opciones visibles por selector antes de pedir que se busque. */
 const MAX_VISIBLE_OPTIONS = 24;
 const COUNT_DEBOUNCE_MS = 250;
+/** Fracción de la pantalla que ocupa la hoja. Altura fija: no cambia al cargar las opciones. */
+const SHEET_HEIGHT_RATIO = 0.86;
+const OPEN_MS = 260;
+const CLOSE_MS = 200;
+/** Orden de severidad de los niveles de riesgo (semáforo). Otros valores van al final. */
+const RISK_SEVERITY = ['bajo', 'medio', 'alto'];
 
 type Segment<T> = { label: string; value: T | undefined };
 
@@ -50,42 +69,163 @@ const ALIVE_SEGMENTS: Segment<boolean>[] = [
   { label: 'Muertos', value: false },
 ];
 
+const sortBySeverity = (levels: string[]): string[] =>
+  [...levels].sort((a, b) => {
+    const ia = RISK_SEVERITY.indexOf(a.trim().toLowerCase());
+    const ib = RISK_SEVERITY.indexOf(b.trim().toLowerCase());
+    return (ia === -1 ? RISK_SEVERITY.length : ia) - (ib === -1 ? RISK_SEVERITY.length : ib);
+  });
+
 /**
  * Panel de filtros avanzados. Trabaja sobre un borrador y muestra cuántos árboles devolvería antes
- * de aplicarlo. Las opciones de familia/sitio/parroquia/madurez son las presentes en el inventario
- * del tenant (no el catálogo completo), con búsqueda cuando son muchas.
+ * de aplicarlo. Las opciones de parroquia/problemas/riesgos son las presentes en el
+ * inventario local (no el catálogo completo). Hoja de altura fija que se cierra deslizando hacia
+ * abajo, tocando el fondo o con el botón atrás.
+ *
+ * Es una capa absoluta dentro de la pantalla (como el menú lateral), no un `Modal` de RN: en Android
+ * el Modal mide su ventana después de mostrarse la primera vez y el contenido anclado abajo saltaba.
  */
-export default function FilterModal({ visible, onClose, onApply, initialFilters }: FilterModalProps) {
+export default function FilterModal({
+  visible, onClose, onApply, initialFilters, inventoryRefreshing = false, inventoryRevision = 0,
+}: FilterModalProps) {
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
+  // Alto conocido antes del primer render (sin onLayout): la hoja nace ya en su posición.
+  const sheetHeight = Math.round((windowHeight - insets.top) * SHEET_HEIGHT_RATIO);
+
   const [draft, setDraft] = useState<TreeFilters>(initialFilters);
   const [options, setOptions] = useState<TreeFilterOptions | null>(null);
   const [previewCount, setPreviewCount] = useState<number | null>(null);
 
+  // La hoja sigue montada mientras se anima la salida; `visible` del padre manda.
+  const [shown, setShown] = useState(visible);
+  const translateY = useRef(new Animated.Value(0)).current;
+  // El fondo oscuro sigue a la hoja: se aclara en proporción a lo que baja (también al arrastrar).
+  const backdropOpacity = useMemo(
+    () => translateY.interpolate({ inputRange: [0, sheetHeight], outputRange: [1, 0], extrapolate: 'clamp' }),
+    [translateY, sheetHeight],
+  );
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
-    if (!visible) return;
-    setDraft(initialFilters);
-    let active = true;
-    fetchTreeFilterOptions().then((result) => { if (active) setOptions(result); });
-    return () => { active = false; };
+    if (visible) {
+      setShown(true);
+      translateY.setValue(sheetHeight);
+      Animated.timing(translateY, { toValue: 0, duration: OPEN_MS, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+      return;
+    }
+    // Cierre pedido por el padre (Cancelar, Aplicar, fondo, botón atrás). Si la hoja ya salió por el
+    // gesto, `shown` es false y no hay nada que animar.
+    if (!shown) return;
+    Animated.timing(translateY, { toValue: sheetHeight, duration: CLOSE_MS, easing: Easing.in(Easing.quad), useNativeDriver: true })
+      .start(({ finished }) => { if (finished) setShown(false); });
   }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Deslizar hacia abajo cierra la hoja desde cualquier punto: asa, encabezado, cuerpo (solo cuando su
+  // scroll está arriba) o pie. El gesto corre a la vez que el scroll; la hoja empieza a seguir al dedo
+  // en el momento en que el scroll está en el tope y el movimiento es hacia abajo.
+  const scrollRef = useRef<ScrollView>(null);
+  const scrollAtTopRef = useRef(true);
+  const anchorYRef = useRef<number | null>(null);
+  const handleScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    scrollAtTopRef.current = event.nativeEvent.contentOffset.y <= 1;
+  }, []);
+  const springBack = useCallback(() => {
+    Animated.spring(translateY, { toValue: 0, tension: 120, friction: 9, useNativeDriver: true }).start();
+  }, [translateY]);
+  // Salida continuada desde donde quedó el dedo y a su velocidad: sin esperar al re-render del padre
+  // (eso producía una pausa a mitad de camino). Al terminar se desmonta y se avisa al padre.
+  const dismissFromGesture = useCallback((dy: number, vy: number) => {
+    const duration = dismissDuration(sheetHeight - dy, Math.max(vy, 0));
+    Animated.timing(translateY, { toValue: sheetHeight, duration, easing: Easing.linear, useNativeDriver: true })
+      .start(({ finished }) => {
+        if (!finished) return;
+        setShown(false);
+        onCloseRef.current();
+      });
+  }, [sheetHeight, translateY]);
+  const panGesture = useMemo(() => Gesture.Pan()
+    .runOnJS(true)
+    .activeOffsetY(8)
+    .simultaneousWithExternalGesture(scrollRef)
+    .onStart(() => { anchorYRef.current = null; })
+    .onUpdate((event) => {
+      if (anchorYRef.current === null) {
+        if (!scrollAtTopRef.current || event.translationY <= 0) return;
+        anchorYRef.current = event.translationY;
+      }
+      translateY.setValue(Math.max(0, event.translationY - anchorYRef.current));
+    })
+    .onEnd((event) => {
+      const anchor = anchorYRef.current;
+      anchorYRef.current = null;
+      if (anchor === null) return;
+      // La velocidad de gesture-handler viene en px/s; las reglas de swipeToDismiss usan dp/ms.
+      const dy = event.translationY - anchor;
+      const vy = event.velocityY / 1000;
+      if (shouldDismiss({ dy, vy }, sheetHeight)) dismissFromGesture(dy, vy);
+      else springBack();
+    })
+    .onFinalize((_, success) => { if (!success) springBack(); }), [sheetHeight, translateY, springBack, dismissFromGesture]);
 
   useEffect(() => {
     if (!visible) return;
+    setDraft(initialFilters);
+  }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Botón atrás de Android: cierra la hoja en lugar de salir de la pantalla.
+  useEffect(() => {
+    if (!visible) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      onCloseRef.current();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [visible]);
+
+  useEffect(() => {
+    if (!visible || inventoryRefreshing) return;
     let active = true;
+    fetchTreeFilterOptions().then((result) => { if (active) setOptions(result); });
+    return () => { active = false; };
+  }, [visible, inventoryRefreshing, inventoryRevision]);
+
+  useEffect(() => {
+    if (!visible) return;
     setPreviewCount(null);
+    if (inventoryRefreshing) return;
+    let active = true;
     const timer = setTimeout(() => {
       countTrees(draft).then((count) => { if (active) setPreviewCount(count); }).catch(() => {});
     }, COUNT_DEBOUNCE_MS);
     return () => { active = false; clearTimeout(timer); };
-  }, [draft, visible]);
+  }, [draft, visible, inventoryRefreshing, inventoryRevision]);
 
   const set = <K extends keyof TreeFilters>(key: K, value: TreeFilters[K] | undefined) =>
     setDraft((current) => {
       const next = { ...current };
-      if (value === undefined || value === '') delete next[key];
+      if (value === undefined || value === '' || (Array.isArray(value) && value.length === 0)) delete next[key];
       else next[key] = value;
       return next;
     });
+
+  // Problemas físicos: multiselección (se combinan con O, como en la web).
+  const togglePhysicalProblem = (problem: string) => {
+    const current = draft.problemasFisicos ?? [];
+    set('problemasFisicos', current.includes(problem) ? current.filter((p) => p !== problem) : [...current, problem]);
+  };
+  // Riesgos potenciales: cada riesgo elegido es una fila (se combinan con Y) con su propio nivel.
+  const toggleRisk = (tipo: string) => {
+    const current = draft.riesgos ?? [];
+    set('riesgos', current.some((r) => r.tipo === tipo) ? current.filter((r) => r.tipo !== tipo) : [...current, { tipo }]);
+  };
+  const setRiskLevel = (tipo: string, nivel: string | undefined) => {
+    set('riesgos', (draft.riesgos ?? []).map((r) => (r.tipo === tipo ? (nivel ? { tipo, nivel } : { tipo }) : r)));
+  };
+  const selectedRisks = (draft.riesgos ?? [])
+    .map((r) => ({ ...r, option: options?.riskTypes.find((type) => type.label === r.tipo) }))
+    .filter((r) => r.option && r.option.levels.length > 0);
 
   const handleApply = () => {
     onApply(draft);
@@ -97,22 +237,45 @@ export default function FilterModal({ visible, onClose, onApply, initialFilters 
     setDraft(draft.search ? { search: draft.search } : {});
   };
 
+  const activeCount = Object.keys(draft).filter((key) => key !== 'search').length;
+  const applyDisabled = inventoryRefreshing || previewCount === null;
+
+  if (!shown) return null;
+
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-      <View style={styles.overlay}>
+    <View style={styles.root}>
+        <Animated.View pointerEvents="none" style={[styles.backdrop, { opacity: backdropOpacity }]} />
         <TouchableOpacity style={styles.dismissArea} activeOpacity={1} onPress={onClose} accessibilityLabel="Cerrar filtros" />
-        <View style={[styles.sheet, { paddingBottom: insets.bottom + spacing.md }]}>
-          <View style={styles.handle} />
-          <View style={styles.header}>
-            <Text style={styles.title}>Filtros</Text>
-            <TouchableOpacity onPress={handleReset} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-              <Text style={styles.resetText}>Restablecer</Text>
-            </TouchableOpacity>
+        <GestureDetector gesture={panGesture}>
+        <Animated.View style={[styles.sheet, { height: sheetHeight, transform: [{ translateY }] }]}>
+          <View style={styles.dragZone}>
+            <View style={styles.handle} />
+            <View style={styles.header}>
+              <View style={styles.headerTitles}>
+                <Text style={styles.title}>Filtros</Text>
+                <Text style={styles.subtitle}>
+                  {activeCount === 0 ? 'Sin filtros activos' : `${activeCount} ${activeCount === 1 ? 'filtro activo' : 'filtros activos'}`}
+                </Text>
+              </View>
+              <TouchableOpacity onPress={handleReset} style={styles.resetButton} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                accessibilityRole="button">
+                <MaterialIcons name="restart-alt" size={16} color={LIST_COLORS.accent} />
+                <Text style={styles.resetText}>Restablecer</Text>
+              </TouchableOpacity>
+            </View>
           </View>
 
-          <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent} keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}>
-            <Section title="Origen" icon="cloud-queue">
+          <ScrollView ref={scrollRef} style={styles.body} contentContainerStyle={styles.bodyContent}
+            keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
+            onScroll={handleScroll} scrollEventThrottle={16} bounces={false} overScrollMode="never">
+            {inventoryRefreshing ? (
+              <View style={styles.notice}>
+                <ActivityIndicator size="small" color={LIST_COLORS.accent} />
+                <Text style={styles.noticeText}>Actualizando el inventario del cantón. El conteo se calculará al terminar.</Text>
+              </View>
+            ) : null}
+
+            <Section title="Origen" icon="cloud-queue" first>
               <Segmented segments={SOURCE_SEGMENTS} value={draft.source} onChange={(v) => set('source', v)} />
             </Section>
             <Section title="Estado del registro" icon="fact-check">
@@ -122,39 +285,56 @@ export default function FilterModal({ visible, onClose, onApply, initialFilters 
               <Segmented segments={ALIVE_SEGMENTS} value={draft.alive} onChange={(v) => set('alive', v)} />
             </Section>
             <Section title="Nivel de riesgo" icon="warning-amber">
-              <ChipOptions options={RISK_OPTIONS} value={draft.riesgo} onChange={(v) => set('riesgo', v)} />
+              <RiskLevelSelector levels={RISK_OPTIONS} value={draft.riesgo} onChange={(v) => set('riesgo', v)} />
             </Section>
 
             {options === null ? (
               <ActivityIndicator style={styles.optionsLoader} color={LIST_COLORS.accent} />
             ) : (
               <>
-                {options.maturities.length > 0 ? (
-                  <Section title="Madurez" icon="hourglass-empty">
-                    <ChipOptions options={options.maturities} value={draft.madurez} onChange={(v) => set('madurez', v)} />
+                {options.physicalProblems.length > 0 ? (
+                  <Section title="Problemas físicos" icon="healing"
+                    hint="Elige uno o varios: se muestran los árboles que tengan cualquiera de ellos.">
+                    <MultiChipOptions options={options.physicalProblems} values={draft.problemasFisicos ?? []}
+                      onToggle={togglePhysicalProblem} />
                   </Section>
                 ) : null}
-                <SearchableOptions title="Familia" icon="account-tree" options={options.families}
-                  value={draft.familia} onChange={(v) => set('familia', v)} />
-                <SearchableOptions title="Sitio" icon="place" options={options.sites}
-                  value={draft.sitio} onChange={(v) => set('sitio', v)} />
+                {options.riskTypes.length > 0 ? (
+                  <Section title="Riesgos potenciales" icon="report-problem"
+                    hint="Cada riesgo elegido debe cumplirse; sin nivel, basta con que esté evaluado.">
+                    <MultiChipOptions options={options.riskTypes.map((type) => type.label)}
+                      values={(draft.riesgos ?? []).map((r) => r.tipo)} onToggle={toggleRisk} />
+                    {selectedRisks.map((risk) => (
+                      <View key={risk.tipo} style={styles.subSection}>
+                        <Text style={styles.subSectionTitle}>Nivel de {risk.tipo.toLowerCase()}</Text>
+                        <RiskLevelSelector levels={sortBySeverity(risk.option!.levels)} value={risk.nivel}
+                          onChange={(v) => setRiskLevel(risk.tipo, v)} />
+                      </View>
+                    ))}
+                  </Section>
+                ) : null}
                 <SearchableOptions title="Parroquia" icon="map" options={options.parishes}
                   value={draft.parroquia} onChange={(v) => set('parroquia', v)} />
               </>
             )}
           </ScrollView>
 
-          <View style={styles.footer}>
-            <TouchableOpacity style={styles.cancelButton} onPress={onClose}>
+          <View style={[styles.footer, { paddingBottom: insets.bottom + spacing.md }]}>
+            <TouchableOpacity style={styles.cancelButton} onPress={onClose} accessibilityRole="button">
               <Text style={styles.cancelText}>Cancelar</Text>
             </TouchableOpacity>
             <TouchableOpacity
-              style={[styles.applyButton, previewCount === 0 && styles.applyButtonEmpty]}
+              style={[styles.applyButton, (applyDisabled || previewCount === 0) && styles.applyButtonMuted]}
               onPress={handleApply}
+              disabled={applyDisabled}
               accessibilityRole="button"
+              accessibilityState={{ disabled: applyDisabled }}
             >
-              {previewCount === null ? (
-                <ActivityIndicator size="small" color="#0F2A1C" />
+              {applyDisabled ? (
+                <View style={styles.applyLoading}>
+                  <ActivityIndicator size="small" color="#0F2A1C" />
+                  {inventoryRefreshing ? <Text style={styles.applyText}>Actualizando…</Text> : null}
+                </View>
               ) : (
                 <Text style={styles.applyText}>
                   {previewCount === 0 ? 'Sin resultados' : `Ver ${formatCount(previewCount)} ${previewCount === 1 ? 'árbol' : 'árboles'}`}
@@ -162,20 +342,21 @@ export default function FilterModal({ visible, onClose, onApply, initialFilters 
               )}
             </TouchableOpacity>
           </View>
-        </View>
-      </View>
-    </Modal>
+        </Animated.View>
+        </GestureDetector>
+    </View>
   );
 }
 
-const Section = ({ title, icon, children }: {
-  title: string; icon: keyof typeof MaterialIcons.glyphMap; children: React.ReactNode;
+const Section = ({ title, icon, hint, first, children }: {
+  title: string; icon: keyof typeof MaterialIcons.glyphMap; hint?: string; first?: boolean; children: React.ReactNode;
 }) => (
-  <View style={styles.section}>
+  <View style={[styles.section, first && styles.sectionFirst]}>
     <View style={styles.sectionHeader}>
-      <MaterialIcons name={icon} size={15} color={LIST_COLORS.accent} />
+      <MaterialIcons name={icon} size={16} color={LIST_COLORS.accent} />
       <Text style={styles.sectionTitle}>{title}</Text>
     </View>
+    {hint ? <Text style={styles.sectionHint}>{hint}</Text> : null}
     {children}
   </View>
 );
@@ -198,6 +379,30 @@ function Segmented<T>({ segments, value, onChange }: {
   );
 }
 
+/** Niveles de riesgo como semáforo: botones de igual ancho con el color del nivel. */
+const RiskLevelSelector = ({ levels, value, onChange }: {
+  levels: string[]; value?: string; onChange: (value: string | undefined) => void;
+}) => (
+  <View style={styles.riskRow}>
+    {levels.map((level) => {
+      const active = level === value;
+      const color = getRiskColor(level) ?? LIST_COLORS.info;
+      return (
+        <TouchableOpacity
+          key={level}
+          style={[styles.riskButton, { borderColor: active ? color : `${color}66`, backgroundColor: active ? color : `${color}1A` }]}
+          onPress={() => onChange(active ? undefined : level)}
+          accessibilityRole="button"
+          accessibilityState={{ selected: active }}
+        >
+          <View style={[styles.riskDot, { backgroundColor: active ? '#0F2A1C' : color }]} />
+          <Text style={[styles.riskText, { color: active ? '#0F2A1C' : color }]} numberOfLines={1}>{level}</Text>
+        </TouchableOpacity>
+      );
+    })}
+  </View>
+);
+
 const ChipOptions = ({ options, value, onChange }: {
   options: string[]; value?: string; onChange: (value: string | undefined) => void;
 }) => (
@@ -207,7 +412,25 @@ const ChipOptions = ({ options, value, onChange }: {
       return (
         <TouchableOpacity key={option} style={[styles.chip, active && styles.chipActive]}
           onPress={() => onChange(active ? undefined : option)} accessibilityRole="button" accessibilityState={{ selected: active }}>
-          {active ? <MaterialIcons name="check" size={13} color="#0F2A1C" /> : null}
+          {active ? <MaterialIcons name="check" size={14} color="#0F2A1C" /> : null}
+          <Text style={[styles.chipText, active && styles.chipTextActive]} numberOfLines={1}>{option}</Text>
+        </TouchableOpacity>
+      );
+    })}
+  </View>
+);
+
+const MultiChipOptions = ({ options, values, onToggle }: {
+  options: string[]; values: string[]; onToggle: (value: string) => void;
+}) => (
+  <View style={styles.chips}>
+    {options.map((option) => {
+      const active = values.includes(option);
+      return (
+        <TouchableOpacity key={option} style={[styles.chip, active && styles.chipActive]}
+          onPress={() => onToggle(option)} accessibilityRole="checkbox" accessibilityState={{ checked: active }}>
+          <MaterialIcons name={active ? 'check-box' : 'check-box-outline-blank'} size={15}
+            color={active ? '#0F2A1C' : LIST_COLORS.textSubtle} />
           <Text style={[styles.chipText, active && styles.chipTextActive]} numberOfLines={1}>{option}</Text>
         </TouchableOpacity>
       );
@@ -252,29 +475,44 @@ const SearchableOptions = ({ title, icon, options, value, onChange }: {
 };
 
 const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+  root: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 1000,
     justifyContent: 'flex-end',
+  },
+  backdrop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(0, 0, 0, 0.6)',
   },
   dismissArea: {
     flex: 1,
   },
   sheet: {
-    maxHeight: '88%',
     backgroundColor: '#13283A',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
     borderTopWidth: 1,
     borderColor: LIST_COLORS.cardBorder,
+    overflow: 'hidden',
+  },
+  dragZone: {
+    paddingBottom: spacing.xs,
   },
   handle: {
     alignSelf: 'center',
-    width: 40,
-    height: 4,
-    borderRadius: 2,
+    width: 44,
+    height: 5,
+    borderRadius: 3,
     marginTop: spacing.sm,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    backgroundColor: 'rgba(255, 255, 255, 0.25)',
   },
   header: {
     flexDirection: 'row',
@@ -284,34 +522,74 @@ const styles = StyleSheet.create({
     paddingTop: spacing.md,
     paddingBottom: spacing.sm,
   },
+  headerTitles: {
+    gap: 2,
+  },
   title: {
     color: LIST_COLORS.textStrong,
-    fontSize: 20,
+    fontSize: 21,
     fontWeight: '800',
+  },
+  subtitle: {
+    color: LIST_COLORS.textSubtle,
+    fontSize: 12,
+  },
+  resetButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+    borderRadius: borderRadius.full,
+    backgroundColor: 'rgba(160, 230, 126, 0.12)',
   },
   resetText: {
     color: LIST_COLORS.accent,
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '700',
   },
   body: {
-    flexGrow: 0,
+    flex: 1,
   },
   bodyContent: {
     paddingHorizontal: spacing.lg,
+    paddingTop: spacing.xs,
     paddingBottom: spacing.lg,
     gap: spacing.lg,
+  },
+  notice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.base,
+    padding: spacing.md,
+    borderRadius: borderRadius.lg,
+    backgroundColor: 'rgba(160, 230, 126, 0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(160, 230, 126, 0.3)',
+  },
+  noticeText: {
+    flex: 1,
+    color: LIST_COLORS.textStrong,
+    fontSize: 12,
+    lineHeight: 17,
   },
   optionsLoader: {
     marginVertical: spacing.lg,
   },
   section: {
-    gap: spacing.sm,
+    gap: spacing.base,
+    paddingTop: spacing.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: LIST_COLORS.divider,
+  },
+  sectionFirst: {
+    paddingTop: 0,
+    borderTopWidth: 0,
   },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: spacing.base,
   },
   sectionTitle: {
     color: LIST_COLORS.textMuted,
@@ -319,6 +597,24 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     textTransform: 'uppercase',
     letterSpacing: 0.8,
+  },
+  sectionHint: {
+    color: LIST_COLORS.textSubtle,
+    fontSize: 11,
+    lineHeight: 15,
+    marginTop: -4,
+  },
+  subSection: {
+    gap: spacing.xs,
+    marginTop: spacing.xs,
+    paddingLeft: spacing.sm,
+    borderLeftWidth: 2,
+    borderLeftColor: LIST_COLORS.divider,
+  },
+  subSectionTitle: {
+    color: LIST_COLORS.textMuted,
+    fontSize: 11,
+    fontWeight: '700',
   },
   segmented: {
     flexDirection: 'row',
@@ -329,7 +625,7 @@ const styles = StyleSheet.create({
   segment: {
     flex: 1,
     alignItems: 'center',
-    paddingVertical: 8,
+    paddingVertical: 9,
     paddingHorizontal: 4,
     borderRadius: borderRadius.base,
   },
@@ -345,18 +641,41 @@ const styles = StyleSheet.create({
     color: '#0F2A1C',
     fontWeight: '800',
   },
+  riskRow: {
+    flexDirection: 'row',
+    gap: spacing.base,
+  },
+  riskButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 42,
+    borderRadius: borderRadius.lg,
+    borderWidth: 1.5,
+  },
+  riskDot: {
+    width: 9,
+    height: 9,
+    borderRadius: 5,
+  },
+  riskText: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
   chips: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: spacing.sm,
+    gap: spacing.base,
   },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 5,
     maxWidth: '100%',
     paddingHorizontal: spacing.md,
-    paddingVertical: 7,
+    paddingVertical: 8,
     borderRadius: borderRadius.full,
     backgroundColor: LIST_COLORS.surface,
     borderWidth: 1,
@@ -402,6 +721,7 @@ const styles = StyleSheet.create({
     paddingTop: spacing.md,
     borderTopWidth: 1,
     borderTopColor: LIST_COLORS.divider,
+    backgroundColor: '#13283A',
   },
   cancelButton: {
     flex: 1,
@@ -424,8 +744,13 @@ const styles = StyleSheet.create({
     borderRadius: borderRadius.lg,
     backgroundColor: LIST_COLORS.accent,
   },
-  applyButtonEmpty: {
+  applyButtonMuted: {
     opacity: 0.6,
+  },
+  applyLoading: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
   },
   applyText: {
     color: '#0F2A1C',

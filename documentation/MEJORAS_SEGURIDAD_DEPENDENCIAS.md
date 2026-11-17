@@ -2,6 +2,15 @@
 
 Fecha de documentación: 13 de octubre de 2026.
 
+## Actualización del 17 de noviembre de 2026: auditoría previa a Play Store
+
+Resumen en [AUDITORIA_SEGURIDAD_PLAYSTORE.md](AUDITORIA_SEGURIDAD_PLAYSTORE.md). Cambios que afectan a este documento:
+
+- `node-forge` pasó al `1.4.3` oficial, que corrige el aviso de DigestAlgorithm que cubría el parche local y dos avisos nuevos (truncado del primer arco de OID en `asn1.oidToDer` y contaminación de prototipo en `forge.http`). Se retiraron `patches/node-forge+1.4.0.patch` y su entrada en `patch-manifest.json`; el override fija `1.4.3`. Las pruebas RSA de `dependency-patches.test.cjs` siguen pasando contra la versión oficial. Quedan los parches de `braces` y `@rnmapbox/maps`; el verificador comprueba cuatro archivos.
+- El token de sesión dejó AsyncStorage: `secureStorage.ts` usa `expo-secure-store` (Keystore/Keychain) con migración única desde la clave antigua, y `StorageService` delega en él. Pendiente 2 de la sección 6 queda resuelto en el código.
+- `test:security` incluye `tracked-secrets.test.cjs`: git no puede rastrear `.env*` (salvo `.env.example`), `google-services.json`, almacenes de firma ni archivos con tokens `sk.`, claves privadas, claves de API de Google o JWT.
+- Módulos Expo actualizados a las versiones de parche del SDK 57 (`npx expo install --fix`).
+
 ## Actualización del 18 de octubre de 2026: corrección de Expo Doctor
 
 La primera ejecución de esta revisión aprobó 21/22 comprobaciones y detectó la regresión de memoria de Hermes de Expo 56. Se migró al SDK 57 siguiendo la [guía oficial de Expo](https://expo.dev/changelog/sdk-57), que incorpora la corrección del motor.
@@ -187,7 +196,7 @@ Las exportaciones utilizaron un token de Mapbox sintético únicamente dentro de
 Estos hallazgos se identificaron durante el análisis, pero no quedaron corregidos por los parches de dependencias:
 
 1. **Token secreto de Mapbox en el código móvil: corregido en el código el 30 de octubre de 2026.** `src/config/mapbox.ts` solo usa `MAPBOX_PUBLIC_TOKEN` y rechaza cualquier valor que no sea `pk.`, y `RNMAPBOX_MAPS_DOWNLOAD_TOKEN` ya no llega al bundle. Falta crear el token `pk.` y, con la versión nueva instalada, revocar los `sk.` distribuidos. Los pasos están en [PUBLICACION_SEGURA.md](PUBLICACION_SEGURA.md).
-2. **Token de sesión en AsyncStorage.** Tanto `src/modules/auth/data/secureStorage.ts` como `src/utils/storage.ts` usan la clave `user_session_data` en almacenamiento sin cifrado. Una migración a SecureStore debe cubrir los dos consumidores, sesiones existentes, segundo plano y cierre de sesión.
+2. **Token de sesión en AsyncStorage: corregido en el código el 17 de noviembre de 2026.** `secureStorage.ts` guarda el token con `expo-secure-store` (sin `requireAuthentication`, para que la sincronización en segundo plano pueda leerlo; `AFTER_FIRST_UNLOCK` en iOS) y `StorageService` delega en él, así que los dos consumidores comparten el mismo almacén. La primera lectura migra el token de las instalaciones anteriores y borra la copia en claro; cerrar sesión limpia ambos. Pruebas en `scripts/optimization/secure-storage.test.cjs`. Falta la comprobación en un teléfono con sesión abierta antes de la actualización (debe seguir conectado sin volver a iniciar sesión).
 3. **JWT offline sin verificación de firma.** `authService.ts` decodifica el payload y comprueba expiración cuando falla la verificación online. Esto no equivale a autenticación criptográfica y requiere una estrategia compatible con el funcionamiento offline-first y el backend.
 4. **Buffers TCP y validación de mensajes.** `CollabManager.ts` acumula texto hasta el delimitador sin un límite explícito de buffer en ese gestor. Se deben revisar tamaños, autenticación, identidad y permisos de mensajes, además de fragmentación, fotografías y reconexión, antes de cambiar el protocolo P2P.
 5. **HTTP permitido en Android: corregido en el código el 30 de octubre de 2026.** `usesCleartextTraffic` queda en `false` en el manifiesto principal y solo las variantes debug permiten HTTP. Fuera de `__DEV__`, `resolveBaseUrl` rechaza una `BASE_URL` sin https. Falta la prueba de conectividad en un teléfono. Detalle en [PUBLICACION_SEGURA.md](PUBLICACION_SEGURA.md).

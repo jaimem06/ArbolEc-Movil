@@ -2,7 +2,9 @@ import { API_CONFIG } from '../../../../../../config/apiConfig';
 import { StorageService } from '@utils/storage';
 import SecureStorage from '@modules/auth/data/secureStorage';
 import { getDb } from '@modules/database/config';
-import { getAuthHeaders, apiFetch, isApiError, type ApiHeaders } from '@utils/apiUtils';
+import { ApiError, getAuthHeaders, apiFetch, isApiError, type ApiHeaders } from '@utils/apiUtils';
+import { getApiErrorCode, getApiUserMessage } from '@utils/apiErrorCodes';
+import { handleAccountDisabledResponse } from '@services/sessionGuard';
 import { type ResolvedTreeCode } from '@utils/treeCodeResolver';
 import { tb_tipo_sitio, tb_tipo_zona } from '@db/schema/sitio';
 import { and, eq } from 'drizzle-orm';
@@ -292,8 +294,10 @@ type PendingPhotoUploadErrorArgs = {
   confirmedPhotoCount: number;
   pendingPhotoUris: string[];
   message?: string;
-  /** HTTP status del fallo de subida, para distinguir reintentable (red/5xx) de definitivo (403 tenant). */
+  /** HTTP status del fallo de subida, para distinguir reintentable (red/5xx) de definitivo (403 permiso). */
   status?: number;
+  /** Código estable del backend (`body.error`, p. ej. 'updateNotAllowed'): decide si se reintenta. */
+  code?: string | null;
   cause?: unknown;
 };
 
@@ -309,6 +313,7 @@ export class PendingPhotoUploadError extends Error {
   confirmedPhotoCount: number;
   pendingPhotoUris: string[];
   status?: number;
+  code: string | null;
   cause?: unknown;
 
   constructor({
@@ -324,6 +329,7 @@ export class PendingPhotoUploadError extends Error {
     pendingPhotoUris,
     message,
     status,
+    code,
     cause,
   }: PendingPhotoUploadErrorArgs) {
     super(
@@ -342,6 +348,7 @@ export class PendingPhotoUploadError extends Error {
     this.confirmedPhotoCount = confirmedPhotoCount;
     this.pendingPhotoUris = pendingPhotoUris;
     this.status = status;
+    this.code = code ?? null;
     this.cause = cause;
   }
 }
@@ -659,17 +666,13 @@ export const registerTreePhotos = async (
     multipartBody.append('principalIndex', String(principalIndex));
   }
 
-  const tenantId = await StorageService.getSelectedTenantId();
-
   // XHR y no fetch: el fetch de Expo no admite archivos por URI en FormData (ver multipartUpload.ts).
-  // Sin Content-Type manual: lo genera RN con el boundary.
+  // Sin Content-Type manual: lo genera RN con el boundary. Sin `x-tenant-id`: la API ya no la lee;
+  // el permiso se decide por el tenant del árbol guardado en la BD.
   let response: MultipartResponse;
   try {
     response = await postMultipart(API_CONFIG.TREE.PHOTO_UPLOAD(treeId), multipartBody, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-        ...(tenantId ? { 'x-tenant-id': String(tenantId) } : {}),
-      },
+      headers: { Authorization: `Bearer ${token}` },
       timeoutMs: PHOTO_UPLOAD_TIMEOUT_MS,
     });
   } catch (error) {
@@ -686,13 +689,16 @@ export const registerTreePhotos = async (
   }
 
   if (!response.ok) {
+    handleAccountDisabledResponse(response.status, response.body);
     throw new PendingPhotoUploadError({
       treeId,
       expectedPhotoCount: photosToUpload.length,
       confirmedPhotoCount: 0,
       pendingPhotoUris: photosToUpload,
-      message: `Error de API (${response.status}) al subir fotos: ${response.text || 'sin detalle'}`,
+      message: getApiUserMessage(response.body)
+        || `Error de API (${response.status}) al subir fotos: ${response.text || 'sin detalle'}`,
       status: response.status,
+      code: getApiErrorCode(response.body),
     });
   }
 
@@ -726,6 +732,24 @@ export const registerTreePhotos = async (
   return payload;
 };
 
+/**
+ * Convierte una respuesta no-2xx de /tree-photos en `ApiError` (status + body): así el sync puede
+ * clasificar un 403 updateNotAllowed como rechazo definitivo y un 401 accountDisabled cierra la sesión.
+ * Un fallo al listar NUNCA debe interpretarse como "sin fotos": con un token que no verifica la API
+ * ya no responde `[]`, responde error.
+ */
+const throwTreePhotosApiError = async (response: Response, action: string): Promise<never> => {
+  const text = await response.text();
+  let body: any = null;
+  try { body = text ? JSON.parse(text) : null; } catch { body = null; }
+  handleAccountDisabledResponse(response.status, body);
+  throw new ApiError(
+    response.status,
+    body,
+    `al ${action}: ${text || response.statusText}`,
+  );
+};
+
 export const getTreePhotos = async (treeId: string): Promise<UploadedPhoto[]> => {
   if (!treeId) return [];
 
@@ -734,22 +758,16 @@ export const getTreePhotos = async (treeId: string): Promise<UploadedPhoto[]> =>
     throw new Error('Token de autenticación no encontrado.');
   }
 
-  const tenantId = await StorageService.getSelectedTenantId();
-
   const response = await fetch(API_CONFIG.TREE.PHOTO_LIST(treeId), {
     method: 'GET',
     headers: {
       Authorization: `Bearer ${token}`,
       Accept: 'application/json',
-      ...(tenantId ? { 'x-tenant-id': String(tenantId) } : {}),
     },
   });
 
   if (!response.ok) {
-    const errorBody = await response.text();
-    throw new Error(
-      `Error de API (${response.status}) al listar fotos del árbol: ${errorBody || response.statusText}`,
-    );
+    await throwTreePhotosApiError(response, 'listar fotos del árbol');
   }
 
   const payload = await response.json();
@@ -766,22 +784,16 @@ export const deleteTreePhoto = async (photoId: number | string): Promise<void> =
     throw new Error('Token de autenticación no encontrado.');
   }
 
-  const tenantId = await StorageService.getSelectedTenantId();
-
   const response = await fetch(API_CONFIG.TREE.PHOTO_DELETE(photoId), {
     method: 'DELETE',
     headers: {
       Authorization: `Bearer ${token}`,
       Accept: 'application/json',
-      ...(tenantId ? { 'x-tenant-id': String(tenantId) } : {}),
     },
   });
 
   if (!response.ok) {
-    const errorBody = await response.text();
-    throw new Error(
-      `Error de API (${response.status}) al eliminar foto: ${errorBody || response.statusText}`,
-    );
+    await throwTreePhotosApiError(response, 'eliminar foto');
   }
 };
 
@@ -791,22 +803,16 @@ export const setPrincipalTreePhoto = async (photoId: number | string): Promise<v
     throw new Error('Token de autenticación no encontrado.');
   }
 
-  const tenantId = await StorageService.getSelectedTenantId();
-
   const response = await fetch(API_CONFIG.TREE.PHOTO_SET_PRINCIPAL(photoId), {
     method: 'PATCH',
     headers: {
       Authorization: `Bearer ${token}`,
       Accept: 'application/json',
-      ...(tenantId ? { 'x-tenant-id': String(tenantId) } : {}),
     },
   });
 
   if (!response.ok) {
-    const errorBody = await response.text();
-    throw new Error(
-      `Error de API (${response.status}) al marcar foto principal: ${errorBody || response.statusText}`,
-    );
+    await throwTreePhotosApiError(response, 'marcar foto principal');
   }
 };
 

@@ -83,6 +83,7 @@ function setup({ android = false } = {}) {
       getSelectedTenant: async () => { if (state.selectedError) throw new Error('unavailable'); return state.selected; },
     } },
     '@utils/offlineMapService': offline,
+    '@sync/inventoryScope': { getInventoryTenantIds: async (id) => [id] },
   });
   return { db, api, state, calls, pack, close: () => db.close() };
 }

@@ -10,6 +10,8 @@ import { PublicTreeLocationService } from '@modules/map/data/publicTreeLocationS
 import { TenantTreeDashboardService } from '@modules/map/data/tenantTreeDashboardService';
 import { LocalVersionStore } from '@sync/LocalVersionStore';
 import { getServerTreeRegistrationById } from '@modules/drawer/presentation/screens/RegisterTree/data/serverTreeService';
+import { handleAccountDisabledResponse } from '@services/sessionGuard';
+import { getInventoryTenantIds } from '@sync/inventoryScope';
 
 export interface DashboardFilters {
   countryId?: number | null;
@@ -49,6 +51,8 @@ export type TreeLocation = {
   id: string;
   code: string;
   treeVerified: boolean;
+  /** Tenant dueño del árbol (espejo local). El mapa muestra el cantón; solo se edita el tenant activo. */
+  tenantId?: number | null;
   // Estado de revisión para colorear el marcador: verificado / no_verificado / en_revision (por
   // corregir). `correccionAplicada` se infiere de `correccionAplicadaAt != null`. Ausente en el mapa
   // público (backend) → el marcador cae al color por `treeVerified`.
@@ -125,6 +129,8 @@ interface RawTreeDetailResponse {
   properties: {
     id: string | null;
     code: string | null;
+    /** true en la proyección pública (sin token): la ficha completa queda restringida a cuentas autorizadas. */
+    _accessRestricted?: boolean;
     recorded: string;
     specie: {
       id: number;
@@ -203,6 +209,9 @@ interface TransformedTreeDetail {
     // Correcciones pendientes (observaciones de revisión) del árbol. Solo se llena para usuarios
     // logueados y árboles 'en_revision'; vacío/ausente en modo público o sin correcciones.
     corrections?: { id?: string; texto: string }[];
+    // true cuando el servidor devolvió solo la proyección pública del árbol (sin asignación activa al
+    // tenant del árbol): la pantalla muestra el aviso "Detalle solo para cuentas autorizadas".
+    accessRestricted?: boolean;
   };
 }
 
@@ -274,21 +283,23 @@ interface LocalTreeRow {
   biomasaValida: boolean | number | null;
   speciesName: string | null;
   eventId: number | null;
+  tenantId: number | null;
   lng: number | null;
   lat: number | null;
 }
 
 const isEnabledBool = (value: unknown): boolean => value === true || value === 1;
 
-const buildTreeWhereClause = (tenantId: number | null) => {
+// Alcance del inventario: el tenant activo y los tenants que comparten cantón con él (misma base que
+// la web). Lo decide el servidor en la sincronización; sin dato guardado, solo el tenant activo.
+const buildTreeWhereClause = async (tenantId: number | null) => {
   const activeFilter = and(
     eq(tb_arbol.habilitado, true),
     sql`${tb_arbol.deleted_at} IS NULL`,
   );
-
-  return tenantId
-    ? and(activeFilter, eq(tb_arbol.tenantId, tenantId))
-    : activeFilter;
+  if (!tenantId) return activeFilter;
+  const scopeTenantIds = await getInventoryTenantIds(tenantId);
+  return and(activeFilter, inArray(tb_arbol.tenantId, scopeTenantIds));
 };
 
 const isValidCoordinate = (lat: unknown, lng: unknown): lat is number => {
@@ -317,6 +328,7 @@ const fetchLocalTreeRows = async (tenantId: number | null): Promise<LocalTreeRow
       biomasaValida: tb_arbol.biomasaValida,
       speciesName: tb_especie.nombre_cientifico,
       eventId: tb_arbol.eventId,
+      tenantId: sql<number | null>`CAST(${tb_arbol.tenantId} AS INTEGER)`,
       lng: sql<number | null>`MAX(CASE WHEN ${tb_caracteristica.idMetaCaracteristica} = 2 THEN CAST(${tb_caracteristica.valor} AS REAL) ELSE NULL END)`,
       lat: sql<number | null>`MAX(CASE WHEN ${tb_caracteristica.idMetaCaracteristica} = 3 THEN CAST(${tb_caracteristica.valor} AS REAL) ELSE NULL END)`,
     })
@@ -330,7 +342,7 @@ const fetchLocalTreeRows = async (tenantId: number | null): Promise<LocalTreeRow
       )
     )
     .leftJoin(tb_especie, eq(tb_arbol.idEspecie, tb_especie.id_e))
-    .where(buildTreeWhereClause(tenantId))
+    .where(await buildTreeWhereClause(tenantId))
     .groupBy(
       tb_arbol.id_a,
       tb_arbol.codigo,
@@ -341,6 +353,8 @@ const fetchLocalTreeRows = async (tenantId: number | null): Promise<LocalTreeRow
       tb_arbol.biomasaCalculada,
       tb_arbol.biomasaValida,
       tb_especie.nombre_cientifico,
+      tb_arbol.eventId,
+      tb_arbol.tenantId,
     );
 
   return rows;
@@ -350,7 +364,7 @@ const countLocalActiveTrees = async (tenantId: number | null): Promise<number> =
   const rows = await getDb()
     .select({ total: sql<number>`COUNT(*)` })
     .from(tb_arbol)
-    .where(buildTreeWhereClause(tenantId));
+    .where(await buildTreeWhereClause(tenantId));
 
   return Number(rows[0]?.total ?? 0);
 };
@@ -365,6 +379,7 @@ const mapRowsToLocations = (rows: LocalTreeRow[]): TreeLocation[] =>
       estadoRegistro: row.estadoRegistro,
       correccionAplicada: row.correccionAplicadaAt != null,
       eventId: row.eventId ?? null,
+      tenantId: row.tenantId ?? null,
       lat: Number(row.lat),
       lng: Number(row.lng),
     }));
@@ -634,6 +649,10 @@ export async function preloadTenantLocationsForOffline(
   tenantId: number,
   options: TenantLocationsPreloadOptions = {},
 ): Promise<number> {
+  // "Preparar tenant para campo" vuelve a bajar los árboles completos (no solo los cambiados desde el
+  // último pull): es la única acción del usuario que recupera fotos e inconvenientes de árboles ya
+  // sincronizados cuando el backend empieza a enviarlos (p. ej. tras desplegar el contrato v14).
+  await LocalVersionStore.invalidate('trees');
   const results = await SyncCoordinator.sync(TENANT_PRELOAD_SYNC_RESOURCES, {
     onProgress: options.onSyncProgress,
     throwOnUnavailable: options.failOnSyncError,
@@ -882,9 +901,10 @@ export async function fetchTreeDetailById(id: string): Promise<TransformedTreeDe
     return fetchLocalDraftDetailById(id.slice(6));
   }
 
-  const [netState, publicMode] = await Promise.all([
+  const [netState, publicMode, token] = await Promise.all([
     NetInfo.fetch(),
     StorageService.getPublicMode(),
+    StorageService.getToken(),
   ]);
 
   // Correcciones por aplicar: solo para usuarios logueados. getServerTreeRegistrationById ya filtra a
@@ -894,7 +914,21 @@ export async function fetchTreeDetailById(id: string): Promise<TransformedTreeDe
 
   if (netState.isConnected) {
     try {
-      const response = await fetch(API_CONFIG.TREE.FEATURE_GET(id));
+      // Con sesión se pide la ficha completa: las cuentas con asignación activa ven también los árboles
+      // de tenants privados. Si la API responde 403 detailNotAllowed (sin asignación al tenant del
+      // árbol) se vuelve a pedir sin token: llega la proyección pública (`_accessRestricted: true`) y
+      // la ficha se muestra con el aviso en lugar de un error. En modo evento se pide siempre público.
+      let accessRestricted = false;
+      const sessionHeaders = token && !publicMode ? { Authorization: `Bearer ${token}` } : null;
+      let response = await fetch(API_CONFIG.TREE.FEATURE_GET(id), sessionHeaders ? { headers: sessionHeaders } : undefined);
+      if (!response.ok && sessionHeaders) {
+        const errorBody = await response.json().catch(() => null);
+        handleAccountDisabledResponse(response.status, errorBody);
+        if (response.status === 403) {
+          accessRestricted = true;
+          response = await fetch(API_CONFIG.TREE.FEATURE_GET(id));
+        }
+      }
       if (response.ok) {
         const rawData: RawTreeDetailResponse = await response.json();
         const properties = rawData.properties;
@@ -902,6 +936,7 @@ export async function fetchTreeDetailById(id: string): Promise<TransformedTreeDe
         if (!properties?.id && !properties?.code) {
           throw new Error('tree_not_found_on_server');
         }
+        if (properties._accessRestricted === true) accessRestricted = true;
 
         const attributes = properties.attributes ?? [];
         const inconveniences = properties.inconveniences ?? [];
@@ -942,6 +977,7 @@ export async function fetchTreeDetailById(id: string): Promise<TransformedTreeDe
               risks: risksValue,
             },
             corrections,
+            accessRestricted,
           },
         };
       }

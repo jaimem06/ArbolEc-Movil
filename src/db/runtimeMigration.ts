@@ -198,7 +198,6 @@ const calculateSchemaDiff = (
 
     // Si la tabla no existe, la creamos automáticamente en base al esquema Drizzle
     if (actualColumnNames.length === 0) {
-      console.log(`[Schema Sync] Table ${tableName} not found, creating it...`);
       try {
         const createCols = expectedColumns.map(c => {
           let def = `${c.name} ${c.sqlType}`;
@@ -208,9 +207,7 @@ const calculateSchemaDiff = (
           return def;
         }).join(', ');
         const sql = `CREATE TABLE IF NOT EXISTS ${tableName} (${createCols})`;
-        console.log(`[Schema Sync] Executing: ${sql}`);
         db.execSync(sql);
-        console.log(`[Schema Sync] ✓ Created table ${tableName}`);
         createdTables++;
       } catch (e) {
         failedTables++;
@@ -249,14 +246,11 @@ const applyMissingColumns = (
     for (const column of diff.missingColumns) {
       try {
         const sql = `ALTER TABLE ${diff.tableName} ADD COLUMN ${column.name} ${column.sqlType}`;
-        console.log(`[Schema Sync] Executing: ${sql}`);
         db.execSync(sql);
         columnsAdded++;
-        console.log(`[Schema Sync] ✓ Added column ${column.name} to ${diff.tableName}`);
       } catch (error: any) {
         // Si la columna ya existe (race condition), ignorar
         if (error.message?.includes('duplicate column name')) {
-          console.log(`[Schema Sync] Column ${column.name} already exists in ${diff.tableName}`);
         } else {
           failures++;
           console.error(`[Schema Sync] ✗ Failed to add column ${column.name} to ${diff.tableName}:`, error);
@@ -368,15 +362,12 @@ const storeSchemaHash = (db: SQLite.SQLiteDatabase, hash: string): void => {
  * Ejecutar al inicio de la aplicación.
  */
 export const runSchemaSyncMigrations = (db: SQLite.SQLiteDatabase): void => {
-  console.log('[Schema Sync] Starting schema synchronization...');
 
   try {
     // Calcular hash del esquema actual
     const currentHash = computeSchemaHash();
     const storedHash = getStoredSchemaHash(db);
 
-    console.log(`[Schema Sync] Current schema hash: ${currentHash}`);
-    console.log(`[Schema Sync] Stored schema hash: ${storedHash || 'none'}`);
 
     const { diffs, createdTables, failedTables } = calculateSchemaDiff(db);
 
@@ -385,14 +376,11 @@ export const runSchemaSyncMigrations = (db: SQLite.SQLiteDatabase): void => {
     // igual + diff vacío garantiza esquema completo. Si se creó alguna tabla no se sale: le faltan
     // sus índices aunque el hash coincida.
     if (storedHash === currentHash && diffs.length === 0 && createdTables === 0 && failedTables === 0) {
-      console.log('[Schema Sync] Schema up to date (hash match, no diffs)');
       return;
     }
 
-    console.log('[Schema Sync] Checking for missing columns...');
 
     const { columnsAdded, failures } = applyMissingColumns(db, diffs);
-    console.log(`[Schema Sync] Added ${columnsAdded} columns successfully`);
 
     // Después de las columnas: un índice sobre una columna recién añadida fallaría antes de crearla.
     // Y antes de sellar el hash: si esta corrida falla a medias, el próximo arranque los reintenta.
@@ -404,7 +392,6 @@ export const runSchemaSyncMigrations = (db: SQLite.SQLiteDatabase): void => {
       console.warn(`[Schema Sync] ${failures + failedTables} migration(s) failed; schema hash not updated so the next startup can retry.`);
     }
 
-    console.log('[Schema Sync] Schema synchronization completed');
 
   } catch (error) {
     console.error('[Schema Sync] Error during schema synchronization:', error);

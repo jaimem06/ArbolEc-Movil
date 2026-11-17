@@ -6,6 +6,7 @@ import { getTreeById, transformServerToForm } from '../../TreeList/data/TreeApiS
 import { getTreePhotos } from './registerService';
 import { StorageService } from '@utils/storage';
 import { RegisterTreeForm } from '../types';
+import { mapFormToRecordFields, type TreeRecordDetailFields } from '../utils/mapFormToRecordFields';
 
 /**
  * treeDetailService — preparación y cache de DETALLE COMPLETO de árboles sincronizados.
@@ -179,6 +180,42 @@ export const getDetailPhotosMap = async (
     }
   } catch (error) {
     console.warn('[treeDetailService] getDetailPhotosMap error:', error);
+  }
+  return map;
+};
+
+/**
+ * Mapa id_a -> campos de la ficha descargada (mediciones, sanidad, riesgos…) ya planos para la
+ * tarjeta de Mis Registros, scope por tenant. Solo filas estructuralmente completas. Mostrar la
+ * ficha no exige que esté fresca respecto al espejo: eso solo condiciona la edición (isDetailReady).
+ */
+export const getDetailFieldsMap = async (
+  tenantId: number | null,
+): Promise<Map<string, TreeRecordDetailFields>> => {
+  const map = new Map<string, TreeRecordDetailFields>();
+  try {
+    const base = getDb()
+      .select({
+        id_a: tb_arbol_detalle_local.id_a,
+        detalleForm: tb_arbol_detalle_local.detalleForm,
+        detailComplete: tb_arbol_detalle_local.detailComplete,
+      })
+      .from(tb_arbol_detalle_local);
+    const rows = typeof tenantId === 'number'
+      ? await base.where(eq(tb_arbol_detalle_local.tenantId, tenantId))
+      : await base;
+    for (const r of rows) {
+      if (!r.detailComplete || !r.detalleForm) continue;
+      try {
+        const form = JSON.parse(r.detalleForm) as Partial<RegisterTreeForm>;
+        const fields = mapFormToRecordFields(form);
+        if (Object.keys(fields).length > 0) map.set(r.id_a, fields);
+      } catch {
+        // Fila corrupta: se ignora; la descarga la reescribe.
+      }
+    }
+  } catch (error) {
+    console.warn('[treeDetailService] getDetailFieldsMap error:', error);
   }
   return map;
 };

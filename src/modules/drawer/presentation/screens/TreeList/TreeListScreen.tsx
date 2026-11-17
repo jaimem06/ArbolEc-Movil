@@ -18,9 +18,10 @@ import {
 import { MaterialIcons } from '@expo/vector-icons';
 import { borderRadius, colors, globalComponentStyles, shadows, spacing } from '@styles/theme';
 import ScreenHeader from '@components/ScreenHeader';
+import LoadingOverlay from '@components/Loader/LoadingOverlay';
 import { StorageService } from '@utils/storage';
 import { decodeJWT } from '@modules/auth/data/authService';
-import { useTenantPreparationStore } from '@store/index';
+import { useTenantPermissionsStore, useTenantPreparationStore } from '@store/index';
 import {
   fetchTreeData,
   type TreeDataItem,
@@ -36,6 +37,7 @@ import { LIST_COLORS } from './components/treeListUi';
 import { getTreeDetailCache, prepareTreeDetail } from '../RegisterTree/data/treeDetailService';
 import { adoptRemoteTreeForEdit } from '../RegisterTree/data/localTreeService';
 import { getServerTreeRegistrationById } from '../RegisterTree/data/serverTreeService';
+import { ensureTreeMirrorUpToDate } from './data/inconvenienceMirrorRepair';
 
 interface TreeListScreenProps {
   navigation: any;
@@ -44,6 +46,9 @@ interface TreeListScreenProps {
 
 const PAGE_SIZE = 25;
 const SEARCH_DEBOUNCE_MS = 300;
+/** Tiempo mínimo del loader al aplicar un filtro, búsqueda u orden: la consulta local suele tardar
+ *  menos que el cierre del panel y el usuario no veía que la lista se estaba recalculando. */
+const MIN_LOADER_MS = 450;
 /** Desde qué desplazamiento se ofrece volver arriba. */
 const SCROLL_TOP_THRESHOLD = 900;
 
@@ -82,10 +87,21 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
   const [isPreparingEdit, setIsPreparingEdit] = useState(false);
   // Modo prueba: solo se editan árboles del usuario registrados dentro del periodo de la sesión.
   const [testSession, setTestSession] = useState<TestSession | null>(null);
+  const canUpdate = useTenantPermissionsStore((s) => s.canUpdate);
+  // La lista incluye árboles de otros tenants del cantón (solo lectura): editar exige el tenant activo.
+  const [activeTenantId, setActiveTenantId] = useState<number | null>(null);
+  useEffect(() => {
+    void useTenantPermissionsStore.getState().refresh();
+    StorageService.getSelectedTenantId().then(setActiveTenantId).catch(() => {});
+  }, []);
 
   const listRef = useRef<FlatList<TreeDataItem>>(null);
   // Descarta respuestas de una consulta anterior (búsqueda que cambió mientras cargaba).
   const requestIdRef = useRef(0);
+  // Actualización del inventario local con el servidor (descarga completa si cambió el contrato). Mientras
+  // corre, la lista avisa y el panel de filtros pospone el conteo: un conteo a medias daría cifras parciales.
+  const [inventoryRefreshing, setInventoryRefreshing] = useState(false);
+  const [inventoryRevision, setInventoryRevision] = useState(0);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(searchText.trim()), SEARCH_DEBOUNCE_MS);
@@ -99,11 +115,16 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
 
   const loadPage = useCallback(async (pageNum: number, mode: 'initial' | 'refresh' | 'more') => {
     const requestId = ++requestIdRef.current;
+    const startedAt = Date.now();
     if (mode === 'initial') setLoading(true);
     if (mode === 'more') setLoadingMore(true);
     setError(null);
     try {
       const response = await fetchTreeData(pageNum, PAGE_SIZE, effectiveFilters, sort);
+      if (mode === 'initial') {
+        const remaining = MIN_LOADER_MS - (Date.now() - startedAt);
+        if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining));
+      }
       if (requestId !== requestIdRef.current) return;
       setTrees((previous) => (pageNum === 1 ? response.resultALL : [...previous, ...response.resultALL]));
       setCounts(response.counts);
@@ -127,6 +148,23 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
     listRef.current?.scrollToOffset({ offset: 0, animated: false });
     void loadPage(1, 'initial');
   }, [loadPage]);
+
+  // Al entrar: sincroniza el inventario con el servidor (omite si nada cambió o sin red) y, si bajó
+  // datos, vuelve a cargar la lista y avisa al panel de filtros para que recalcule.
+  const loadPageRef = useRef(loadPage);
+  loadPageRef.current = loadPage;
+  useEffect(() => {
+    let active = true;
+    setInventoryRefreshing(true);
+    ensureTreeMirrorUpToDate()
+      .then((repaired) => {
+        if (!active || !repaired) return;
+        setInventoryRevision((revision) => revision + 1);
+        void loadPageRef.current(1, 'refresh');
+      })
+      .finally(() => { if (active) setInventoryRefreshing(false); });
+    return () => { active = false; };
+  }, []);
 
   // Al volver de editar (param refreshAt) o cuando termina una preparación del tenant.
   // El primer render ya lo cubre la carga inicial.
@@ -271,6 +309,11 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
   }, [navigation]);
 
   const canEdit = useCallback((item: TreeDataItem): boolean => {
+    // Sin `canUpdate` en el tenant activo la API rechaza la edición (403 updateNotAllowed): se oculta
+    // Editar para los árboles del servidor. Los borradores locales siguen editándose en el teléfono.
+    if (!item.isLocal && !canUpdate) return false;
+    // Árbol de otro tenant del cantón: solo lectura (la API exige permiso en el tenant del árbol).
+    if (!item.isLocal && activeTenantId != null && item.tenantId != null && item.tenantId !== activeTenantId) return false;
     if (!testSession) return true;
     if (!testSession.userId || item.registeredByUserId !== testSession.userId) return false;
     const treeDate = item.dateLog ? new Date(item.dateLog) : null;
@@ -278,7 +321,7 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
     if (testSession.start && treeDate < testSession.start) return false;
     if (testSession.end && treeDate > testSession.end) return false;
     return true;
-  }, [testSession]);
+  }, [testSession, canUpdate, activeTenantId]);
 
   const renderItem = useCallback(
     ({ item }: { item: TreeDataItem }) => <TreeCard item={item} onEdit={canEdit(item) ? handleEditTree : undefined} />,
@@ -295,8 +338,7 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
   const hasActiveFilters = Object.keys(effectiveFilters).length > 0;
 
   const renderEmpty = () => {
-    if (loading) return <SkeletonList />;
-    if (error) return null;
+    if (loading || error) return null;
     return (
       <View style={styles.emptyContainer}>
         <View style={styles.emptyIcon}>
@@ -360,6 +402,13 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
           />
         </View>
 
+        {inventoryRefreshing ? (
+          <View style={styles.inventoryBanner}>
+            <ActivityIndicator size="small" color={LIST_COLORS.accent} />
+            <Text style={styles.inventoryBannerText}>Actualizando inventario del cantón…</Text>
+          </View>
+        ) : null}
+
         {error ? (
           <View style={styles.errorContainer}>
             <MaterialIcons name="error-outline" size={28} color={colors.status.error} />
@@ -370,6 +419,7 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
           </View>
         ) : null}
 
+        <View style={styles.listArea}>
         <FlatList
           ref={listRef}
           data={loading && page === 1 ? [] : trees}
@@ -399,6 +449,9 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
             />
           }
         />
+        {/* Mismo loader global que Registrar árbol; cubre solo la lista para que la búsqueda siga disponible. */}
+        <LoadingOverlay visible={loading} veil="none" />
+        </View>
 
         {showScrollTop ? (
           <TouchableOpacity
@@ -416,6 +469,8 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
           onClose={() => setFilterModalVisible(false)}
           onApply={handleApplyFilters}
           initialFilters={effectiveFilters}
+          inventoryRefreshing={inventoryRefreshing}
+          inventoryRevision={inventoryRevision}
         />
         <SortModal
           visible={sortModalVisible}
@@ -436,24 +491,6 @@ export default function TreeListScreen({ navigation, onToggleDrawer }: TreeListS
     </ImageBackground>
   );
 }
-
-/** Marcadores de posición mientras carga la primera página. */
-const SkeletonList = () => (
-  <View>
-    {[0, 1, 2].map((index) => (
-      <View key={index} style={styles.skeletonCard}>
-        <View style={styles.skeletonRow}>
-          <View style={styles.skeletonThumb} />
-          <View style={styles.skeletonLines}>
-            <View style={[styles.skeletonLine, { width: '60%' }]} />
-            <View style={[styles.skeletonLine, { width: '40%' }]} />
-          </View>
-        </View>
-        <View style={[styles.skeletonLine, styles.skeletonMetrics]} />
-      </View>
-    ))}
-  </View>
-);
 
 const styles = StyleSheet.create({
   backgroundImage: {
@@ -490,6 +527,25 @@ const styles = StyleSheet.create({
   footerEnd: {
     textAlign: 'center',
     paddingVertical: spacing.lg,
+  },
+  inventoryBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.base,
+    marginHorizontal: spacing.md,
+    marginTop: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.base,
+    borderRadius: borderRadius.lg,
+    backgroundColor: 'rgba(160, 230, 126, 0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(160, 230, 126, 0.3)',
+  },
+  inventoryBannerText: {
+    flex: 1,
+    color: LIST_COLORS.textStrong,
+    fontSize: 12,
+    fontWeight: '600',
   },
   errorContainer: {
     margin: spacing.md,
@@ -594,36 +650,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
   },
-  skeletonCard: {
-    marginHorizontal: spacing.md,
-    marginBottom: spacing.md,
-    padding: spacing.md,
-    borderRadius: borderRadius.lg,
-    backgroundColor: 'rgba(22, 44, 60, 0.85)',
-    gap: spacing.md,
-  },
-  skeletonRow: {
-    flexDirection: 'row',
-    gap: spacing.md,
-    alignItems: 'center',
-  },
-  skeletonThumb: {
-    width: 52,
-    height: 52,
-    borderRadius: 14,
-    backgroundColor: LIST_COLORS.surfaceStrong,
-  },
-  skeletonLines: {
+  listArea: {
     flex: 1,
-    gap: spacing.sm,
-  },
-  skeletonLine: {
-    height: 12,
-    borderRadius: 6,
-    backgroundColor: LIST_COLORS.surfaceStrong,
-  },
-  skeletonMetrics: {
-    height: 40,
-    borderRadius: borderRadius.base,
   },
 });

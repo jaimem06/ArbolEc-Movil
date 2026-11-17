@@ -173,6 +173,10 @@ const FRIENDLY_MESSAGES: Record<string, { message: string; kind: ReportErrorKind
   reportClosed: { message: 'El reporte ya fue resuelto o descartado.', kind: 'refresh' },
   userNotFound: { message: 'El usuario elegido no existe o está deshabilitado.', kind: 'terminal' },
   notFound: { message: 'El reporte ya no existe.', kind: 'refresh' },
+  // API de permisos por asignación (nov. 2026).
+  accountDisabled: { message: 'Tu cuenta no está habilitada. Contacta al administrador.', kind: 'session' },
+  eventSessionNotAllowed: { message: 'Los reportes ciudadanos no están disponibles en una sesión de evento.', kind: 'forbidden' },
+  detailNotAllowed: { message: 'No tienes acceso al detalle de este árbol. Contacta al administrador.', kind: 'forbidden' },
 };
 
 /**
@@ -195,7 +199,9 @@ export const mapReportError = (err: unknown, options: { ambiguousRetry?: boolean
     return { message: 'Tu reporte ya fue recibido.', kind: 'terminal', code, alreadyReceived: true };
   }
   if (code && FRIENDLY_MESSAGES[code]) {
-    return { ...FRIENDLY_MESSAGES[code], code, alreadyReceived: false };
+    // El backend ya redacta `userMessage` para mostrar; se prefiere sobre el texto local cuando viene.
+    const userMessage = typeof body?.userMessage === 'string' && body.userMessage.trim() ? body.userMessage : null;
+    return { ...FRIENDLY_MESSAGES[code], ...(userMessage ? { message: userMessage } : {}), code, alreadyReceived: false };
   }
   if ((status === 401 || status === 403) && body?.auth === false) {
     return { message: 'Tu sesión expiró. Vuelve a iniciar sesión.', kind: 'session', code: 'sessionExpired', alreadyReceived: false };

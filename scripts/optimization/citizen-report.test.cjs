@@ -87,6 +87,7 @@ const loadApiStack = ({ token = 'jwt-token' } = {}) => {
   const apiUtils = loadTypescript('src/utils/apiUtils.ts', {
     '@modules/auth/data/secureStorage': { getToken: async () => token },
     '@config/apiConfig': apiConfigModule,
+    '@services/sessionGuard': { handleAccountDisabledResponse: () => false },
   });
   const multipart = loadTypescript('src/utils/multipartUpload.ts', { './apiUtils': apiUtils });
   return { apiConfigModule, API_CONFIG: apiConfigModule.API_CONFIG, apiUtils, multipart };

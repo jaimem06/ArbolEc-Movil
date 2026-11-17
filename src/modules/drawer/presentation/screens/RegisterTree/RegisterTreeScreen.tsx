@@ -39,11 +39,14 @@ import PhotoMarkerEditorModal from './components/PhotoMarkerEditorModal';
 import CropEditorModal from '@components/photoEditing/CropEditorModal';
 import PhotoActionsSheet from '@components/photoEditing/PhotoActionsSheet';
 import PhotoViewerModal from '@components/photoEditing/PhotoViewerModal';
-import Loader from '@components/Loader/Loader';
+import LoadingOverlay from '@components/Loader/LoadingOverlay';
 import StepGeneral, { type TaxonomySearchMode } from './steps/StepGeneral';
 import { RegisterCatalogsProvider, useRegisterCatalogs } from './context/RegisterCatalogsContext';
 import RegisterCatalogsGate from './components/RegisterCatalogsGate';
 import TenantPreparationGate from './components/TenantPreparationGate';
+import RegistrationBlockedGate from './components/RegistrationBlockedGate';
+import { useTenantPermissionsStore } from '@store/slices/tenantPermissionsSlice';
+import { getApiErrorCode } from '@utils/apiErrorCodes';
 import { useTenantPreparationStore, selectBlocksRegistration } from '@store/index';
 import { useStep1Selects } from './hooks/useStep1Selects';
 import { usePhotoMarkerQueue } from './hooks/usePhotoMarkerQueue';
@@ -1013,6 +1016,22 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
             });
             return;
           }
+          // 422 registerNotAllowed: la asignación no permite registrar en el tenant activo. No es un
+          // error de datos: conservar el trabajo como borrador (sin auto-sync) y mostrar el motivo.
+          if (isApiError(apiError) && getApiErrorCode(apiError.body) === 'registerNotAllowed') {
+            if (localTreeId == null) {
+              await saveLocalTree(formToSubmit, freshCode, { isDraft: true, forcedTreeId: clientRequestId });
+              didSave = true;
+            }
+            void useTenantPermissionsStore.getState().refresh();
+            showAlert({
+              variant: 'error',
+              title: 'Registro no permitido',
+              message: `${apiError.message || 'Tu asignación no permite registrar árboles en este tenant.'} El registro se conservó como borrador.`,
+              onClose: localTreeId == null ? () => handlePostSave('pending') : undefined,
+            });
+            return;
+          }
           // 4xx de validación (no reintentable): guardar pending solo quemaría los 5 reintentos
           // contra el mismo error. Mostrar el userMessage del backend y dejar al usuario corregir.
           if (isApiError(apiError) && !apiError.retryable) {
@@ -1865,23 +1884,11 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
       </>
       )}
 
-      {(!isReady || useOnlineCatalogs === null || isLocating || isSubmitting) && (
-        <View
-          style={{
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: colors.primary.light + 'CC',
-            justifyContent: 'center',
-            alignItems: 'center',
-            paddingHorizontal: spacing.lg,
-          }}
-        >
-          <Loader text={!isReady ? "Preparando interfaz..." : undefined} />
-        </View>
-      )}
+      {/* Un solo loader global (el mismo que la lista de árboles): arranque, catálogos locales,
+          catálogos online, ubicación y envío. El gate de catálogos no muestra otro mientras carga. */}
+      <LoadingOverlay
+        visible={!isReady || catalogStatus === 'loading' || useOnlineCatalogs === null || isLocating || isSubmitting}
+      />
       <CollabSessionModal
         visible={collabModalVisible}
         onClose={closeCollabModal}
@@ -1900,6 +1907,28 @@ export default function RegisterTreeScreen(props: any) {
   useEffect(() => {
     if (!blocksRegistration) setGated(false);
   }, [blocksRegistration]);
+
+  // Permiso de registrar en el tenant activo (API de permisos por asignación). Solo bloquea el
+  // registro NUEVO: editar un borrador o un árbol adoptado se decide en el servidor por `canUpdate`.
+  const canRegister = useTenantPermissionsStore((s) => s.canRegister);
+  const permissionsTenantId = useTenantPermissionsStore((s) => s.tenantId);
+  const [activeTenantName, setActiveTenantName] = useState<string | null>(null);
+  useEffect(() => {
+    void useTenantPermissionsStore.getState().refresh();
+    StorageService.getSelectedTenant().then((tenant) => setActiveTenantName(tenant?.tenantName ?? null)).catch(() => {});
+  }, []);
+  const isEditingExisting = props.route?.params?.localTreeId != null;
+  const registrationBlocked = !canRegister && permissionsTenantId != null && !isEditingExisting;
+
+  if (registrationBlocked) {
+    return (
+      <RegistrationBlockedGate
+        onMenu={() => props.onToggleDrawer?.()}
+        onBack={() => props.navigation.goBack()}
+        tenantName={activeTenantName}
+      />
+    );
+  }
 
   // Tenant ya preparado antes: se puede registrar con los catálogos actuales, pero se avisa.
   useEffect(() => {

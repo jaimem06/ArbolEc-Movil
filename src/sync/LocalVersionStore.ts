@@ -13,7 +13,15 @@ const TREE_CONTRACT_KEY = '@arbolec:sync_contract:trees'
 // full re-pull graba comentario=null y no se repite. Desplegar backend ANTES de liberar la app con v12.
 // v13: fotos del árbol en el espejo. Desplegar primero el backend que devuelve photoUris.
 // Fuerza una descarga completa para recuperar también fotos de registros antiguos.
-const TREE_CONTRACT_VERSION = 'tenant_locations_v13'
+// v14: inconvenientes del árbol en el espejo (`inconveniences`: tipo de categoría + texto extra), para
+// filtrar por problemas físicos y riesgos potenciales y contar sanidad sin conexión. REQUIERE DEPLOY
+// BACKEND PREVIO: un backend anterior no envía el campo y el re-pull dejaría tb_inconveniente vacía.
+// v15: el backend excluye los árboles de modo prueba vencidos (expiresAt pasado), como la web. Re-pull
+// completo para retirarlos del espejo. REQUIERE DEPLOY BACKEND PREVIO.
+// v16: alcance por cantón (`?scope=canton`): el espejo incluye los tenants que comparten cantón con el
+// activo, como la búsqueda de la web. Re-pull completo (el coordinador fuerza también site_tenants y
+// site_sections). REQUIERE DEPLOY BACKEND PREVIO.
+const TREE_CONTRACT_VERSION = 'tenant_locations_v16'
 const FK_CHAIN_CONTRACT_KEY = '@arbolec:sync_contract:fk_chain'
 // v2: re-pull única de toda la cadena FK para recuperar árboles omitidos por especie ausente.
 // El sync incremental de árboles no re-baja un árbol viejo aunque la especie ya esté completa;
@@ -114,5 +122,16 @@ export const LocalVersionStore = {
 
   async clear(): Promise<void> {
     await AsyncStorage.removeItem(STORAGE_KEY)
+  },
+
+  /**
+   * Programa una descarga completa de árboles en la próxima sincronización: deja el contrato de árboles
+   * en un estado "pendiente" distinto de la versión actual, así `getAll` invalida 'trees' (y sus claves
+   * por tenant) y vuelve a fijar el contrato. Se usa cuando el backend respondió sin los campos del
+   * contrato vigente (p. ej. sin `inconveniences`): el pull incremental nunca traería esos datos para
+   * los árboles ya guardados. No pisa las versiones de otros catálogos.
+   */
+  async requestTreeContractRepull(): Promise<void> {
+    await AsyncStorage.setItem(TREE_CONTRACT_KEY, `${TREE_CONTRACT_VERSION}:pendiente`)
   },
 }

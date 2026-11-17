@@ -1,6 +1,8 @@
 import { getDb } from '@modules/database/config'
 import { tb_arbol } from '@db/schema/arbol'
 import { tb_caracteristica } from '@db/schema/caracteristica'
+import { tb_inconveniente } from '@db/schema/extras'
+import { tb_tipo_categoria } from '@db/schema/categorias'
 import { tb_especie } from '@db/schema/especie'
 import { tb_sitio_seccion } from '@db/schema/sitio'
 import { sql, and, eq, inArray } from 'drizzle-orm'
@@ -8,11 +10,27 @@ import { SyncableRepository, SyncRepositoryOptions } from '../SyncableRepository
 import { API_CONFIG } from '@config/apiConfig'
 import { StorageService } from '@utils/storage'
 import { SyncSkipService, SyncSkipOrphan, SyncSkipReason } from '../services/SyncSkipService'
+import { LocalVersionStore } from '../LocalVersionStore'
+import { INVENTORY_SCOPE_QUERY, getInventoryTenantIds, rememberInventoryTenantIds } from '../inventoryScope'
+
+/**
+ * Una sola vez por ejecución de la app: si el backend respondió sin `inconveniences` (anterior al
+ * contrato v14), se programa un pull completo de árboles para cuando el backend se actualice. Sin
+ * esto, el pull incremental jamás traería los inconvenientes de los árboles ya guardados.
+ */
+let legacyBackendRepullRequested = false
+
+interface RemoteInconvenience {
+  idTipoCategoria: number
+  inforExtra?: string | null
+}
 
 interface RemoteTree {
   id_a: string
   codigo: string | null
   photoUris?: string[]
+  /** Inconvenientes activos (sanidad, problemas físicos, riesgos). Ausente en un backend anterior a v14. */
+  inconveniences?: RemoteInconvenience[]
   arbolVerificado: boolean
   estadoRegistro: string | null
   observacionesRevision: unknown | null
@@ -64,6 +82,8 @@ const RETRYABLE_HTTP_STATUS = new Set([408, 429])
 interface TenantTreePageResponse {
   trees?: RemoteTree[]
   total?: number
+  /** Tenants incluidos en el alcance (`?scope=canton`): el activo y los que comparten cantón. */
+  scopeTenantIds?: number[]
   pagination?: {
     page: number
     limit: number
@@ -103,6 +123,7 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
     const params = [
       `page=${page}`,
       `limit=${PAGE_LIMIT}`,
+      INVENTORY_SCOPE_QUERY,
     ]
 
     if (since) {
@@ -158,6 +179,7 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
       })
 
       const data = await this.fetchPage(this.buildPageUrl(page, since), headers)
+      if (page === 1) await rememberInventoryTenantIds(await StorageService.getSelectedTenantId(), data.scopeTenantIds)
       const pageRecords = Array.isArray(data.trees) ? data.trees : []
       records.push(...pageRecords)
       const pagination = data.pagination
@@ -188,6 +210,9 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
       record.tenantId ?? selectedTenantId ?? null
 
     if (records.length === 0 && !(options.isFullSync && selectedTenantId)) return
+
+    // true si alguna página activa llegó sin `inconveniences` en ningún árbol (backend anterior a v14).
+    let backendWithoutInconveniences = false
 
     await getDb().transaction(async (tx) => {
       // ── GUARDIA FK: omitir árboles con especie/sección ausente en vez de abortar el sync ──
@@ -252,13 +277,15 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
       // ──────────────────────────────────────────────────────────────────────
 
       if (options.isFullSync && selectedTenantId) {
+        // Reconciliar sobre todo el alcance descargado (tenant activo + tenants del cantón).
+        const scopeTenantIds = await getInventoryTenantIds(selectedTenantId)
         const syncedTreeIds = new Set(records.map(record => record.id_a))
         const existingActiveRows = await tx
           .select({ id_a: tb_arbol.id_a })
           .from(tb_arbol)
           .where(
             and(
-              eq(tb_arbol.tenantId, selectedTenantId),
+              inArray(tb_arbol.tenantId, scopeTenantIds),
               eq(tb_arbol.habilitado, true),
               sql`${tb_arbol.deleted_at} IS NULL`,
             )
@@ -281,6 +308,23 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
             .where(inArray(tb_arbol.id_a, staleTreeIds.slice(i, i + RECONCILE_CHUNK)))
         }
       }
+
+      // Tipos de categoría presentes en los inconvenientes de esta sincronización que existen en el
+      // catálogo local (una consulta para todas las páginas). PRAGMA foreign_keys = ON: un tipo ausente
+      // abortaría la transacción, así que solo se insertan los conocidos; el resto llega en el próximo pull.
+      const requestedTypeIds = Array.from(new Set(
+        records.flatMap(r => (r.inconveniences ?? []).map(inc => Number(inc.idTipoCategoria)))
+          .filter(id => Number.isFinite(id) && id > 0),
+      ))
+      const knownTypeIds = new Set<number>()
+      for (let i = 0; i < requestedTypeIds.length; i += 500) {
+        const rows = await tx
+          .select({ id: tb_tipo_categoria.id_ctgT })
+          .from(tb_tipo_categoria)
+          .where(inArray(tb_tipo_categoria.id_ctgT, requestedTypeIds.slice(i, i + 500)))
+        rows.forEach(row => knownTypeIds.add(Number(row.id)))
+      }
+      const unknownTypeIds = new Set<number>()
 
       for (let i = 0; i < records.length; i += CHUNK) {
         const chunk = records.slice(i, i + CHUNK)
@@ -473,6 +517,39 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
           await tx.insert(tb_caracteristica).values(coordValues)
         }
 
+        // Inconvenientes del espejo (sanidad, problemas físicos, riesgos): alimentan los filtros de la
+        // lista y los contadores del mapa sin conexión. Solo cuando el backend los envía (contrato v14);
+        // un backend anterior no trae el campo y se conservan las filas existentes.
+        const withInconveniences = activeRecords.filter(r => Array.isArray(r.inconveniences))
+        if (withInconveniences.length > 0) {
+          await tx
+            .delete(tb_inconveniente)
+            .where(inArray(tb_inconveniente.idArbol, withInconveniences.map(r => r.id_a)))
+
+          const inconvenienceValues: (typeof tb_inconveniente.$inferInsert)[] = []
+          for (const r of withInconveniences) {
+            for (const inc of r.inconveniences!) {
+              const typeId = Number(inc.idTipoCategoria)
+              if (!knownTypeIds.has(typeId)) {
+                unknownTypeIds.add(typeId)
+                continue
+              }
+              inconvenienceValues.push({
+                idArbol: r.id_a,
+                idTipoCategoria: typeId,
+                inforExtra: inc.inforExtra ?? null,
+                habilitado: true,
+              })
+            }
+          }
+          if (inconvenienceValues.length > 0) {
+            await tx.insert(tb_inconveniente).values(inconvenienceValues)
+          }
+        } else if (activeRecords.length > 0) {
+          // Sin el campo en ningún árbol: el backend que responde es anterior al contrato v14.
+          backendWithoutInconveniences = true
+        }
+
         const chunkIndex = Math.floor(i / CHUNK) + 1
         const isLast = i + CHUNK >= records.length
         if (isLast || chunkIndex % PROGRESS_EVERY === 0) {
@@ -489,6 +566,20 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
       // Los árboles que sí aterrizaron dejan de ser huérfanos: purgar su registro de skip para que el
       // conteo (SyncSkipService.countByReason) refleje el estado actual y mida el efecto del fix.
       await SyncSkipService.clearResolved(tx, records.map(r => r.id_a))
+
+      if (unknownTypeIds.size > 0) {
+        console.warn(`[TreeSync] inconvenientes con tipos ausentes del catálogo local (se omiten): [${[...unknownTypeIds].join(', ')}]`)
+      }
     })
+
+    if (backendWithoutInconveniences && !legacyBackendRepullRequested) {
+      legacyBackendRepullRequested = true
+      try {
+        await LocalVersionStore.requestTreeContractRepull()
+        console.warn('[TreeSync] el backend no envió "inconveniences" (anterior a tenant_locations_v14): se programó una descarga completa para la próxima sincronización.')
+      } catch (error) {
+        console.warn('[TreeSync] no se pudo programar la descarga completa de árboles:', error)
+      }
+    }
   }
 }

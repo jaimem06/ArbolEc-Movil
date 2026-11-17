@@ -177,11 +177,19 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
     (treeId: string): number | null => eventIdByTreeIdRef.current.get(treeId) ?? null,
     [],
   );
+  // Índice id→tenant: el mapa muestra todo el cantón, pero solo se editan los árboles del tenant activo.
+  const tenantIdByTreeIdRef = useRef<Map<string, number | null>>(new Map());
+  const getTreeTenantId = useCallback(
+    (treeId: string): number | null => tenantIdByTreeIdRef.current.get(treeId) ?? null,
+    [],
+  );
+  const [activeTenantId, setActiveTenantId] = useState<number | null>(null);
+  const ownership = useMemo(() => ({ activeTenantId, getTreeTenantId }), [activeTenantId, getTreeTenantId]);
 
   // Descargar/editar un árbol desde el detalle del mapa (cualquier árbol del tenant). onBeforeEditNavigate
   // cierra el mapa fullscreen (Modal RN) antes de navegar para que no tape la pantalla de edición.
   const { getEditState, checkReadiness, prepare, edit, disable, isServerBackedDelete, errorAlert, setErrorAlert } =
-    useMapTreeEdit(navigation, publicMode, sessionEventId, getTreeEventId, () => setMapInteractive(false));
+    useMapTreeEdit(navigation, publicMode, sessionEventId, getTreeEventId, () => setMapInteractive(false), ownership);
 
   // Modo prueba: re-preparar el tenant del evento ("traer datos nuevamente"). Al completar, recarga
   // el mapa desde el espejo local ya actualizado (con el eventId corregido → edición por evento).
@@ -205,6 +213,7 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
       // Resolver canónico (clave escalar > objeto): leer solo el objeto reintroducía el bug
       // "el mapa muestra borradores que Mis Registros no encuentra" cuando las claves divergen.
       const tenantId = tenantContext.tenantId;
+      setActiveTenantId(tenantId ?? null);
       const localTenantReady = tenantId ? await isTenantDashboardLocalReady(tenantId) : false;
       const cachedDashboardData = forceRefresh || publicMode || (tenantId && !localTenantReady)
         ? null
@@ -369,6 +378,7 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
   // Índice para el gating de modo prueba (lo consume getTreeEventId, definido arriba con la ref).
   useEffect(() => {
     eventIdByTreeIdRef.current = new Map(mapLocations.map(loc => [loc.id, loc.eventId ?? null]));
+    tenantIdByTreeIdRef.current = new Map(mapLocations.map(loc => [loc.id, loc.tenantId ?? null]));
   }, [mapLocations]);
 
   const mergedSpeciesCounts = useMemo(() => {

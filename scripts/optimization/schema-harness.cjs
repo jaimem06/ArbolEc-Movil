@@ -67,7 +67,8 @@ const USER_TENANT_LOCAL_DDL = `
     tenantSlug TEXT NOT NULL, tenantName TEXT NOT NULL, cantonId INTEGER, cantonSlug TEXT, cantonName TEXT,
     countryId INTEGER, isPrimary INTEGER NOT NULL DEFAULT 0, center_lng REAL, center_lat REAL, zoom INTEGER,
     bounds_sw_lng REAL, bounds_sw_lat REAL, bounds_ne_lng REAL, bounds_ne_lat REAL, boundary_geojson TEXT,
-    boundaryVersion TEXT, mapVersion TEXT, lastSyncedAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime')));
+    boundaryVersion TEXT, mapVersion TEXT, canRegister INTEGER, canUpdate INTEGER,
+    lastSyncedAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime')));
   CREATE UNIQUE INDEX IF NOT EXISTS uk_user_tenant_local_user_tenant ON tb_user_tenant_local (userId, tenantId);`;
 
 module.exports = { adaptToExpoSqlite, createOrm, loadRuntimeMigration, loadSchemaModules, USER_TENANT_LOCAL_DDL };

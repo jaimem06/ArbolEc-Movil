@@ -3,6 +3,8 @@ const assert = require('node:assert/strict');
 const { loadTypescript } = require('./load-typescript.cjs');
 
 const base = 'src/modules/drawer/presentation/screens/';
+// Módulo puro (sin imports): códigos estables de la API de permisos por asignación.
+const apiErrorCodes = loadTypescript('src/utils/apiErrorCodes.ts', {});
 const fullDetail = () => ({ properties: {
   _dataType: 'full', id: 'remote-1', code: 'LOJ-001', alive: true,
   attributes: [
@@ -21,9 +23,12 @@ function fixture({ payload = fullDetail(), online = true, status = 200, photosFa
     '../../../../../../utils/networkService': { hasInternetConnection: async () => online },
     '@utils/storage': { StorageService: { getSelectedTenantId: async () => 7 } },
     '../../RegisterTree/utils/registrationStatus': {}, '../../RegisterTree/data/registerService': {},
+    '@utils/apiErrorCodes': apiErrorCodes,
+    '@services/sessionGuard': { handleAccountDisabledResponse: () => false },
   });
   const detail = loadTypescript(`${base}RegisterTree/data/treeDetailService.ts`, {
     'drizzle-orm': { eq: () => ({}), sql: () => ({}) },
+    '../utils/mapFormToRecordFields': loadTypescript(`${base}RegisterTree/utils/mapFormToRecordFields.ts`, {}),
     '../../../../../database/config': { getDb: () => ({
       select: () => ({ from: () => ({ where: async () => [{ updatedAt: 1700000000 }] }) }),
       insert: () => ({ values: row => ({ onConflictDoUpdate: async () => {
@@ -58,7 +63,8 @@ test('descarga real de detalle válido: completa la cache con datos y fotos, sin
   const s = fixture();
   assert.deepEqual(await s.run(() => s.prepareTreeDetail('remote-1')), { success: true });
   assert.equal(s.calls[0].headers.Authorization, 'Bearer session-token');
-  assert.equal(s.calls[0].headers['x-tenant-id'], '7');
+  // La API (nov. 2026) ya no lee x-tenant-id: el permiso se decide por el tenant del árbol en la BD.
+  assert.equal(s.calls[0].headers['x-tenant-id'], undefined);
   assert.deepEqual(s.photoCalls, ['remote-1']);
   assert.equal(s.writes.length, 1);
   const row = s.writes[0], form = JSON.parse(row.detalleForm);
@@ -161,6 +167,8 @@ test('la API de fotos distingue una lista vacía válida de una respuesta incomp
     '@modules/auth/data/secureStorage': { getToken: async () => 'session-token' },
     '@modules/database/config': {}, '@utils/apiUtils': {}, '@db/schema/sitio': {}, 'drizzle-orm': {},
     './photoPrincipal': {}, '../utils/registrationStatus': {}, './selectService': {}, '@utils/multipartUpload': {},
+    '@utils/apiErrorCodes': apiErrorCodes,
+    '@services/sessionGuard': { handleAccountDisabledResponse: () => false },
   });
   const previous = global.fetch;
   try {

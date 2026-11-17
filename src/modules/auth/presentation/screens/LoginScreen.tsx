@@ -36,6 +36,7 @@ import { colors } from '@styles/theme'
 import { SuccessAlert, ErrorAlert } from '@components/Alerts'
 import TestModeModal from '@modules/auth/presentation/components/TestModeModal'
 import DeveloperCredit from '@modules/about/presentation/components/DeveloperCredit'
+import { useTenantPermissionsStore } from '@store/slices/tenantPermissionsSlice'
 
 const logoApp = require('../../../../assets/logo-arbol-ec.png')
 const fondoLogin = require('@assets/backgrounds/screen_login.webp')
@@ -117,11 +118,21 @@ export default function LoginScreen() {
       const verifyResponse = await verifyToken(loginResponse.token)
 
       if (!verifyResponse.auth) {
-        throw new Error('Token inválido. Por favor intente iniciar sesión nuevamente.')
+        throw new Error(
+          verifyResponse.userMessage || 'Token inválido. Por favor intente iniciar sesión nuevamente.',
+        )
       }
 
       // 6. Guardar token
       await StorageService.saveToken(loginResponse.token)
+
+      // 6a. Contraseña temporal: la cuenta la creó un administrador y sigue usando el código del
+      // correo. La app obliga a cambiarla (modal en el área autenticada), igual que la web.
+      useTenantPermissionsStore.getState().setMustChangePassword(
+        loginResponse.contrasena_temporal === true ||
+          verifyResponse.contrasena_temporal === true ||
+          verifyResponse.user?.contrasena_temporal === true,
+      )
 
       // 6b. Tenant activo. El backend embebe el tenant PRINCIPAL en el JWT del login, así que aquí se
       // resuelve y persiste su OBJETO (no solo el id): Inicio, el mapa y Mis Registros leen el objeto, y
@@ -134,6 +145,8 @@ export default function LoginScreen() {
         activeTenantReady = activeTenant !== null
         if (activeTenantReady) void ensureTenantBoundaryCached(tokenTenantId)
       }
+      // Permisos de la asignación en el tenant activo (canRegister/canUpdate), ya en el snapshot local.
+      void useTenantPermissionsStore.getState().refresh()
 
       // 7. Obtener datos del usuario usando el ID del token decodificado
       const userDataResponse = await getUserData(loginResponse.token)

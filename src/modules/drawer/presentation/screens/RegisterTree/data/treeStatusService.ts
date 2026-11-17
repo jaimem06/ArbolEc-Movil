@@ -12,13 +12,33 @@ import { StorageService } from '@utils/storage';
 import { hasInternetConnection } from '@utils/networkService';
 import { API_CONFIG } from '@config/apiConfig';
 import { getAuthHeaders } from '@utils/apiUtils';
+import { getApiErrorCode, getApiUserMessage, isAccountDisabledResponse, isPermissionErrorCode } from '@utils/apiErrorCodes';
+import { handleAccountDisabledResponse } from '@services/sessionGuard';
 import { SyncEventBus } from '../../../../../../sync/SyncEventBus';
 
 export interface TreeStatusChangeResult {
   success: boolean;
   status?: number;
   message?: string;
+  /** Código estable del backend (`body.error`), p. ej. 'updateNotAllowed'. */
+  code?: string | null;
+  /** Rechazo definitivo por permiso o cuenta deshabilitada: reintentar fallaría igual. */
+  rejected?: boolean;
 }
+
+/** Respuesta no-2xx de /tree/delete | /tree/enable: conserva código y userMessage; cierra sesión ante 401 accountDisabled. */
+const rejectedResult = async (response: Response): Promise<TreeStatusChangeResult> => {
+  const data = await response.json().catch(() => ({}));
+  handleAccountDisabledResponse(response.status, data);
+  const code = getApiErrorCode(data);
+  return {
+    success: false,
+    status: response.status,
+    code,
+    message: getApiUserMessage(data) || data?.message,
+    rejected: isPermissionErrorCode(code) || isAccountDisabledResponse(response.status, data),
+  };
+};
 
 export const apiDisableTree = async (
   treeId: string,
@@ -32,8 +52,7 @@ export const apiDisableTree = async (
       body: JSON.stringify({ reason: reason ?? null }),
     });
     if (!response.ok) {
-      const data = await response.json().catch(() => ({}));
-      return { success: false, status: response.status, message: data?.message };
+      return rejectedResult(response);
     }
     return { success: true, status: response.status };
   } catch {
@@ -49,8 +68,7 @@ export const apiEnableTree = async (treeId: string): Promise<TreeStatusChangeRes
       headers,
     });
     if (!response.ok) {
-      const data = await response.json().catch(() => ({}));
-      return { success: false, status: response.status, message: data?.message };
+      return rejectedResult(response);
     }
     return { success: true, status: response.status };
   } catch {
@@ -80,6 +98,11 @@ export interface TreeStatusChangeOutcome {
   online?: boolean;
   /** mensaje del servidor cuando falló online. */
   message?: string;
+  /**
+   * true si el servidor lo rechazó por permiso (403 updateNotAllowed / eventTreeAccessDenied): el
+   * cambio NO queda en cola (reenviarlo fallaría igual) y el espejo local no se toca.
+   */
+  rejected?: boolean;
 }
 
 let isProcessingQueue = false;
@@ -247,6 +270,10 @@ export const disableServerTree = async (
       await applyConfirmedDisable(treeId, finalReason);
       return { ok: true, queued: false };
     }
+    if (result.rejected) {
+      await clearQueueEntry(treeId);
+      return { ok: false, queued: false, online: true, rejected: true, message: result.message };
+    }
     return { ok: true, queued: true, online: true, message: result.message };
   }
   return { ok: true, queued: true, online: false };
@@ -267,6 +294,10 @@ export const enableServerTree = async (
     if (result.success) {
       await applyConfirmedEnable(treeId);
       return { ok: true, queued: false };
+    }
+    if (result.rejected) {
+      await clearQueueEntry(treeId);
+      return { ok: false, queued: false, online: true, rejected: true, message: result.message };
     }
     return { ok: true, queued: true, online: true, message: result.message };
   }
@@ -303,6 +334,11 @@ export const processTreeStatusChangeQueue = async (): Promise<number> => {
           await applyConfirmedEnable(row.treeId);
         }
         processed += 1;
+      } else if (result.rejected) {
+        // Rechazo por permiso (403 updateNotAllowed) o cuenta deshabilitada: reintentar fallaría igual
+        // y la entrada bloquearía la cola para siempre. Se descarta sin tocar el espejo.
+        console.warn(`[treeStatusService] Cambio de estado rechazado por el servidor (${result.code}); se descarta:`, row.treeId);
+        await clearQueueEntry(row.treeId);
       }
       // Otros errores (red/500) → se deja para reintentar en el próximo ciclo.
     }

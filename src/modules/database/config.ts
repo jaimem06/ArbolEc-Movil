@@ -350,6 +350,8 @@ export const initializeDatabase = async () => {
           boundary_geojson TEXT,
           boundaryVersion TEXT,
           mapVersion TEXT,
+          canRegister INTEGER,
+          canUpdate INTEGER,
           lastSyncedAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
         );
       `);
@@ -374,6 +376,9 @@ export const initializeDatabase = async () => {
         { name: 'boundaryVersion', def: 'TEXT' },
         { name: 'mapVersion', def: 'TEXT' },
         { name: 'lastSyncedAt', def: `TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))` },
+        // Permisos por asignación (API nov. 2026). NULL = sin dato → se trata como permitido.
+        { name: 'canRegister', def: 'INTEGER' },
+        { name: 'canUpdate', def: 'INTEGER' },
       ];
       for (const col of missingAssignmentCols) {
         if (assignmentCols.size > 0 && !assignmentCols.has(col.name)) {

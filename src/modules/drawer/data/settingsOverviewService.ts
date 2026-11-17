@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getInventoryTenantIds } from '@sync/inventoryScope';
 import Mapbox from '@rnmapbox/maps';
 import { expoDb } from '@modules/database/config';
 import { StorageService, type SelectedTenant, type TenantPreparationMeta } from '@utils/storage';
@@ -49,7 +50,7 @@ const inFlight = new Map<number, Promise<SettingsOfflineOverview>>();
 
 // Lectura directa: LocalVersionStore.getAll puede invalidar/escribir contratos durante una consulta.
 // Mantener estos contratos alineados con LocalVersionStore; la prueba usa sus constantes reales.
-const TREE_CONTRACT_VERSION = 'tenant_locations_v13';
+const TREE_CONTRACT_VERSION = 'tenant_locations_v16';
 const FK_CHAIN_CONTRACT_VERSION = 'v2';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -58,10 +59,10 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const nonNegativeNumber = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
 
-const queryCount = async (sql: string, tenantId?: number): Promise<number> => {
-  const row = tenantId === undefined
+const queryCount = async (sql: string, ...params: number[]): Promise<number> => {
+  const row = params.length === 0
     ? await expoDb.getFirstAsync<{ total: number }>(sql)
-    : await expoDb.getFirstAsync<{ total: number }>(sql, tenantId);
+    : await expoDb.getFirstAsync<{ total: number }>(sql, ...params);
   if (row == null || !Number.isSafeInteger(row.total) || row.total < 0) {
     throw new Error('Conteo local inválido');
   }
@@ -106,8 +107,15 @@ async function readOverview(tenantId: number): Promise<SettingsOfflineOverview> 
           && values.get('@arbolec:sync_contract:fk_chain') === FK_CHAIN_CONTRACT_VERSION,
       };
     }),
-    read('No se pudo contar el inventario local.', () => queryCount(
-      'SELECT COUNT(*) AS total FROM tb_arbol WHERE tenantId = ? AND habilitado = 1 AND deleted_at IS NULL', tenantId)),
+    read('No se pudo contar el inventario local.', async () => {
+      // Inventario descargado: tenant activo + tenants del cantón (alcance que decide el servidor).
+      const scopeTenantIds = await getInventoryTenantIds(tenantId);
+      const placeholders = scopeTenantIds.map(() => '?').join(', ');
+      return queryCount(
+        `SELECT COUNT(*) AS total FROM tb_arbol WHERE tenantId IN (${placeholders}) AND habilitado = 1 AND deleted_at IS NULL`,
+        ...scopeTenantIds,
+      );
+    }),
     read('No se pudo contar la cola pendiente del dispositivo.', () => queryCount(
       `SELECT COUNT(*) AS total FROM tb_arbol_local WHERE ${LOCAL_SCOPE}
         AND CAST(COALESCE(sincronizado, 0) AS INTEGER) = 0

@@ -50,7 +50,9 @@ const { __test: { buildDashboardMeta } } = loadTypescript('src/utils/mapService.
   '@modules/map/data/publicTreeLocationService': {},
   '@modules/map/data/tenantTreeDashboardService': {},
   '@sync/LocalVersionStore': {},
+  '@sync/inventoryScope': {},
   '@modules/drawer/presentation/screens/RegisterTree/data/serverTreeService': {},
+  '@services/sessionGuard': { handleAccountDisabledResponse: () => false },
 }, ['buildDashboardMeta']);
 
 function meta(rows) {

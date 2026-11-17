@@ -1,6 +1,14 @@
 key-arbolec.jks
 @j41m3_06__app.jks
+# Variables de entorno: solo .env.example se versiona (BASE_URL, token público de Mapbox, etc.)
 .env
+.env.*
+!.env.example
+# Credenciales de Firebase/Google y de firma: llegan a EAS como secretos de archivo, nunca por git
+google-services.json
+GoogleService-Info.plist
+credentials.json
+*.keystore
 # Learn more https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files
 
 # dependencies
@@ -97,3 +105,6 @@ bom.json
 # Base y seed: el APK no lleva datos. Se descargan en el primer arranque.
 assets/*.db
 src/assets/bd/
+
+# Ingorar diagramas de documentación
+documentation/diagrams/*

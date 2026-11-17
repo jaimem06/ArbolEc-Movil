@@ -123,20 +123,26 @@ test('release solo admite HTTPS: sin tráfico en claro en el manifiesto ni en lo
   const buildProperties = appConfig.plugins.find((plugin) => Array.isArray(plugin) && plugin[0] === 'expo-build-properties')[1];
   assert.equal(buildProperties.android.usesCleartextTraffic, false);
   for (const profile of ['preview', 'production']) {
-    assert.match(easConfig.build[profile].env.BASE_URL, /^https:\/\//, `${profile} apunta a https`);
+    const baseUrl = easConfig.build[profile].env?.BASE_URL;
+    if (baseUrl !== undefined) assert.match(baseUrl, /^https:\/\//, `${profile} apunta a https`);
   }
 });
 
-test('eas.json declara el token público de Mapbox y ningún perfil lleva el secreto', () => {
-  for (const profile of ['preview', 'production']) {
-    const token = easConfig.build[profile].env.MAPBOX_PUBLIC_TOKEN;
-    assert.equal(typeof token, 'string', `${profile} declara MAPBOX_PUBLIC_TOKEN`);
-    assert.doesNotMatch(token, /^sk\./i);
-  }
+// Los valores de build (BASE_URL, token público de Mapbox, etc.) viven en las variables de entorno del
+// proyecto en EAS: eas.json solo referencia el entorno y no lleva URLs ni tokens versionados.
+test('eas.json referencia entornos de EAS y no lleva valores de la app ni el secreto de Mapbox', () => {
+  const easSource = readRepoFile('eas.json');
+  const APP_ENV_KEYS = ['BASE_URL', 'MAPBOX_PUBLIC_TOKEN', 'QR_URL_PREFIXES', 'BASE_URL_WEB', 'INITIAL_LNG', 'INITIAL_LAT', 'DATABASE_URL', 'DATABASE_NAME'];
   for (const [profile, settings] of Object.entries(easConfig.build)) {
+    assert.equal(settings.environment, profile, `${profile} declara su entorno de EAS`);
     assert.ok(!Object.hasOwn(settings.env ?? {}, SECRET_MAPBOX_ENV_KEY), `${profile} no declara ${SECRET_MAPBOX_ENV_KEY}`);
+    for (const key of APP_ENV_KEYS) {
+      assert.ok(!Object.hasOwn(settings.env ?? {}, key), `${profile} no quema ${key}: va en las variables de EAS`);
+    }
   }
-  assert.ok(!readRepoFile('eas.json').includes('sk.eyJ'));
+  assert.ok(!easSource.includes('sk.eyJ'));
+  assert.ok(!easSource.includes('pk.eyJ'), 'ni siquiera el token público se versiona');
+  assert.ok(!/https?:\/\//.test(easSource), 'sin URLs en eas.json');
 });
 
 for (const dev of [false, true]) {

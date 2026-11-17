@@ -4,6 +4,7 @@ import { sql, and, eq, inArray } from 'drizzle-orm'
 import { SyncableRepository, SyncRepositoryOptions } from '../SyncableRepository'
 import { API_CONFIG } from '@config/apiConfig'
 import { StorageService } from '@utils/storage'
+import { INVENTORY_SCOPE_QUERY, getInventoryTenantIds, rememberInventoryTenantIds } from '../inventoryScope'
 
 interface RemoteSiteSection {
   id_ss: number
@@ -22,6 +23,7 @@ interface RemoteSiteSection {
 
 interface SiteSectionPageResponse {
   data?: RemoteSiteSection[]
+  scopeTenantIds?: number[]
   pagination?: {
     page: number
     limit: number
@@ -52,7 +54,7 @@ export class SiteSectionRepository extends SyncableRepository<RemoteSiteSection,
   }
 
   private buildPageUrl(page: number, since?: string): string {
-    const params = [`page=${page}`, `limit=${PAGE_LIMIT}`]
+    const params = [`page=${page}`, `limit=${PAGE_LIMIT}`, INVENTORY_SCOPE_QUERY]
     if (since) params.unshift(`since=${encodeURIComponent(since)}`)
     const separator = this.remoteEndpoint.includes('?') ? '&' : '?'
     return `${this.remoteEndpoint}${separator}${params.join('&')}`
@@ -93,6 +95,7 @@ export class SiteSectionRepository extends SyncableRepository<RemoteSiteSection,
     while (hasMore) {
       options.onProgress?.({ resource: this.resourceName, phase: 'fetching', count: records.length, totalCount: options.expectedCount })
       const data = await this.fetchPage(this.buildPageUrl(page, since), headers)
+      if (page === 1) await rememberInventoryTenantIds(await StorageService.getSelectedTenantId(), data.scopeTenantIds)
       const pageRecords = Array.isArray(data.data) ? data.data : []
       records.push(...pageRecords)
       const pagination = data.pagination
@@ -135,11 +138,12 @@ export class SiteSectionRepository extends SyncableRepository<RemoteSiteSection,
       if (options.isFullSync && selectedTenantId) {
         const syncedIds = new Set(records.map(r => r.id_ss))
 
-        // Obtener todos los id_st del tenant en chunks para no generar IN () muy grande
+        // id_st de todo el alcance (tenant activo + tenants del cantón), en chunks para no generar IN () muy grande
+        const scopeTenantIds = await getInventoryTenantIds(selectedTenantId)
         const tenantSiteTenants = await tx
           .select({ id_st: tb_sitio_tenant.id_st })
           .from(tb_sitio_tenant)
-          .where(eq(tb_sitio_tenant.tenantId, selectedTenantId))
+          .where(inArray(tb_sitio_tenant.tenantId, scopeTenantIds))
 
         const tenantSiteTenantIds = tenantSiteTenants.map(r => r.id_st)
         const staleIds: number[] = []

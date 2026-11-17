@@ -36,7 +36,7 @@ conexión, sin perder datos y sin mezclar tenants.
 | `tb_sitio_local` | Un sitio por árbol (`idArbol` = `id_a`): `nombre`, `acronimoSitio`, `idTipoZona` (eje verde), `idTipoSitio` (emplazamiento). |
 | `tb_caracteristica_local` | Una fila por árbol con `contenido` JSON: `lat`, `lng`, `altitud`, `cap`, `dap`, `ht`, `hc`, `copaNS`, `copaEW`, `bifurcaciones`, `inclArbol`, `compInclArbol`, `follaje`, `madurez`, `floracion`, `fructificacion`, `fusteRectitud`, `espaciamiento`, ids de zona/sitio y nombres de taxonomía nueva. |
 | `tb_inconveniente_local` | Una fila por árbol con `contenido` JSON: calidades fitosanitarias (`calidadRaiz`…`calidadCopa`), riesgos (`rsgo*`, `riesgoOtros`), `enfermedades`, `ubicEnfermedades`, `plagas`, `ubicPlagas`, `problemasFisicos`, `nivelRiesgoGeneral`, `acciones`. |
-| `tb_arbol_detalle_local` | Caché del detalle completo de árboles del servidor descargados para editar (`detalleForm` JSON, URLs de fotos). |
+| `tb_arbol_detalle_local` | Caché del detalle completo de árboles del servidor descargados para editar (`detalleForm` JSON, URLs de fotos). Desde el 17-nov-2026 también alimenta "Más info" de Mis Registros (`getDetailFieldsMap` → `mapFormToRecordFields`): al expandir una tarjeta de servidor sin ficha se descarga sola con conexión (`handlePrepareTreeDetail(item, { silent: true })`); sin conexión la tarjeta muestra lo que el espejo tiene (`getMirrorDetailFieldsMap`) y un aviso de ficha parcial. |
 | `tb_tree_status_change_local` | Cola offline de deshabilitar/rehabilitar árboles del servidor. |
 
 Los nombres comunes nuevos se insertan directamente en el catálogo `tb_pseudonimo` con id negativo

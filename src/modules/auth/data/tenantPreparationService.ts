@@ -243,6 +243,8 @@ export const normalizeTenantForStorage = (tenant: Tenant): SelectedTenant => ({
   bounds: tenant.bounds ?? null,
   boundaryGeoJson: null,
   mapVersion: tenant.mapVersion ?? null,
+  ...(typeof tenant.canRegister === 'boolean' ? { canRegister: tenant.canRegister } : {}),
+  ...(typeof tenant.canUpdate === 'boolean' ? { canUpdate: tenant.canUpdate } : {}),
 });
 
 /** Sin metacaracterísticas no se puede guardar un registro: solo sigue si ya hay alguna local. */

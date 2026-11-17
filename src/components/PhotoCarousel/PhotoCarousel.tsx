@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   View,
-  Image,
   Text,
   TouchableOpacity,
   Modal,
@@ -15,6 +14,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors, spacing, borderRadius } from '@styles/theme';
+import RemotePhoto from '@components/RemotePhoto/RemotePhoto';
 
 interface PhotoCarouselProps {
   uris: string[];
@@ -24,6 +24,11 @@ interface PhotoCarouselProps {
 
 const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get('window');
 
+/**
+ * Carrusel de fotos de un árbol. Tanto las vistas previas como el visor piden la variante `_md`
+ * (800 px, suficiente para la pantalla y mucho más liviana que la foto de 1920 px); cada foto muestra
+ * su propio estado de carga o de error en vez de un recuadro vacío (ver RemotePhoto).
+ */
 const PhotoCarousel = React.memo(({ uris, previewHeight = 200 }: PhotoCarouselProps) => {
   const [index, setIndex] = useState(0);
   const [fullscreen, setFullscreen] = useState(false);
@@ -53,10 +58,12 @@ const PhotoCarousel = React.memo(({ uris, previewHeight = 200 }: PhotoCarouselPr
 
   const renderItem = React.useCallback(({ item, index: photoIndex }: { item: string; index: number }) => {
     const ImageComponent = (
-      <Image
-        source={{ uri: item }}
+      <RemotePhoto
+        uri={item}
+        variant="md"
         style={[styles.preview, { width: containerWidth, height: previewHeight }]}
-        resizeMode="cover"
+        contentFit="cover"
+        recyclingKey={`${item}-${photoIndex}`}
       />
     );
 
@@ -106,9 +113,10 @@ const PhotoCarousel = React.memo(({ uris, previewHeight = 200 }: PhotoCarouselPr
         </View>
       </View>
 
-      {/* Fullscreen modal */}
-      <Modal
-        visible={fullscreen}
+      {/* Visor a pantalla completa: montado solo al abrirlo. Un Modal por tarjeta, aunque esté
+          cerrado, encarece cada fila y deja huecos en blanco al desplazar rápido la lista. */}
+      {fullscreen ? <Modal
+        visible
         transparent
         animationType="fade"
         statusBarTranslucent
@@ -135,10 +143,13 @@ const PhotoCarousel = React.memo(({ uris, previewHeight = 200 }: PhotoCarouselPr
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.scrollContent}
           >
-            <Image
-              source={{ uri: currentUri }}
+            <RemotePhoto
+              uri={currentUri}
+              variant="md"
               style={styles.fullImage}
-              resizeMode="contain"
+              contentFit="contain"
+              backgroundColor="transparent"
+              tone="light"
             />
           </ScrollView>
 
@@ -161,7 +172,7 @@ const PhotoCarousel = React.memo(({ uris, previewHeight = 200 }: PhotoCarouselPr
             </Text>
           )}
         </View>
-      </Modal>
+      </Modal> : null}
     </>
   );
 });

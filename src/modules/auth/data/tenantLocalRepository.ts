@@ -32,6 +32,9 @@ export interface TenantSelectorOption {
   bounds: [[number | null, number | null], [number | null, number | null]] | null;
   boundaryGeoJson: string | null;
   mapVersion: string | null;
+  /** Permisos efectivos de la asignación; null = backend sin el dato (se trata como permitido). */
+  canRegister: boolean | null;
+  canUpdate: boolean | null;
 }
 
 /**
@@ -49,7 +52,13 @@ export const mapLocalSelectorOptionToTenant = (item: TenantSelectorOption): Tena
   bounds: item.bounds ?? null,
   boundaryGeoJson: item.boundaryGeoJson ?? null,
   mapVersion: item.mapVersion ?? null,
+  ...(item.canRegister != null ? { canRegister: item.canRegister } : {}),
+  ...(item.canUpdate != null ? { canUpdate: item.canUpdate } : {}),
 });
+
+/** Permiso de la API: ausente (backend sin el campo) = permitido; cualquier otro valor se lee como booleano. */
+const toPermission = (value: unknown): boolean | null =>
+  value === undefined || value === null ? null : Boolean(value);
 
 interface TenantGeoInfo {
   cantonId: number | null;
@@ -164,6 +173,8 @@ const toTenantSelectorOption = (row: any): TenantSelectorOption => ({
   ],
   boundaryGeoJson: row.boundary_geojson ?? null,
   mapVersion: row.mapVersion ?? null,
+  canRegister: toPermission(row.canRegister),
+  canUpdate: toPermission(row.canUpdate),
 });
 
 type TenantGeometry = Pick<
@@ -253,6 +264,8 @@ export const TenantLocalRepository = {
         boundary_geojson: previousByTenant.get(tenant.tenantId)?.boundary_geojson ?? null,
         boundaryVersion: previousByTenant.get(tenant.tenantId)?.boundaryVersion ?? null,
         mapVersion: tenant.mapVersion ?? null,
+        canRegister: toPermission(tenant.canRegister),
+        canUpdate: toPermission(tenant.canUpdate),
         lastSyncedAt: syncedAt,
       });
     }
@@ -372,5 +385,24 @@ export const TenantLocalRepository = {
       boundaryGeoJson: row.boundary_geojson || null,
       mapVersion: row.fecha_actualizo || null,
     }));
+  },
+
+  /**
+   * Permisos efectivos del usuario actual en un tenant, desde el snapshot local de asignaciones.
+   * Sin fila o sin dato (backend sin permisos por asignación) se asume permitido: la API decide
+   * igualmente en cada petición y la app solo oculta lo que ya sabe que será rechazado.
+   */
+  async getAssignmentPermissions(tenantId: number): Promise<{ canRegister: boolean; canUpdate: boolean }> {
+    const userId = await resolveCurrentUserId();
+    if (!userId) return { canRegister: true, canUpdate: true };
+    const [row] = await getDb()
+      .select({ canRegister: tb_user_tenant_local.canRegister, canUpdate: tb_user_tenant_local.canUpdate })
+      .from(tb_user_tenant_local)
+      .where(and(eq(tb_user_tenant_local.userId, userId), eq(tb_user_tenant_local.tenantId, tenantId)))
+      .limit(1);
+    return {
+      canRegister: toPermission(row?.canRegister) ?? true,
+      canUpdate: toPermission(row?.canUpdate) ?? true,
+    };
   },
 };

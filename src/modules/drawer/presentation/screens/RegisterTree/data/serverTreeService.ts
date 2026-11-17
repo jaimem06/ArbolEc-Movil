@@ -1,9 +1,19 @@
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { getDb } from '../../../../../database/config';
 import { tb_arbol } from '../../../../../../db/schema/arbol';
 import { tb_especie } from '../../../../../../db/schema/especie';
 import { tb_familia } from '../../../../../../db/schema/familia';
 import { tb_sitio_seccion } from '../../../../../../db/schema/sitio';
+import { tb_caracteristica, tb_meta_caracteristica } from '../../../../../../db/schema/caracteristica';
+import { tb_categoria, tb_tipo_categoria } from '../../../../../../db/schema/categorias';
+import { tb_inconveniente } from '../../../../../../db/schema/extras';
+import type { TreeRecordDetailFields } from '../utils/mapFormToRecordFields';
+import {
+  mapMirrorCharacteristics,
+  mapMirrorInconveniences,
+  type MirrorCharacteristicRow,
+  type MirrorInconvenienceRow,
+} from '../utils/mirrorRecordFields';
 import { StorageService } from '@utils/storage';
 import { decodeJWT } from '../../../../../auth/data/authService';
 import {
@@ -165,6 +175,73 @@ export const getServerTreeCodePayloadById = async (
   }
 };
 
+/**
+ * Campos de detalle (mediciones, sanidad, riesgos) que el espejo local ya tiene para cada árbol:
+ * tb_caracteristica por `key` del meta y tb_inconveniente con su tipo y categoría. Permite mostrar
+ * "Más info" sin conexión y sin descargar la ficha completa. Ante error devuelve un mapa vacío: la
+ * tarjeta sigue mostrándose, solo con menos datos.
+ */
+export const getMirrorDetailFieldsMap = async (
+  treeIds: string[],
+): Promise<Map<string, TreeRecordDetailFields>> => {
+  const map = new Map<string, TreeRecordDetailFields>();
+  if (treeIds.length === 0) return map;
+  try {
+    const [characteristics, inconveniences] = await Promise.all([
+      getDb()
+        .select({
+          idArbol: tb_caracteristica.idArbol,
+          key: tb_meta_caracteristica.key,
+          valor: tb_caracteristica.valor,
+        })
+        .from(tb_caracteristica)
+        .innerJoin(tb_meta_caracteristica, eq(tb_caracteristica.idMetaCaracteristica, tb_meta_caracteristica.id_mc))
+        .where(and(inArray(tb_caracteristica.idArbol, treeIds), sql`COALESCE(${tb_caracteristica.habilitado}, 1) = 1`)),
+      getDb()
+        .select({
+          idArbol: tb_inconveniente.idArbol,
+          key: tb_tipo_categoria.key,
+          enumValue: tb_tipo_categoria.enum,
+          inforExtra: tb_inconveniente.inforExtra,
+          descripcion: tb_tipo_categoria.descripcion,
+          categoria: tb_categoria.nombre,
+        })
+        .from(tb_inconveniente)
+        .innerJoin(tb_tipo_categoria, eq(tb_inconveniente.idTipoCategoria, tb_tipo_categoria.id_ctgT))
+        .leftJoin(tb_categoria, eq(tb_tipo_categoria.idCategoria, tb_categoria.id_ctg))
+        .where(and(inArray(tb_inconveniente.idArbol, treeIds), sql`COALESCE(${tb_inconveniente.habilitado}, 1) = 1`)),
+    ]);
+    const charsById = new Map<string, MirrorCharacteristicRow[]>();
+    for (const row of characteristics) {
+      const list = charsById.get(row.idArbol) ?? [];
+      list.push({ key: row.key, valor: row.valor });
+      charsById.set(row.idArbol, list);
+    }
+    const incsById = new Map<string, MirrorInconvenienceRow[]>();
+    for (const row of inconveniences) {
+      const list = incsById.get(row.idArbol) ?? [];
+      list.push({
+        key: row.key,
+        enumValue: row.enumValue,
+        inforExtra: row.inforExtra,
+        descripcion: row.descripcion,
+        categoria: row.categoria,
+      });
+      incsById.set(row.idArbol, list);
+    }
+    for (const id of treeIds) {
+      const fields = {
+        ...mapMirrorCharacteristics(charsById.get(id) ?? []),
+        ...mapMirrorInconveniences(incsById.get(id) ?? []),
+      };
+      if (Object.keys(fields).length > 0) map.set(id, fields);
+    }
+  } catch (error) {
+    console.warn('[serverTreeService] getMirrorDetailFieldsMap error:', error);
+  }
+  return map;
+};
+
 export const getMyServerTrees = async (
   userId: string | null,
   tenantId: number | null,
@@ -216,7 +293,8 @@ export const getMyServerTrees = async (
         and(
           eq(tb_arbol.idUsuarioHabilito, userId),
           eq(tb_arbol.tenantId, tenantId),
-          eq(tb_arbol.habilitado, enabled),
+          // CAST + COALESCE: la columna puede guardar 0/1, 'false'/'true' o NULL según quién la escribió.
+          sql`CAST(COALESCE(${tb_arbol.habilitado}, 1) AS INTEGER) = ${enabled ? 1 : 0}`,
           // En "Deshabilitados" solo eliminados lógicos del usuario: excluir los auto-deshabilitados
           // por el reconcile del full sync (no son eliminados del usuario y serían cientos de cards).
           ...(enabled ? [] : [sql`COALESCE(${tb_arbol.reason_deleted}, '') <> ${RECONCILE_DISABLED_REASON}`]),
@@ -224,11 +302,17 @@ export const getMyServerTrees = async (
       )
       .orderBy(desc(tb_arbol.fechaRegistro));
 
+    // Mediciones y sanidad del espejo (sin conexión y sin descargar la ficha). Las fotos y la
+    // ficha descargada se mezclan en useMyRecords.
+    const mirrorFields = await getMirrorDetailFieldsMap(trees.map(t => t.id_a).filter(Boolean) as string[]);
+
     return trees.map(t => {
       const fechaISO = toISOSafe(t.fechaRegistro);
       const codigoFinal = buildCodigoFinal(t.googleCode, t.googleCodeSuffix, t.codigo);
+      const detail = (t.id_a && mirrorFields.get(t.id_a)) || {};
 
       return {
+        ...detail,
         id: t.id,
         id_a: t.id_a,
         codigo: t.codigo,
@@ -248,7 +332,7 @@ export const getMyServerTrees = async (
         especie: t.especie,
         familia: t.familia,
         sitio: t.sitio,
-        nombreComun: null,
+        nombreComun: detail.nombreComun ?? null,
         estadoActual: t.estadoActual,
         estadoRegistro: t.estadoRegistro,
         observacionesRevision: t.observacionesRevision,
@@ -259,10 +343,10 @@ export const getMyServerTrees = async (
         habilitado: enabled,
         reasonDeleted: t.reason_deleted,
         deletedAt: t.deleted_at,
-        // Measurements not available without tb_caracteristica join
-        lat: null,
-        lng: null,
-        altitud: null,
+        // Mediciones: solo las que el espejo tiene (tb_caracteristica); el resto llega con la ficha.
+        lat: detail.lat ?? null,
+        lng: detail.lng ?? null,
+        altitud: detail.altitud ?? null,
         totalSincronizaciones: null,
         codigoAnterior: null,
       };

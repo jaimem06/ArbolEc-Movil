@@ -46,6 +46,10 @@ export const tb_user_tenant_local = sqliteTable("tb_user_tenant_local", {
   boundary_geojson: text("boundary_geojson"),
   boundaryVersion: text("boundaryVersion"),
   mapVersion: text("mapVersion"),
+  // Permisos efectivos de la asignación (`canRegister` / `canUpdate` de /user-tenants/me e is-verify).
+  // NULL = backend sin permisos por asignación: se trata como true. Las agrega config.ts con ALTER TABLE.
+  canRegister: integer("canRegister", { mode: "boolean" }),
+  canUpdate: integer("canUpdate", { mode: "boolean" }),
   lastSyncedAt: text("lastSyncedAt").notNull().default(sql`(datetime('now', 'localtime'))`),
 }, (table) => ([
   uniqueIndex("uk_user_tenant_local_user_tenant").on(table.userId, table.tenantId),

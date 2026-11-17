@@ -15,6 +15,8 @@ export interface TreeDetailData {
     diameter: string; totalHeight: string; carbonStored: string;
     health: { disease: number; pest: number; physicalProblem: number; risks: string; };
     corrections?: { id?: string; texto: string }[];
+    /** El servidor devolvió solo la proyección pública: la ficha completa es para cuentas autorizadas. */
+    accessRestricted?: boolean;
   };
 }
 
@@ -402,6 +404,22 @@ const TreeDetailBottomSheet = React.memo(({
                     </Text>
                   </View>
                 </View>
+
+                {/* Ficha restringida: sin asignación activa al tenant del árbol solo llega la vista pública */}
+                {data.properties.accessRestricted && (
+                  <View style={styles.infoSection}>
+                    <View style={styles.correctionItem}>
+                      <MaterialIcons
+                        name="lock-outline"
+                        size={getSecondaryIconSize()}
+                        color={colors.status.warning}
+                      />
+                      <Text style={styles.correctionText}>
+                        Detalle solo para cuentas autorizadas. Se muestra la información pública del árbol.
+                      </Text>
+                    </View>
+                  </View>
+                )}
 
                 {/* Correcciones por aplicar (solo logueados, árboles en revisión) */}
                 {data.properties.corrections && data.properties.corrections.length > 0 && (

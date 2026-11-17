@@ -104,11 +104,31 @@ inventario del tenant**. `countTrees(filters)` es el conteo sin filas que usa la
 `expo-image` (caché en memoria y disco, `recyclingKey`). Las respuestas de una búsqueda anterior se
 descartan si llegan tarde.
 
+### Fotos y ficha al expandir (17-nov-2026)
+
+- Toda foto remota se pinta con `components/RemotePhoto` (`expo-image`): spinner mientras baja,
+  aviso "Foto no disponible · Toca para reintentar" si falla (sin conexión o foto borrada) y caída
+  automática a la foto completa si la variante reducida no existe. Antes el `Image` básico dejaba el
+  recuadro vacío.
+- `utils/treePhotoUrl.ts` deriva las variantes que genera el backend junto a cada foto nueva
+  (`_th` 200 px, `_mb` 640 px, `_md` 800 px; las legacy `arbolec/...` no tienen) y reemplaza el
+  origen de la URL por el `BASE_URL` de la app (el backend la arma con su `API_BASE_URL`, que en
+  desarrollo es `localhost`). Miniatura de la tarjeta = `_th`; galería al expandir = `_th`; visor
+  (`PhotoViewerModal`) = `_md`. La foto de 1920 px solo la usa el gestor de fotos al editar.
+- `TreeDataItem.photoUris` trae todas las fotos conocidas (ficha descargada en
+  `tb_arbol_detalle_local` o `tb_arbol.foto` del espejo) y `TreeDataItem.detail` la ficha que el
+  teléfono ya tiene: características por `key` de `tb_meta_caracteristica` e inconvenientes por tipo y
+  categoría (`RegisterTree/utils/mirrorRecordFields.ts`, compartido con Mis Registros). "Ver
+  detalles" muestra fenología, estado fitosanitario, sanidad, riesgos, acciones, eje verde y
+  emplazamiento sin descargar nada; sin conexión se ve todo salvo las fotos que no estén en caché.
+
 ## Pruebas
 
 `node --test scripts/optimization/tree-list.test.cjs` ejecuta el servicio real con Drizzle sobre
 `node:sqlite` en memoria: tenant, duplicados, orden, paginación, búsqueda, filtros, campos derivados
 y opciones de filtro.
+`tree-photo-detail.test.cjs` cubre las variantes de URL, el origen de la API, los mapeos espejo →
+ficha y los estados de `RemotePhoto`.
 
 ## Limitaciones
 

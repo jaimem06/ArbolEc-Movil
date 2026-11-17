@@ -182,7 +182,9 @@ Parámetros: `{treeId, treeCode?, specieName?, treeLat?, treeLng?}`.
 2. **JS (fases sin push):** funciona por OTA o reiniciando Metro sobre el dev client actual.
 3. **Push:** `google-services.json` (proyecto Firebase `arbolec-movil`, package `ec.arbolec.app`) y
    `android.googleServicesFile` en `app.json` cambian el fingerprint: hace falta **build nativo** (dev
-   client o EAS). Subir la clave de servicio **FCM V1** en expo.dev › Credentials › Android (o
+   client o EAS). Desde el 17-nov-2026 el archivo **no está en git**: en local se deja junto a
+   `app.json` y en EAS llega como secreto de archivo `GOOGLE_SERVICES_JSON` (`app.config.js` lo
+   resuelve; ver [PUBLICACION_SEGURA.md](PUBLICACION_SEGURA.md)). Subir la clave de servicio **FCM V1** en expo.dev › Credentials › Android (o
    `eas credentials`). Sin ella `getExpoPushTokenAsync` falla y solo queda un `console.warn`.
 
 ### Probar contra el backend local

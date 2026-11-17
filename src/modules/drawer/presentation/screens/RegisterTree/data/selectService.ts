@@ -64,8 +64,6 @@ const handleFetchError = (endpoint: string) => (error: any) => {
 const validateResponse = async (response: Response, endpoint: string) => {
   if (!response.ok) throw new Error(`Error ${response.status}: No se pudieron obtener los datos de ${endpoint}`);
   const data = await response.json();
-  // Consola útil solo durante integración
-  // console.log(`[${endpoint}]`, JSON.stringify(data).slice(0, 500));
   return data;
 };
 

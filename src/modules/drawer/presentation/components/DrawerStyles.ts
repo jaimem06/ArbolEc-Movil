@@ -182,16 +182,6 @@ export const drawerStyles = StyleSheet.create({
     borderTopColor: 'rgba(160, 230, 126, 0.2)',
     backgroundColor: 'rgba(0,0,0,0.15)',
   },
-  logoContainer: {
-    alignItems: 'center',
-    marginBottom: spacing.sm,
-  },
-  versionText: {
-    ...globalTextStyles.caption,
-    color: colors.text.tertiary,
-    marginTop: spacing.xs,
-    fontSize: 9,
-  },
   logoutButton: {
     flexDirection: 'row',
     alignItems: 'center',

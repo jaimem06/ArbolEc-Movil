@@ -48,7 +48,8 @@ const RESOURCE_DEPENDENCIES: Record<string, string[]> = {
   site_tenants:   ['sites', 'zone_types', 'site_types'],
   site_sections:  ['site_tenants'],
   category_types: ['categories'],
-  trees:          ['species', 'sites', 'site_tenants', 'site_sections'],
+  // category_types: los inconvenientes del árbol referencian tb_tipo_categoria (FK activa en SQLite).
+  trees:          ['species', 'sites', 'site_tenants', 'site_sections', 'category_types'],
 }
 
 interface SyncTarget {

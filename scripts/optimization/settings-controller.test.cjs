@@ -103,7 +103,11 @@ function setup(overrides = {}) {
       mapLocalSelectorOptionToTenant: value => ({ ...value }),
     },
     '@modules/auth/data/tenantPreparationService': { TenantPreparationService: { saveActiveTenant: async () => {} } },
-    '@store/index': { useTenantPreparationStore: preparationStore, TenantPreparationBusyError: class TenantPreparationBusyError extends Error {} },
+    '@store/index': {
+      useTenantPreparationStore: preparationStore,
+      useTenantPermissionsStore: { getState: () => ({ refresh: async () => {} }) },
+      TenantPreparationBusyError: class TenantPreparationBusyError extends Error {},
+    },
     '@store/slices/collabSlice': { useCollabStore: collabStore },
     '@services/SyncManager': { SyncManager: { get isBusy() { return state.syncing === true; }, subscribe: () => () => {} } },
     '@services/SyncProvider': { useSyncContext: () => ({ autoSync: false, isSyncing: false, toggleAutoSync: async () => {} }) },

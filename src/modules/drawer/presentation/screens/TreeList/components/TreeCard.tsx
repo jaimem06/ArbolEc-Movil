@@ -1,9 +1,12 @@
 import React, { memo, useCallback, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, LayoutAnimation } from 'react-native';
-import { Image } from 'expo-image';
+import { View, Text, TouchableOpacity, StyleSheet, LayoutAnimation, ScrollView } from 'react-native';
 import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { borderRadius, spacing } from '@styles/theme';
+import RemotePhoto from '@components/RemotePhoto/RemotePhoto';
+import PhotoViewerModal from '@components/photoEditing/PhotoViewerModal';
+import { treePhotoVariantUri } from '@utils/treePhotoUrl';
 import type { TreeDataItem } from '../data/treeListService';
+import type { TreeRecordDetailFields } from '../../RegisterTree/utils/mapFormToRecordFields';
 import {
   LIST_COLORS,
   STATUS_META,
@@ -52,12 +55,17 @@ function TreeCard({ item, onEdit }: TreeCardProps) {
         <View style={styles.headerRow}>
           <View style={[styles.thumb, { borderColor: status.color }]}>
             {item.photoUri ? (
-              <Image
-                source={{ uri: item.photoUri }}
+              // Variante `_th` (200 px): la miniatura no baja la foto completa. Con estado de carga
+              // y de error (sin conexión) en lugar de un recuadro vacío.
+              <RemotePhoto
+                uri={item.photoUri}
+                variant="th"
+                compact
                 style={styles.thumbImage}
                 contentFit="cover"
-                cachePolicy="memory-disk"
                 recyclingKey={item.id}
+                backgroundColor="transparent"
+                tone="light"
                 transition={120}
               />
             ) : (
@@ -172,42 +180,154 @@ const Tag = ({ icon, label, color, subtle }: {
   </View>
 );
 
-const DETAIL_SECTIONS = (item: TreeDataItem) => [
-  {
-    title: 'Dendrometría',
-    rows: [
-      ['Circunferencia (CAP)', formatMeasure(item.cap, 'cm')],
-      ['Altura comercial', formatMeasure(item.hc, 'm')],
-      ['Copa N-S', formatMeasure(item.copaNS, 'm')],
-      ['Copa E-O', formatMeasure(item.copaEW, 'm')],
-      ['Bifurcaciones', item.bifurcaciones !== null ? String(item.bifurcaciones) : null],
-      ['Inclinación', item.inclArbol !== null ? `${item.inclArbol}°` : null],
-      ['Rectitud del fuste', item.fusteRectitud || null],
-      ['Espaciamiento', item.espaciamiento || null],
-      ['Biomasa', formatMeasure(item.biomass, 'kg')],
-    ],
-  },
-  {
-    title: 'Ubicación',
-    rows: [
-      ['Sitio', item.siteName || null],
-      ['Sección', item.siteSection || null],
-      ['Parroquia', item.siteParish || null],
-      ['Coordenadas', item.lat !== null && item.lng !== null ? `${item.lat.toFixed(6)}, ${item.lng.toFixed(6)}` : null],
-    ],
-  },
-  {
-    title: 'Registro',
-    rows: [
-      ['Fecha', formatFullDate(item.dateLog)],
-      ['Prioridad de atención', item.priority || null],
-      ['Estado', getSyncLabel(item)],
-    ],
-  },
-] as const;
+const withUnit = (value: string | undefined, unit: string): string | null =>
+  value ? `${value} ${unit}` : null;
+
+type DetailRowTuple = readonly [string, string | null | undefined];
+
+/**
+ * Secciones de "Ver detalles": las medidas del espejo (numéricas, ya formateadas) y, debajo, la
+ * ficha que el teléfono tiene (`item.detail`): fenología, estado fitosanitario, sanidad, riesgos y
+ * acciones. Las filas sin valor no se muestran; una sección sin filas tampoco.
+ */
+const DETAIL_SECTIONS = (item: TreeDataItem): { title: string; rows: DetailRowTuple[] }[] => {
+  const d: TreeRecordDetailFields = item.detail ?? {};
+  return [
+    {
+      title: 'Dendrometría',
+      rows: [
+        ['Circunferencia (CAP)', formatMeasure(item.cap, 'cm')],
+        ['Altura comercial', formatMeasure(item.hc, 'm')],
+        ['Copa N-S', formatMeasure(item.copaNS, 'm')],
+        ['Copa E-O', formatMeasure(item.copaEW, 'm')],
+        ['Bifurcaciones', item.bifurcaciones !== null ? String(item.bifurcaciones) : null],
+        ['Inclinación', item.inclArbol !== null ? `${item.inclArbol}°` : null],
+        ['Compensación inclinación', withUnit(d.compInclArbol, 'm')],
+        ['Rectitud del fuste', item.fusteRectitud || null],
+        ['Espaciamiento', item.espaciamiento || null],
+        ['Biomasa', formatMeasure(item.biomass, 'kg')],
+      ],
+    },
+    {
+      title: 'Fenología',
+      rows: [
+        ['Follaje', withUnit(d.follaje, '%')],
+        ['Floración', d.floracion],
+        ['Fructificación', d.fructificacion],
+      ],
+    },
+    {
+      title: 'Estado fitosanitario',
+      rows: [
+        ['Raíz', d.fitoRaiz],
+        ['Fuste', d.fitoFuste],
+        ['Corteza', d.fitoCorteza],
+        ['Ramas', d.fitoRamas],
+        ['Hojas', d.fitoHojas],
+        ['Copa', d.fitoCopa],
+        ['Cima', d.fitoCima],
+      ],
+    },
+    {
+      title: 'Sanidad',
+      rows: [
+        ['Tipo de enfermedad', d.tipoEnfermedad],
+        ['Enfermedades', d.enfermedades],
+        ['Ubicación de enfermedades', d.ubicEnfermedades],
+        ['Plagas', d.plagas],
+        ['Ubicación de plagas', d.ubicPlagas],
+        ['Problemas físicos', d.problemasFisicos],
+      ],
+    },
+    {
+      title: 'Riesgos potenciales',
+      rows: [
+        ['Nivel general', d.nivelRiesgoGeneral || item.riskLevel || null],
+        ['Caída de ramas', d.riesgoCaida],
+        ['Afectación a construcciones', d.riesgoConstrucciones],
+        ['Interferencia en circulación', d.riesgoCirculacion],
+        ['Interferencia en redes aéreas', d.riesgoRedesAereas],
+        ['Daño por raíces', d.riesgoDanoRaices],
+        ['Otros riesgos', d.riesgoOtros],
+      ],
+    },
+    {
+      title: 'Acciones recomendadas',
+      rows: [['Acciones', d.acciones]],
+    },
+    {
+      title: 'Ubicación',
+      rows: [
+        ['Sitio', item.siteName || null],
+        ['Sección', item.siteSection || null],
+        ['Parroquia', item.siteParish || null],
+        ['Eje verde', d.ejeVerde],
+        ['Emplazamiento', d.emplazamiento],
+        ['Referencia', d.referencia_ubicacion],
+        ['Coordenadas', item.lat !== null && item.lng !== null ? `${item.lat.toFixed(6)}, ${item.lng.toFixed(6)}` : null],
+        ['Altitud', withUnit(d.altitud, 'msnm')],
+      ],
+    },
+    {
+      title: 'Registro',
+      rows: [
+        ['Fecha', formatFullDate(item.dateLog)],
+        ['Prioridad de atención', item.priority || null],
+        ['Estado', getSyncLabel(item)],
+      ],
+    },
+  ];
+};
+
+const GALLERY_TILE = 96;
+
+/**
+ * Galería al expandir: miniaturas `_th` (200 px, unos KB cada una) que ya pueden estar en la caché
+ * del disco; al tocar se abre el visor con la variante `_md` (800 px), nunca la foto de 1920 px.
+ * Sin conexión, las fotos no cacheadas muestran su estado de error con reintento.
+ */
+const TreeCardGallery = ({ uris, treeId }: { uris: string[]; treeId: string }) => {
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  const viewerUris = uris.map((uri) => treePhotoVariantUri(uri, 'md'));
+  return (
+    <View style={styles.detailSection}>
+      <Text style={styles.detailTitle}>Fotos ({uris.length})</Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.gallery}>
+        {uris.map((uri, index) => (
+          <TouchableOpacity
+            key={`${uri}-${index}`}
+            activeOpacity={0.85}
+            onPress={() => setViewerIndex(index)}
+            accessibilityRole="imagebutton"
+            accessibilityLabel={`Foto ${index + 1} de ${uris.length}`}
+          >
+            <RemotePhoto
+              uri={uri}
+              variant="th"
+              compact
+              style={styles.galleryTile}
+              recyclingKey={`${treeId}-${index}`}
+              backgroundColor={LIST_COLORS.surface}
+              tone="light"
+            />
+          </TouchableOpacity>
+        ))}
+      </ScrollView>
+      {viewerIndex !== null ? (
+        <PhotoViewerModal
+          visible
+          uris={viewerUris}
+          index={viewerIndex}
+          onClose={() => setViewerIndex(null)}
+        />
+      ) : null}
+    </View>
+  );
+};
 
 const TreeCardDetails = ({ item }: { item: TreeDataItem }) => (
   <View style={styles.details}>
+    {item.photoUris?.length ? <TreeCardGallery uris={item.photoUris} treeId={item.id} /> : null}
     {DETAIL_SECTIONS(item).map((section) => {
       const rows = section.rows.filter(([, value]) => Boolean(value));
       if (rows.length === 0) return null;
@@ -216,7 +336,7 @@ const TreeCardDetails = ({ item }: { item: TreeDataItem }) => (
           <Text style={styles.detailTitle}>{section.title}</Text>
           <View style={styles.detailGrid}>
             {rows.map(([label, value]) => (
-              <View key={label} style={styles.detailItem}>
+              <View key={label} style={[styles.detailItem, String(value).length > 40 && styles.detailItemWide]}>
                 <Text style={styles.detailLabel}>{label}</Text>
                 <Text style={styles.detailValue}>{value}</Text>
               </View>
@@ -456,6 +576,20 @@ const styles = StyleSheet.create({
   detailItem: {
     width: '50%',
     paddingRight: spacing.sm,
+  },
+  detailItemWide: {
+    width: '100%',
+  },
+  gallery: {
+    gap: spacing.sm,
+    paddingVertical: 2,
+  },
+  galleryTile: {
+    width: GALLERY_TILE,
+    height: GALLERY_TILE,
+    borderRadius: borderRadius.base,
+    borderWidth: 1,
+    borderColor: LIST_COLORS.cardBorder,
   },
   detailLabel: {
     color: LIST_COLORS.textSubtle,

@@ -10,6 +10,7 @@ import AssignedReportsScreen, { type ReportTabKey } from '@modules/citizenReport
 import AssignedReportDetailScreen from '@modules/citizenReport/presentation/screens/AssignedReportDetailScreen';
 import CustomDrawer from '@modules/drawer/presentation/components/Drawer';
 import TenantPreparationBanner from '@modules/drawer/presentation/components/TenantPreparationBanner';
+import ChangePasswordModal from '@modules/auth/presentation/components/ChangePasswordModal';
 import { TreeDataItem } from '@modules/drawer/presentation/screens/TreeList/data/treeListService';
 import { RegisterTreeForm } from '@modules/drawer/presentation/screens/RegisterTree/types';
 
@@ -65,17 +66,21 @@ function withDrawer(ScreenComponent: React.ComponentType<any>) {
 
 export default function DrawerNavigator() {
   return (
-    <Stack.Navigator
-      screenOptions={{ headerShown: false }}
-    >
-      <Stack.Screen name="Inicio" component={withDrawer(InicioScreen)} />
-      <Stack.Screen name="MyRecords" component={withDrawer(MyRecordsScreen)} />
-      <Stack.Screen name="Corrections" component={withDrawer(CorrectionsScreen)} />
-      <Stack.Screen name="RegisterTree" component={withDrawer(RegisterTreeScreen)} />
-      <Stack.Screen name="TreeList" component={withDrawer(TreeListScreen)} />
-      <Stack.Screen name="Settings" component={withDrawer(SettingsScreen)} />
-      <Stack.Screen name="AssignedReports" component={withDrawer(AssignedReportsScreen)} />
-      <Stack.Screen name="AssignedReportDetail" component={withDrawer(AssignedReportDetailScreen)} />
-    </Stack.Navigator>
+    <>
+      <Stack.Navigator
+        screenOptions={{ headerShown: false }}
+      >
+        <Stack.Screen name="Inicio" component={withDrawer(InicioScreen)} />
+        <Stack.Screen name="MyRecords" component={withDrawer(MyRecordsScreen)} />
+        <Stack.Screen name="Corrections" component={withDrawer(CorrectionsScreen)} />
+        <Stack.Screen name="RegisterTree" component={withDrawer(RegisterTreeScreen)} />
+        <Stack.Screen name="TreeList" component={withDrawer(TreeListScreen)} />
+        <Stack.Screen name="Settings" component={withDrawer(SettingsScreen)} />
+        <Stack.Screen name="AssignedReports" component={withDrawer(AssignedReportsScreen)} />
+        <Stack.Screen name="AssignedReportDetail" component={withDrawer(AssignedReportDetailScreen)} />
+      </Stack.Navigator>
+      {/* Contraseña temporal (cuenta creada por un administrador): bloquea el área autenticada hasta cambiarla. */}
+      <ChangePasswordModal />
+    </>
   );
 }

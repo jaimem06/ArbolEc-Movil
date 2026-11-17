@@ -12,7 +12,7 @@ import { ensureTenantBoundaryCached } from '@utils/tenantMapConfig';
 import { activateTenant, fetchMyTenants, setPrimaryTenant, type Tenant } from '@modules/auth/data/authService';
 import { TenantLocalRepository, mapLocalSelectorOptionToTenant } from '@modules/auth/data/tenantLocalRepository';
 import { TenantPreparationService } from '@modules/auth/data/tenantPreparationService';
-import { useTenantPreparationStore, TenantPreparationBusyError } from '@store/index';
+import { useTenantPreparationStore, useTenantPermissionsStore, TenantPreparationBusyError } from '@store/index';
 import { useCollabStore } from '@store/slices/collabSlice';
 import { SyncManager } from '@services/SyncManager';
 import { useSyncContext } from '@services/SyncProvider';
@@ -218,6 +218,8 @@ export function useSettingsController() {
       activeId.current = tenant.tenantId;
       await StorageService.clearMapDataCaches();
       useTenantPreparationStore.getState().dismissResult();
+      // Los permisos (canRegister/canUpdate) son por tenant: releerlos para el recién activado.
+      void useTenantPermissionsStore.getState().refresh();
       });
     } finally { confirmationClaimed.current = false; }
   }, [blocker, runAction]);

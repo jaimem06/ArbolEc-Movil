@@ -25,7 +25,21 @@ Todo APK y toda OTA se construyen con variables explícitas y caché limpia, y s
 - Sin token válido no se monta ningún mapa: el SDK nativo cierra la app si se crea un `MapView` sin token. En su lugar aparece «Mapa no disponible». «Preparar tenant» termina igual, avisa de «Mapa offline no disponible en esta versión» y no borra el paquete existente. El registro y la sincronización siguen funcionando; sin mapa, la ubicación se fija con el GPS.
 - Si Mapbox volviera a exigir un token de descarga para Gradle, iría solo como secreto del entorno de EAS o de Gradle, nunca en el `.env` ni importado de `@env`. Hoy es opcional (`@rnmapbox/maps/plugin/build/withMapbox.js`).
 - `.env` local: añade `MAPBOX_PUBLIC_TOKEN=pk.…` y borra la línea del `sk.`.
-- `eas.json`: `preview` y `production` declaran `MAPBOX_PUBLIC_TOKEN` con el marcador `REEMPLAZAR_POR_TOKEN_PUBLICO_PK`. **Reemplázalo por el `pk.` antes del primer build** (es público y puede versionarse). Mientras siga el marcador, el APK sale sin mapa y `verify:artifact` lo rechaza.
+- `MAPBOX_PUBLIC_TOKEN` está en las variables de entorno del proyecto en EAS (`production`, `preview`, `development`, visibilidad *sensitive*), no en `eas.json`. Sin él, el APK sale sin mapa y `verify:artifact` lo rechaza.
+
+## `google-services.json` fuera de git
+
+- El archivo de Firebase (push) ya no se versiona: `.gitignore` lo excluye y `tracked-secrets.test.cjs` falla si vuelve a entrar. Sigue en el historial anterior al 17-nov-2026; su clave de API de Android no da acceso a datos por sí sola, pero conviene **restringirla** en Google Cloud Console (Credenciales › clave de Android › restringir por paquete `ec.arbolec.app` y huella SHA-1 del certificado de firma).
+- `app.config.js` resuelve `android.googleServicesFile` desde `GOOGLE_SERVICES_JSON` y, si no existe, desde `./google-services.json` junto a `app.json` (desarrollo local y `expo run:android`).
+- En EAS el archivo se sube **una vez por entorno** como secreto de archivo; el build lo recibe en esa variable:
+
+```bash
+eas env:create --scope project --name GOOGLE_SERVICES_JSON --type file --value ./google-services.json --visibility secret --environment production
+eas env:create --scope project --name GOOGLE_SERVICES_JSON --type file --value ./google-services.json --visibility secret --environment preview
+eas env:create --scope project --name GOOGLE_SERVICES_JSON --type file --value ./google-services.json --visibility secret --environment development
+```
+
+  Sin ese secreto, `eas build` falla al no encontrar el archivo (está ignorado y no se sube con el proyecto). Comprobación local: `GOOGLE_SERVICES_JSON=/ruta/google-services.json npx expo config --type public` debe mostrar esa ruta en `android.googleServicesFile`.
 
 ## OTA (`eas update`)
 
@@ -47,7 +61,7 @@ Nunca ejecutes `eas update` sin `--skip-bundler`.
 
 ## APK y AAB (`eas build`)
 
-- Las variables salen del `env` del perfil en `eas.json`. En EAS ganan al `.env`, que además no viaja a la nube porque está en `.gitignore`.
+- Las variables de la app (`BASE_URL`, `QR_URL_PREFIXES`, `MAPBOX_PUBLIC_TOKEN`; las únicas de la allowlist) **no están en `eas.json`**: cada perfil declara `"environment"` y EAS inyecta las variables de ese entorno (`eas env:list --environment production`; se cambian con `eas env:update`). Así el repositorio no lleva URLs ni tokens, y `release-guards.test.cjs` falla si alguien vuelve a escribirlos en `eas.json`. Solo queda ahí `ORG_GRADLE_PROJECT_reactNativeArchitectures` del perfil `preview`, que es configuración de compilación. El `.env` local no viaja a la nube porque está en `.gitignore`.
 - `npm run build:preview` genera un APK. `npm run build:production` genera un AAB: el perfil `production` no fija `buildType` y ese es el valor por defecto de EAS.
 - `eas build` también admite `--local`, por ejemplo `eas build --platform android --profile preview --local`.
 - `android/` no está versionado: se genera desde `app.json` y los plugins. `eas build` lo regenera siempre. Si compilas con `expo run:android` o con Gradle, ejecuta antes `npx expo prebuild --clean`. Sin eso, un `android/` antiguo produce un binario sin las reglas de copia, y `verify:artifact` lo rechaza.

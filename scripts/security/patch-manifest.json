@@ -7,11 +7,5 @@
       "lib/expand.js": "9b60cd5f812be5db9e1daedfe298dc63210dc10b74c0241649cc52d9e7c90668",
       "lib/stringify.js": "5339e02e821fc7002ab01dc869d09d7d1fe5ac65badf0e8dfdcb5ed18cf1c880"
     }
-  },
-  "node-forge": {
-    "version": "1.4.0",
-    "files": {
-      "lib/rsa.js": "7909a26db37c43817cda9a8518aa59247a55486957101f8b46e15de8923d0c0e"
-    }
   }
 }

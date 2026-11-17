@@ -14,7 +14,7 @@ import {
   TextInput,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { Image as ExpoImage } from 'expo-image'
+import RemotePhoto from '@components/RemotePhoto/RemotePhoto'
 import PhotoCarousel from '@components/PhotoCarousel/PhotoCarousel'
 import PhotoMarkerEditorModal from './RegisterTree/components/PhotoMarkerEditorModal'
 import CropEditorModal from '@components/photoEditing/CropEditorModal'
@@ -773,7 +773,7 @@ const RecordItem = React.memo(
     onExport: (id: number) => void
     onEdit: (item: any) => void
     onManagePhotos: (item: any) => void
-    onPrepare: (item: any) => void
+    onPrepare: (item: any, options?: { silent?: boolean }) => void
     isSyncing: boolean
     isReady: boolean
     isPreparing: boolean
@@ -857,8 +857,15 @@ const RecordItem = React.memo(
       item.codigoFinal || item.codigoTemporal || item.acronimo || '—'
     const treeCodeLabel = item.codigoFinal ? 'CÓDIGO FINAL' : 'CÓDIGO TEMPORAL'
 
+    // Tarjeta pura de servidor: sin copia local, "Más info" depende del espejo y de la ficha descargada.
+    const isServerCard = item.recordSource === 'server' && !item.localDraft
+    const detailMissing = isServerCard && isSynced && !isDisabledTree && !isReady && !item.hasDetail
+
     const toggleExpand = () => {
       LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut)
+      // Al abrir "Más info" sin ficha descargada se pide en silencio: con conexión la tarjeta se
+      // completa sola; sin conexión muestra lo que el espejo tiene y el aviso de ficha parcial.
+      if (!expanded && detailMissing && !isPreparing) onPrepare(item, { silent: true })
       setExpanded(!expanded)
     }
 
@@ -919,93 +926,30 @@ const RecordItem = React.memo(
                 ]}
               />
 
-              <View style={cardStyles.infoRow}>
-                <View
-                  style={[
-                    cardStyles.infoColumn,
-                    cardStyles.infoColumnCode,
-                    isTablet && cardStyles.infoColumnTablet,
-                  ]}>
-                  <Text
-                    style={[
-                      cardStyles.infoLabel,
-                      isTablet && cardStyles.infoLabelTablet,
-                    ]}>
-                    {treeCodeLabel}
-                  </Text>
-                  <View style={cardStyles.infoValueContainer}>
-                    <MaterialIcons
-                      name="tag"
-                      size={isTablet ? 16 : 14}
-                      color={colors.text.dark}
-                    />
+              {/* Cuadrícula simétrica: celdas del mismo ancho (2 por fila; 4 en tablet). */}
+              <View style={cardStyles.infoGrid}>
+                {([
+                  { label: treeCodeLabel, icon: 'tag', value: displayTreeCode },
+                  { label: 'FECHA', icon: 'event', value: safeDateLabel(item.fechaRegistro) },
+                  { label: 'UBICACIÓN', icon: 'place', value: item.sitio || 'Sin sitio' },
+                  { label: 'ESTADO', icon: 'fact-check', value: item.estadoRegistro || 'No verificado' },
+                ] as { label: string; icon: keyof typeof MaterialIcons.glyphMap; value: string }[]).map(cell => (
+                  <View key={cell.label} style={[cardStyles.infoCell, isTablet && cardStyles.infoCellTablet]}>
                     <Text
-                      style={[
-                        cardStyles.infoValue,
-                        isTablet && cardStyles.infoValueTablet,
-                      ]}
+                      style={[cardStyles.infoLabel, isTablet && cardStyles.infoLabelTablet]}
                       numberOfLines={1}>
-                      {displayTreeCode}
+                      {cell.label}
                     </Text>
+                    <View style={cardStyles.infoValueContainer}>
+                      <MaterialIcons name={cell.icon} size={isTablet ? 16 : 14} color={colors.text.dark} />
+                      <Text
+                        style={[cardStyles.infoValue, isTablet && cardStyles.infoValueTablet]}
+                        numberOfLines={1}>
+                        {cell.value}
+                      </Text>
+                    </View>
                   </View>
-                </View>
-                <View
-                  style={[
-                    cardStyles.infoColumn,
-                    cardStyles.infoColumnHalf,
-                    isTablet && cardStyles.infoColumnTablet,
-                  ]}>
-                  <Text
-                    style={[
-                      cardStyles.infoLabel,
-                      isTablet && cardStyles.infoLabelTablet,
-                    ]}>
-                    UBICACIÓN
-                  </Text>
-                  <View style={cardStyles.infoValueContainer}>
-                    <MaterialIcons
-                      name="place"
-                      size={isTablet ? 16 : 14}
-                      color={colors.text.dark}
-                    />
-                    <Text
-                      style={[
-                        cardStyles.infoValue,
-                        isTablet && cardStyles.infoValueTablet,
-                      ]}
-                      numberOfLines={1}>
-                      {item.sitio}
-                    </Text>
-                  </View>
-                </View>
-                <View
-                  style={[
-                    cardStyles.infoColumn,
-                    cardStyles.infoColumnHalf,
-                    isTablet && cardStyles.infoColumnTablet,
-                  ]}>
-                  <Text
-                    style={[
-                      cardStyles.infoLabel,
-                      isTablet && cardStyles.infoLabelTablet,
-                    ]}>
-                    FECHA
-                  </Text>
-                  <View style={cardStyles.infoValueContainer}>
-                    <MaterialIcons
-                      name="event"
-                      size={isTablet ? 16 : 14}
-                      color={colors.text.dark}
-                    />
-                    <Text
-                      style={[
-                        cardStyles.infoValue,
-                        isTablet && cardStyles.infoValueTablet,
-                      ]}>
-                      {safeDateLabel(item.fechaRegistro)}
-                    </Text>
-                  </View>
-                </View>
+                ))}
               </View>
             </View>
 
@@ -1103,7 +1047,7 @@ const RecordItem = React.memo(
                     ? 'Listo para editar'
                     : isPreparing
                       ? 'Descargando datos…'
-                      : 'Descarga los datos para editar'}
+                      : 'Abre "Más info" con conexión para descargar los datos y editar'}
                 </Text>
               </View>
             )}
@@ -1149,29 +1093,15 @@ const RecordItem = React.memo(
                         <MaterialIcons name="delete-outline" size={16} color={colors.status.errorDark} />
                       </TouchableOpacity>
                       
-                      {!isPendingPhotos && (
-                        isSynced && !isReady ? (
-                          <TouchableOpacity
-                            onPress={() => onPrepare(item)}
-                            disabled={isPreparing}
-                            accessibilityRole="button"
-                            accessibilityLabel={isPreparing ? 'Descargando datos para editar' : 'Descargar para editar'}
-                            style={[cardStyles.actionIconBtn, cardStyles.actionEdit, isPreparing && { opacity: 0.6 }]}>
-                            {isPreparing ? (
-                              <ActivityIndicator size="small" color={colors.status.infoDark} />
-                            ) : (
-                              <MaterialIcons name="cloud-download" size={16} color={colors.status.infoDark} />
-                            )}
-                          </TouchableOpacity>
-                        ) : (
-                          <TouchableOpacity
-                            onPress={() => onEdit(item)}
-                            accessibilityRole="button"
-                            accessibilityLabel="Editar árbol"
-                            style={[cardStyles.actionIconBtn, cardStyles.actionEdit]}>
-                            <MaterialIcons name="edit" size={16} color={colors.status.infoDark} />
-                          </TouchableOpacity>
-                        )
+                      {/* La ficha se descarga sola al abrir "Más info"; Editar aparece cuando ya está lista. */}
+                      {!isPendingPhotos && (!isSynced || isReady) && (
+                        <TouchableOpacity
+                          onPress={() => onEdit(item)}
+                          accessibilityRole="button"
+                          accessibilityLabel="Editar árbol"
+                          style={[cardStyles.actionIconBtn, cardStyles.actionEdit]}>
+                          <MaterialIcons name="edit" size={16} color={colors.status.infoDark} />
+                        </TouchableOpacity>
                       )}
 
                       <TouchableOpacity
@@ -1246,6 +1176,20 @@ const RecordItem = React.memo(
               expandedStyles.expandedContent,
               isTablet && expandedStyles.expandedContentTablet,
             ]}>
+            {detailMissing ? (
+              <View style={expandedStyles.partialNotice}>
+                {isPreparing ? (
+                  <ActivityIndicator size="small" color={colors.status.infoDark} />
+                ) : (
+                  <MaterialIcons name="cloud-off" size={16} color={colors.status.warningDark} />
+                )}
+                <Text style={expandedStyles.partialNoticeText}>
+                  {isPreparing
+                    ? 'Descargando la ficha completa del árbol…'
+                    : 'Ficha parcial: sin conexión no se pudo descargar la ficha completa. Vuelve a abrir "Más info" con internet.'}
+                </Text>
+              </View>
+            ) : null}
             <SectionHeader title="Ubicación" icon="location-on" isTablet={isTablet} />
             <View
               style={[
@@ -1873,6 +1817,14 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
             data={activeRecords}
             keyExtractor={item => String(item.id)}
             keyboardShouldPersistTaps="handled"
+            // Tarjetas altas y pesadas: ventana de render amplia y lotes pequeños y frecuentes para
+            // que al desplazar rápido no aparezcan huecos en blanco. removeClippedSubviews se deja
+            // apagado: en Android descarta vistas ya pintadas y provoca justo ese parpadeo.
+            initialNumToRender={6}
+            maxToRenderPerBatch={4}
+            updateCellsBatchingPeriod={30}
+            windowSize={15}
+            removeClippedSubviews={false}
             renderItem={({ item }) => (
               <RecordItem
                 item={item}
@@ -2301,13 +2253,14 @@ function PhotoManagerModal({
                     key={`${uri}-${index}`}
                     style={{ width: isTablet ? 120 : 90, height: isTablet ? 120 : 90 }}>
                     <TouchableOpacity activeOpacity={0.85} onPress={() => onRequestView(index)}>
-                      {/* expo-image (no RN Image): thumbnails con downscale, caché memoria+disco y
-                          reciclado — este modal ya tuvo OOM cargando fotos full-res (H1). */}
-                      <ExpoImage
-                        source={{ uri }}
+                      {/* Miniatura `_th` (200 px) con caché memoria+disco y estado de carga/error:
+                          este modal ya tuvo OOM cargando fotos full-res (H1). */}
+                      <RemotePhoto
+                        uri={uri}
+                        variant="th"
+                        compact
                         contentFit="cover"
                         recyclingKey={uri}
-                        cachePolicy="memory-disk"
                         style={{
                           width: '100%',
                           height: '100%',
