@@ -1920,17 +1920,10 @@ export default function RegisterTreeScreen(props: any) {
   const isEditingExisting = props.route?.params?.localTreeId != null;
   const registrationBlocked = !canRegister && permissionsTenantId != null && !isEditingExisting;
 
-  if (registrationBlocked) {
-    return (
-      <RegistrationBlockedGate
-        onMenu={() => props.onToggleDrawer?.()}
-        onBack={() => props.navigation.goBack()}
-        tenantName={activeTenantName}
-      />
-    );
-  }
-
   // Tenant ya preparado antes: se puede registrar con los catálogos actuales, pero se avisa.
+  // Todos los hooks van antes de cualquier `return` condicional: si `canRegister` cambia tras el
+  // refresco, un hook después del return hace que React lance "Rendered fewer hooks than expected"
+  // y la pantalla se cierra en vez de mostrar la compuerta.
   useEffect(() => {
     const { status, hadPreviousPreparation } = useTenantPreparationStore.getState();
     if (status === 'running' && hadPreviousPreparation) {
@@ -1942,6 +1935,16 @@ export default function RegisterTreeScreen(props: any) {
       });
     }
   }, []);
+
+  if (registrationBlocked) {
+    return (
+      <RegistrationBlockedGate
+        onMenu={() => props.onToggleDrawer?.()}
+        onBack={() => props.navigation.goBack()}
+        tenantName={activeTenantName}
+      />
+    );
+  }
 
   if (gated) {
     return (

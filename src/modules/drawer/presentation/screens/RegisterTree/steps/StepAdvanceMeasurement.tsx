@@ -281,6 +281,29 @@ export default function StepAdvanceMeasurement({
                 />
               </Col>
             </Row>
+            {/* Inclinación de fuste: obligatoria en requiredFields (paridad con la app v1); los
+                inputs se perdieron en el refactor de bifurcaciones de junio de 2026 y el formulario
+                quedaba bloqueado en "campos faltantes" sin forma de llenarlos. */}
+            <Row style={styles.row}>
+              <Col style={styles.col} onLayout={handleFieldLayout('inclArbol')}>
+                <Label text="Inclinación de fuste (°)" required={true} />
+                <Input
+                  value={form.inclArbol}
+                  onChangeText={(t: string) => setF('inclArbol', normalizeDecimalText(t))}
+                  placeholder="Ingresar grados"
+                  keyboardType="decimal-pad"
+                />
+              </Col>
+              <Col style={styles.col} onLayout={handleFieldLayout('compInclArbol')}>
+                <Label text="Compensación de inclinación (m)" required={true} />
+                <Input
+                  value={form.compInclArbol}
+                  onChangeText={(t: string) => setF('compInclArbol', normalizeDecimalText(t))}
+                  placeholder="Ingresar metros"
+                  keyboardType="decimal-pad"
+                />
+              </Col>
+            </Row>
 
             <Row style={styles.row}>
               <Col style={styles.col} onLayout={handleFieldLayout('copaNS')}>
@@ -468,6 +491,29 @@ export default function StepAdvanceMeasurement({
                   required={true}
                   value={form.bifurcaciones}
                   onChange={(v: string) => setF('bifurcaciones', v)}
+                />
+              </Col>
+            </Row>
+            {/* Inclinación de fuste: obligatoria en requiredFields (paridad con la app v1); los
+                inputs se perdieron en el refactor de bifurcaciones de junio de 2026 y el formulario
+                quedaba bloqueado en "campos faltantes" sin forma de llenarlos. */}
+            <Row style={styles.row}>
+              <Col style={styles.col} onLayout={handleFieldLayout('inclArbol')}>
+                <Label text="Inclinación de fuste (°)" required={true} />
+                <Input
+                  value={form.inclArbol}
+                  onChangeText={(t: string) => setF('inclArbol', normalizeDecimalText(t))}
+                  placeholder="Ingresar en grados"
+                  keyboardType="decimal-pad"
+                />
+              </Col>
+              <Col style={styles.col} onLayout={handleFieldLayout('compInclArbol')}>
+                <Label text="Compensación de inclinación (m)" required={true} />
+                <Input
+                  value={form.compInclArbol}
+                  onChangeText={(t: string) => setF('compInclArbol', normalizeDecimalText(t))}
+                  placeholder="Ingresar en metros"
+                  keyboardType="decimal-pad"
                 />
               </Col>
             </Row>

@@ -74,7 +74,7 @@ function setup() {
     '@config/apiConfig': { API_CONFIG: { TREE: { TENANT_LOCATIONS: 'https://example.test/app2/tree/tenant-locations' } } },
     '@utils/storage': storage,
     '../services/SyncSkipService': { SyncSkipService: { clearResolved: async () => {}, recordSkips: async () => {} } },
-    '../LocalVersionStore': { LocalVersionStore: { requestTreeContractRepull: async () => {} } },
+    '../LocalVersionStore': { LocalVersionStore: { requestTreeContractRepull: async () => true, completeTreeContractRepull: async () => false } },
     '../inventoryScope': { INVENTORY_SCOPE_QUERY: 'scope=canton', getInventoryTenantIds: async (id) => [id], rememberInventoryTenantIds: async () => {} },
   });
   const list = loadTypescript('src/modules/drawer/presentation/screens/TreeList/data/treeListService.ts', {

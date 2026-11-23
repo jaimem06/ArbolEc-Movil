@@ -15,6 +15,7 @@ function setup(versions = {}, contracts = {}) {
     multiGet: async keys => { calls.push(['multiGet', keys]); return keys.map(key => [key, data.get(key) ?? null]); },
     multiSet: async entries => { calls.push(['multiSet', entries]); entries.forEach(([key, value]) => data.set(key, value)); },
     setItem: async (key, value) => { calls.push(['setItem', key]); data.set(key, value); },
+    getItem: async key => data.get(key) ?? null,
     removeItem: async key => { data.delete(key); },
   };
   const { LocalVersionStore: store } = loadTypescript('src/sync/LocalVersionStore.ts', {
@@ -105,4 +106,25 @@ test('datos corruptos o almacenamiento fallido conservan el fallback sin bloquea
   assert.deepEqual(await s.store.getAll(), {});
   s.storage.multiGet = async () => { throw new Error('unavailable'); };
   assert.deepEqual(await s.store.getAll(), {});
+});
+
+test('un backend sin inconveniences programa UNA descarga completa por contrato, no una por arranque', async () => {
+  const LEGACY = '@arbolec:sync_contract:trees_legacy';
+  const s = setup({ 'trees:tenant:7': version, species: version });
+  assert.equal(await s.store.requestTreeContractRepull(), true);
+  assert.equal(s.data.get(TREES), 'tenant_locations_v16:pendiente');
+  assert.equal(s.data.get(LEGACY), 'tenant_locations_v16');
+  // La próxima lectura invalida los árboles (descarga completa) y vuelve a fijar el contrato.
+  assert.deepEqual(await s.store.getAll(), { species: version });
+  assert.equal(s.data.get(TREES), 'tenant_locations_v16');
+  // Siguiente arranque contra el mismo backend antiguo: ya no se repite.
+  s.data.set(VERSIONS, JSON.stringify({ 'trees:tenant:7': version, species: version }));
+  assert.equal(await s.store.requestTreeContractRepull(), false);
+  assert.equal(s.data.get(TREES), 'tenant_locations_v16');
+  assert.deepEqual(await s.store.getAll(), { 'trees:tenant:7': version, species: version });
+  // El backend se actualiza: una descarga completa más para rellenar el espejo, y la marca desaparece.
+  assert.equal(await s.store.completeTreeContractRepull(), true);
+  assert.equal(s.data.has(LEGACY), false);
+  assert.deepEqual(await s.store.getAll(), { species: version });
+  assert.equal(await s.store.completeTreeContractRepull(), false, 'sin marca no hay nada que completar');
 });

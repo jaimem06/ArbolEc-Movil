@@ -22,6 +22,10 @@ const TREE_CONTRACT_KEY = '@arbolec:sync_contract:trees'
 // activo, como la búsqueda de la web. Re-pull completo (el coordinador fuerza también site_tenants y
 // site_sections). REQUIERE DEPLOY BACKEND PREVIO.
 const TREE_CONTRACT_VERSION = 'tenant_locations_v16'
+// Contrato para el que ya se pidió la descarga completa por un backend sin `inconveniences`. Sin esta
+// marca persistente, cada arranque contra un backend anterior a v14 programaba OTRA descarga completa
+// del tenant (miles de árboles): la app se arrastraba en cada sesión mientras producción no se actualizara.
+const TREE_CONTRACT_LEGACY_KEY = '@arbolec:sync_contract:trees_legacy'
 const FK_CHAIN_CONTRACT_KEY = '@arbolec:sync_contract:fk_chain'
 // v2: re-pull única de toda la cadena FK para recuperar árboles omitidos por especie ausente.
 // El sync incremental de árboles no re-baja un árbol viejo aunque la especie ya esté completa;
@@ -130,8 +134,26 @@ export const LocalVersionStore = {
    * por tenant) y vuelve a fijar el contrato. Se usa cuando el backend respondió sin los campos del
    * contrato vigente (p. ej. sin `inconveniences`): el pull incremental nunca traería esos datos para
    * los árboles ya guardados. No pisa las versiones de otros catálogos.
+   *
+   * Una sola vez por versión del contrato: si el backend sigue sin el campo, repetirla en cada arranque
+   * solo vuelve a bajar todo el tenant sin ganar nada. Devuelve false cuando ya se había programado.
    */
-  async requestTreeContractRepull(): Promise<void> {
+  async requestTreeContractRepull(): Promise<boolean> {
+    if ((await AsyncStorage.getItem(TREE_CONTRACT_LEGACY_KEY)) === TREE_CONTRACT_VERSION) return false
+    await AsyncStorage.setItem(TREE_CONTRACT_LEGACY_KEY, TREE_CONTRACT_VERSION)
     await AsyncStorage.setItem(TREE_CONTRACT_KEY, `${TREE_CONTRACT_VERSION}:pendiente`)
+    return true
+  },
+
+  /**
+   * El backend ya envía los campos del contrato: si antes se había sincronizado contra uno antiguo,
+   * programa UNA descarga completa para rellenar lo que el pull incremental no trae de los árboles ya
+   * guardados, y retira la marca. Devuelve true si la programó.
+   */
+  async completeTreeContractRepull(): Promise<boolean> {
+    if ((await AsyncStorage.getItem(TREE_CONTRACT_LEGACY_KEY)) === null) return false
+    await AsyncStorage.removeItem(TREE_CONTRACT_LEGACY_KEY)
+    await AsyncStorage.setItem(TREE_CONTRACT_KEY, `${TREE_CONTRACT_VERSION}:pendiente`)
+    return true
   },
 }

@@ -50,8 +50,17 @@ function setup() {
     '@config/apiConfig': { API_CONFIG: { TREE: { TENANT_LOCATIONS: 'https://example.test/tree/tenant-locations' } } },
     '@utils/storage': { StorageService: { getSelectedTenantId: async () => 7 } },
     '../services/SyncSkipService': { SyncSkipService: { clearResolved: async () => {} } },
-    '../LocalVersionStore': { LocalVersionStore: { requestTreeContractRepull: async () => { repullRequests.count += 1; } } },
-    '../inventoryScope': { INVENTORY_SCOPE_QUERY: 'scope=canton', getInventoryTenantIds: async (id) => [id], rememberInventoryTenantIds: async () => {} },
+    '../LocalVersionStore': { LocalVersionStore: {
+      requestTreeContractRepull: async () => { repullRequests.count += 1; return true; },
+      completeTreeContractRepull: async () => { repullRequests.completed = (repullRequests.completed ?? 0) + 1; return false; },
+    } },
+    '../inventoryScope': {
+      INVENTORY_SCOPE_QUERY: 'scope=canton',
+      // Lectura de AsyncStorage: se anota en la misma bitácora que las sentencias SQL para comprobar
+      // que no ocurre con una transacción abierta.
+      getInventoryTenantIds: async (id) => { executed.push('storage:inventory'); return [id]; },
+      rememberInventoryTenantIds: async () => {},
+    },
   });
   return { db, repository: new TenantTreeRepository(), repullRequests, executed };
 }
@@ -129,4 +138,20 @@ test('cada chunk se escribe en una transacción real (BEGIN IMMEDIATE … COMMIT
   assert.equal(s.executed.filter(q => q.startsWith('update "tb_arbol" set "codigo" = ?, "foto"')).length, 0, 'sin UPDATE por árbol existente');
   assert.equal(s.executed.filter(q => q.startsWith('insert into "tb_arbol"')).length, 1, 'un solo upsert para nuevos y existentes');
   assert.deepEqual(s.db.prepare('SELECT id_a, codigo FROM tb_arbol ORDER BY id_a').all().map(r => `${r.id_a}:${r.codigo}`), ['remote-1:LOJ-001-B', 'remote-2:LOJ-002', 'remote-3:LOJ-003']);
+});
+
+test('la descarga completa lee el alcance del inventario (AsyncStorage) antes de abrir la transacción, nunca dentro', async () => {
+  const s = setup();
+  try {
+    await s.repository.upsertAll([tree()], { isFullSync: true });
+    const storageReads = s.executed.filter(q => q === 'storage:inventory');
+    assert.equal(storageReads.length, 1, 'una sola lectura del alcance por descarga completa');
+    let open = false;
+    for (const q of s.executed) {
+      if (q.startsWith('begin')) open = true;
+      else if (q.startsWith('commit') || q.startsWith('rollback')) open = false;
+      else if (q === 'storage:inventory') assert.equal(open, false, 'AsyncStorage con la transacción abierta: el hilo queda libre y un guardado del usuario rompería con "cannot start a transaction within a transaction"');
+    }
+    assert.ok(s.executed.indexOf('storage:inventory') < s.executed.findIndex(q => q.startsWith('begin')), 'se lee antes del primer BEGIN');
+  } finally { s.db.close(); }
 });

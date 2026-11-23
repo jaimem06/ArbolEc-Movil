@@ -243,6 +243,15 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
     const tx = getDb()
     const skippedOrphanIds = new Set<string>()
 
+    // Alcance del inventario (AsyncStorage) ANTES de abrir la transacción. Dentro de BEGIN IMMEDIATE
+    // solo van sentencias de la base: un `await` nativo ahí deja libre el hilo de JavaScript con la
+    // transacción abierta, y si el usuario guarda un árbol en ese instante su `db.transaction` falla
+    // con "cannot start a transaction within a transaction" (el registro no se guarda) o sus
+    // escrituras en autocommit quedan dentro de esta transacción y un ROLLBACK del sync las pierde.
+    const scopeTenantIds = options.isFullSync && selectedTenantId
+      ? await getInventoryTenantIds(selectedTenantId)
+      : null
+
     // Fase 1 (una transacción): guardia de FK y reconcile de los árboles que ya no vienen.
     await runInTransaction(tx, async () => {
       // ── GUARDIA FK: omitir árboles con especie/sección ausente en vez de abortar el sync ──
@@ -305,9 +314,8 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
       }
       // ──────────────────────────────────────────────────────────────────────
 
-      if (options.isFullSync && selectedTenantId) {
+      if (options.isFullSync && selectedTenantId && scopeTenantIds) {
         // Reconciliar sobre todo el alcance descargado (tenant activo + tenants del cantón).
-        const scopeTenantIds = await getInventoryTenantIds(selectedTenantId)
         const syncedTreeIds = new Set(records.map(record => record.id_a))
         const existingActiveRows = await tx
           .select({ id_a: tb_arbol.id_a })
@@ -567,8 +575,21 @@ export class TenantTreeRepository extends SyncableRepository<RemoteTree, typeof 
     if (backendWithoutInconveniences && !legacyBackendRepullRequested) {
       legacyBackendRepullRequested = true
       try {
-        await LocalVersionStore.requestTreeContractRepull()
-        console.warn('[TreeSync] el backend no envió "inconveniences" (anterior a tenant_locations_v14): se programó una descarga completa para la próxima sincronización.')
+        // Una sola descarga completa por versión del contrato (marca persistente): contra un backend
+        // que sigue sin el campo no se vuelve a bajar todo el tenant en cada arranque.
+        if (await LocalVersionStore.requestTreeContractRepull()) {
+          console.warn('[TreeSync] el backend no envió "inconveniences" (anterior a tenant_locations_v14): se programó una descarga completa para la próxima sincronización.')
+        }
+      } catch (error) {
+        console.warn('[TreeSync] no se pudo programar la descarga completa de árboles:', error)
+      }
+    } else if (!backendWithoutInconveniences && records.length > 0) {
+      // El backend ya envía el campo: si el espejo se llenó con uno antiguo, una descarga completa
+      // rellena los inconvenientes de los árboles que el pull incremental no vuelve a traer.
+      try {
+        if (await LocalVersionStore.completeTreeContractRepull()) {
+          console.warn('[TreeSync] el backend ya envía "inconveniences": se programó una descarga completa para completar el espejo.')
+        }
       } catch (error) {
         console.warn('[TreeSync] no se pudo programar la descarga completa de árboles:', error)
       }

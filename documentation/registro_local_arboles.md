@@ -76,3 +76,27 @@ se pueden renombrar o eliminar localmente y el envío los recrea por nombre en e
 - **Otros**: `deleteLocalTree`, `getLocalTreeForExport` + `markLocalTreeExported` (exportar JSON
   desde "Mis Registros"), `reorganizeLocalDrafts` (sufijos de código entre borradores de la misma celda
   Plus Code), `cleanOldSyncedTrees`.
+
+## 5. Pruebas de contrato (`scripts/optimization/tree-registration-contract.test.cjs`)
+
+Ejecuta el código real de `registerService`, `localTreeService` y `TreeApiService` sobre una base
+SQLite creada con la migración runtime y un backend simulado con las rutas y respuestas de la API
+(`develop`, con permisos por asignación, y producción `main`, mayo de 2026; el alta es idéntica en
+ambas). Cubre: alta en línea (`register-complete` + subida multipart con `principalIndex`), borrador
+sin conexión → `pending_full` → `synced` con el código del servidor y promoción del sitio, fallo de
+fotos → `pending_photos` → reintento sin duplicar la subida ni repetir `register-complete`, edición
+(`update-tree` sin `siteSectionId`, `register-site` con `tenantId`, features e inconvenientes) y los
+rechazos 422 `registerNotAllowed`, 409 `duplicateLiveCoordinate`, 403 `outside_area` y 403
+`updateNotAllowed` clasificados como terminales por `classifySyncError`.
+
+Campos obligatorios y pantalla (21-nov-2026): `requiredFields.ts` exigía `inclArbol` y `compInclArbol`
+(inclinación de fuste en grados y compensación en metros) desde octubre, pero el paso de Mediciones
+había perdido esos inputs en el refactor de bifurcaciones de junio: el modal de "campos obligatorios
+incompletos" los pedía siempre y no se podía registrar ningún árbol. Se restauraron en
+`StepAdvanceMeasurement` (celular y tablet) y en la revisión final; la prueba
+`register-required-fields-rendered.test.cjs` comprueba que cada obligatorio tenga un control.
+
+Guard de punto ocupado (`duplicateCoordinateService`, 21-nov-2026): la coordenada se filtra en SQL
+con subconsultas escalares sobre `tb_caracteristica` y `BETWEEN ± 1e-6°`; antes traía todos los
+árboles vivos del tenant (JOIN + GROUP BY) y comparaba en JavaScript en cada toque de "Registrar".
+Prueba: `tree-duplicate-coordinate.test.cjs`.

@@ -154,6 +154,8 @@ export default function StepReview({ form }: StepReviewProps) {
         { key: 'diametro', label: 'DAP (Diámetro)', value: form.diametro ? `${form.diametro} cm` : '', required: true },
         { key: 'copaNS', label: 'Copa N-S', value: form.copaNS ? `${form.copaNS} m` : '', required: true },
         { key: 'copaEO', label: 'Copa E-O', value: form.copaEO ? `${form.copaEO} m` : '', required: true },
+        { key: 'inclArbol', label: 'Inclinación', value: form.inclArbol ? `${form.inclArbol}°` : '', required: true },
+        { key: 'compInclArbol', label: 'Compensación', value: form.compInclArbol ? `${form.compInclArbol} m` : '', required: true },
         { key: 'follaje', label: 'Follaje', value: form.follaje ? `${form.follaje}%` : '', required: true },
         { key: 'madurez', label: 'Madurez', value: toSafeText(form.madurez), required: true },
         { key: 'floracion', label: 'Floración', value: toSafeText(form.floracion), required: true },

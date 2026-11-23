@@ -40,6 +40,7 @@ eas env:create --scope project --name GOOGLE_SERVICES_JSON --type file --value .
 ```
 
   Sin ese secreto, `eas build` falla al no encontrar el archivo (está ignorado y no se sube con el proyecto). Comprobación local: `GOOGLE_SERVICES_JSON=/ruta/google-services.json npx expo config --type public` debe mostrar esa ruta en `android.googleServicesFile`.
+- Al lanzar `eas build` aparece la advertencia *"File specified via android.googleServicesFile field in your app.json is not checked in to your repository and won't be uploaded to the builder"*. Es **esperada e inofensiva**: el CLI evalúa `app.config.js` en la máquina local, donde los secretos de tipo *secret* no son legibles, así que la ruta cae a `./google-services.json` (ignorado por git) y el CLI avisa que no lo subirá. En el builder la variable sí existe y `app.config.js` resuelve la ruta que entrega EAS. Verificar que el build pasa *Prebuild* sin "google-services.json not found"; si falla ahí, revisar `eas env:list --environment <perfil>`.
 
 ## OTA (`eas update`)
 
