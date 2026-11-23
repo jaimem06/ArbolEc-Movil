@@ -1,5 +1,5 @@
 'use strict';
-const test = require('node:test');
+const { test, mock } = require('node:test');
 const assert = require('node:assert/strict');
 const { loadTypescript } = require('./load-typescript.cjs');
 
@@ -72,9 +72,21 @@ function setup(overrides = {}) {
   const collab = { sessionActive: false, networkRole: 'none', treeQueue: [] };
   const collabStore = selector => selector(collab);
   collabStore.getState = () => collab;
-  const nativeSubscription = () => { calls.subscriptions++; return { remove() { calls.subscriptions--; } }; };
+  const nativeSubscription = () => { calls.subscriptions++; return { remove() { calls.remove(); } }; };
+  calls.remove = () => { calls.subscriptions--; };
+  // Bus de eventos del pull (servidor → teléfono): el controlador debe suscribirse y desuscribirse.
+  const pullListeners = new Map();
+  const syncEventBus = {
+    emit(event, payload) { pullListeners.get(event)?.forEach(fn => fn(payload)); },
+    subscribe(event, fn) {
+      if (!pullListeners.has(event)) pullListeners.set(event, new Set());
+      pullListeners.get(event).add(fn);
+      calls.subscriptions++;
+      return () => { pullListeners.get(event).delete(fn); calls.subscriptions--; };
+    },
+  };
   const policy = loadTypescript('src/modules/drawer/presentation/screens/SettingsScreen/settingsPolicy.ts', {});
-  const { useSettingsController } = loadTypescript('src/modules/drawer/presentation/screens/SettingsScreen/useSettingsController.ts', {
+  const { useSettingsController, LIVE_OVERVIEW_INTERVAL_MS } = loadTypescript('src/modules/drawer/presentation/screens/SettingsScreen/useSettingsController.ts', {
     react: runtime.react,
     'react-native': { AppState: { addEventListener: nativeSubscription }, Linking: { openSettings: async () => {} } },
     '@react-navigation/native': { useFocusEffect: runtime.useFocusEffect },
@@ -116,14 +128,20 @@ function setup(overrides = {}) {
       calls.leases++;
       return () => { calls.releases++; };
     } },
-    '../../../data/settingsOverviewService': { getSettingsOfflineOverview: async id => { calls.overview.push(id); return { tenantId: id, localReady: true }; } },
+    '@sync/SyncCoordinator': { SyncCoordinator: { get isRunning() { return state.pullRunning === true; } } },
+    '@sync/SyncEventBus': { SyncEventBus: syncEventBus },
+    '../../../data/settingsOverviewService': { getSettingsOfflineOverview: async id => {
+      calls.overview.push(id);
+      // Simula el inventario creciendo por lotes: cada lectura devuelve más árboles.
+      return { tenantId: id, localReady: true, counts: { inventoryTrees: 1000 * calls.overview.length } };
+    } },
     './settingsPolicy': policy,
   });
   let current;
   const render = () => { current = runtime.render(useSettingsController); return current; };
   render();
   return {
-    state, task, calls, prep, collab,
+    state, task, calls, prep, collab, syncEventBus, LIVE_OVERVIEW_INTERVAL_MS,
     render,
     async focus() { runtime.focus(); await current.refresh(); await flush(); return render(); },
     blur: runtime.blur,
@@ -214,4 +232,79 @@ test('un fallo del servidor conserva la lista local sin darla por autorización 
     assert.ok(s.calls.remote[0].signal instanceof AbortSignal);
     assert.deepEqual(s.calls.saved, []);
   } finally { s.close(); }
+});
+
+test('con una descarga en curso al entrar, los conteos se releen solos sin recargar la pantalla', async () => {
+  mock.timers.enable({ apis: ['setInterval'] });
+  const s = setup({ pullRunning: true });
+  try {
+    let controller = await s.focus();
+    const readsAtFocus = s.calls.overview.length;
+    assert.equal(controller.overview.counts.inventoryTrees, 1000 * readsAtFocus);
+    // Pasan tres intervalos: tres relecturas silenciosas (sin spinner) con el conteo actualizado.
+    for (let tick = 1; tick <= 3; tick++) {
+      mock.timers.tick(s.LIVE_OVERVIEW_INTERVAL_MS);
+      await flush();
+      controller = s.render();
+      assert.equal(s.calls.overview.length, readsAtFocus + tick);
+      assert.equal(controller.overviewLoading, false);
+      assert.equal(controller.overview.counts.inventoryTrees, 1000 * (readsAtFocus + tick));
+    }
+    // Termina la descarga: una relectura final y el temporizador se detiene.
+    s.state.pullRunning = false;
+    s.syncEventBus.emit('sync:complete', { synced: ['trees'] });
+    await flush();
+    const readsAtComplete = s.calls.overview.length;
+    assert.equal(readsAtComplete, readsAtFocus + 4);
+    mock.timers.tick(s.LIVE_OVERVIEW_INTERVAL_MS * 3);
+    await flush();
+    assert.equal(s.calls.overview.length, readsAtComplete);
+  } finally { s.close(); mock.timers.reset(); }
+  assert.equal(s.calls.subscriptions, 0);
+});
+
+test('sync:start durante la pantalla enciende la relectura en vivo y salir de la pantalla la apaga', async () => {
+  mock.timers.enable({ apis: ['setInterval'] });
+  const s = setup();
+  try {
+    await s.focus();
+    const readsAtFocus = s.calls.overview.length;
+    mock.timers.tick(s.LIVE_OVERVIEW_INTERVAL_MS * 2);
+    await flush();
+    assert.equal(s.calls.overview.length, readsAtFocus, 'sin descarga no se relee periódicamente');
+    s.syncEventBus.emit('sync:start', { total: 3 });
+    mock.timers.tick(s.LIVE_OVERVIEW_INTERVAL_MS);
+    await flush();
+    assert.equal(s.calls.overview.length, readsAtFocus + 1);
+    s.syncEventBus.emit('sync:item-done', { resource: 'trees', count: 4081 });
+    await flush();
+    assert.equal(s.calls.overview.length, readsAtFocus + 2);
+    s.blur();
+    mock.timers.tick(s.LIVE_OVERVIEW_INTERVAL_MS * 3);
+    await flush();
+    assert.equal(s.calls.overview.length, readsAtFocus + 2, 'fuera de la pantalla no se relee');
+  } finally { s.close(); mock.timers.reset(); }
+  assert.equal(s.calls.subscriptions, 0);
+});
+
+test('la preparación del tenant en curso también mantiene los conteos en vivo', async () => {
+  mock.timers.enable({ apis: ['setInterval'] });
+  const s = setup();
+  try {
+    const controller = await s.focus();
+    const readsAtFocus = s.calls.overview.length;
+    const running = controller.prepare(tenant);
+    await flush();
+    mock.timers.tick(s.LIVE_OVERVIEW_INTERVAL_MS * 2);
+    await flush();
+    assert.equal(s.calls.overview.length, readsAtFocus + 2);
+    s.task.resolve({ tenantId: 7 });
+    await running;
+    await s.settle();
+    const readsAtDone = s.calls.overview.length;
+    mock.timers.tick(s.LIVE_OVERVIEW_INTERVAL_MS * 2);
+    await flush();
+    assert.equal(s.calls.overview.length, readsAtDone);
+  } finally { s.close(); mock.timers.reset(); }
+  assert.equal(s.calls.subscriptions, 0);
 });

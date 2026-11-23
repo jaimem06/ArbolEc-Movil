@@ -17,12 +17,21 @@ import { useCollabStore } from '@store/slices/collabSlice';
 import { SyncManager } from '@services/SyncManager';
 import { useSyncContext } from '@services/SyncProvider';
 import { tryAcquireTenantChange } from '@services/tenantContextLock';
+import { SyncCoordinator } from '@sync/SyncCoordinator';
+import { SyncEventBus } from '@sync/SyncEventBus';
 import { getSettingsOfflineOverview } from '../../../data/settingsOverviewService';
 import { getTenantActionBlocker } from './settingsPolicy';
 
 export type SettingsOverview = Awaited<ReturnType<typeof getSettingsOfflineOverview>>;
 type Operation = { type: 'activate' | 'primary' | 'prepare'; tenantId: number } | null;
 type Permission = { granted: boolean; canAskAgain: boolean } | null;
+
+/**
+ * Mientras corre una descarga (pull del SyncCoordinator tras el login o preparación del tenant),
+ * los árboles entran por lotes a tb_arbol: los conteos se releen a este ritmo para que la pantalla
+ * muestre el avance sin que el usuario tenga que recargarla.
+ */
+export const LIVE_OVERVIEW_INTERVAL_MS = 2500;
 
 export function useSettingsController() {
   const [tenants, setTenants] = useState<Tenant[]>([]);
@@ -51,6 +60,7 @@ export function useSettingsController() {
   const permissionClaimed = useRef(false);
   const refreshTask = useRef<Promise<void> | null>(null);
   const overviewRequest = useRef(0);
+  const liveTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const sync = useSyncContext();
   const preparationStatus = useTenantPreparationStore(s => s.status);
   const preparationTenantId = useTenantPreparationStore(s => s.tenantId);
@@ -67,19 +77,33 @@ export function useSettingsController() {
     try { setFreeSpace(Paths.availableDiskSpace); } catch { setFreeSpace(null); }
   }, []);
 
-  const readOverview = useCallback(async (tenantId: number | null) => {
+  // silent: relectura de fondo durante una descarga; no muestra el spinner ni borra el resumen
+  // anterior si falla, para que los conteos no parpadeen cada vez que entra un lote de árboles.
+  const readOverview = useCallback(async (tenantId: number | null, options: { silent?: boolean } = {}) => {
     const request = ++overviewRequest.current;
     if (!tenantId) { setOverview(null); setOverviewLoading(false); return; }
-    setOverviewLoading(true);
+    if (!options.silent) setOverviewLoading(true);
     try {
       const next = await getSettingsOfflineOverview(tenantId);
       if (focused.current && request === overviewRequest.current && activeId.current === tenantId) setOverview(next);
     } catch {
-      if (focused.current && request === overviewRequest.current) setOverview(null);
+      if (focused.current && request === overviewRequest.current && !options.silent) setOverview(null);
     } finally {
-      if (focused.current && request === overviewRequest.current) setOverviewLoading(false);
+      if (focused.current && request === overviewRequest.current && !options.silent) setOverviewLoading(false);
     }
   }, []);
+
+  const stopLiveOverview = useCallback(() => {
+    if (liveTimer.current) { clearInterval(liveTimer.current); liveTimer.current = null; }
+  }, []);
+
+  const startLiveOverview = useCallback(() => {
+    if (liveTimer.current || !focused.current) return;
+    liveTimer.current = setInterval(() => {
+      if (!focused.current) { stopLiveOverview(); return; }
+      void readOverview(activeId.current, { silent: true });
+    }, LIVE_OVERVIEW_INTERVAL_MS);
+  }, [readOverview, stopLiveOverview]);
 
   const refresh = useCallback((): Promise<void> => {
     if (refreshTask.current) return refreshTask.current;
@@ -145,18 +169,32 @@ export function useSettingsController() {
       if (state === 'active') { void readDevice(); void readOverview(activeId.current); }
     });
     const preparation = useTenantPreparationStore.subscribe((state, previous) => {
-      if (state.status !== previous.status && (state.status === 'done' || state.status === 'error')) {
+      if (state.status === previous.status) return;
+      if (state.status === 'running') startLiveOverview();
+      if (state.status === 'done' || state.status === 'error') {
+        stopLiveOverview();
         void readOverview(activeId.current); void readDevice();
       }
     });
+    if (useTenantPreparationStore.getState().status === 'running') startLiveOverview();
     const sending = SyncManager.subscribe(event => {
       if (event.type === 'syncEnd') void readOverview(activeId.current);
     });
+    // Descarga servidor → teléfono (p. ej. la que lanza el login): los árboles entran por lotes,
+    // así que se relee en vivo mientras dura y una vez más al terminar cada recurso y al completar.
+    if (SyncCoordinator.isRunning) startLiveOverview();
+    const pull = [
+      SyncEventBus.subscribe('sync:start', () => startLiveOverview()),
+      SyncEventBus.subscribe('sync:item-done', () => { void readOverview(activeId.current, { silent: true }); }),
+      SyncEventBus.subscribe('sync:complete', () => { stopLiveOverview(); void readOverview(activeId.current, { silent: true }); }),
+      SyncEventBus.subscribe('sync:error', () => { void readOverview(activeId.current, { silent: true }); }),
+    ];
     return () => {
       focused.current = false; ++overviewRequest.current;
-      net(); app.remove(); preparation(); sending();
+      stopLiveOverview();
+      net(); app.remove(); preparation(); sending(); pull.forEach(unsubscribe => unsubscribe());
     };
-  }, [refresh, readDevice, readOverview]));
+  }, [refresh, readDevice, readOverview, startLiveOverview, stopLiveOverview]));
 
   const blocker = useCallback(() => {
     const collab = useCollabStore.getState();

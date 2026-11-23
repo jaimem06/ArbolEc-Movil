@@ -208,10 +208,12 @@ export default function LoginScreen() {
     }
 
     // Llegó una notificación de reporte ciudadano sin sesión: tras el login se abre el reporte.
+    // Si no, se entra por Configuración: ahí se ve el avance de la descarga de catálogos y árboles
+    // que el login dejó corriendo en segundo plano y se prepara el tenant antes de salir a campo.
     const intent = consumePendingNotificationIntent()
     nav.reset({
       index: 0,
-      routes: [{ name: 'AppDrawer', params: intent ? notificationIntentToDrawerParams(intent) : { screen: 'Inicio' } }],
+      routes: [{ name: 'AppDrawer', params: intent ? notificationIntentToDrawerParams(intent) : { screen: 'Settings' } }],
     })
   }
 

@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect, useCallback, useRef } from 'react';
+import React, { useMemo, useState, useEffect, useCallback, useRef, useDeferredValue } from 'react';
 import { View, Text, TouchableOpacity, ImageBackground, useWindowDimensions, Modal, ScrollView, KeyboardAvoidingView, Platform, InteractionManager } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { CollabProvider, useCollabForm } from '../../../../../services/CollabProvider';
@@ -95,7 +95,8 @@ import { submitFullRegistration, MAX_TREE_PHOTOS, MIN_TREE_PHOTOS } from './data
 import { hasInternetConnection } from '../../../../../utils/networkService';
 import { useScreenDimensions } from '../../hooks/useScreenDimensions';
 import { createRegisterTreeScreenStyles } from './RegisterTreeScreen.styles';
-import { getCurrentTenantMapConfig, syncTenantBoundaryFromApi } from '@utils/tenantMapConfig';
+import { createActiveBoundaryResolver } from './data/activeBoundaryResolver';
+import { REGISTER_STEPS } from './data/registerSteps';
 import { isPointInsideBoundary, isValidLngLat } from '@utils/geoBoundaryUtils';
 import { invalidateDashboardCache } from '@utils/mapService';
 import { StorageService } from '@utils/storage';
@@ -284,24 +285,24 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
   // cuando no están listos (empty/error) para guiar a preparar el tenant o reintentar.
   const { status: catalogStatus, errorDetail: catalogErrorDetail, refreshCatalogs } = useRegisterCatalogs();
   const [step, setStep] = useState(0);
+  // El Stepper y el pie siguen a `step` al instante; el contenido del paso (lo caro: montar el
+  // formulario destino) sigue a `contentStep`, que React renderiza con menor prioridad. Así el
+  // resaltado del paso responde al toque aunque el montaje tarde unos frames.
+  const contentStep = useDeferredValue(step);
+  const stepRef = useRef(step);
+  useEffect(() => { stepRef.current = step; }, [step]);
   // Modo del toggle de taxonomía (Común/Especie/Familia) — elevado aquí para sobrevivir al remonte del step.
   const [searchMode, setSearchMode] = useState<TaxonomySearchMode>('comun');
   const { pipelineMode, specializedRole, activeQueueId } = useCollabStore(useShallow((s) => ({
     pipelineMode: s.pipelineMode, specializedRole: s.specializedRole, activeQueueId: s.activeQueueId,
   })));
 
-  const stepItems = useMemo(() => {
-    const defaultSteps = [
-      { id: 'location', label: 'Ubicación Geográfica', icon: <MaterialCommunityIcons key="step-location" name="map-marker" size={22} color={colors.primary.dark} /> },
-      { id: 'info', label: 'Información General', icon: <MaterialCommunityIcons key="step-info" name="information-outline" size={22} color={colors.primary.dark} /> },
-      { id: 'measure', label: 'Mediciones Avanzadas', icon: <MaterialCommunityIcons key="step-measure" name="ruler-square-compass" size={22} color={colors.primary.dark} /> },
-      { id: 'phyto', label: 'Estado Fitosanitario', icon: <MaterialCommunityIcons key="step-phytosanitary" name="bug" size={22} color={colors.primary.dark} /> },
-      { id: 'risk', label: 'Riesgos del Árbol', icon: <MaterialCommunityIcons key="step-risk" name="alert-outline" size={22} color={colors.primary.dark} /> },
-      { id: 'review', label: 'Revisión de Datos', icon: <MaterialCommunityIcons key="step-review" name="clipboard-check-outline" size={22} color={colors.primary.dark} /> },
-    ];
-
-    return defaultSteps;
-  }, [pipelineMode, specializedRole]);
+  // Pasos y sus íconos: fuente única en data/registerSteps.ts (la revisión usa los mismos).
+  const stepItems = useMemo(() => REGISTER_STEPS.map((item) => ({
+    id: item.id,
+    label: item.label,
+    icon: <MaterialCommunityIcons key={`step-${item.id}`} name={item.icon} size={22} color={colors.primary.dark} />,
+  })), []);
 
   const total = stepItems.length;
   const scrollRef = useRef<any>(null);
@@ -456,6 +457,10 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
   }, [form.lat, form.lng, activeDraftId, codeResolveSession]);
 
   const setF = useNestedSetter(setForm);
+  // Último formulario para los manejadores de navegación: así no cambian de identidad con cada
+  // tecla y el Stepper (React.memo) no se vuelve a renderizar mientras el usuario escribe.
+  const formRef = useRef(form);
+  useEffect(() => { formRef.current = form; }, [form]);
 
   const {
     status: altitudeStatus,
@@ -577,36 +582,10 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
   const openCollabModal = useCallback(() => setCollabModalVisible(true), []);
   const closeCollabModal = useCallback(() => setCollabModalVisible(false), []);
 
-  const resolveActiveBoundaryGeoJson = useCallback(async () => {
-    const tenantConfig = await getCurrentTenantMapConfig({ allowDefaultFallback: false });
-
-    if (!tenantConfig.tenantId) {
-      return {
-        ok: false as const,
-        message: 'No hay un tenant activo válido. Activa un tenant antes de capturar la ubicación.',
-      };
-    }
-
-    let boundaryGeoJson = tenantConfig.boundaryGeoJson;
-    if (!boundaryGeoJson) {
-      boundaryGeoJson = await syncTenantBoundaryFromApi(tenantConfig.tenantId, {
-        requireAreaBoundary: true,
-      });
-    }
-
-    if (!boundaryGeoJson) {
-      return {
-        ok: false as const,
-        message: 'No se pudo validar la ubicación porque el tenant activo no tiene un boundary_geojson poligonal configurado.',
-      };
-    }
-
-    return {
-      ok: true as const,
-      tenantConfig,
-      boundaryGeoJson,
-    };
-  }, []);
+  // Polígono del tenant cacheado en memoria: antes se leía y parseaba en cada salida del paso de
+  // ubicación (ver data/activeBoundaryResolver.ts). Se invalida al volver a enfocar la pantalla.
+  const boundaryResolverRef = useRef(createActiveBoundaryResolver());
+  const resolveActiveBoundaryGeoJson = useCallback(() => boundaryResolverRef.current.resolve(), []);
 
   const validateLocationAgainstActiveBoundary = useCallback(async (
     location: [number, number],
@@ -634,8 +613,8 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
   }, [resolveActiveBoundaryGeoJson]);
 
   const validateCurrentFormLocation = useCallback(async () => {
-    const latRaw = String(form.lat ?? '').trim();
-    const lngRaw = String(form.lng ?? '').trim();
+    const latRaw = String(formRef.current.lat ?? '').trim();
+    const lngRaw = String(formRef.current.lng ?? '').trim();
 
     if (!latRaw && !lngRaw) {
       return { ok: true as const };
@@ -662,57 +641,49 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
       [lng, lat],
       'Las coordenadas del formulario están fuera de los límites permitidos para el registro.',
     );
-  }, [form.lat, form.lng, validateLocationAgainstActiveBoundary]);
+  }, [validateLocationAgainstActiveBoundary]);
+
+  // Comprobaciones al salir del paso actual hacia `targetStep`. Lee step y form desde refs para que
+  // los manejadores del Stepper y del pie sean estables (ver formRef).
+  const canLeaveCurrentStep = useCallback(async (targetStep: number): Promise<boolean> => {
+    const current = stepRef.current;
+    if (current === 0 && targetStep > 0) {
+      const locationValidation = await validateCurrentFormLocation();
+      if (locationValidation.ok === false) {
+        showAlert({ variant: 'error', title: 'Error', message: (locationValidation as any).message });
+        return false;
+      }
+    }
+
+    // Al salir del step de medición hacia adelante: bloquear si la altura comercial supera la total.
+    if (current === MEASURE_STEP_INDEX && targetStep > MEASURE_STEP_INDEX && isCommercialHeightAboveTotal(formRef.current)) {
+      showAlert({
+        variant: 'error',
+        title: 'Altura inválida',
+        message: 'La altura total debe ser mayor o igual a la altura comercial. Corrige las alturas para continuar.',
+      });
+      return false;
+    }
+    return true;
+  }, [validateCurrentFormLocation]);
 
   const nextWithLocationValidation = useCallback(async () => {
-    if (step === 0) {
-      const locationValidation = await validateCurrentFormLocation();
-      if (locationValidation.ok === false) {
-        showAlert({ variant: 'error', title: 'Error', message: (locationValidation as any).message });
-        return;
-      }
-    }
-
-    // Al salir del step de medición: bloquear si la altura comercial supera la total.
-    if (step === MEASURE_STEP_INDEX && isCommercialHeightAboveTotal(form)) {
-      showAlert({
-        variant: 'error',
-        title: 'Altura inválida',
-        message: 'La altura total debe ser mayor o igual a la altura comercial. Corrige las alturas para continuar.',
-      });
-      return;
-    }
-
-    setStep(s => Math.min(s + 1, total - 1));
-  }, [step, total, validateCurrentFormLocation, form]);
+    const targetStep = Math.min(stepRef.current + 1, total - 1);
+    if (!(await canLeaveCurrentStep(targetStep))) return;
+    setStep(targetStep);
+  }, [total, canLeaveCurrentStep]);
 
   const handleStepPress = useCallback(async (targetStep: number) => {
-    if (step === 0 && targetStep > 0) {
-      const locationValidation = await validateCurrentFormLocation();
-      if (locationValidation.ok === false) {
-        showAlert({ variant: 'error', title: 'Error', message: (locationValidation as any).message });
-        return;
-      }
-    }
-
-    // Bloquear el salto hacia adelante desde medición si la altura comercial supera la total.
-    if (step === MEASURE_STEP_INDEX && targetStep > MEASURE_STEP_INDEX && isCommercialHeightAboveTotal(form)) {
-      showAlert({
-        variant: 'error',
-        title: 'Altura inválida',
-        message: 'La altura total debe ser mayor o igual a la altura comercial. Corrige las alturas para continuar.',
-      });
-      return;
-    }
-
+    if (targetStep === stepRef.current) return;
+    if (!(await canLeaveCurrentStep(targetStep))) return;
     setStep(targetStep);
-  }, [step, validateCurrentFormLocation, form]);
+  }, [canLeaveCurrentStep]);
 
   useFocusEffect(
     useCallback(() => {
       let mounted = true;
-
-
+      // Al volver (p. ej. desde Configuración tras re-preparar el tenant) se relee el polígono una vez.
+      boundaryResolverRef.current.invalidate();
 
       const unsubscribeNetInfo = NetInfo.addEventListener(state => {
         const isOnline = Boolean(state.isConnected) && state.isInternetReachable !== false;
@@ -1481,7 +1452,7 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
       .filter(group => group.fields.length > 0);
   }, [missingFields, stepItems]);
 
-  const currentStepId = stepItems[step]?.id;
+  const currentStepId = stepItems[contentStep]?.id;
 
   // Keep-alive de steps LIVIANOS (medición/fitosanitario/riesgos): quedan montados ocultos
   // (display:none) para que navegar a ellos sea instantáneo (sin unmount+mount del árbol) y frozen

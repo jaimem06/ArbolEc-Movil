@@ -7,6 +7,7 @@ import { SpecializedRole, STEP_LABELS } from '@modules/collab/collabConstants';
 import { getOwnedSteps, roleForStep, getByPath } from '@modules/collab/collabUtils';
 import { useCollabStore } from '@store/slices/collabSlice';
 import { REQUIRED_FIELDS, isFieldMissing } from '../data/requiredFields';
+import { REGISTER_STEPS } from '../data/registerSteps';
 import { COLLAB_UI, RoleBadge, collabStyles, roleMeta } from '../components/collab/collabUi';
 
 interface PipelineReviewStepProps {
@@ -80,7 +81,8 @@ export default function PipelineReviewStep({ form }: PipelineReviewStepProps) {
           <View key={section.step} style={[styles.card, section.mine && { borderColor: `${color}AA` }]}>
             <View style={styles.cardHeader}>
               <View style={[styles.stepIcon, { backgroundColor: `${color}22` }]}>
-                {meta ? <MaterialCommunityIcons name={meta.icon} size={18} color={color} /> : null}
+                {/* Mismo ícono que el paso en el Stepper; el rol se muestra aparte en el badge. */}
+                <MaterialCommunityIcons name={REGISTER_STEPS[section.step].icon} size={18} color={color} />
               </View>
               <View style={styles.flex}>
                 <Text style={styles.cardTitle}>{STEP_LABELS[section.step]}</Text>

@@ -4,9 +4,10 @@ import PhotoCarousel from '@components/PhotoCarousel/PhotoCarousel';
 import { showAlert } from '@components/Alerts';
 import { globalTextStyles, colors, spacing, borderRadius, shadows, typography } from '@styles/theme';
 import { RegisterTreeForm } from '../types';
-import { MaterialIcons } from '@expo/vector-icons';
+import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons';
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
 import { generateTreeReportHtml, generateAndSharePdf } from '@utils/pdfExport';
+import { REGISTER_STEP_BY_ID } from '../data/registerSteps';
 
 interface StepReviewProps {
   form: RegisterTreeForm;
@@ -20,10 +21,12 @@ type ReviewField = {
   highlight?: boolean;
 };
 
+// Cada sección de la revisión es un paso del formulario: mismo título, ícono y color que en el
+// Stepper (data/registerSteps.ts), para que el usuario sepa a qué paso volver a corregir.
 type ReviewSection = {
   id: string;
   title: string;
-  icon: keyof typeof MaterialIcons.glyphMap;
+  icon: keyof typeof MaterialCommunityIcons.glyphMap;
   fields: ReviewField[];
   color: string;
   bgColor: string;
@@ -81,7 +84,7 @@ const ReviewSectionCard = ({ section, isTablet, missingCount }: { section: Revie
   <View style={[styles.compactCard, { borderLeftColor: section.color }]}>
     <View style={styles.sectionHeader}>
       <View style={styles.headerLeft}>
-        <MaterialIcons name={section.icon} size={isTablet ? 20 : 18} color={section.color} />
+        <MaterialCommunityIcons name={section.icon} size={isTablet ? 22 : 20} color={section.color} />
         <Text style={[styles.sectionTitle, { color: section.color }]}>{section.title}</Text>
       </View>
       {missingCount > 0 && (
@@ -113,10 +116,10 @@ export default function StepReview({ form }: StepReviewProps) {
   // Auditoría completa de campos con codificación de color sutil
   const sections = useMemo<ReviewSection[]>(() => ([
     {
-      id: 'step-1',
-      title: 'Ubicación y Sitio',
-      icon: 'location-on',
-      color: '#1976D2', // Blue
+      id: REGISTER_STEP_BY_ID.location.id,
+      title: REGISTER_STEP_BY_ID.location.label,
+      icon: REGISTER_STEP_BY_ID.location.icon,
+      color: REGISTER_STEP_BY_ID.location.color,
       bgColor: '#F0F7FF',
       fields: [
         { key: 'sitio', label: 'Nombre del Sitio', value: toSafeText(form.sitio), required: true, highlight: true },
@@ -127,10 +130,10 @@ export default function StepReview({ form }: StepReviewProps) {
       ],
     },
     {
-      id: 'step-2',
-      title: 'Identificación Taxonómica',
-      icon: 'nature',
-      color: '#388E3C', // Green
+      id: REGISTER_STEP_BY_ID.info.id,
+      title: REGISTER_STEP_BY_ID.info.label,
+      icon: REGISTER_STEP_BY_ID.info.icon,
+      color: REGISTER_STEP_BY_ID.info.color,
       bgColor: '#F1F8F1',
       fields: [
         { key: 'nombreComun', label: 'Nombre Común', value: toSafeText(form.nombreComun), required: true, highlight: true },
@@ -142,10 +145,10 @@ export default function StepReview({ form }: StepReviewProps) {
       ],
     },
     {
-      id: 'step-3',
-      title: 'Dendrometría (Mediciones)',
-      icon: 'straighten',
-      color: '#7B1FA2', // Purple
+      id: REGISTER_STEP_BY_ID.measure.id,
+      title: REGISTER_STEP_BY_ID.measure.label,
+      icon: REGISTER_STEP_BY_ID.measure.icon,
+      color: REGISTER_STEP_BY_ID.measure.color,
       bgColor: '#F9F2FB',
       fields: [
         { key: 'alturaTotal', label: 'H. Total (m)', value: form.alturaTotal ? `${form.alturaTotal} m` : '', required: true },
@@ -165,10 +168,10 @@ export default function StepReview({ form }: StepReviewProps) {
       ],
     },
     {
-      id: 'step-4',
-      title: 'Salud y Fitopatología',
-      icon: 'health-and-safety',
-      color: '#F57C00', // Orange
+      id: REGISTER_STEP_BY_ID.phyto.id,
+      title: REGISTER_STEP_BY_ID.phyto.label,
+      icon: REGISTER_STEP_BY_ID.phyto.icon,
+      color: REGISTER_STEP_BY_ID.phyto.color,
       bgColor: '#FFF8F0',
       fields: [
         { key: 'fitosanitario.copa', label: 'Estado Copa', value: toSafeText(form.fitosanitario?.copa), required: true, highlight: true },
@@ -184,10 +187,10 @@ export default function StepReview({ form }: StepReviewProps) {
       ],
     },
     {
-      id: 'step-5',
-      title: 'Riesgos y Acciones',
-      icon: 'warning',
-      color: '#D32F2F', // Red
+      id: REGISTER_STEP_BY_ID.risk.id,
+      title: REGISTER_STEP_BY_ID.risk.label,
+      icon: REGISTER_STEP_BY_ID.risk.icon,
+      color: REGISTER_STEP_BY_ID.risk.color,
       bgColor: '#FFF5F5',
       fields: [
         { key: 'prioridadAtencion', label: 'Prioridad de Atención', value: toSafeText(form.prioridadAtencion), required: false, highlight: true },

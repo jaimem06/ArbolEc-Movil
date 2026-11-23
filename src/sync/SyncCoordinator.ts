@@ -101,11 +101,21 @@ interface SyncCoordinatorOptions {
  * usuario refresca "Por Corregir") escribían las mismas tablas a la vez y la última pisaba las
  * versiones de la otra.
  */
+// Descargas encoladas o en curso. Permite que una pantalla que se abre a mitad de un pull (p. ej.
+// Configuración tras el login) sepa que debe releer sus conteos en vivo aunque 'sync:start' ya pasó.
+let activeSyncs = 0
+
 export const SyncCoordinator = {
+  /** true mientras haya una descarga servidor → teléfono encolada o ejecutándose. */
+  get isRunning(): boolean {
+    return activeSyncs > 0
+  },
+
   sync(scope?: string[], options: SyncCoordinatorOptions = {}): Promise<SyncResult[]> {
     const requestedRevision = getTenantContextRevision()
     const requestedWhileChanging = isTenantChangeActive()
-    return enqueueSync(async () => {
+    activeSyncs += 1
+    const run = enqueueSync(async () => {
       if (requestedWhileChanging || requestedRevision !== getTenantContextRevision()) {
         throw new TenantContextBusyError('El tenant cambió mientras la sincronización esperaba. Vuelve a sincronizar los datos del tenant activo.')
       }
@@ -117,6 +127,8 @@ export const SyncCoordinator = {
         releaseContext()
       }
     })
+    void run.then(() => { activeSyncs -= 1 }, () => { activeSyncs -= 1 })
+    return run
   },
 }
 
