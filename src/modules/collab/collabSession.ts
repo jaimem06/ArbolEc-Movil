@@ -111,6 +111,41 @@ const sharedPhotos = new Set<string>();
 let roundId = '';
 /** Árboles de la cola guardados en esta sesión: el que reconecta los quita de su copia. */
 const removedQueueIds = new Set<string>();
+
+/**
+ * Sección que quedó sin entregar cuando la sesión del trabajador se cerró sin red (venció la gracia
+ * o salió desconectado). `resetSession` borra roles y candados, así que sin esto el JOIN_ACK de la
+ * reunión no reconocía ningún campo como propio y pisaba lo escrito sin red. Vale solo para el
+ * mismo líder (misma dirección): la reunión se trata como una reconexión y el mismo `roundId`
+ * decide si el líder sigue en ese árbol.
+ */
+type UndeliveredSection = {
+  leader: string;
+  roundId: string;
+  ownFields: string[];
+  queueRoles: AssignedRole[];
+  /** Modo Pipeline: copia local de la cola (con lo editado sin red) y el árbol que estaba abierto. */
+  treeQueue: TreeQueueItem[];
+  activeQueueId: string | null;
+};
+let undeliveredSection: UndeliveredSection | null = null;
+/** Dirección del líder al que se unió este teléfono (para reconocer la reunión tras un cierre). */
+let leaderAddress = '';
+
+const rememberUndeliveredSection = () => {
+  const s = store();
+  if (s.networkRole !== 'worker' || !leaderAddress) return;
+  const ownFields = s.rolesAssigned ? getAllowedFields(s.roleLocks, s.myName, s.specializedRole) : [];
+  if (ownFields.length === 0) return;
+  undeliveredSection = {
+    leader: leaderAddress,
+    roundId,
+    ownFields,
+    queueRoles: s.rolesAssigned ? getMyQueueRoles() : [],
+    treeQueue: clone(s.treeQueue),
+    activeQueueId: s.activeQueueId,
+  };
+};
 /** Tope de fotos en base64 dentro de un JOIN_ACK (con toda la cola podía pasar de 50 MB). */
 const JOIN_PHOTO_BUDGET_CHARS = 24 * 1024 * 1024;
 
@@ -427,8 +462,17 @@ const mergePhotoLists = (primary: unknown, secondary: unknown): string[] => {
  * Mi sección al reconectar, sobre la versión del líder: en mis campos manda mi copia (pudo cambiar sin
  * red), salvo las fotos, que comparten los tres roles: se unen, o una lista vieja borraría las nuevas.
  */
-const ownSectionOver = (remoteForm: Record<string, any>, localForm: Record<string, any>, ownFields: string[]) => {
-  const delta = pickFields(localForm, ownFields.filter((field) => field !== 'photoUris'));
+const ownSectionOver = (
+  remoteForm: Record<string, any>,
+  localForm: Record<string, any>,
+  ownFields: string[],
+  { onlyWritten = false }: { onlyWritten?: boolean } = {},
+) => {
+  // Tras un cierre de sesión el formulario local puede ser uno nuevo (otra pantalla de registro):
+  // solo lo escrito pisa al líder, un campo vacío no borra lo que el líder ya tenía de esta sección.
+  const isWritten = (value: unknown) => value !== undefined && value !== null && value !== '' && !(Array.isArray(value) && value.length === 0);
+  const fields = ownFields.filter((field) => field !== 'photoUris' && (!onlyWritten || isWritten(getByPath(localForm, field))));
+  const delta = pickFields(localForm, fields);
   if (ownFields.includes('photoUris')) delta.photoUris = mergePhotoLists(remoteForm.photoUris, localForm.photoUris);
   return delta;
 };
@@ -532,11 +576,15 @@ const handleJoinAck = async (msg: CollabMessage) => {
   });
 
   // Lo que este teléfono tenía antes del ACK: su sección puede traer cambios hechos sin conexión.
-  const fieldsBefore = s.rolesAssigned ? getAllowedFields(s.roleLocks, s.myName, s.specializedRole) : [];
-  const rolesBefore = s.rolesAssigned ? getMyQueueRoles() : [];
-  const queueBefore = s.treeQueue;
+  // Si la sesión se cerró sin red y se vuelve a unir al mismo líder, cuenta la sección que tenía
+  // al cerrarse (igual que en una reconexión); el `roundId` guardado decide si el árbol sigue abierto.
+  const rejoining = s.rolesAssigned ? null : undeliveredSection;
+  undeliveredSection = null;
+  const fieldsBefore = s.rolesAssigned ? getAllowedFields(s.roleLocks, s.myName, s.specializedRole) : (rejoining?.ownFields ?? []);
+  const rolesBefore = s.rolesAssigned ? getMyQueueRoles() : (rejoining?.queueRoles ?? []);
+  const queueBefore = rejoining?.treeQueue ?? s.treeQueue;
   const observationsBefore = s.observations;
-  const activeBefore = s.activeQueueId;
+  const activeBefore = rejoining?.activeQueueId ?? s.activeQueueId;
 
   // El líder guardó el árbol y empezó otro mientras este teléfono no tenía red (no le llegó el
   // NEXT_TREE): lo que quedó sin enviar era del árbol ya guardado y no debe pasar al siguiente.
@@ -576,6 +624,11 @@ const handleJoinAck = async (msg: CollabMessage) => {
     store().removeQueueItems(removed);
     store().pruneObservations(removed, false);
   }
+  // Reunión tras un cierre: el árbol que estaba abierto se retoma si el líder todavía lo tiene en
+  // la cola (el cierre lo había soltado); si ya lo guardó, abajo se avisa como en una reconexión.
+  if (rejoining && activeBefore && !store().activeQueueId && store().treeQueue.some((item) => item.queueId === activeBefore)) {
+    store().setActiveQueueId(activeBefore);
+  }
 
   const after = store();
   // Solo se conserva lo que sigue siendo mío: una reasignación hecha sin red no pisa al nuevo dueño.
@@ -590,7 +643,8 @@ const handleJoinAck = async (msg: CollabMessage) => {
     applyRemoteChange(() => {
       // Reconexión: se toma lo del líder salvo la sección propia (se reenvía justo después).
       const base = deepMergeForm(createEmptyCollabForm(), remote);
-      collabForm$.set(ownFields.length ? deepMergeForm(base, ownSectionOver(remote, collabForm$.peek(), ownFields)) : base);
+      const mine = ownSectionOver(remote, collabForm$.peek(), ownFields, { onlyWritten: rejoining !== null });
+      collabForm$.set(ownFields.length ? deepMergeForm(base, mine) : base);
     });
     if (movedOn) {
       showAlert({
@@ -618,7 +672,7 @@ const handleJoinAck = async (msg: CollabMessage) => {
       if (item) {
         applyRemoteChange(() => {
           const base = deepMergeForm(createEmptyCollabForm(), clone(item.form));
-          collabForm$.set(deepMergeForm(base, ownSectionOver(item.form, collabForm$.peek(), ownFields)));
+          collabForm$.set(deepMergeForm(base, ownSectionOver(item.form, collabForm$.peek(), ownFields, { onlyWritten: rejoining !== null })));
         });
         setEditing(active, true);
       }
@@ -862,6 +916,8 @@ export const startMasterSession = (ip: string) => {
   sharedPhotos.clear();
   photosDirty.clear();
   removedQueueIds.clear();
+  undeliveredSection = null;
+  leaderAddress = '';
   roundId = generateCollabId();
   const s = store();
   s.setNetworkRole('master');
@@ -876,7 +932,11 @@ export const joinSession = async (config: SessionQrConfig) => {
   sharedPhotos.clear();
   photosDirty.clear();
   removedQueueIds.clear();
-  roundId = '';
+  // Reunión con el mismo líder tras un cierre sin red: se parte del árbol en que quedó, como en una
+  // reconexión, para que el JOIN_ACK conserve la sección propia o detecte que el líder pasó a otro.
+  leaderAddress = `${config.ip}:${config.port}`;
+  if (undeliveredSection && undeliveredSection.leader !== leaderAddress) undeliveredSection = null;
+  roundId = undeliveredSection?.roundId ?? '';
   const s = store();
   s.setNetworkRole('worker');
   s.setSessionActive(true);
@@ -891,6 +951,8 @@ export const leaveSession = async () => {
     CollabManager.endSession({ type: 'FINISH_SESSION', data: { reason: 'ended' } });
   } else {
     await flushPendingSync();
+    // Sin red lo pendiente no salió: si vuelve a unirse al mismo líder, su sección se conserva.
+    if (!store().isConnected) rememberUndeliveredSection();
     CollabManager.stopSession();
   }
   resetOutgoing();
@@ -1224,6 +1286,8 @@ export const initCollabSession = () => {
         graceTimer = null;
         const current = store();
         if (current.networkRole !== 'worker' || current.isConnected || !current.sessionActive) return;
+        // Lo escrito sin red sigue en el formulario: al volver a unirse al mismo líder se reenvía.
+        rememberUndeliveredSection();
         CollabManager.stopSession();
         resetOutgoing();
         current.resetSession();
