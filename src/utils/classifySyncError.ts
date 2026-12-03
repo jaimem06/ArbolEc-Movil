@@ -1,16 +1,33 @@
 import { isApiError } from './apiUtils';
+import {
+  ACCOUNT_DISABLED_CODE,
+  getApiErrorCode,
+  getApiUserMessage,
+  isPermissionErrorCode,
+  TENANT_ACCESS_DENIED_CODE,
+} from './apiErrorCodes';
 
 /**
  * Clasificación del error de un intento de sync de árbol, para decidir si reintentar
  * automáticamente o escalar a "necesita atención" (y ofrecer reintento manual / exportar / descartar).
  *
+ * Se decide primero por `body.error` (código estable de la API de permisos por asignación) y
+ * después por el status:
  * - `transient`: timeout, red, 5xx o el backend lo marca `retryable` → reintento automático con backoff.
+ * - `terminal_permission`: 401 accountDisabled, 403 updateNotAllowed/detailNotAllowed/
+ *   eventTreeAccessDenied/eventSessionNotAllowed, 422 registerNotAllowed → rechazo por permiso.
+ *   Activar otro tenant NO lo resuelve y reenviar fallaría igual; se muestra el `userMessage`.
  * - `terminal_conflict`: 400/422 o 409 idempotencyConflict → el reenvío fallará igual; requiere acción.
  * - `terminal_deleted`: 409 treeDeleted → el árbol ya no existe en el backend; nada que reenviar.
- * - `terminal_tenant`: 403 / CrossTenantTreeError → no es error de datos; se resuelve activando el
- *   tenant correcto. No penaliza (no cuenta hacia el tope ni se marca como error duro).
+ * - `terminal_tenant`: 403 tenantAccessDenied (u otro 403 sin código conocido) / CrossTenantTreeError →
+ *   no es error de datos; se resuelve activando el tenant correcto. No penaliza.
  */
-export type SyncErrorKind = 'transient' | 'terminal_conflict' | 'terminal_deleted' | 'terminal_tenant';
+export type SyncErrorKind =
+  | 'transient'
+  | 'terminal_conflict'
+  | 'terminal_deleted'
+  | 'terminal_tenant'
+  | 'terminal_permission';
 
 export interface ClassifiedSyncError {
   kind: SyncErrorKind;
@@ -18,7 +35,7 @@ export interface ClassifiedSyncError {
   autoRetry: boolean;
   /** HTTP status si el error proviene del backend; null en errores locales/red. */
   status: number | null;
-  /** Código de negocio del backend (`body.error`), ej. 'treeDeleted', 'idempotencyConflict'. */
+  /** Código de negocio del backend (`body.error`), ej. 'treeDeleted', 'updateNotAllowed'. */
   code: string | null;
   /** Mensaje legible para mostrar al usuario. */
   message: string;
@@ -37,6 +54,28 @@ const errorMessage = (error: unknown, fallback: string): string => {
   return fallback;
 };
 
+const PERMISSION_FALLBACK_MESSAGE = 'No tienes permiso para esta acción en esta institución. Contacta al administrador.';
+
+/** Clasifica por el código estable de la API; null si el código no decide por sí solo. */
+const classifyByCode = (
+  code: string | null,
+  status: number | null,
+  message: string,
+): ClassifiedSyncError | null => {
+  if (!code) return null;
+  if (code === ACCOUNT_DISABLED_CODE) {
+    // La sesión se cierra en sessionGuard; aquí solo evitamos reintentar.
+    return { kind: 'terminal_permission', autoRetry: false, status, code, message };
+  }
+  if (isPermissionErrorCode(code)) {
+    return { kind: 'terminal_permission', autoRetry: false, status, code, message };
+  }
+  if (code === TENANT_ACCESS_DENIED_CODE) {
+    return { kind: 'terminal_tenant', autoRetry: false, status, code, message };
+  }
+  return null;
+};
+
 export const classifySyncError = (error: unknown): ClassifiedSyncError => {
   // Cross-tenant: detectado por name (no por instanceof) para no acoplar con localTreeService
   // (evita import circular). El backend equivalente responde 403.
@@ -50,12 +89,21 @@ export const classifySyncError = (error: unknown): ClassifiedSyncError => {
     };
   }
 
-  // Subida de fotos incompleta: estado intermedio reintentable (el árbol ya existe en el servidor).
+  // Subida de fotos incompleta: estado intermedio reintentable (el árbol ya existe en el servidor),
+  // salvo que el servidor la haya rechazado por permiso (403 updateNotAllowed): reintentar fallaría igual.
   if (errorName(error) === 'PendingPhotoUploadError') {
+    const photoError = error as { status?: number; code?: string | null };
+    const photoStatus = typeof photoError.status === 'number' ? photoError.status : null;
+    const byCode = classifyByCode(
+      photoError.code ?? null,
+      photoStatus,
+      errorMessage(error, PERMISSION_FALLBACK_MESSAGE),
+    );
+    if (byCode) return byCode;
     return {
       kind: 'transient',
       autoRetry: true,
-      status: null,
+      status: photoStatus,
       code: 'pendingPhotos',
       message: errorMessage(error, 'El árbol se creó, pero faltan fotos por subir. Se reintentará.'),
     };
@@ -63,9 +111,13 @@ export const classifySyncError = (error: unknown): ClassifiedSyncError => {
 
   if (isApiError(error)) {
     const status = error.status ?? null;
-    const code = (error.body && typeof error.body === 'object' ? (error.body.error ?? null) : null) as string | null;
-    const userMessage = error.body && typeof error.body === 'object' ? error.body.userMessage : undefined;
-    const message = errorMessage({ message: userMessage }, errorMessage(error, 'Error al sincronizar el árbol.'));
+    const code = getApiErrorCode(error.body);
+    const userMessage = getApiUserMessage(error.body);
+    const message = userMessage ?? errorMessage(error, 'Error al sincronizar el árbol.');
+
+    // Códigos de permiso: deciden antes que el status (un 403 ya no es "tenant equivocado").
+    const byCode = classifyByCode(code, status, userMessage ?? errorMessage(error, PERMISSION_FALLBACK_MESSAGE));
+    if (byCode) return byCode;
 
     // Transitorio: timeout / red / 5xx / marcado retryable por el backend.
     if (error.retryable) {

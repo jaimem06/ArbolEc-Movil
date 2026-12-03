@@ -8,7 +8,7 @@ export const styles = StyleSheet.create({
     backgroundColor: colors.background.card,
     borderWidth: 1,
     borderColor: `${colors.primary.green}22`,
-    padding: spacing.base,
+    padding: spacing.md,
   },
   header: {
     flexDirection: 'row',
@@ -35,19 +35,20 @@ export const styles = StyleSheet.create({
   },
   label: {
     color: colors.text.primary,
-    fontSize: typography.fontSize.sm,
+    fontSize: typography.fontSize.base,
     fontWeight: typography.fontWeight.semibold,
   },
   detail: {
     marginTop: 2,
     color: colors.text.secondary,
-    fontSize: typography.fontSize.xs,
+    fontSize: typography.fontSize.sm,
+    lineHeight: 18,
   },
   percentage: {
     minWidth: 36,
     textAlign: 'right',
     color: colors.primary.green,
-    fontSize: typography.fontSize.xs,
+    fontSize: typography.fontSize.sm,
     fontWeight: typography.fontWeight.semibold,
   },
   track: {

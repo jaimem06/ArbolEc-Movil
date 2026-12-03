@@ -16,8 +16,17 @@ export const LoginScreenStyles = StyleSheet.create({
   overlay: {
     flex: 1,
     backgroundColor: 'rgba(15, 25, 35, 0.55)', // Elegant subtle darkening
+  },
+
+  scrollContent: {
+    flexGrow: 1,
     justifyContent: 'center',
     paddingHorizontal: wp(6),
+    paddingVertical: 28,
+  },
+
+  developerCredit: {
+    marginTop: 20,
   },
 
   container: {

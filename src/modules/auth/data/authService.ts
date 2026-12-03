@@ -8,6 +8,8 @@ interface LoginResponse {
   accountLogin: 'approved' | 'pending' | 'rejected';
   token?: string;
   message?: string;
+  /** true si la cuenta sigue usando el código temporal que envió el administrador: hay que cambiarlo. */
+  contrasena_temporal?: boolean;
 }
 
 interface UserResponse {
@@ -16,10 +18,25 @@ interface UserResponse {
   message?: string;
 }
 
+/** Asignación tal como la devuelve `user.assignedTenants` en GET /auth/is-verify. */
+export interface VerifiedTenantAssignment {
+  tenantId: number;
+  tenantSlug?: string;
+  tenantName?: string;
+  isPrimary?: boolean;
+  canRegister?: boolean;
+  canUpdate?: boolean;
+}
+
 interface VerifyResponse {
   auth: boolean;
   message?: string;
   isOffline?: boolean;
+  /** Código estable del rechazo (p. ej. 'accountDisabled'). */
+  error?: string;
+  userMessage?: string;
+  contrasena_temporal?: boolean;
+  user?: { assignedTenants?: VerifiedTenantAssignment[]; contrasena_temporal?: boolean; [key: string]: unknown };
 }
 
 // Decodificar JWT sin verificar firma (solo para extraer payload)
@@ -163,9 +180,13 @@ export const verifyToken = async (token: string): Promise<VerifyResponse> => {
     const data = await response.json();
 
     if (!response.ok) {
+      // 401 accountDisabled: usuario o rol deshabilitados aunque el JWT siga vigente. El caller limpia
+      // la sesión; se conservan `error`/`userMessage` para mostrar el motivo.
       return {
         auth: false,
         message: data.message || 'Token inválido',
+        error: typeof data.error === 'string' ? data.error : undefined,
+        userMessage: typeof data.userMessage === 'string' ? data.userMessage : undefined,
       };
     }
 
@@ -294,18 +315,50 @@ export interface Tenant {
   bounds?: [[number | null, number | null], [number | null, number | null]] | null;
   boundaryGeoJson?: string | Record<string, any> | null;
   mapVersion?: string | null;
+  /**
+   * Permisos efectivos de la asignación (`puede_registrar` / `puede_actualizar`, elegidos por el
+   * administrador). Ausentes en un backend sin permisos por asignación: se tratan como true.
+   */
+  canRegister?: boolean;
+  canUpdate?: boolean;
 }
+
+/**
+ * Cambia la contraseña de la cuenta con sesión (PUT /app-user/update-account). Se usa para dejar como
+ * definitiva la contraseña temporal que el administrador envió por correo al crear la cuenta.
+ * Devuelve null si no hay sesión; lanza con el mensaje del backend si rechaza el cambio.
+ */
+export const updateAccountPassword = async (newPassword: string): Promise<boolean> => {
+  const token = await SecureStorage.getToken();
+  if (!token) return false;
+
+  const response = await fetch(API_CONFIG.AUTH.UPDATE_ACCOUNT, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ contrasena: newPassword }),
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    const message = data?.userMessage || data?.message || `No se pudo cambiar la contraseña (HTTP ${response.status}).`;
+    throw new Error(message);
+  }
+  return true;
+};
 
 /**
  * Activa un tenant para el usuario autenticado.
  * Llama a /auth/activate-tenant y guarda el nuevo JWT (con tenantId embebido) en storage.
  */
-export const activateTenant = async (tenantId: number): Promise<{ token: string } | null> => {
+export const activateTenant = async (tenantId: number, options: { signal?: AbortSignal } = {}): Promise<{ token: string } | null> => {
   try {
     const token = await SecureStorage.getToken();
     if (!token) return null;
 
     const response = await fetch(API_CONFIG.AUTH.ACTIVATE_TENANT, {
+      signal: options.signal,
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -314,7 +367,12 @@ export const activateTenant = async (tenantId: number): Promise<{ token: string 
       body: JSON.stringify({ tenantId }),
     });
 
-    if (!response.ok) return null;
+    if (!response.ok) {
+      // El status distingue "sin permisos" (401/403) de "backend caído" (5xx): el caller solo
+      // ve null, así que este log es el único diagnóstico en campo (regresión db1f5ea).
+      console.error(`[activateTenant] tenant=${tenantId} status=${response.status}`);
+      return null;
+    }
     const data = await response.json();
 
     if (data.token) {
@@ -332,18 +390,33 @@ export const activateTenant = async (tenantId: number): Promise<{ token: string 
 /**
  * Obtiene los tenants accesibles al usuario autenticado desde el backend.
  */
-export const fetchMyTenants = async (): Promise<Tenant[]> => {
+export const fetchMyTenants = async (options: {
+  signal?: AbortSignal;
+  throwOnError?: boolean;
+} = {}): Promise<Tenant[]> => {
   try {
     const token = await SecureStorage.getToken();
-    if (!token) return [];
+    if (!token) {
+      if (options.throwOnError) throw new Error('La sesión no está disponible.');
+      return [];
+    }
 
     const response = await fetch(API_CONFIG.AUTH.MY_TENANTS, {
       headers: { Authorization: `Bearer ${token}` },
+      signal: options.signal,
     });
-    if (!response.ok) return [];
+    if (!response.ok) {
+      if (options.throwOnError) throw new Error('No se pudieron actualizar los tenants.');
+      return [];
+    }
     const data = await response.json();
-    return data.tenants ?? [];
+    if (!Array.isArray(data.tenants)) {
+      if (options.throwOnError) throw new Error('La respuesta de tenants no es válida.');
+      return [];
+    }
+    return data.tenants;
   } catch (error) {
+    if (options.throwOnError) throw error;
     console.error('Error fetching tenants:', error);
     return [];
   }
@@ -355,12 +428,13 @@ export const fetchMyTenants = async (): Promise<Tenant[]> => {
  * NO cambia el tenant activo de la sesión actual (para eso está `activateTenant`): el principal es el que
  * el backend embebe en el JWT al iniciar sesión, así que aplica desde el PRÓXIMO login.
  */
-export const setPrimaryTenant = async (tenantId: number): Promise<boolean> => {
+export const setPrimaryTenant = async (tenantId: number, options: { signal?: AbortSignal } = {}): Promise<boolean> => {
   try {
     const token = await SecureStorage.getToken();
     if (!token) return false;
 
     const response = await fetch(API_CONFIG.AUTH.SET_PRIMARY_TENANT(tenantId), {
+      signal: options.signal,
       method: 'PUT',
       headers: { Authorization: `Bearer ${token}` },
     });
@@ -375,15 +449,21 @@ export const setPrimaryTenant = async (tenantId: number): Promise<boolean> => {
  * Obtiene el boundary del tenant solo cuando el flujo de mapa/validacion lo necesita.
  * `/user-tenants/me` debe mantenerse liviano para no cargar GeoJSON grande en el login.
  */
+// El límite de un tenant grande pesa cientos de KB: con mala cobertura no puede quedar colgado.
+const TENANT_BOUNDARY_TIMEOUT_MS = 30_000;
+
 export const fetchTenantBoundary = async (tenantSlug: string): Promise<Record<string, any> | null> => {
   const slug = tenantSlug.trim();
   if (!slug) return null;
 
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TENANT_BOUNDARY_TIMEOUT_MS);
   try {
     const response = await fetch(API_CONFIG.TENANT.BOUNDARY(slug), {
       headers: {
         Accept: 'application/geo+json, application/json',
       },
+      signal: controller.signal,
     });
 
     if (!response.ok) return null;
@@ -396,6 +476,8 @@ export const fetchTenantBoundary = async (tenantSlug: string): Promise<Record<st
   } catch (error) {
     console.error('Error fetching tenant boundary:', error);
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 };
 
@@ -420,6 +502,16 @@ export const getTenantIdFromRawToken = (token: string): number | null => {
     const decoded = decodeJWT(token);
     const tenantId = Number(decoded?.user?.tenantId);
     return Number.isFinite(tenantId) && tenantId > 0 ? tenantId : null;
+  } catch {
+    return null;
+  }
+};
+
+/** id_u del usuario del JWT (o null). */
+export const getUserIdFromRawToken = (token: string): string | null => {
+  try {
+    const userId = decodeJWT(token)?.user?.id;
+    return userId === undefined || userId === null || userId === '' ? null : String(userId);
   } catch {
     return null;
   }

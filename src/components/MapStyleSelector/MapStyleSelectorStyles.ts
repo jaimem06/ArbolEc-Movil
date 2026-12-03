@@ -4,29 +4,18 @@ import { colors, typography, spacing, borderRadius } from '@styles/theme';
 const { width } = Dimensions.get('window');
 
 export const styles = StyleSheet.create({
-  // Contenedor principal del FAB
+  // Contenedor principal del FAB. Posición y tamaño: slot `styleSelector` de la columna de FAB
+  // (mapFabLayout); la posición del menú (bottom/right) también se calcula ahí.
   fabContainer: {
     position: 'absolute',
-    bottom: spacing.xl + (Platform.OS === 'ios' ? 34 : 0), // Safe area para iOS
-    right: spacing.lg,
     zIndex: 30,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  fabContainerTablet: {
-    bottom: spacing['2xl'],
-    right: spacing.xl,
-  },
-  fabContainerLandscape: {
-    bottom: spacing.lg,
-    right: spacing.xl,
-  },
 
   // Botón flotante principal
+  // Tamaño: getMapFabSizeStyle (mapFabLayout).
   fabButton: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
     backgroundColor: colors.primary.dark,
     justifyContent: 'center',
     alignItems: 'center',
@@ -44,11 +33,6 @@ export const styles = StyleSheet.create({
       },
     }),
   },
-  fabButtonTablet: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-  },
 
   // Overlay del modal
   modalOverlay: {
@@ -61,8 +45,6 @@ export const styles = StyleSheet.create({
   // Contenido del modal
   modalContent: {
     position: 'absolute',
-    bottom: 80 + (Platform.OS === 'ios' ? 34 : 0),
-    right: spacing.lg,
     backgroundColor: colors.primary.dark,
     borderRadius: borderRadius.lg,
     paddingVertical: spacing.sm,
@@ -83,14 +65,11 @@ export const styles = StyleSheet.create({
     }),
   },
   modalContentTablet: {
-    bottom: 90,
-    right: spacing.xl,
     minWidth: 160, // Reducido de 180 a 160
     maxWidth: width * 0.35, // Reducido de sin límite a 35% del ancho
     paddingVertical: spacing.md,
   },
   modalContentLandscape: {
-    bottom: 60,
     maxWidth: width * 0.3, // Reducido de 40% a 30%
   },
 

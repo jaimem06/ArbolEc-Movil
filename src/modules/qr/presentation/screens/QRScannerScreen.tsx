@@ -1,8 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, TouchableOpacity, Image, Animated, Easing, Dimensions, Linking, StyleSheet } from 'react-native';
-import { CameraView, useCameraPermissions, Camera } from 'expo-camera';
+import { View, Text, TouchableOpacity, Image, Animated, Easing, Dimensions, Linking, AppState } from 'react-native';
+import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useNavigation, useIsFocused } from '@react-navigation/native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { colors } from '@styles/theme';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -17,8 +16,7 @@ type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 type ErrorType = 'detail' | 'notFound' | 'process' | null;
 
 export default function QRScannerScreen() {
-  const insets = useSafeAreaInsets();
-  const [permission, requestPermission] = useCameraPermissions();
+  const [permission, requestPermission, getPermission] = useCameraPermissions();
   const [scanned, setScanned] = useState(false);
   const [errorType, setErrorType] = useState<ErrorType>(null);
   const navigation = useNavigation<NavigationProp>();
@@ -65,11 +63,27 @@ export default function QRScannerScreen() {
     return () => animationRef.current?.stop();
   }, [isFocused, scanAnimation]);
 
+  // Si el permiso se concede desde Configuración del sistema, el hook no se entera solo: se vuelve
+  // a consultar al regresar a la app y al enfocar la pestaña.
+  useEffect(() => {
+    if (!isFocused) return;
+    getPermission();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') getPermission();
+    });
+    return () => subscription.remove();
+  }, [isFocused, getPermission]);
+
   const handleRequestPermission = async () => {
-    const { granted, canAskAgain } = await Camera.requestCameraPermissionsAsync();
-    
+    // Denegado permanentemente: el diálogo del sistema ya no aparece, solo queda Configuración.
+    if (!permission?.canAskAgain) {
+      Linking.openSettings();
+      return;
+    }
+    // Usar el `requestPermission` del hook (no Camera.requestCameraPermissionsAsync): así el
+    // estado `permission` se actualiza y la pantalla pasa a la cámara al conceder el acceso.
+    const { granted, canAskAgain } = await requestPermission();
     if (!granted && !canAskAgain) {
-      // Si el usuario denegó permanentemente, abrir configuración
       Linking.openSettings();
     }
   };
@@ -83,10 +97,20 @@ export default function QRScannerScreen() {
       const treeData = await processQRCode(data);
 
       if (treeData?.id) {
+        // Se pide el detalle aquí para validar el árbol y conocer su posición; el mapa abre su
+        // tarjeta (targetId) y centra la cámara (centerLat/centerLng) sin pasar por la ficha QR.
         const detailedTreeInfo = await fetchTreeDetailById(treeData.id);
 
         if (detailedTreeInfo) {
-          navigation.navigate('QRInfo', { treeData: detailedTreeInfo });
+          const location = detailedTreeInfo.properties.location;
+          navigation.navigate('MainTabs', {
+            screen: 'Map',
+            params: {
+              targetId: detailedTreeInfo.properties.id,
+              targetAt: Date.now(),
+              ...(location ? { centerLat: location.lat, centerLng: location.lng } : {}),
+            },
+          });
         } else {
           setErrorType('detail');
         }
@@ -103,12 +127,9 @@ export default function QRScannerScreen() {
     setScanned(false);
   };
 
-  // Reporte ciudadano sin QR: el usuario elige el árbol registrado desde el mapa.
-  const handleReportWithoutQR = () => {
-    navigation.navigate('MainTabs', {
-      screen: 'Map',
-      params: { selectForReport: true },
-    });
+  // QR dañado o ilegible: se elige el árbol en el mapa público para reportarlo.
+  const handleReportWithoutQr = () => {
+    navigation.navigate('MainTabs', { screen: 'Map', params: { selectForReport: true } });
   };
 
   const scanLineTranslateY = scanAnimation.interpolate({
@@ -179,21 +200,17 @@ export default function QRScannerScreen() {
           <Text style={[styles.suggestionSmall, { fontSize: suggestionSmallFontSize, marginTop }]}>
             El escaneo es automático
           </Text>
+          <TouchableOpacity
+            style={styles.reportWithoutQrButton}
+            onPress={handleReportWithoutQr}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+          >
+            <MaterialIcons name="report-problem" size={scale(16)} color={colors.primary.green} />
+            <Text style={styles.reportWithoutQrText}>¿El QR no se lee? Reportar desde el mapa</Text>
+          </TouchableOpacity>
         </View>
       </View>
-
-      {/* Acceso discreto: reportar un árbol registrado que no tiene QR */}
-      <TouchableOpacity
-        style={[fabStyles.reportButton, { top: insets.top + scale(12) }]}
-        onPress={handleReportWithoutQR}
-        activeOpacity={0.7}
-        accessibilityRole="button"
-        accessibilityLabel="Reportar un árbol sin código QR"
-        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-      >
-        <MaterialIcons name="report-problem" size={scale(14)} color="#FFFFFF" />
-        <Text style={fabStyles.reportButtonText}>Reportar</Text>
-      </TouchableOpacity>
 
       <ErrorAlert
         visible={errorType === 'detail'}
@@ -205,7 +222,7 @@ export default function QRScannerScreen() {
       <ErrorAlert
         visible={errorType === 'notFound'}
         title="Árbol no encontrado"
-        message="Este código QR no corresponde a ningún árbol registrado"
+        message="No encontramos el árbol de este código QR. Revisa tu conexión e inténtalo de nuevo, o búscalo en el mapa."
         onClose={handleCloseError}
       />
 
@@ -218,22 +235,3 @@ export default function QRScannerScreen() {
     </View>
   );
 }
-
-const fabStyles = StyleSheet.create({
-  reportButton: {
-    position: 'absolute',
-    right: scale(16),
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: scale(5),
-    backgroundColor: 'rgba(15, 23, 42, 0.45)',
-    borderRadius: scale(14),
-    paddingHorizontal: scale(10),
-    paddingVertical: scale(6),
-  },
-  reportButtonText: {
-    color: '#FFFFFF',
-    fontWeight: '600',
-    fontSize: scale(11),
-  },
-});

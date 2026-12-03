@@ -7,21 +7,36 @@ import { PdfExportConfig, PdfSection } from '../types';
 import { generateBaseTemplate } from './baseTemplate';
 import { imagesToBase64, getLogoBase64, getHeaderLogoBase64 } from '../imageUtils';
 
+// Normalizadores del source: sin ellos, un valor null/espacios pintaba filas vacías o "null".
+const normalizePdfValue = (value: unknown): string | undefined => {
+  if (value === null || value === undefined) return undefined;
+  const normalized = String(value).trim();
+  return normalized ? normalized : undefined;
+};
+
+const withUnit = (value: unknown, unit: string): string | undefined => {
+  const normalized = normalizePdfValue(value);
+  return normalized ? `${normalized}${unit}` : undefined;
+};
+
 /**
  * Convierte el formulario de registro de árbol a configuración de PDF
  */
 export const buildTreeReportConfig = (form: RegisterTreeForm): PdfExportConfig => {
   const sections: PdfSection[] = [
-    // Sección: Ubicación
+    // Sección: Ubicación — los TRES campos (decisión de usuario): Eje Verde y Emplazamiento del
+    // source + la Prioridad que el base ya mostraba.
     {
       title: 'Ubicación',
       rows: [
-        { label: 'Sitio', value: form.sitio },
-        { label: 'Referencia', value: form.referencia_ubicacion },
-        { label: 'Prioridad', value: form.prioridadAtencion },
-        { label: 'Latitud', value: form.lat },
-        { label: 'Longitud', value: form.lng },
-        { label: 'Altitud', value: form.altitud ? `${form.altitud} msnm` : undefined },
+        { label: 'Sitio', value: normalizePdfValue(form.sitio) },
+        { label: 'Referencia', value: normalizePdfValue(form.referencia_ubicacion) },
+        { label: 'Eje Verde', value: normalizePdfValue(form.ejeVerde) },
+        { label: 'Emplazamiento', value: normalizePdfValue(form.emplazamiento) },
+        { label: 'Prioridad', value: normalizePdfValue(form.prioridadAtencion) },
+        { label: 'Latitud', value: normalizePdfValue(form.lat) },
+        { label: 'Longitud', value: normalizePdfValue(form.lng) },
+        { label: 'Altitud', value: withUnit(form.altitud, ' msnm') },
       ],
     },
     // Sección: Información General

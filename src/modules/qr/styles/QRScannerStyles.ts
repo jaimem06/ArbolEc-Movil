@@ -1,5 +1,5 @@
 import { StyleSheet, Dimensions } from "react-native";
-import { colors, spacing, borderRadius, globalTextStyles } from "@styles/theme";
+import { colors, spacing, borderRadius, globalTextStyles, typography } from "@styles/theme";
 
 const { width } = Dimensions.get('window');
 const scannerSize = width * 0.74; // Marco del escáner ocupará el 74% del ancho
@@ -147,5 +147,22 @@ export const styles = StyleSheet.create({
         ...globalTextStyles.bodyMedium,
         color: colors.text.secondary,
         textAlign: 'center',
+    },
+    reportWithoutQrButton: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: spacing.sm,
+        marginTop: spacing.xl,
+        paddingHorizontal: spacing.lg,
+        paddingVertical: spacing.md,
+        borderRadius: borderRadius.full,
+        backgroundColor: colors.secondary.mapGlass,
+        borderWidth: 1,
+        borderColor: colors.border.medium,
+    },
+    reportWithoutQrText: {
+        color: colors.text.white,
+        fontSize: typography.fontSize.sm,
+        fontWeight: typography.fontWeight.semibold,
     },
 });

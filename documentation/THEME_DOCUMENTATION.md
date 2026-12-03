@@ -178,8 +178,16 @@ When updating existing components:
 4. Use pre-defined text and component styles when possible
 5. Maintain existing functionality while improving consistency
 
-## Example Component
+## Files
 
-See `src/components/StyleShowcase.tsx` for a comprehensive example of using the global theme system.
+- `src/styles/theme.ts`: `colors`, `typography`, `spacing`, `borderRadius`, `shadows`, `theme`,
+  `globalTextStyles`, `globalComponentStyles`.
+- `src/styles/utils.ts`: `getColor`, `getSpacing`, `getFontSize`, `getBorderRadius`,
+  `createTextShadow`, `withOpacity`, `createButtonStyle`, `createInputStyle`, `createCardStyle`.
+- `src/styles/scaling.ts`: responsive scaling helpers for phone/tablet layouts.
+
+Screen-specific styles live next to each screen in `*.styles.ts` files (e.g.
+`MyRecordsScreen.styles.ts`). The `StyleShowcase.tsx` example component mentioned in earlier
+versions of this document no longer exists.
 
 This theme system ensures visual consistency, improves maintainability, and provides a solid foundation for scaling the application's design system.

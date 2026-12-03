@@ -1,93 +1,42 @@
-# Estrategia de Obtención de Datos "Local-First"
+# Estrategia de datos offline-first
 
-Este documento explica la metodología implementada para priorizar la carga de datos desde la base de datos local (SQLite) antes de consultar el servidor remoto (API).
+> Actualizado el 18 de octubre de 2026. La versión anterior describía un patrón "intentar SQLite y,
+> si está vacío, llamar a la API, y como último recurso AsyncStorage". Hoy las listas y el mapa leen
+> **solo** SQLite, y el sync en segundo plano es quien la mantiene actualizada.
 
-## 1. Concepto General
+## 1. Principio
 
-El objetivo es mejorar la experiencia del usuario ofreciendo una interfaz rápida y funcional incluso sin conexión a internet. La lógica sigue este flujo:
+1. El servidor alimenta SQLite mediante el sync (`SyncCoordinator`, ver
+   [BD_DOCUMENTATION.md](./BD_DOCUMENTATION.md)).
+2. Las pantallas leen SQLite, con o sin conexión.
+3. Lo que el usuario crea o edita se guarda primero en SQLite y se envía después
+   ([registro_local_arboles.md](./registro_local_arboles.md)).
 
-1.  **Intento Local**: La aplicación consulta primero la base de datos SQLite interna.
-2.  **Verificación**: Si la consulta local devuelve datos válidos, se usan inmediatamente y se detiene el proceso.
-3.  **Fallback (Respaldo) a Servidor**: Si la base de datos local está vacía, no tiene los datos específicos, o falla, la aplicación procede a realizar una petición HTTP a la API del servidor.
-4.  **Respaldo Final (Caché)**: En algunos componentes (como el Mapa), si la API también falla (ej. sin internet), se intenta cargar una última versión guardada en `AsyncStorage`.
+No se usa AsyncStorage como caché de ubicaciones ni de GeoJSON; solo para claves pequeñas
+(sesión, tenant activo, versiones de sync, metadatos de preparación, recientes de los selectores).
 
-## 2. Patrón de Implementación
+## 2. Cómo se aplica
 
-Este patrón se implementa en la capa de **Servicios** (`src/utils/` o `src/modules/.../data/`).
+| Dato | Origen | Detalle |
+|---|---|---|
+| Marcadores del mapa y dashboard | SQLite | `mapService.fetchTrees` / `fetchDashboardData` / `fetchLocalTreeLocations(tenantId)` sobre `tb_arbol` + `tb_caracteristica`; los registros propios se añaden con `fetchLocalDraftLocations` y `mergeTreeLocationsWithLocalMarkers`. Caché en memoria por tenant (`invalidateDashboardCache`). |
+| Lista de árboles | SQLite | `treeListService.fetchTreeData`, sin fallback al servidor. |
+| Mis Registros | SQLite | `localTreeService.getLocalTrees(tenantId)`. |
+| Por Corregir | SQLite | `correctionsService` sobre `tb_arbol` (`estadoRegistro = 'en_revision'`). |
+| Catálogos de los selectores | SQLite | `localSelectService` / `RegisterCatalogsContext`. |
+| Detalle de un árbol (bottom sheet) | API → SQLite | `mapService.fetchTreeDetailById`: marcadores `local:<id_a>` se resuelven desde `tb_arbol_local`; para los demás, con conexión se pide `GET /feature/:id` y, si falla o no hay red, `fetchLocalTreeDetailById` arma el detalle desde SQLite (en modo público no hay fallback local). |
+| Mapa base | Pack offline Mapbox | Por tenant; ver [MAPA_IMPLEMENTACION_Y_FUNCIONAMIENTO.md](./MAPA_IMPLEMENTACION_Y_FUNCIONAMIENTO.md). |
 
-### Estructura del Código
+## 3. Preparación para campo
 
-```typescript
-export async function obtenerDatos() {
-  try {
-    // 1. Intentar obtener datos locales
-    const datosLocales = await funcionParaLeerSQLite();
+Seleccionar un tenant solo activa el JWT. "Preparar tenant para campo" (`TenantPreparationService`)
+descarga el pack offline y ejecuta `preloadTenantLocationsForOffline(tenantId)` (sync de catálogos y
+`trees`). Hasta entonces el mapa y la lista del tenant pueden estar vacíos. Ver
+[OPTIMIZACION_LOGIN_TENANT.md](./OPTIMIZACION_LOGIN_TENANT.md).
 
-    // 2. Si existen datos, retornarlos y salir
-    if (datosLocales && datosLocales.length > 0) {
-      console.log('✔ Usando datos locales');
-      return datosLocales;
-    }
+## 4. Reglas para código nuevo
 
-    console.log('⚠️ Datos locales no encontrados, consultando API...');
-
-    // 3. Si no hay datos locales, consultar API
-    const respuesta = await fetch('https://api.ejemplo.com/datos');
-    const datosRemotos = await respuesta.json();
-
-    return datosRemotos;
-
-  } catch (error) {
-    // Manejo de errores robusto
-    console.error('Error:', error);
-    return null;
-  }
-}
-```
-
-## 3. Ejemplos Reales en el Proyecto
-
-### A. Servicio de Mapas (`src/utils/mapService.ts`)
-
-En este archivo, la función `fetchTreeDetailById` orquesta la decisión:
-
-1.  Llama a `fetchLocalTreeDetailById(id)`.
-    *   Esta función ejecuta un `JOIN` complejo en SQLite para armar el objeto de detalle del árbol.
-2.  Si `fetchLocalTreeDetailById` devuelve un objeto, se retorna inmediatamente.
-3.  Si devuelve `null`, se procede a hacer el `fetch` a `${BASE_URL}/feature/${id}`.
-
-**Código Clave:**
-
-```typescript
-export async function fetchTreeDetailById(id: string) {
-  try {
-    // 1. Intento Local
-    console.log('✉︎ Fetching tree detail locally for:', id);
-    const localDetail = await fetchLocalTreeDetailById(id);
-    
-    if (localDetail) {
-      console.log('✔ Local tree detail found');
-      return localDetail;
-    }
-
-    // 2. Fallback a API
-    console.log('⚠️ Local detail not found, falling back to API');
-    const response = await fetch(`${BASE_URL}/feature/${id}`);
-    // ... procesamiento de respuesta API
-```
-
-### B. Componente de Mapa (`src/components/MapComponent/MapComponent.tsx`)
-
-El componente de UI también participa en la estrategia para la carga inicial de puntos:
-
-1.  Al montar (`useEffect`), llama a `fetchLocalTreeLocations()`.
-2.  Si recibe una lista de árboles, actualiza el estado `setTrees(localTrees)` y termina la carga.
-3.  Si la lista está vacía, verifica la conexión a internet (`NetInfo`).
-4.  Si hay internet, llama a `fetchTrees()` (API).
-5.  Si no hay internet o falla la API, intenta cargar desde `AsyncStorage`.
-
-## 4. Beneficios
-
-*   **Latencia Cero**: Los datos aparecen instantáneamente si ya están en el dispositivo.
-*   **Resiliencia**: La app no se "rompe" si el servidor se cae o el usuario entra en un túnel sin señal.
-*   **Ahorro de Datos**: Se reduce el consumo del plan de datos del usuario al evitar descargas redundantes.
+- Leer de SQLite en la UI; no llamar a la API desde una pantalla para obtener listas.
+- Si un dato nuevo debe estar disponible offline, añadirlo al payload del sync, persistirlo en el
+  repositorio correspondiente y subir el contrato de versión.
+- Filtrar siempre por el tenant activo.

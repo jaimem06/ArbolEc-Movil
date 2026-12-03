@@ -1,10 +1,8 @@
 import { openDatabaseSync } from "expo-sqlite";
 import { drizzle } from "drizzle-orm/expo-sqlite";
-import * as FileSystem from 'expo-file-system/legacy';
-import { Asset } from 'expo-asset';
 
 import * as schema from '../../db/schema';
-import { seedDatabase } from './services/SeedService';
+import { runLegacySchemaGuard } from '../../db/dataMigrations/legacySchemaGuard';
 
 const DATABASE_NAME = "arbolec.db";
 
@@ -15,71 +13,44 @@ export function getDb() {
   return db;
 }
 
+/**
+ * Modo WAL + synchronous NORMAL: las escrituras del sync (miles de filas por tenant) dejan de
+ * reescribir el journal y de hacer dos fsync por transacción, y las lecturas del mapa o la lista no
+ * esperan a que termine una escritura. Idempotente: se aplica en cada apertura de la conexión.
+ */
+const applyConnectionPragmas = () => {
+  try {
+    expoDb.execSync("PRAGMA foreign_keys = ON;");
+    expoDb.execSync("PRAGMA journal_mode = WAL;");
+    expoDb.execSync("PRAGMA synchronous = NORMAL;");
+  } catch (error) {
+    console.warn('[database] No se pudieron aplicar los PRAGMA de la conexión:', error);
+  }
+};
+
 export const refreshDatabaseConnection = () => {
   try { expoDb.closeSync(); } catch (_) {}
   expoDb = openDatabaseSync(DATABASE_NAME);
-  expoDb.execSync("PRAGMA foreign_keys = ON;");
+  applyConnectionPragmas();
   db = drizzle(expoDb, { schema });
 };
 
 export const initializeDatabase = async () => {
-  const dbDir = FileSystem.documentDirectory + 'SQLite';
-  if (!(await FileSystem.getInfoAsync(dbDir)).exists) {
-    await FileSystem.makeDirectoryAsync(dbDir);
-  }
-  const dbPath = dbDir + '/' + DATABASE_NAME;
-  const fileInfo = await FileSystem.getInfoAsync(dbPath);
-
-  // Close the module-load connection before any file operations.
   // On Android with the new architecture, the module-load handle may be invalid.
   // Always reopen inside this async function where the native bridge is fully ready.
   try { expoDb.closeSync(); } catch (_) {}
 
-  if (!fileInfo.exists || fileInfo.size < 100 * 1024) {
-    try {
-      const asset = Asset.fromModule(require('../../../assets/arbolec.db'));
-      
-      // En Android producción, los assets empaquetados están en asset:// y localUri es null.
-      // FileSystem.downloadAsync maneja correctamente tanto URLs como asset:// URIs.
-      await FileSystem.downloadAsync(asset.uri, dbPath);
-    } catch (error) {
-      console.error("Error copying database asset:", error);
-    }
-  }
-
-  // Always open a fresh connection after the file is confirmed in place
   expoDb = openDatabaseSync(DATABASE_NAME);
   db = drizzle(expoDb, { schema });
 
   try {
-    expoDb.execSync("PRAGMA foreign_keys = ON;");
+    applyConnectionPragmas();
 
-    // Migration: detectar esquema antiguo (idSitio sin idSitioSeccion) y forzar re-seed
     try {
-      const arbolCols = expoDb.getAllSync('PRAGMA table_info(tb_arbol)') as any[];
-      const colNames = new Set(arbolCols.map((c: any) => c.name));
-      const needsReseed = colNames.size > 0 && colNames.has('idSitio') && !colNames.has('idSitioSeccion');
-      if (needsReseed) {
-        const mainTables = [
-          'tb_servicio_ecosistemico', 'tb_inconveniente', 'tb_caracteristica', 'tb_tree_photos',
-          'tb_arbol', 'tb_sitio_seccion', 'tb_sitio_tenant', 'tb_canton_tenant',
-          'tb_sitio', 'tb_tipo_sitio', 'tb_tipo_zona', 'tb_tenant',
-          'tb_descripcion_especie', 'tb_formula', 'tb_pseudonimo', 'tb_especie', 'tb_familia',
-          'tb_tipo_categoria', 'tb_categoria', 'tb_meta_caracteristica', 'tb_grupo_medicion',
-          'tb_conservacion_uicn', 'tb_procedencia', 'tb_habito_crecimiento',
-          'tb_parroquia', 'tb_canton', 'tb_provincia',
-          'tb_rol', 'tb_tipo_solicitado',
-        ];
-        expoDb.execSync('PRAGMA foreign_keys = OFF;');
-        for (const t of mainTables) {
-          expoDb.execSync(`DROP TABLE IF EXISTS ${t};`);
-        }
-        expoDb.execSync('PRAGMA foreign_keys = ON;');
-      }
-    } catch (_e) { }
-
-    // Seed de datos iniciales (se ejecuta si tb_arbol no existe o está vacía)
-    await seedDatabase(expoDb);
+      await runLegacySchemaGuard(expoDb);
+    } catch (error) {
+      console.warn('No se pudo revisar el esquema antiguo de la base local:', error);
+    }
 
     // Asegura columnas agregadas a catálogos taxonómicos sin reinstalar la app.
     try {
@@ -128,6 +99,8 @@ export const initializeDatabase = async () => {
         // INTEGER explícito por afinidad: correccionAplicadaAt es timestamp (no dejar caer a TEXT).
         { name: 'correccionAplicadaAt', def: 'INTEGER' },
         { name: 'correccionAplicadaPor', def: 'TEXT' },
+        // Evento público del árbol (null = real). Discriminante de modo prueba en el mapa.
+        { name: 'eventId', def: 'INTEGER' },
       ];
 
       for (const col of missingArbolCols) {
@@ -145,41 +118,6 @@ export const initializeDatabase = async () => {
           ON tb_caracteristica (idArbol, idMetaCaracteristica, habilitado);
       `);
     } catch (_e) { }
-
-    // Asegura el catálogo base de metacaracterísticas en instalaciones existentes.
-    // tb_meta_caracteristica es un catálogo GLOBAL: si la tabla quedó vacía/parcial (p.ej.
-    // ensureOfflinePreparationSchema la creó vacía y seedDatabase se saltó el seed porque
-    // tb_arbol ya tenía filas), el sync de árboles aborta con
-    // "Sync incompleto: faltan tb_meta_caracteristica [2, 3, 5, 6]". Sembrar todo el catálogo
-    // 1–18 con INSERT OR IGNORE auto-sana esos dispositivos sin tocar filas existentes.
-    // Valores idénticos al seed (src/assets/bd/data_sqlite.sql).
-    try {
-      expoDb.execSync(`
-        INSERT OR IGNORE INTO tb_meta_caracteristica
-          (id_mc, key, nombre, tipo_dato, u_medida, habilitado)
-        VALUES
-          (1, 'altitud', 'Altitud', 'decimal', 'm.s.n.m.', 1),
-          (2, 'longX', 'Longitud', 'texto', 'grados decimales', 1),
-          (3, 'latY', 'Latitud', 'texto', 'grados decimales', 1),
-          (4, 'cap', 'Circunferencia de fuste', 'decimal', 'cm', 1),
-          (5, 'dap', 'Diámetro', 'decimal', 'cm', 1),
-          (6, 'ht', 'Altura total', 'decimal', 'm', 1),
-          (7, 'hc', 'Altura comercial', 'decimal', 'm', 1),
-          (8, 'copaNS', 'Tam. de copa (Norte-Sur)', 'decimal', 'm', 1),
-          (9, 'copaEW', 'Tam. de copa (Este-Oeste)', 'decimal', 'm', 1),
-          (10, 'follaje', 'Follaje o porcentaje de hojas', 'entero', '%', 1),
-          (11, 'madurez', 'Estado de maduréz', 'texto', 'Adulto, Joven, Viejo', 1),
-          (12, 'floracion', 'Floración', 'texto', 'Iniciando floración, En floración, Terminando floración, Sin floración', 1),
-          (13, 'fructificacion', 'Fructificación', 'texto', 'Iniciando fructificación, En fructificación, Terminando fructificación, Sin fructificación', 1),
-          (14, 'fusteRectitud', 'Rectitud de fuste', 'texto', 'Recto, Inclinado, Muy inclinado, Torcido', 1),
-          (15, 'espaciamiento', 'Espacio de crecimiento', 'texto', 'Amplio, Estrecho, Moderado', 1),
-          (16, 'bifurcaciones', 'Bifurcaciones', 'entero', 'nro', 1),
-          (17, 'inclArbol', 'Inclinación de Arbol', 'decimal', 'grados decimales', 1),
-          (18, 'compInclArbol', 'Compensación de inclinación', 'decimal', 'm', 1);
-      `);
-    } catch (error) {
-      console.warn('No se pudieron asegurar metacaracterísticas de medición:', error);
-    }
 
     try {
       expoDb.execSync(`
@@ -288,6 +226,7 @@ export const initializeDatabase = async () => {
         prioridadAtencion TEXT,
         modoCodigoPlusCode INTEGER DEFAULT 1,
         tenantId INTEGER,
+        eventId INTEGER,
 
         FOREIGN KEY (idSitio) REFERENCES tb_sitio_local (id_s)
       );
@@ -308,6 +247,8 @@ export const initializeDatabase = async () => {
         { name: 'prioridadAtencion', def: 'TEXT' },
         { name: 'modoCodigoPlusCode', def: 'INTEGER DEFAULT 1' },
         { name: 'tenantId', def: 'INTEGER' },
+        // Evento público (modo prueba). Se estampa al registrar/adoptar con la sesión activa.
+        { name: 'eventId', def: 'INTEGER' },
       ];
       for (const col of missingColumns) {
         if (!existingCols.has(col.name)) {
@@ -422,7 +363,10 @@ export const initializeDatabase = async () => {
           bounds_ne_lng REAL,
           bounds_ne_lat REAL,
           boundary_geojson TEXT,
+          boundaryVersion TEXT,
           mapVersion TEXT,
+          canRegister INTEGER,
+          canUpdate INTEGER,
           lastSyncedAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
         );
       `);
@@ -444,8 +388,12 @@ export const initializeDatabase = async () => {
         { name: 'bounds_ne_lng', def: 'REAL' },
         { name: 'bounds_ne_lat', def: 'REAL' },
         { name: 'boundary_geojson', def: 'TEXT' },
+        { name: 'boundaryVersion', def: 'TEXT' },
         { name: 'mapVersion', def: 'TEXT' },
         { name: 'lastSyncedAt', def: `TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))` },
+        // Permisos por asignación (API nov. 2026). NULL = sin dato → se trata como permitido.
+        { name: 'canRegister', def: 'INTEGER' },
+        { name: 'canUpdate', def: 'INTEGER' },
       ];
       for (const col of missingAssignmentCols) {
         if (assignmentCols.size > 0 && !assignmentCols.has(col.name)) {

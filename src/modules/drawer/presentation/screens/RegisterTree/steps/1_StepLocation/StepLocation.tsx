@@ -85,6 +85,15 @@ export default function StepLocation({
     siteTypeOptions,
   } = useStepLocationSelects(useOnlineCatalogs)
 
+  // Estado de validación del sitio seleccionado, resuelto por nombre contra el catálogo:
+  // alimenta el badge "Nuevo" cuando el sitio fue creado offline y aún no llegó al servidor.
+  const selectedSiteEstadoValidacion = useMemo(() => {
+    const siteValue = (form.sitioLabel || form.sitio || '').trim().toLowerCase()
+    if (!siteValue) return undefined
+    return siteOptions.find(option => option.label.trim().toLowerCase() === siteValue)
+      ?.estadoValidacion
+  }, [form.sitio, form.sitioLabel, siteOptions])
+
   // Ref para cancelar operaciones async cuando el componente se desmonta
   const isMountedRef = useRef(true)
 
@@ -463,6 +472,8 @@ export default function StepLocation({
             <Label text="Sitio" required={true} />
             <Select
               value={form.sitioLabel || ''}
+              // "Nuevo" = sitio creado offline aún sin pushear (estado 'pendiente' del catálogo).
+              badgeLabel={selectedSiteEstadoValidacion === 'pendiente' ? 'Nuevo' : undefined}
               placeholder="Seleccionar sitio"
               onPress={() =>
                 setPicker({

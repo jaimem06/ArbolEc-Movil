@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { View, Text, ActivityIndicator, TouchableOpacity } from 'react-native';
+import { View, Text, ActivityIndicator, TouchableOpacity, LayoutChangeEvent } from 'react-native';
 import SectionCard from '../components/SectionCard';
 import { Row, Col, Label, Select } from '../components/FormPrimitives';
 import { globalTextStyles, spacing, colors } from '@styles/theme';
@@ -66,11 +66,16 @@ const PHYTOSANITARY_LAYOUT = [
   ['cima'],
 ] as const;
 
-export default function StepPhytosanitary({ form, setF, setPicker, setForm, useOnlineCatalogs = false }: any) {
+export default function StepPhytosanitary({ form, setF, setPicker, setForm, useOnlineCatalogs = false, onFieldLayout }: any) {
   // Catálogos precargados por RegisterCatalogsProvider (offline-first, en memoria): navegar a este
   // step no dispara fetch ni spinner. Se derivan las categorías fitosanitarias sincrónicamente.
   const { categoryTypesById, status } = useRegisterCatalogs();
   const loading = status === 'loading';
+
+  // Registra la posicion Y de cada campo para que el modal de "campos faltantes" pueda saltar a el.
+  const handleFieldLayout = (fieldKey: string) => (event: LayoutChangeEvent) => {
+    onFieldLayout?.(fieldKey, event.nativeEvent.layout.y);
+  };
 
   const categoryData = useMemo(() => {
     return CATEGORIES.reduce((acc, cat) => {
@@ -114,7 +119,7 @@ export default function StepPhytosanitary({ form, setF, setPicker, setForm, useO
     const fieldValue = form.fitosanitario?.[fieldConfig.formField] || '';
 
     return (
-      <Col key={fieldConfig.formField}>
+      <Col key={fieldConfig.formField} onLayout={handleFieldLayout(`fitosanitario.${fieldConfig.formField}`)}>
         <Label text={catalogData.description || fieldConfig.fallbackDescription} />
         <TrafficLightSelector
           value={fieldValue}

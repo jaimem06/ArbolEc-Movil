@@ -1,0 +1,4 @@
+# Los parches de patch-package deben tener los mismos bytes en todas las máquinas: con
+# core.autocrlf=true un clon en Windows los pasaba a CRLF, el parche dejaba otros bytes en
+# node_modules y el fingerprint (runtimeVersion) ya no coincidía con el calculado en EAS.
+patches/*.patch text eol=lf

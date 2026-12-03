@@ -1,76 +1,127 @@
 # Implementación de Base de Datos Local (SQLite)
 
-Este documento detalla la implementación de la base de datos local utilizando **SQLite** y **Drizzle ORM** en la aplicación React Native.
+> Actualizado el 30 de octubre de 2026 contra el código actual. El APK ya no lleva base ni seed.
 
-## 1. Tecnologías Utilizadas
+## 1. Tecnologías
 
-*   **SQLite**: Motor de base de datos ligero y autónomo, ideal para aplicaciones móviles.
-*   **Expo SQLite (`expo-sqlite`)**: Biblioteca que proporciona acceso a la base de datos SQLite en dispositivos nativos (iOS/Android).
-*   **Drizzle ORM (`drizzle-orm`)**: Un ORM (Object-Relational Mapping) moderno y ligero para TypeScript. Se utiliza para definir el esquema de la base de datos, realizar consultas y gestionar migraciones de manera segura y tipada.
-*   **Better SQLite3 (`better-sqlite3`)**: Utilizado exclusivamente en los scripts de generación de datos (`scripts/generate-db.ts`) para ejecutar en el entorno de Node.js (PC) durante el desarrollo.
+- **expo-sqlite**: driver nativo; base `arbolec.db` en `documentDirectory/SQLite/`.
+- **drizzle-orm**: esquema tipado y consultas (`drizzle-orm/expo-sqlite` en la app).
+- **drizzle-kit** + **better-sqlite3**: ya no intervienen en el arranque ni en el APK.
 
-## 2. Estructura de Archivos
+## 2. Archivos
 
-La lógica de la base de datos se encuentra organizada principalmente en `src/db` y `src/modules/database`.
+| Archivo | Responsabilidad |
+|---|---|
+| `src/db/schema/*.ts` + `src/db/schema.ts` | Definición Drizzle de tablas y vistas (reexportadas por `schema.ts`). |
+| `src/modules/database/config.ts` | `expoDb`, `db`, `getDb()`, `refreshDatabaseConnection()` e `initializeDatabase()`. |
+| `src/db/runtimeMigration.ts` | Sincroniza el esquema real con Drizzle en cada arranque (columnas e índices). |
+| `src/db/index.ts` | `runRuntimeMigrations(expoDb)`, envoltorio de `runSchemaSyncMigrations`. |
+| `src/db/dataMigrations/legacySchemaGuard.ts` | Reconstruye el espejo de un APK anterior a `idSitioSeccion`, sin tocar el trabajo local. |
+| `src/db/dataMigrations/purgeBundledData.ts` | Purga única de lo que llegó en APK anteriores (marca `f0_bundled_data_v1`). |
+| `src/sync/services/publicCatalogBootstrap.ts` | Descarga los catálogos públicos del primer arranque y decide si la app puede abrir. |
+| `src/sync/services/MetaFeatureCatalogService.ts` | Descarga `tb_meta_caracteristica`, que el manifest no versiona. |
+| `drizzle.config.ts` / `src/db/migrations/` | Migraciones SQL de drizzle-kit. La app no las ejecuta. |
 
-### A. Configuración e Inicialización
+## 3. Arranque (`App.tsx`)
 
-*   **`src/modules/database/config.ts`**:
-    *   Este es el punto de entrada principal para la base de datos en la aplicación.
-    *   **Función `initializeDatabase()`**: Se encarga de preparar la base de datos al iniciar la app.
-        *   Verifica si el archivo de base de datos (`arbolec.db`) existe en el sistema de archivos del dispositivo.
-        *   Si no existe, o si es una versión antigua (detectada por tamaño), copia el archivo pre-poblado desde `assets/arbolec.db` al directorio de documentos de la aplicación.
-    *   Exporta la instancia `db` de Drizzle, que se utiliza en toda la aplicación para realizar consultas.
+```typescript
+await initializeDatabase();
+runRuntimeMigrations(expoDb);
+await purgeBundledData(expoDb); // una sola vez, con todas las tablas ya creadas
+refreshDatabaseConnection(); // vacía la caché de sentencias preparadas tras cambios de esquema
+```
 
-*   **`src/db/index.ts`**:
-    *   Archivo barril que exporta la instancia de la base de datos y asegura que el nombre de la base de datos sea consistente.
+Mientras tanto se muestra `LaunchBackground`. No existe un `DatabaseProvider` ni se usa
+`useMigrations` de Drizzle en el dispositivo.
 
-### B. Definición del Esquema (`src/db/schema/`)
+Después, `FirstRunGate` retiene la navegación hasta que hay catálogos públicos locales (ver
+[Primer arranque](#primer-arranque)).
 
-En este directorio se definen las tablas y vistas de la base de datos utilizando la sintaxis de Drizzle. Cada archivo agrupa tablas relacionadas:
+### `initializeDatabase()`
 
-*   **`arbol.ts`**: Define la tabla principal `tb_arbol`. Contiene la información central de cada árbol (código, especie, sitio, fecha de registro, etc.).
-*   **`caracteristica.ts`**:
-    *   `tb_meta_caracteristica`: Catálogo de tipos de datos (ej. DAP, Altura, Coordenadas).
-    *   `tb_caracteristica`: Almacena los valores específicos de cada característica para cada árbol (modelo Entidad-Atributo-Valor).
-*   **`especie.ts`**: Define `tb_especie` (nombres científicos) y su relación con familias.
-*   **`familia.ts`**: Define `tb_familia`.
-*   **`sitio.ts`**: Define `tb_sitio` (ubicaciones, secciones, parques).
-*   **`geografia.ts`**: Define `tb_parroquia`, `tb_canton`, `tb_provincia`.
-*   **`categorias.ts`**: Define `tb_categoria` y `tb_tipo_categoria`. Usado para catalogar problemas de salud (plagas, enfermedades).
-*   **`extras.ts`**: Tablas adicionales como `tb_inconveniente` (problemas de salud reportados), `tb_pseudonimo` (nombres comunes), `tb_favorito_arbol`.
-*   **`views.ts`**:
-    *   **`vw_location`**: Una vista SQL optimizada para el mapa. Pre-calcula las coordenadas (latitud/longitud) extrayéndolas de la tabla `tb_caracteristica` para un acceso rápido.
+1. Cierra la conexión abierta al cargar el módulo y abre una nueva (en Android con New Architecture
+   el handle inicial puede ser inválido). El archivo nace vacío: no se copia ninguna base.
+2. `PRAGMA foreign_keys = ON` y `runLegacySchemaGuard`: un `tb_arbol` con `idSitio` y sin
+   `idSitioSeccion` se borra junto con catálogos y geografía, y se fuerza una descarga completa.
+3. `ALTER TABLE` idempotentes para columnas de tablas del servidor, y creación de las tablas `_local`
+   y `tb_user_tenant_local`. Sobre un archivo vacío los `ALTER` no hacen nada: esas tablas las crea
+   `runSchemaSyncMigrations`.
 
-## 3. Generación de Datos (`scripts/`)
+### `runSchemaSyncMigrations()` (`runtimeMigration.ts`)
 
-Dado que la aplicación funciona con una estrategia "Local-First" (primero local), necesitamos enviar la aplicación con una base de datos pre-cargada.
+- Recorre `SCHEMA_TABLES`, todas las tablas que la app consulta salvo `tb_user_tenant_local`. Obtiene
+  las columnas esperadas con `getTableConfig` de Drizzle y las compara con `PRAGMA table_info`.
+- Crea las tablas que faltan con sus `DEFAULT`, sin FK. Es el único origen del esquema.
+- Aplica `ALTER TABLE ... ADD COLUMN` para las columnas que faltan y después `ensureIndexes`. Si se
+  crea alguna tabla, los índices corren aunque el hash coincida.
+- Guarda un hash del esquema para no repetir la verificación si no cambió.
+- Tipos: `integer()` plano → afinidad INTEGER, `text()` → TEXT. Las columnas booleanas añadidas
+  por ALTER en instalaciones antiguas pueden tener afinidad TEXT: en SQL crudo usar
+  `CAST(COALESCE(col, 0) AS INTEGER)`.
 
-*   **`scripts/generate-db.ts`**:
-    *   Este script se ejecuta en la computadora de desarrollo (no en el teléfono).
-    *   **Propósito**: Convierte un volcado SQL de MySQL (`src/assets/bd/noviembre_20.sql`) a una base de datos SQLite.
-    *   Lee el archivo `.sql` línea por línea.
-    *   Transforma la sintaxis de MySQL a SQLite (ej. tipos de datos, comillas).
-    *   Inserta los datos en un archivo local `arbolec.db`.
-    *   Este archivo generado se coloca luego en `assets/` para ser empaquetado con la app.
+## 4. Cómo cambiar el esquema
 
-## 4. Estrategia de Uso "Local-First"
+1. Editar el archivo correspondiente en `src/db/schema/`.
+2. Si la tabla es nueva, añadirla a `SCHEMA_TABLES` (`runtimeMigration.ts`): sin eso no existe en
+   ningún teléfono. Los nombres de índice son globales en SQLite: un nombre repetido en otra tabla no
+   da error, pero el índice no se crea.
+3. Si el dato llega por sync, subir el contrato de versión correspondiente en
+   `src/sync/LocalVersionStore.ts` (ver [BD_DOCUMENTATION.md](./BD_DOCUMENTATION.md)).
+4. Nunca hacer `DROP` de tablas con datos del usuario: comprobar `COUNT(*)` y migrar con `ALTER`.
+5. No empaquetar datos: `metro.config.js` no admite `.db` ni `.sql` como assets, y
+   `npm run verify:artifact` rechaza un artefacto que los lleve.
 
-La aplicación está diseñada para priorizar la velocidad y el funcionamiento offline.
+## Primer arranque
 
-### Flujo de Datos (Ejemplo: Mapa)
+Los datos llegan en tres momentos, nunca en el APK:
 
-1.  **Componente**: `MapComponent.tsx` solicita datos.
-2.  **Servicio**: `src/utils/mapService.ts`.
-3.  **Paso 1 (Local)**: Llama a `fetchLocalTreeLocations()`.
-    *   Consulta la vista `vw_location` en SQLite.
-    *   Si hay datos, los muestra inmediatamente.
-4.  **Paso 2 (Remoto)**: Si no hay datos locales (o si se requiere actualización), llama a la API del servidor.
-5.  **Detalles**: Al hacer clic en un árbol:
-    *   `fetchLocalTreeDetailById(id)` realiza un `JOIN` complejo entre `tb_arbol`, `tb_especie`, `tb_pseudonimo` (para nombre común), `tb_sitio`, `tb_caracteristica` (para DAP/Altura) y `tb_inconveniente` (para salud).
+| Momento | Qué llega | Disparador |
+|---|---|---|
+| A, sin sesión | `families`, `species`, `pseudonyms`, `categories`, `category_types`, `zone_types`, `site_types` y metacaracterísticas | `FirstRunGate` y `SyncProvider` (al montar, al recuperar la red y al volver a primer plano) |
+| B, login | Asignaciones, fila de `tb_tenant` y límite del tenant activo, con `ensureTenantBoundaryCached` | Login, Splash y Configuración |
+| C, «Preparar tenant» | Sitios, secciones, árboles, límite y mapa offline | Acción de la persona |
 
-### Ventajas de esta implementación
+- **Sin catálogos y sin red** la app muestra «Conéctate para la primera configuración», con Reintentar y
+  reintento automático al volver la red. Una instalación con catálogos nunca se bloquea.
+- `sites` queda fuera del momento A: `GET /site` no filtra los tenants privados.
+- El **límite** nunca se anula al cambiar `mapVersion`. Se guarda con su `boundaryVersion` y solo se
+  reemplaza cuando la descarga nueva termina bien. «Preparar tenant» falla si no hay ningún límite.
 
-*   **Velocidad**: Las consultas locales son casi instantáneas (ms) vs llamadas de red (segundos).
-*   **Offline**: La app es completamente funcional sin internet (ver mapa, ver detalles, buscar árboles).
-*   **Sincronización**: La estructura permite a futuro implementar sincronización bidireccional si fuera necesario.
+## Purga única (`purgeBundledData`)
+
+Corre tras la migración runtime. Si algo falla no escribe la marca y reintenta en el siguiente arranque.
+
+- **Borra:** `tb_usuario`, `tb_rol`, `tb_tipo_solicitado`, `vw_location`, `__drizzle_migrations` y las
+  tablas sin uso. Si apareciera otra FK hacia la identidad, anonimiza `tb_usuario` en vez de borrarla.
+- **Fuera de alcance:** árboles, secciones y sitio-tenants de tenants que no estén sincronizados,
+  asignados, seleccionados ni con trabajo local. Invalida sus versiones para que el sync los vuelva a pedir.
+- **Restos del seed:** `tb_inconveniente`, geografía, metas distintas de 2, 3, 5 y 6, e `idParroquia`.
+- **No toca:** tablas `_local`, cola de estado, `tb_arbol_sync_skip`, `tb_user_tenant_local`,
+  `_schema_version`, `tb_tenant`, fotos, paquetes de mapa ni AsyncStorage (salvo esas versiones).
+- **`prioridadAtencion` se conserva:** el sync no la trae y una edición sin red la reenvía al servidor.
+- Usa `secure_delete` y vuelca el WAL: lo borrado no queda legible en el archivo.
+
+## 5. Grupos de tablas
+
+- **Espejo del servidor** (las escribe el sync): `tb_arbol`, `tb_caracteristica`, `tb_inconveniente`,
+  `tb_familia`, `tb_especie`, `tb_pseudonimo`, `tb_sitio`, `tb_sitio_tenant`, `tb_sitio_seccion`,
+  `tb_tipo_sitio`, `tb_tipo_zona`, `tb_categoria`, `tb_tipo_categoria`, `tb_tenant`, geografía, etc.
+- **Registros del usuario** (`src/db/schema/local_drafts.ts`): `tb_arbol_local`, `tb_sitio_local`,
+  `tb_caracteristica_local`, `tb_inconveniente_local`, `tb_arbol_detalle_local`,
+  `tb_tree_status_change_local`. Ver [registro_local_arboles.md](./registro_local_arboles.md).
+- **Soporte**: `tb_user_tenant_local` (tenants del usuario), `tb_arbol_sync_skip` (árboles omitidos
+  por FK ausente), `tb_public_tree_location_cache` (modo público).
+- Vista `vw_location` (`views.ts`): coordenadas pre-calculadas desde `tb_caracteristica`.
+
+## 6. Consultar
+
+```typescript
+import { getDb } from '@modules/database/config';
+import { tb_arbol } from '@db/schema';
+import { eq } from 'drizzle-orm';
+
+const arbol = await getDb().select().from(tb_arbol).where(eq(tb_arbol.codigo, codigo));
+```
+
+Usar `getDb()` (o el `db` exportado) **después** del arranque: `initializeDatabase()` reemplaza la
+conexión.

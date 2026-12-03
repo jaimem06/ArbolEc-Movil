@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useRef } from 'react';
-import { View, Text, Animated as RNAnimated } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { View, Text, Animated as RNAnimated, Easing as RNEasing } from 'react-native';
 import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
 import Svg, { Circle, G } from 'react-native-svg';
 
@@ -37,22 +37,48 @@ interface StatsDonutSectionProps {
 const RADIUS = 75;
 const STROKE_WIDTH = 12;
 const OUTER_STROKE_WIDTH = 20;
-const CARD_FADE_DURATION = 220;
 
-/**
- * Valor numérico de una métrica.
- *
- * Antes era un contador animado que llamaba setState en CADA frame durante 1s.
- * Con ~22 contadores en la pantalla eso disparaba más de mil renders de React
- * por segundo y era la causa principal de que el dashboard se sintiera trabado.
- * Ahora se pinta el valor final de una vez: el detalle visual no compensaba
- * bloquear el hilo de JS mientras el usuario intenta desplazarse.
- */
-const StatValue = React.memo(({ value, style, suffix = '' }: {
-  value: number;
-  style: any;
-  suffix?: string;
-}) => <Text style={style}>{`${Math.round(value)}${suffix}`}</Text>);
+// Animated SVG Circle
+const RNAnimatedCircle = RNAnimated.createAnimatedComponent(Circle);
+
+const AnimatedCounter: React.FC<{ value: number; style: any; suffix?: string }> = ({ value, style, suffix = '' }) => {
+  const [displayValue, setDisplayValue] = useState(`0${suffix}`);
+
+  useEffect(() => {
+    let startTimestamp: number | null = null;
+    // 650 ms: las donas y los contadores animan por el hilo JS (react-native-svg no admite el
+    // driver nativo); un segundo entero competía con la carga del dashboard al iniciar sesión.
+    const duration = 650;
+    const endValue = value;
+    let animationFrameId: number;
+
+    // Solo se escribe estado cuando el ENTERO mostrado cambia: setState a 60Hz por cada dona
+    // del dashboard re-renderizaba todo el árbol durante el segundo completo de animación.
+    let lastRendered = -1;
+    const step = (timestamp: number) => {
+      if (!startTimestamp) startTimestamp = timestamp;
+      const progress = Math.min((timestamp - startTimestamp) / duration, 1);
+
+      const easeProgress = 1 - Math.pow(1 - progress, 3);
+      const currentVal = Math.round(easeProgress * endValue);
+
+      if (currentVal !== lastRendered) {
+        lastRendered = currentVal;
+        setDisplayValue(`${currentVal}${suffix}`);
+      }
+
+      if (progress < 1) {
+        animationFrameId = requestAnimationFrame(step);
+      }
+    };
+    
+    animationFrameId = requestAnimationFrame(step);
+    
+    return () => cancelAnimationFrame(animationFrameId);
+  }, [value, suffix]);
+
+  return <Text style={style}>{displayValue}</Text>;
+};
 
 interface DonutSegmentProps {
   radius: number;
@@ -60,33 +86,46 @@ interface DonutSegmentProps {
   color: string;
   startAngle: number;
   angle: number;
+  delay: number;
   center: number;
 }
 
-/**
- * Segmento del donut, dibujado en su estado final.
- *
- * Antes animaba `strokeDashoffset` durante 1s con delays escalonados y
- * `useNativeDriver: false`: cada frame cruzaba el puente JS→nativo por cada
- * segmento (9 en esta pantalla). Con el trazo estático el SVG se pinta una vez.
- */
 const DonutSegment = React.memo(({
   radius,
   strokeWidth,
   color,
   startAngle,
   angle,
+  delay,
   center,
 }: DonutSegmentProps) => {
+  const progress = React.useRef(new RNAnimated.Value(0)).current;
   const circumference = 2 * Math.PI * radius;
 
-  // Separación visual entre segmentos, expresada en longitud de arco.
-  const gapArcLength = 14;
+  // Calculate gap in pixels based on circumference
+  const gapArcLength = 14; 
   const segmentLength = (angle / 360) * circumference;
   const dataLength = Math.max(0, segmentLength - gapArcLength);
 
+  useEffect(() => {
+    RNAnimated.timing(progress, {
+      toValue: 1,
+      duration: 650,
+      delay: delay,
+      easing: RNEasing.out(RNEasing.cubic),
+      useNativeDriver: false,
+    }).start();
+  }, [delay]);
+
+  const strokeDashoffset = progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [circumference, circumference - dataLength]
+  });
+
+  const rotation = startAngle - 90;
+
   return (
-    <Circle
+    <RNAnimatedCircle
       cx={center}
       cy={center}
       r={radius}
@@ -94,9 +133,9 @@ const DonutSegment = React.memo(({
       strokeWidth={strokeWidth}
       fill="transparent"
       strokeDasharray={`${circumference}, ${circumference}`}
-      strokeDashoffset={circumference - dataLength}
+      strokeDashoffset={strokeDashoffset}
       strokeLinecap="round"
-      rotation={startAngle - 90}
+      rotation={rotation}
       origin={`${center}, ${center}`}
     />
   );
@@ -115,16 +154,15 @@ const DonutChart = React.memo(({ segments, calculationTotal, displayTotal, radiu
   const size = radius * 2 + outerStrokeWidth;
   const center = size / 2;
 
-  const segmentsWithAngles = useMemo(() => {
-    let currentAngle = 0;
-    return segments.map((seg) => {
-      const percentage = calculationTotal > 0 ? seg.value / calculationTotal : 0;
-      const angle = percentage * 360;
-      const start = currentAngle;
-      currentAngle += angle;
-      return { ...seg, angle, startAngle: start };
-    });
-  }, [segments, calculationTotal]);
+  // Calculate angles
+  let currentAngle = 0;
+  const segmentsWithAngles = segments.map((seg) => {
+    const percentage = calculationTotal > 0 ? seg.value / calculationTotal : 0;
+    const angle = percentage * 360;
+    const start = currentAngle;
+    currentAngle += angle;
+    return { ...seg, angle, startAngle: start };
+  });
 
   return (
     <View style={{ width: size, height: size, justifyContent: 'center', alignItems: 'center' }}>
@@ -149,13 +187,14 @@ const DonutChart = React.memo(({ segments, calculationTotal, displayTotal, radiu
             color={seg.color}
             startAngle={seg.startAngle}
             angle={seg.angle}
+            delay={index * 120} // Escalonado corto: la dona completa termina en menos de un segundo
           />
         ))}
       </Svg>
 
       {/* Center Text Overlay */}
       <View style={{ position: 'absolute', justifyContent: 'center', alignItems: 'center' }}>
-        <StatValue
+        <AnimatedCounter
           value={displayTotal}
           style={{
             fontSize: isTablet ? 30 : 20,
@@ -223,17 +262,6 @@ const StatsDonutSection = React.memo(({
     };
   }, [data, genericData]);
 
-  // Única animación de la sección: un fade de la tarjeta en el hilo nativo
-  // (no provoca renders de React ni tráfico por el puente en cada frame).
-  const cardOpacity = useRef(new RNAnimated.Value(0)).current;
-  useEffect(() => {
-    RNAnimated.timing(cardOpacity, {
-      toValue: 1,
-      duration: CARD_FADE_DURATION,
-      useNativeDriver: true,
-    }).start();
-  }, [cardOpacity]);
-
   if (!chartData) return null;
 
   const chartRadius = isTablet ? RADIUS * 1.3 : RADIUS;
@@ -241,9 +269,7 @@ const StatsDonutSection = React.memo(({
 
   return (
     <View style={styles.container}>
-      <RNAnimated.View
-        style={[styles.chartCard, isTablet && styles.chartCardTablet, { opacity: cardOpacity }]}
-      >
+      <RNAnimated.View style={[styles.chartCard, isTablet && styles.chartCardTablet]}>
 
         <View style={styles.headerRow}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -260,7 +286,7 @@ const StatsDonutSection = React.memo(({
             <View style={styles.totalBadge}>
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                 <Text style={styles.totalBadgeText}>Total: </Text>
-                <StatValue
+                <AnimatedCounter
                   value={chartData.totalTrees}
                   style={styles.totalBadgeText}
                 />
@@ -270,7 +296,9 @@ const StatsDonutSection = React.memo(({
         </View>
 
         <View style={isColumn ? styles.contentCol : styles.contentRow}>
-          <View style={styles.chartWrapper}>
+          <RNAnimated.View
+            style={styles.chartWrapper}
+          >
             <DonutChart
               segments={chartData.segments}
               calculationTotal={chartData.pieTotal}
@@ -281,14 +309,16 @@ const StatsDonutSection = React.memo(({
               centerLabel={centerLabel}
               isTablet={isTablet}
             />
-          </View>
+          </RNAnimated.View>
 
-          <View style={isColumn ? styles.legendContainerCol : styles.legendContainer}>
+          <RNAnimated.View
+            style={isColumn ? styles.legendContainerCol : styles.legendContainer}
+          >
             {!chartData.isGeneric && (
               <>
                 <View style={styles.summaryStats}>
                   <View style={[styles.summaryItem, { flexDirection: 'row', alignItems: 'baseline', gap: 6 }]}>
-                    <StatValue
+                    <AnimatedCounter
                       value={chartData.totalSpecies}
                       style={[styles.summaryValue, isTablet && styles.summaryValueTablet]}
                     />
@@ -325,13 +355,13 @@ const StatsDonutSection = React.memo(({
 
                     <View style={styles.segmentRight}>
                       <View style={{ width: 35, alignItems: 'flex-end' }}>
-                        <StatValue
+                        <AnimatedCounter
                           value={item.value}
                           style={[styles.segmentValue, isTablet && styles.segmentValueTablet]}
                         />
                       </View>
                       <View style={{ width: 32, alignItems: 'flex-end' }}>
-                        <StatValue
+                        <AnimatedCounter
                           value={percentage}
                           suffix="%"
                           style={[styles.segmentPercent, isTablet && styles.segmentPercentTablet]}
@@ -342,7 +372,7 @@ const StatsDonutSection = React.memo(({
                 );
               })}
             </View>
-          </View>
+          </RNAnimated.View>
         </View>
       </RNAnimated.View>
     </View>

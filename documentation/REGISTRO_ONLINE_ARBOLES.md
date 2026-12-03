@@ -1,182 +1,91 @@
-# Registro Online de Árboles - Documentación Técnica
+# Registro online de árboles
 
-## Resumen
+> Actualizado el 18 de octubre de 2026. La versión anterior describía un registro en varias llamadas
+> (`/site/register-site`, `/tree/register-tree`, `/feature/create-feature` por característica,
+> `/inconvenience/update-inconvenience`) y enlaces `file:///` a otra máquina. Hoy el alta es una sola
+> llamada a `POST /tree/register-complete`.
 
-Este documento describe el flujo de registro de árboles en el servidor desde la aplicación móvil Árbol Ec. El sistema utiliza un enfoque multi-paso que registra secuencialmente el sitio, el árbol, y sus características en diferentes endpoints del backend.
+## Archivos
 
-## Arquitectura del Flujo
+| Archivo (`src/modules/drawer/presentation/screens/RegisterTree/`) | Propósito |
+|---|---|
+| `RegisterTreeScreen.tsx` | Wizard y `handleRegister`: decide entre envío online y guardado local. |
+| `data/registerService.ts` | `submitFullRegistration`, taxonomía, inconvenientes y fotos. |
+| `data/localTreeService.ts` | Guardado local y envío diferido (`syncLocalTree`). |
+| `data/duplicateCoordinateService.ts` | Bloqueo local de coordenada duplicada para árbol vivo. |
+| `src/utils/treeCodeResolver.ts` | Código Plus Code propuesto (`ResolvedTreeCode`). |
+| `src/utils/apiUtils.ts` | `apiFetch`, `ApiError` (usa el `userMessage` del backend). |
+
+La URL base sale de `BASE_URL` (`@env`) a través de `API_CONFIG` (`src/config/apiConfig.ts`).
+Las cabeceras llevan el JWT con el `tenantId` embebido (`POST /auth/activate-tenant`); el cuerpo no
+envía el tenant.
+
+## Flujo
 
 ```mermaid
 flowchart TD
-    A[Usuario completa formulario] --> B[handleRegister]
-    B --> C{¿Hay conexión?}
-    C -->|No| D[saveLocalTree - SQLite]
-    C -->|Sí| E[submitFullRegistration]
-    E --> F[Obtener Token]
-    E --> F1[Validar Admin (Parroquias)]
-    F --> G[Obtener Metadatos]
-    G --> H[Paso 1: Registrar Sitio]
-    H --> I[Paso 2: Registrar Árbol (incluye treeVerified)]
-    I --> J{¿Nombre común nuevo?}
-    J -->|Sí| K[Paso 3: Registrar Pseudónimo]
-    J -->|No| L[Skip Paso 3]
-    K --> M[Paso 4: Registrar Features (Individual)]
-    M --> N[Paso 5: Registrar Inconveniences (Batch)]
-    N --> O[✅ Registro Exitoso]
+    A[handleRegister] --> B{¿Conexión?}
+    B -->|No| L[saveLocalTree → pending_full]
+    B -->|Sí| S[submitFullRegistration]
+    S --> C1[GET /category-type]
+    C1 --> C2[resolveServerTaxonomy: crear o encontrar familia/especie por nombre]
+    C2 --> C3[buildInconveniencesBody]
+    C3 --> C4[POST /tree/register-complete]
+    C4 --> C5[Pseudónimo nuevo: POST /pseudonym/register-pseudonym-batch]
+    C5 --> C6[POST /tree-photos/upload/:treeId con principalIndex]
+    C6 -->|OK| OK[saveSyncedLocalTree → synced]
+    C6 -->|Falla fotos| P[savePhotoUploadPendingTree → pending_photos]
+    S -->|Error ambiguo| R[saveLocalTree con forcedTreeId = clientRequestId]
 ```
 
-## Archivos Principales
+## `POST /tree/register-complete`
 
-| Archivo | Propósito |
-|---------|-----------|
-| [RegisterTreeScreen.tsx](file:///c:/Users/D4v1D/Desktop/Pasantias/proyecto-arboles/src/modules/drawer/presentation/screens/RegisterTree/RegisterTreeScreen.tsx) | Pantalla principal y coordinación del registro |
-| [registerService.ts](file:///c:/Users/D4v1D/Desktop/Pasantias/proyecto-arboles/src/modules/drawer/presentation/screens/RegisterTree/data/registerService.ts) | Orquestador del flujo de registro con API |
-| [selectService.ts](file:///c:/Users/D4v1D/Desktop/Pasantias/proyecto-arboles/src/modules/drawer/presentation/screens/RegisterTree/data/selectService.ts) | Obtención de datos para selectores y gestión de parroquias |
-| [secureStorage.ts](file:///c:/Users/D4v1D/Desktop/Pasantias/proyecto-arboles/src/modules/auth/data/secureStorage.ts) | Gestión del token de autenticación |
-| [localTreeService.ts](file:///c:/Users/D4v1D/Desktop/Pasantias/proyecto-arboles/src/modules/drawer/presentation/screens/RegisterTree/data/localTreeService.ts) | Guardado local en SQLite (offline) y sincronización |
-| [types.ts](file:///c:/Users/D4v1D/Desktop/Pasantias/proyecto-arboles/src/modules/drawer/presentation/screens/RegisterTree/types.ts) | Definición de tipos del formulario |
+Campos principales del cuerpo:
 
-## Configuración de la API
+- Ubicación y sitio: `lat`, `lng`, `altitud`, `sitio`, `acronimoSitio: 'GPS'`, `seccion: 'S1'`,
+  `idTipoZona`, `idTipoSitio`, `referencia_ubicacion`.
+- Taxonomía: `specieId` (resuelto en el servidor; nunca un id local negativo).
+- Registro: `colector`, `comentario`, `vivo`, `prioridadAtencion`, `duracionRegistroSeg`,
+  `arbolVerificado`, `estadoRegistro` (3 estados) y `observacionesRevision` (solo `en_revision`; el
+  backend lo aplica solo a administradores).
+- Medidas: `dap`, `ht`, `cap`, `hc`, `bifurcaciones`, `inclArbol`, `compInclArbol`, `copaNS`,
+  `copaEW`, `follaje`, `madurez`, `floracion`, `fructificacion`, `fusteRectitud`, `espaciamiento`.
+- `inconveniences`: objeto generado por `buildInconveniencesBody`.
+- Código: `googleCode`, `googleCodeSuffix`, `codigoFinal`, `codigoTemporal`,
+  `pendingLocalOccupiedSuffixes`, `modoCodigoPlusCode: true`.
+- `clientRequestId`: el `id_a` del registro local; el backend deduplica reenvíos.
 
-### Base URL
+La respuesta debe traer `action` `created` o `success`. Los códigos del nivel raíz de la respuesta son
+los definitivos y `codeConflictWarning` se muestra al usuario si existe. Un 409 (p. ej. coordenada
+duplicada) llega con `userMessage` legible.
 
-La URL base se obtiene de las variables de entorno (`@env`):
+## Inconvenientes (`buildInconveniencesBody`)
 
-```typescript
-import { BASE_URL } from '@env';
-// BASE_URL = "https://arbolec.unl.edu.ec/app2"
-```
+1. **Enumerados** (fitosanitario y riesgos): coincidencia exacta entre la `key` del campo y el valor
+   en `tb_tipo_categoria`.
+2. **Multiselección**: valores separados por comas, buscados por `descripcion` y prefijo de `key`
+   para evitar colisiones (p. ej. "Copa" como calidad y como ubicación):
 
-### Patrón de Construcción de URLs
+   | Campo | Prefijo |
+   |---|---|
+   | `enfermedades` | `enf` |
+   | `ubicEnfermedades` | `enfUbic` |
+   | `plagas` | `plg` |
+   | `ubicPlagas` | `plgUbic` |
+   | `problemasFisicos` | `prob` |
+   | `acciones` | `recom` |
 
-```typescript
-const fullUrl = `${BASE_URL}${endpoint}`;
-// Ejemplo: https://arbolec.unl.edu.ec/app2/site/register-site
-```
+3. **Texto libre** ("otros"): ids de categoría específicos para valores fuera del catálogo.
 
-## Endpoints del Backend
+## Fotos
 
-Base URL: `https://arbolec.unl.edu.ec/app2`
+Entre `MIN_TREE_PHOTOS = 5` y `MAX_TREE_PHOTOS = 6`. Se procesan antes con
+`photoProcessingService` (2048 px, JPEG 0.7). `registerTreePhotos` envía `principalIndex`;
+`setPrincipalTreePhoto` (`PATCH /tree-photos/:photoId/principal`) y `reconcileTreePhotos` mantienen la
+foto principal en ediciones.
 
-### 1. Obtención de Metadatos (Paralelo)
+## Edición de un árbol existente
 
-| Endpoint | Método | Propósito |
-|----------|--------|-----------|
-| `/meta-feature` | GET | Obtener definiciones de características (altitud, DAP, altura, etc.) |
-| `/category-type` | GET | Obtener tipos de categorías para inconvenientes (fitosanitario, riesgos) |
-
-> **Nota:** Estos endpoints retornan arrays vacíos si fallan para permitir que el registro continúe parcialmente.
-
-### 2. Registro de Sitio (y Parroquia)
-
-**Endpoint:** `POST /site/register-site`
-
-**Restricción de Parroquias:**
-La creación de nuevas parroquias (`POST /parish`) está restringida exclusivamente a usuarios **Administradores**. Los usuarios normales solo pueden seleccionar parroquias existentes.
-
-**Request Body (Sitio):**
-```json
-{
-  "sitio": "Nombre del sitio",
-  "seccion": "Sección del sitio",
-  "tipoSitio": "Campus UNL | Parque | etc.",
-  "idParroquia": 4,
-  "acronimoSitio": "ABC.DEF.1"
-}
-```
-
-### 3. Registro de Árbol
-
-**Endpoint:** `POST /tree/register-tree`
-
-**Request Body:**
-```json
-{
-  "acronym": "ABC.DEF.1",
-  "recorded": "Nombre del colector",
-  "specieId": 131,
-  "siteId": 212,
-  "commit": "Comentarios opcionales",
-  "photo": null,
-  "treeVerified": true, 
-  "alive": true
-}
-```
-
-> **Campo `treeVerified`:** Se envía `true` o `false` directamente en este paso, basado en si el usuario seleccionó "Verificado" o "No verificado" (estadoRegistro). Se eliminó el uso de un endpoint separado para esto.
-
-### 4. Registro de Pseudónimos (Opcional)
-
-Solo se ejecuta si el nombre común es nuevo.
-
-**Endpoint:** `POST /pseudonym/register-pseudonym-batch`
-
-### 5. Registro de Características (Features)
-
-**Endpoint:** `POST /feature/create-feature/:treeId`
-
-**Lógica:**
-- Se itera sobre cada característica con valor.
-- Se hace una llamada individual por característica (Endpoint de creación, NO actualización).
-- Formato: `{ id: id_mc, value: "valor" }`.
-
-**Mapeo de campos:**
-`lat`, `lng`, `altitud`, `cap` (circunferencia), `dap` (diámetro), `ht` (altura total), `hc` (altura comercial), `copaNS`, `copaEW`, `fusteRectitud`, `espaciamiento`, `follaje`, `madurez`, `floracion`, `fructificacion`.
-
-### 6. Registro de Inconvenientes (Inconveniences)
-
-**Endpoint:** `POST /inconvenience/update-inconvenience/:treeId`
-
-La lógica de mapeo es compleja y maneja 3 tipos de datos:
-
-**1. Enum Fields (Fitosanitario, Riesgos):**
-- Se busca coincidencia exacta entre la `key` del campo y el valor seleccionado en `categoryTypes`.
-- Ejemplo: `calidadRaiz="Regular"` -> `id_ctgT=...`
-
-**2. Multi-Select Fields (Enfermedades, Plagas, Acciones, Ubicaciones):**
-- **Filtrado por prefijo de Key:** Para evitar colisiones (ej: "Copa" existe como calidad y ubicación), se filtra por prefijo.
-- Se separan los valores por comas (csv) y se busca `descripcion` + `keyPrefix`.
-
-| Campo | Prefijo Key |
-|-------|-------------|
-| `enfermedades` | `enf` |
-| `ubicEnfermedades` | `enfUbic` |
-| `plagas` | `plg` |
-| `ubicPlagas` | `plgUbic` |
-| `problemasFisicos` | `prob` |
-| `acciones` | `recom` |
-
-**3. Free Text Fields (Otros):**
-- IDs específicos (86-92) para valores que NO están en el catálogo.
-
-**Request Body (Batch):**
-```json
-{
-  "calidadRaiz_2": { "categorytype": 2, "value": "", "beforeValue": null },
-  "enfUbicCopa_36": { "categorytype": 36, "value": "", "beforeValue": null },
-  "enfermOtra": { "categorytype": 86, "value": "Texto libre...", "beforeValue": null }
-}
-```
-
-## Sincronización Offline (`MyRecordsScreen`)
-
-La lógica de sincronización local (`localTreeService.ts`) ahora refleja exactamente la lógica del registro online:
-1. Almacena todos los campos, incluyendo multi-selects (`ubicEnfermedades`, `acciones`, etc.) en JSON local.
-2. Al sincronizar, reconstruye el objeto `formData` completo, mapeando los campos JSON a las propiedades correctas.
-3. Llama a `submitFullRegistration` para procesar el registro con las mismas reglas de negocio.
-
-## Depuración y Logs
-
-Para producción, se ha limpiado el código de logs verbose. Solo se mantiene un log estándar por petición HTTP:
-`LOG [API Request] Method: POST URL: ...`
-
-## Historial de Cambios Recientes (Feb 2026)
-
-1.  **Parroquia:** Creación restringida a Administradores.
-2.  **Tree Verify:** Integrado en el paso de creación del árbol (`treeVerified`), eliminando endpoint extra.
-3.  **Features:** Uso correcto de `/create-feature` (individual) en lugar de `/update-feature` (batch).
-4.  **Inconvenientes:**
-    *   Corrección lógica multi-select con prefijos de keys (evita mapeos erróneos como "Copa" -> "Calidad Copa" en lugar de "Ubicación Copa").
-    *   Soporte completo para texto libre y enums.
-5.  **Sincronización:** Actualización de `localTreeService` para incluir campos faltantes (`ubicEnfermedades`, `plagas`, `acciones`) y usar tipos correctos.
-6.  **Optimización:** Limpieza de código y logs para producción.
+No usa `register-complete`: `TreeApiService.updateTree` lee el árbol del servidor y envía solo los
+campos modificados. Se ejecuta desde `syncLocalTree` para filas `pending_update`. Las correcciones
+(`fromCorrection`) omiten los campos de verificación para conservar `en_revision`.

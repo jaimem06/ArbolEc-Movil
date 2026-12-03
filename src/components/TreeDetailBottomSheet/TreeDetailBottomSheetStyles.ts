@@ -3,8 +3,11 @@ import { colors, typography, spacing, borderRadius } from '@styles/theme';
 
 const { height } = Dimensions.get('window');
 
+/** Trazos del panel: líneas finas del verde del tema sobre el azul oscuro, sin tarjetas. */
+const HAIRLINE = 'rgba(160, 230, 126, 0.18)';
+const HAIRLINE_SOFT = 'rgba(255, 255, 255, 0.08)';
+
 export const treeDetailBottomSheetStyles = StyleSheet.create({
-  // Overlay principal
   overlay: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.6)',
@@ -15,16 +18,13 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
     flex: 1,
   },
 
-  // Contenedor del modal
   container: {
     backgroundColor: colors.background.dark,
     borderTopLeftRadius: borderRadius['2xl'],
     borderTopRightRadius: borderRadius['2xl'],
     paddingHorizontal: spacing.lg,
-    paddingBottom: Platform.OS === 'ios' ? spacing.xl + 34 : spacing.xl,
     maxHeight: '85%',
     minHeight: height * 0.4,
-    elevation: 20,
     ...Platform.select({
       ios: {
         shadowColor: '#000',
@@ -37,363 +37,306 @@ export const treeDetailBottomSheetStyles = StyleSheet.create({
       },
     }),
   },
+  containerTablet: {
+    paddingHorizontal: spacing['2xl'],
+  },
 
-  // Handle de arrastre
+  // Franja superior completa: toda ella arrastra (con 40 pt el panel "no se cerraba").
   dragHandle: {
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    alignSelf: 'center',
-    marginTop: 4,
-    marginBottom: 4,
+    width: '100%',
+    alignSelf: 'stretch',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.md,
   },
-
   dragIndicator: {
-    width: 40,
-    height: 4,
+    width: 64,
+    height: 5,
     backgroundColor: 'rgba(160, 230, 126, 0.4)',
-    borderRadius: 2,
-    alignSelf: 'center',
-    marginTop: 4,
-    marginBottom: 4,
+    borderRadius: 3,
   },
 
-  // Contenido del scroll
+  // Código del árbol como píldora centrada en la franja de arrastre; tocarla copia.
+  codePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+    borderRadius: borderRadius.full,
+    borderWidth: 1,
+    borderColor: HAIRLINE,
+  },
+  codePillText: {
+    color: colors.text.primary,
+    fontSize: typography.fontSize.sm,
+    fontWeight: typography.fontWeight.bold,
+    letterSpacing: 0.8,
+    fontFamily: typography.fontFamily.primary,
+  },
+
   scrollContent: {
+    paddingBottom: spacing.sm,
+  },
+
+  // ---- identidad ---------------------------------------------------------------------------
+  identity: {
+    alignItems: 'center',
     paddingBottom: spacing.lg,
   },
-
-  // Header
-  header: {
-    marginBottom: spacing.xl,
-  },
-
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    marginBottom: spacing.md,
-  },
-
-  treeIconContainer: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: 'rgba(160, 230, 126, 0.15)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: spacing.md,
-  },
-
-  titleContent: {
-    flex: 1,
-  },
-
   commonName: {
-    fontSize: typography.fontSize.base,
+    fontSize: typography.fontSize['3xl'],
+    lineHeight: typography.fontSize['3xl'] * 1.25,
     fontWeight: typography.fontWeight.bold,
-    color: colors.primary.green,
+    color: colors.text.primary,
+    textAlign: 'center',
     fontFamily: typography.fontFamily.primary,
-    lineHeight: 28,
   },
-
+  commonNameTablet: {
+    fontSize: typography.fontSize['4xl'],
+    lineHeight: typography.fontSize['4xl'] * 1.25,
+  },
   scientificName: {
+    marginTop: 2,
     fontSize: typography.fontSize.base,
-    color: colors.text.tertiary,
-    marginTop: spacing.xs,
+    fontStyle: 'italic',
+    color: colors.primary.green,
+    textAlign: 'center',
     fontFamily: typography.fontFamily.elegant,
   },
-
-  // Fila con el chip de salud (izq) y el botón de descarga/edición (der)
-  statusRow: {
+  identityMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-  },
-
-  // Badge de estado de salud
-  healthStatusBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'flex-start',
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: borderRadius.full,
     gap: spacing.xs,
+    marginTop: spacing.sm,
+    maxWidth: '100%',
   },
-
-  healthStatusText: {
-    color: 'white',
+  healthDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  identityMeta: {
     fontSize: typography.fontSize.sm,
-    fontWeight: typography.fontWeight.bold,
+    fontWeight: typography.fontWeight.semibold,
+    color: colors.text.secondary,
     fontFamily: typography.fontFamily.primary,
-  },
-
-  // Grupo de botones del header (Descargar + Editar), junto al badge de salud.
-  editControlGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
     flexShrink: 1,
   },
-
-  // Botón de descarga/edición en el header (nube → spinner → lápiz)
-  editControlButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.xs,
-    minWidth: 44,
-    minHeight: 36,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: borderRadius.full,
-    backgroundColor: colors.status.info,
-  },
-
-  // Estado "listo para editar": verde (acción de editar)
-  editControlButtonReady: {
-    backgroundColor: colors.primary.green,
-  },
-
-  // Editar atenuado mientras no hay datos completos descargados.
-  editControlButtonDisabled: {
-    opacity: 0.5,
-  },
-
-  editControlText: {
-    color: 'white',
+  identityMetaSeparator: {
+    color: colors.text.tertiary,
     fontSize: typography.fontSize.sm,
-    fontWeight: typography.fontWeight.bold,
-    fontFamily: typography.fontFamily.primary,
   },
 
-  // Contenedor de estadísticas
-  statsContainer: {
+  // ---- métricas ----------------------------------------------------------------------------
+  metricsRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: spacing.xl,
-    gap: spacing.sm,
-  },
-
-  statCard: {
-    flex: 1,
-    backgroundColor: colors.primary.medium,
-    borderRadius: borderRadius.lg,
-    padding: spacing.md,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(160, 230, 126, 0.2)',
-  },
-
-  statLabel: {
-    fontSize: typography.fontSize.xs,
-    color: colors.primary.green,
-    marginTop: spacing.xs,
-    marginBottom: spacing.xs,
-    textAlign: 'center',
-    fontFamily: typography.fontFamily.primary,
-  },
-
-  statValue: {
-    fontSize: typography.fontSize.lg,
-    fontWeight: typography.fontWeight.bold,
-    color: colors.primary.green,
-    textAlign: 'center',
-    fontFamily: typography.fontFamily.primary,
-  },
-
-  // Secciones
-  sectionTitle: {
-    fontSize: typography.fontSize.lg,
-    fontWeight: typography.fontWeight.bold,
-    color: colors.primary.green,
-    marginBottom: spacing.md,
-    fontFamily: typography.fontFamily.primary,
-  },
-
-  // Sección de información
-  infoSection: {
-    marginBottom: spacing.xl,
-  },
-
-  infoItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(160, 230, 126, 0.1)',
-    gap: spacing.sm,
-  },
-
-  infoLabel: {
-    fontSize: typography.fontSize.base,
-    fontWeight: typography.fontWeight.medium,
-    color: colors.primary.green,
-    fontFamily: typography.fontFamily.primary,
-    minWidth: 80,
-  },
-
-  infoValue: {
-    fontSize: typography.fontSize.base,
-    color: colors.text.secondary,
-    fontFamily: typography.fontFamily.primary,
-    flex: 1,
-    textAlign: 'right',
-  },
-
-  // Item de corrección por aplicar: ícono de advertencia + texto multilínea alineado a la izquierda.
-  correctionItem: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    paddingVertical: spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(160, 230, 126, 0.1)',
-    gap: spacing.sm,
-  },
-
-  correctionText: {
-    fontSize: typography.fontSize.base,
-    color: colors.text.secondary,
-    fontFamily: typography.fontFamily.primary,
-    flex: 1,
-    lineHeight: 20,
-  },
-
-  // Sección de salud
-  healthSection: {
-    marginBottom: spacing.xl,
-  },
-
-  healthTags: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.base,
-  },
-
-  healthTag: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.status.info,
-    borderRadius: borderRadius.lg,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.md,
-    gap: spacing.xs,
-    position: 'relative',
-  },
-
-  healthTagWarning: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.status.warning,
-    borderRadius: borderRadius.lg,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.md,
-    gap: spacing.xs,
-  },
-
-  healthTagText: {
-    color: 'white',
-    fontSize: typography.fontSize.sm,
-    fontWeight: typography.fontWeight.medium,
-    fontFamily: typography.fontFamily.primary,
-  },
-
-  healthTagBadge: {
-    backgroundColor: colors.status.warning,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginLeft: spacing.xs,
-  },
-
-  healthTagSuperscript: {
-    color: 'white',
-    fontWeight: typography.fontWeight.bold,
-    fontFamily: typography.fontFamily.primary,
-    textAlign: 'center',
-  },
-
-  // Footer
-  footer: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingTop: spacing.lg,
+    paddingVertical: spacing.md,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(160, 230, 126, 0.2)',
+    borderBottomWidth: 1,
+    borderColor: HAIRLINE,
   },
-
-  codeContainer: {
-    flexDirection: 'row',
+  metric: {
+    flex: 1,
     alignItems: 'center',
-    gap: spacing.sm,
-  },
-
-  codeText: {
-    fontSize: typography.fontSize.base,
-    color: colors.text.secondary,
-    fontWeight: typography.fontWeight.medium,
-    fontFamily: typography.fontFamily.primary,
-  },
-
-  copyButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    paddingVertical: spacing.xs,
+    gap: 3,
     paddingHorizontal: spacing.xs,
   },
-
-  copyFeedbackText: {
-    fontSize: typography.fontSize.sm,
-    color: colors.status.success,
+  metricDivider: {
+    borderLeftWidth: 1,
+    borderLeftColor: HAIRLINE_SOFT,
+  },
+  metricValue: {
+    fontSize: typography.fontSize.xl,
     fontWeight: typography.fontWeight.bold,
+    color: colors.text.primary,
+    textAlign: 'center',
+    fontFamily: typography.fontFamily.primary,
+    marginTop: 2,
+  },
+  metricValueEmpty: {
+    fontSize: typography.fontSize.sm,
+    color: colors.text.tertiary,
+    fontWeight: typography.fontWeight.semibold,
+  },
+  metricLabel: {
+    fontSize: typography.fontSize.xs + 2,
+    color: colors.text.tertiary,
+    textTransform: 'uppercase',
+    letterSpacing: 0.8,
+    fontWeight: typography.fontWeight.bold,
+    textAlign: 'center',
+    fontFamily: typography.fontFamily.primary,
+  },
+  metricCaption: {
+    fontSize: typography.fontSize.xs + 2,
+    color: colors.text.tertiary,
+    textAlign: 'center',
     fontFamily: typography.fontFamily.primary,
   },
 
-  actionButton: {
+  // ---- avisos (línea lateral, sin recuadro) ----------------------------------------------------
+  notice: {
     flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.primary.light,
-    borderRadius: borderRadius.lg,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.lg,
-    gap: spacing.xs,
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+    marginTop: spacing.md,
+    paddingLeft: spacing.md,
+    paddingVertical: 2,
+    borderLeftWidth: 2,
   },
-
-  actionButtonText: {
+  noticeBody: {
+    flex: 1,
+    gap: 2,
+  },
+  noticeTitle: {
     color: colors.text.primary,
     fontSize: typography.fontSize.sm,
     fontWeight: typography.fontWeight.bold,
     fontFamily: typography.fontFamily.primary,
   },
-
-  // Estados de carga y error
-  loadingContainer: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: spacing.xl,
-  },
-
-  loadingText: {
-    fontSize: typography.fontSize.lg,
-    color: colors.primary.green,
-    textAlign: 'center',
-    marginTop: spacing.lg,
+  noticeText: {
+    flex: 1,
+    color: colors.text.secondary,
+    fontSize: typography.fontSize.sm,
+    lineHeight: typography.fontSize.sm * 1.45,
     fontFamily: typography.fontFamily.primary,
   },
 
-  errorContainer: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: spacing.xl,
+  // ---- datos 2 × 2 ---------------------------------------------------------------------------
+  factsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    rowGap: spacing.md,
+    paddingTop: spacing.lg,
+    paddingBottom: spacing.md,
+  },
+  fact: {
+    width: '50%',
+    paddingRight: spacing.md,
+    gap: 2,
+  },
+  factTablet: {
+    width: '25%',
+  },
+  factLabel: {
+    fontSize: typography.fontSize.xs + 2,
+    color: colors.text.tertiary,
+    textTransform: 'uppercase',
+    letterSpacing: 0.8,
+    fontWeight: typography.fontWeight.bold,
+    fontFamily: typography.fontFamily.primary,
+  },
+  factValue: {
+    fontSize: typography.fontSize.base,
+    color: colors.text.primary,
+    fontWeight: typography.fontWeight.semibold,
+    fontFamily: typography.fontFamily.primary,
   },
 
-  errorText: {
-    fontSize: typography.fontSize.lg,
+  // ---- salud ---------------------------------------------------------------------------------
+  healthRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+    paddingBottom: spacing.lg,
+    borderBottomWidth: 1,
+    borderBottomColor: HAIRLINE,
+  },
+  healthChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+    borderRadius: borderRadius.full,
+    borderWidth: 1,
+  },
+  healthChipText: {
+    fontSize: typography.fontSize.sm,
+    fontWeight: typography.fontWeight.semibold,
+    fontFamily: typography.fontFamily.primary,
+  },
+  healthOk: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    flex: 1,
+  },
+  healthOkText: {
+    flex: 1,
+    color: colors.text.secondary,
+    fontSize: typography.fontSize.sm,
+    fontFamily: typography.fontFamily.primary,
+  },
+
+  // ---- acciones: botones del mismo ancho ------------------------------------------------------
+  actions: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    paddingTop: spacing.lg,
+  },
+  actionButton: {
+    flex: 1,
+    minHeight: 46,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    borderRadius: borderRadius.full,
+    borderWidth: 1,
+    borderColor: 'rgba(160, 230, 126, 0.45)',
+  },
+  actionButtonText: {
     color: colors.primary.green,
+    fontSize: typography.fontSize.sm,
+    fontWeight: typography.fontWeight.bold,
+    fontFamily: typography.fontFamily.primary,
+  },
+  actionButtonWarning: {
+    borderColor: 'rgba(255, 152, 0, 0.6)',
+  },
+  actionButtonPrimary: {
+    backgroundColor: colors.primary.green,
+    borderColor: colors.primary.green,
+  },
+  actionButtonPrimaryText: {
+    color: colors.primary.dark,
+  },
+  actionButtonDisabled: {
+    opacity: 0.45,
+  },
+
+  deleteButton: {
+    marginTop: spacing.sm,
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+    borderRadius: borderRadius.full,
+    borderWidth: 1,
+    borderColor: 'rgba(244, 67, 54, 0.55)',
+  },
+  deleteButtonText: {
+    color: colors.status.error,
+    fontSize: typography.fontSize.sm,
+    fontWeight: typography.fontWeight.bold,
+    fontFamily: typography.fontFamily.primary,
+  },
+
+  // ---- estados -------------------------------------------------------------------------------
+  stateContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.md,
+    paddingVertical: spacing['2xl'],
+  },
+  stateText: {
+    fontSize: typography.fontSize.base,
+    color: colors.text.secondary,
     textAlign: 'center',
-    marginTop: spacing.lg,
     fontFamily: typography.fontFamily.primary,
   },
 });

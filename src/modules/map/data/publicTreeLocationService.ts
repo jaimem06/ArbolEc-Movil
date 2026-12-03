@@ -1,4 +1,5 @@
 import NetInfo from '@react-native-community/netinfo';
+import { InteractionManager } from 'react-native';
 
 import { and, eq } from 'drizzle-orm';
 
@@ -199,11 +200,15 @@ const scheduleCachePersist = (
   locations: TreeLocation[],
   tenantSlug?: string | null,
 ): void => {
-  setTimeout(() => {
-    void persistCacheInBackground(scope, locations, tenantSlug).catch((error) => {
-      console.warn('[PublicTreeLocationService] No se pudo guardar cache público:', error);
-    });
-  }, 0);
+  // Tras las interacciones + 500ms: el INSERT por chunks arrancaba en el siguiente tick, en pleno
+  // montaje de Mapbox, y producía jank al abrir el mapa público. La persistencia es diferible.
+  InteractionManager.runAfterInteractions(() => {
+    setTimeout(() => {
+      void persistCacheInBackground(scope, locations, tenantSlug).catch((error) => {
+        console.warn('[PublicTreeLocationService] No se pudo guardar cache público:', error);
+      });
+    }, 500);
+  });
 };
 
 export const PublicTreeLocationService = {

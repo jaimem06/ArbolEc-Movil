@@ -7,10 +7,20 @@ interface AddNewItemModalProps {
   fieldName: string;
   onAdd: (value: string) => void;
   onCancel: () => void;
+  /** Valor inicial: se usa al RENOMBRAR un catalogo local (vacio al crear uno nuevo). */
+  initialValue?: string;
+  /** Texto del boton de confirmacion (por defecto AGREGAR). */
+  submitLabel?: string;
 }
 
-export default function AddNewItemModal({ fieldName, onAdd, onCancel }: AddNewItemModalProps) {
-  const [newItemValue, setNewItemValue] = useState('');
+export default function AddNewItemModal({
+  fieldName,
+  onAdd,
+  onCancel,
+  initialValue = '',
+  submitLabel = 'AGREGAR',
+}: AddNewItemModalProps) {
+  const [newItemValue, setNewItemValue] = useState(initialValue);
   const { isTablet } = useScreenDimensions();
 
   const handleAdd = () => {
@@ -102,7 +112,7 @@ export default function AddNewItemModal({ fieldName, onAdd, onCancel }: AddNewIt
               color: newItemValue.trim() ? colors.primary.green : colors.text.medium,
             }}
           >
-            AGREGAR
+            {submitLabel}
           </Text>
         </TouchableOpacity>
       </View>

@@ -1,225 +1,102 @@
-# Mapa: Implementación y Funcionamiento
+# Mapa: implementación y funcionamiento
 
-Este documento resume lo implementado en el módulo de mapa y explica cómo funciona cada parte (online/offline), incluyendo la descarga de mapas, la visualización de límites de Loja y la integración entre pantallas/componentes.
+> Actualizado el 18 de octubre de 2026. La versión anterior describía un único pack offline de Loja
+> (`Loja_Offline`) descargado desde el paso de ubicación del registro con `downloadMap(...)`. Hoy el
+> pack es **por tenant** y se descarga desde Configuración al preparar el tenant para campo.
 
-## 1. Objetivo General
+## 1. Objetivos
 
-Se consolidó una arquitectura de mapa con estas metas:
+1. Vista satelital apta para identificar árboles en campo.
+2. Uso offline con un pack de Mapbox del área del tenant activo.
+3. Una sola fuente para centro, bounds y límites del área (tenant, con Loja como respaldo).
+4. Límites y etiquetas visibles en el mapa principal y en el modal de ubicación.
 
-1. Mantener visualización en estilo satelital.
-2. Soportar uso offline con descarga de pack del área de Loja.
-3. Unificar límites/centro/bounds del GeoJSON para evitar lógica duplicada.
-4. Mostrar límites y etiquetas de parroquias en el mapa principal y en el modal de ubicación.
-5. Dejar el código listo para producción (sin paneles ni logs de depuración).
+## 2. Archivos
 
----
+| Archivo | Responsabilidad |
+|---|---|
+| `src/utils/lojaGeoConfig.ts` | `LOJA_GEOJSON` (`src/assets/geo/loja.geojson`), `getGeoJsonBounds()`, `getGeoJsonCenter()`, `LOJA_BOUNDARY_LAYER_STYLES`. Respaldo cuando no hay datos del tenant. |
+| `src/utils/tenantMapConfig.ts` | `TenantMapConfig` (`tenantId`, `tenantSlug`, `center`, `bounds`, `boundaryGeoJson`, `mapVersion`, `packName`), `getCurrentTenantMapConfig()`, `syncTenantBoundaryFromApi()` (`GET /tenants/:slug/boundary` → `tb_tenant.boundary_geojson`), `getTenantOfflinePackName()`, `TENANT_BOUNDARY_LAYER_STYLES`. |
+| `src/utils/offlineMapService.ts` | `OFFLINE_MAP_CONFIG`, `getOfflineMapPackVersion()`, `isPackUsable()`, `OfflineMapService.prepareTenantOffline / checkPackExists / deletePack`. |
+| `src/modules/auth/data/tenantPreparationService.ts` | `prepareForField(tenant)`: pack offline + `preloadTenantLocationsForOffline`. Lo invoca `SettingsScreen`. |
+| `src/components/MapComponent/MapComponent.tsx` | MapView reutilizable (incluido el mapa colaborativo): cámara, marcadores, límites, ubicación, detalle (`TreeDetailBottomSheet`), medición. |
+| `src/modules/map/presentation/screens/MapScreen.tsx` | Mapa de la pestaña principal (inventario y modo público): estilo, iluminación, conectividad y forzado del estilo offline. |
+| `src/modules/drawer/presentation/screens/RegisterTree/components/MapModal.tsx` | Selección precisa de coordenadas en el registro. |
+| `src/modules/drawer/presentation/screens/RegisterTree/steps/1_StepLocation/StepLocation.tsx` | Mini mapa de vista previa; indica si existe el pack offline del tenant. |
+| `src/utils/mapService.ts` | Ubicaciones y dashboard desde SQLite (ver `estrategia_datos_local_first.md`). |
+| `src/utils/geoBoundaryUtils.ts` | Validación y normalización de límites GeoJSON, `isPointInsideBoundary` (punto dentro del área del tenant). |
+| `src/components/MapComponent/treeLayerStyles.ts` | Colores, radio y borde de marcadores por tipo y zoom. |
 
-## 2. Arquitectura de Archivos (Mapa)
+## 3. Configuración del mapa por tenant
 
-### Configuración geográfica unificada
-- **Archivo:** `src/utils/lojaGeoConfig.ts`
-- **Responsabilidad:** ser la fuente única de verdad para:
-  - `LOJA_GEOJSON` (geojson local de Loja)
-  - `getGeoJsonBounds()` (bounds para descarga offline)
-  - `getGeoJsonCenter()` (centro inicial del mapa)
-  - `LOJA_BOUNDARY_LAYER_STYLES` (estilos fill/line/label para límites)
+`getCurrentTenantMapConfig()` arma la configuración desde el tenant activo (AsyncStorage
+`selectedTenant` / `selectedTenantId`) y `tb_tenant` (bounds, centro, `boundary_geojson`,
+`fecha_actualizo` como `mapVersion`). Sin datos del tenant y con `allowDefaultFallback` usa Loja
+(`mapVersion: 'default-loja'`); con el fallback desactivado devuelve una configuración "unresolved".
 
-### Servicio de mapa offline
-- **Archivo:** `src/utils/offlineMapService.ts`
-- **Responsabilidad:** crear, validar y eliminar packs offline de Mapbox.
-- **Exporta:**
-  - `OFFLINE_MAP_CONFIG`
-    - `STYLE_URL`
-    - `MIN_ZOOM`
-    - `MAX_ZOOM`
-    - `VERSION`
-  - `OfflineMapService.downloadMap(...)`
-  - `OfflineMapService.checkPackExists(...)`
-  - `OfflineMapService.deletePack(...)`
+`packName = getTenantOfflinePackName(slug, id)` → `tenant_<slug>_offline`.
 
-### Render principal del mapa
-- **Archivo:** `src/components/MapComponent/MapComponent.tsx`
-- **Responsabilidad:**
-  - Renderizar MapView + cámara
-  - Cargar y mostrar árboles
-  - Mostrar ubicación del usuario
-  - Mostrar límites/etiquetas de Loja
-  - Aplicar control de zoom para consistencia offline
+## 4. Pack offline (`offlineMapService.ts`)
 
-### Pantalla de mapa principal
-- **Archivo:** `src/modules/map/presentation/screens/MapScreen.tsx`
-- **Responsabilidad:**
-  - Orquestar estilo de mapa y preset de iluminación
-  - Detectar conectividad
-  - Verificar existencia de pack offline
-  - Forzar estilo offline cuando no hay internet y existe pack
-  - Restaurar estilo preferido al reconectar
+`OFFLINE_MAP_CONFIG`:
 
-### Modal de selección de ubicación
-- **Archivo:** `src/modules/drawer/presentation/screens/RegisterTree/components/MapModal.tsx`
-- **Responsabilidad:**
-  - Permitir seleccionar coordenadas de forma precisa
-  - Mostrar límites + etiquetas de Loja en el modal
-  - Usar configuración unificada de estilo/zoom
+| Clave | Valor | Uso |
+|---|---|---|
+| `STYLE_URL` | `Mapbox.StyleURL.SatelliteStreet` | Render y descarga |
+| `MIN_ZOOM` / `MAX_ZOOM` | 5 / 22 | Rango de visualización |
+| `OFFLINE_MIN_ZOOM` / `OFFLINE_MAX_ZOOM` | 12 / 22 | Rango descargado |
+| `VERSION` | 7 | Parte de la versión del pack |
 
-### Paso de registro con mini mapa
-- **Archivo:** `src/modules/drawer/presentation/screens/RegisterTree/steps/1_StepLocation/StepLocation.tsx`
-- **Responsabilidad:**
-  - Gestionar la descarga del mapa offline
-  - Mostrar estado y progreso de descarga
-  - Mostrar mini mapa de vista previa para la ubicación seleccionada
+`getOfflineMapPackVersion(mapVersion)` combina `offline-v<VERSION>`, el rango de zoom, el estilo y la
+versión de mapa del tenant. Cambiar cobertura, zoom o estilo exige subir `VERSION` para no reutilizar
+packs con otra calidad.
 
-### Utilidad de georreferencia por parroquia
-- **Archivo:** `src/utils/geoUtils.ts`
-- **Responsabilidad:** determinar parroquia por coordenadas usando `LOJA_GEOJSON` unificado.
+`prepareTenantOffline(input, onProgress)`:
 
----
+1. Calcula los bounds del tenant.
+2. **Elimina todos los packs excepto el del tenant** (`deleteAllPacksExcept`): solo se conserva un
+   pack a la vez.
+3. Si ya existe un pack con la misma versión, lo reutiliza (`reused: true`).
+4. Si no, crea el pack con `offlineManager.createPack` e informa el progreso.
 
-## 3. Cómo Funciona Cada Parte
+`checkPackExists(name, expectedVersion, expectedStyle)` usa `isPackUsable`: un pack de otra versión o
+estilo cuenta como inexistente.
 
-## 3.1 Configuración geográfica (`lojaGeoConfig.ts`)
+`OFFLINE_MAX_ZOOM = 22` es intencional para trabajo de campo. Para acortar la descarga, reducir el área
+(por zona o sitio) antes que bajar el zoom.
 
-### `LOJA_GEOJSON`
-Carga el GeoJSON local (`src/assets/geo/loja.geojson`) y lo expone para que toda la app use el mismo dataset.
+## 5. Pantallas
 
-### `getGeoJsonBounds(geojson, padding)`
-Calcula los extremos geográficos (noreste/suroeste) recorriendo todos los polígonos y multipolígonos.
+### `MapScreen`
+1. Obtiene la configuración del tenant.
+2. Consulta `NetInfo` y `checkPackExists(packName, versión, estilo)`.
+3. Si **no hay conexión** y **existe el pack**, fuerza el estilo offline; al reconectar restaura el
+   estilo preferido.
+4. En modo público y sin conexión vacía las ubicaciones públicas y marca el selector como offline.
 
-- Se usa para definir el área exacta de descarga offline.
-- Incluye `padding` para asegurar cobertura de bordes.
+### `MapComponent`
+- Cámara inicial desde la configuración del tenant (override con `initialCenter` / `initialZoom`).
+- Capa de límites con `boundaryGeoJson` y `TENANT_BOUNDARY_LAYER_STYLES`.
+- Marcadores: una sola capa cuyos `interpolate` por zoom están al tope y los `case` por tipo como
+  salidas (una expresión `['zoom']` no puede anidarse dentro de `case`).
+- Es compartido por el mapa colaborativo: evitar meter lógica de una pantalla concreta.
 
-### `getGeoJsonCenter(geojson)`
-Calcula el centro del área para inicializar cámara/mapa de forma consistente.
+### `MapModal` y `StepLocation`
+Usan el mismo estilo y rango de zoom que `OFFLINE_MAP_CONFIG` y los mismos límites. `StepLocation`
+solo comprueba si existe el pack del tenant; ya no descarga mapas.
 
-### `LOJA_BOUNDARY_LAYER_STYLES`
-Define estilos visuales de capas de límites:
-- `fill`: relleno suave del polígono
-- `line`: borde del límite
-- `label`: nombre de parroquia (propiedad `NOMBRE`)
+## 6. Flujo de punta a punta
 
-Con esto, tanto `MapComponent` como `MapModal` comparten exactamente la misma visualización base de límites.
+1. El usuario activa un tenant en Configuración.
+2. Pulsa "Preparar tenant para campo": se descarga o reutiliza el pack y se sincronizan catálogos y
+   árboles a SQLite.
+3. Sin conexión, `MapScreen` cambia al estilo offline si el pack existe; los marcadores salen de SQLite.
+4. Al volver la conexión se restaura el estilo preferido.
 
----
+## 7. Mantenimiento
 
-## 3.2 Descarga offline (`offlineMapService.ts`)
-
-### `OFFLINE_MAP_CONFIG`
-Centraliza parámetros clave para evitar inconsistencias entre pantallas:
-- `STYLE_URL`: estilo satelital usado en descarga y render
-- `MIN_ZOOM` / `MAX_ZOOM`: rango permitido para visualización en mapa
-- `OFFLINE_MIN_ZOOM` / `OFFLINE_MAX_ZOOM`: rango descargado en el pack offline
-- `VERSION`: control de versión de configuración
-
-Nota: para trabajo de campo donde se deben identificar árboles desde vista satelital, el perfil por defecto descarga hasta `OFFLINE_MAX_ZOOM = 22`. No se recomienda bajar este valor como optimización principal porque sacrifica detalle visual; primero se debe reducir el área de descarga o separar la descarga por zona/sitio.
-
-### `downloadMap(name, progressListener)`
-Flujo:
-1. Obtiene bounds desde `getGeoJsonBounds(LOJA_GEOJSON)`.
-2. Construye opciones del pack (estilo, bounds, zoom).
-3. Crea el pack con `MapboxGL.offlineManager.createPack`.
-4. Reporta progreso (`percentage`) y estado (`status`) al caller.
-5. Marca 100% al completar.
-
-### `checkPackExists(name)`
-Consulta packs locales y responde si el nombre existe.
-
-### `deletePack(name)`
-Elimina un pack descargado (útil para mantenimiento/re-descarga).
-
----
-
-## 3.3 Componente de mapa reutilizable (`MapComponent.tsx`)
-
-Funciones principales:
-
-1. **Inicialización de cámara**
-   - Usa `getGeoJsonCenter(LOJA_GEOJSON)` como punto inicial por defecto.
-   - Permite `initialCenter` e `initialZoom` como override.
-
-2. **Capa de límites de Loja**
-   - Inserta `ShapeSource` con `LOJA_GEOJSON`.
-   - Dibuja `FillLayer`, `LineLayer` y `SymbolLayer` con estilos unificados.
-
-3. **Árboles y detalle**
-   - Carga árboles (si `loadTrees` está habilitado).
-   - Permite seleccionar árbol para abrir detalle (`TreeDetailBottomSheet`).
-
-4. **Ubicación de usuario y seguimiento**
-   - Recibe coordenadas de usuario y puede centrar/flyTo según props.
-
-5. **Control de zoom**
-   - Soporta `minZoomLevel` y `maxZoomLevel`.
-   - En `onMapIdle`, si zoom supera el máximo permitido, reajusta cámara.
-
----
-
-## 3.4 Pantalla principal del mapa (`MapScreen.tsx`)
-
-Orquesta el comportamiento online/offline de estilo:
-
-1. Inicializa con estilo de `OFFLINE_MAP_CONFIG.STYLE_URL`.
-2. Revisa conectividad con `NetInfo`.
-3. Verifica si existe pack (`OfflineMapService.checkPackExists`).
-4. Si **no hay internet** y **sí hay pack**, fuerza estilo offline.
-5. Al reconectar, restaura el estilo preferido del usuario.
-
-Esto evita quedar en un estilo no disponible sin conexión.
-
----
-
-## 3.5 Modal de selección (`MapModal.tsx`)
-
-1. Usa estilo y zoom desde `OFFLINE_MAP_CONFIG`.
-2. Muestra límites + nombres con `LOJA_GEOJSON` y estilos compartidos.
-3. Actualiza centro seleccionado en `onMapIdle`.
-4. Aplica tope de zoom de visualización; la descarga offline usa el rango definido para trabajo de campo.
-
-Resultado: selección de punto más precisa y contextualizada por parroquias/límites.
-
----
-
-## 3.6 Registro de árbol (paso ubicación) (`StepLocation.tsx`)
-
-1. Verifica al montar si existe el pack `Loja_Offline`.
-2. Permite descargar el mapa offline llamando `downloadMap(...)`.
-3. Presenta progreso/estado de descarga.
-4. Renderiza mini mapa con estilo/zoom alineados al config offline.
-
-Esto deja al usuario preparado para trabajar en campo incluso con conectividad limitada.
-
----
-
-## 4. Flujo End-to-End (Resumen)
-
-1. Usuario entra a registro de árbol o pantalla de mapa.
-2. App verifica disponibilidad de pack offline y conectividad.
-3. Si aplica, descarga pack para toda el área definida por GeoJSON de Loja.
-4. El mapa se renderiza con estilo satelital y límites/etiquetas unificadas.
-5. En ausencia de red, `MapScreen` fuerza estilo offline si el pack existe.
-6. Al volver la red, se restaura el estilo preferido.
-
----
-
-## 5. Estado Actual (Producción)
-
-- Se eliminó la instrumentación temporal de depuración (botones/paneles/logs dedicados a diagnóstico).
-- Se mantuvo la funcionalidad final de operación offline y visualización de límites.
-- La configuración está centralizada para facilitar mantenimiento y evitar drift entre pantallas.
-
----
-
-## 6. Beneficios Técnicos Obtenidos
-
-1. **Consistencia visual y funcional** entre mapa principal, modal y mini mapa.
-2. **Menor duplicación** al centralizar geojson, estilos y cálculo de bounds/centro.
-3. **Mayor robustez offline** con fallback controlado por conectividad + existencia de pack.
-4. **Mantenibilidad**: cambios futuros en límites/estilos/zoom se hacen en un solo punto.
-
----
-
-## 7. Recomendaciones de Mantenimiento
-
-1. Si cambia el GeoJSON de Loja, actualizar el archivo fuente y validar etiquetas `NOMBRE`.
-2. Si se ajusta cobertura/zoom offline/estilo, incrementar `OFFLINE_MAP_CONFIG.VERSION` para no reutilizar packs con otra calidad.
-3. Mantener `MapComponent` como componente reutilizable sin lógica de negocio específica de pantalla.
-4. Validar periódicamente el flujo offline real en dispositivo (descarga, sin internet, render, reconexión).
+1. Si cambia el GeoJSON de respaldo de Loja, validar la propiedad `NOMBRE` usada por las etiquetas.
+2. Si cambia cobertura, zoom o estilo del pack, incrementar `OFFLINE_MAP_CONFIG.VERSION`.
+3. El estilo 3D (`src/utils/mapStyles.ts`) pertenece a la misma cuenta Mapbox que el token del `.env`.
+4. Validar en dispositivo: preparación, modo avión, render, reconexión y cambio de tenant (que borra
+   el pack anterior).

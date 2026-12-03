@@ -1,8 +1,9 @@
 import type { TreeLocation } from '@components/MapComponent';
 import {
   fetchLocalTreeLocations,
-  fetchLocalDraftLocations,
+  fetchRegisterLocalTreeLocations,
   isTenantDashboardLocalReady,
+  mergeTreeLocationsWithLocalMarkers,
 } from '@utils/mapService';
 import { StorageService } from '@utils/storage';
 import { TenantTreeDashboardService } from '@modules/map/data/tenantTreeDashboardService';
@@ -40,7 +41,7 @@ export const getRegisterMapTreeLocations = async (
 
   const [tenantTrees, localDraftTrees] = await Promise.all([
     getTenantTreeLocations(resolvedTenantId).catch(() => []),
-    fetchLocalDraftLocations(resolvedTenantId).catch(() => []),
+    fetchRegisterLocalTreeLocations(resolvedTenantId).catch(() => []),
   ]);
 
   const tenantLocations: RegisterMapTreeLocation[] = tenantTrees.map((tree) => ({
@@ -53,6 +54,7 @@ export const getRegisterMapTreeLocations = async (
     source: 'local' as const,
   }));
 
-  // Synced trees first (bottom layer in Mapbox), local draft trees last (rendered on top)
-  return [...tenantLocations, ...localLocations];
+  // Dedupe servidor↔local (una adopción pending_update existe en ambos lados) + synced primero
+  // (capa inferior en Mapbox), locales al final (se pintan encima).
+  return mergeTreeLocationsWithLocalMarkers(tenantLocations, localLocations) as RegisterMapTreeLocation[];
 };

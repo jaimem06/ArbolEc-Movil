@@ -10,6 +10,29 @@ export const MapScreenStyles = StyleSheet.create({
   mapContainer: {
     flex: 1,
   },
+  // Aviso de "Reportar sin QR": abajo a la izquierda, libre de la columna de FAB de la derecha.
+  reportHint: {
+    position: 'absolute',
+    left: spacing.lg,
+    right: spacing.lg * 2 + scale(48),
+    bottom: spacing.lg,
+    zIndex: 15,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.base,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+    borderRadius: borderRadius.lg,
+    backgroundColor: colors.secondary.mapGlass,
+    borderWidth: 1,
+    borderColor: colors.border.medium,
+  },
+  reportHintText: {
+    flex: 1,
+    color: colors.text.white,
+    fontSize: typography.fontSize.sm,
+    fontWeight: typography.fontWeight.semibold,
+  },
   map: {
     flex: 1,
   },

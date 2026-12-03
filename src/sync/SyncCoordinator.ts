@@ -18,6 +18,13 @@ import { ZoneTypeRepository } from './repositories/ZoneTypeRepository'
 import { SiteTypeRepository } from './repositories/SiteTypeRepository'
 import { TenantTreeRepository } from './repositories/TenantTreeRepository'
 import NetInfo from '@react-native-community/netinfo'
+import { createSerialQueue } from './serialQueue'
+import {
+  getTenantContextRevision,
+  isTenantChangeActive,
+  TenantContextBusyError,
+  tryAcquireTenantDataAccess,
+} from '@services/tenantContextLock'
 
 const repositories = [
   new FamilyRepository(),
@@ -41,7 +48,8 @@ const RESOURCE_DEPENDENCIES: Record<string, string[]> = {
   site_tenants:   ['sites', 'zone_types', 'site_types'],
   site_sections:  ['site_tenants'],
   category_types: ['categories'],
-  trees:          ['species', 'sites', 'site_tenants', 'site_sections'],
+  // category_types: los inconvenientes del árbol referencian tb_tipo_categoria (FK activa en SQLite).
+  trees:          ['species', 'sites', 'site_tenants', 'site_sections', 'category_types'],
 }
 
 interface SyncTarget {
@@ -87,9 +95,46 @@ interface SyncCoordinatorOptions {
  *   await SyncCoordinator.sync()
  *
  * Emite eventos en SyncEventBus para que la UI pueda mostrar progreso.
+ *
+ * Las llamadas se ejecutan de una en una (cola en serie). Cada sync lee el mapa de versiones al
+ * empezar y lo guarda al final: dos en paralelo (p. ej. la preparación del tenant mientras el
+ * usuario refresca "Por Corregir") escribían las mismas tablas a la vez y la última pisaba las
+ * versiones de la otra.
  */
+// Descargas encoladas o en curso. Permite que una pantalla que se abre a mitad de un pull (p. ej.
+// Configuración tras el login) sepa que debe releer sus conteos en vivo aunque 'sync:start' ya pasó.
+let activeSyncs = 0
+
 export const SyncCoordinator = {
-  async sync(scope?: string[], options: SyncCoordinatorOptions = {}): Promise<SyncResult[]> {
+  /** true mientras haya una descarga servidor → teléfono encolada o ejecutándose. */
+  get isRunning(): boolean {
+    return activeSyncs > 0
+  },
+
+  sync(scope?: string[], options: SyncCoordinatorOptions = {}): Promise<SyncResult[]> {
+    const requestedRevision = getTenantContextRevision()
+    const requestedWhileChanging = isTenantChangeActive()
+    activeSyncs += 1
+    const run = enqueueSync(async () => {
+      if (requestedWhileChanging || requestedRevision !== getTenantContextRevision()) {
+        throw new TenantContextBusyError('El tenant cambió mientras la sincronización esperaba. Vuelve a sincronizar los datos del tenant activo.')
+      }
+      const releaseContext = tryAcquireTenantDataAccess()
+      if (!releaseContext) throw new TenantContextBusyError()
+      try {
+        return await runSync(scope, options)
+      } finally {
+        releaseContext()
+      }
+    })
+    void run.then(() => { activeSyncs -= 1 }, () => { activeSyncs -= 1 })
+    return run
+  },
+}
+
+const enqueueSync = createSerialQueue()
+
+async function runSync(scope?: string[], options: SyncCoordinatorOptions = {}): Promise<SyncResult[]> {
     const netState = await NetInfo.fetch()
     const hasInternet = Boolean(netState.isConnected) && netState.isInternetReachable !== false
     if (!hasInternet) {
@@ -328,5 +373,4 @@ export const SyncCoordinator = {
     options.onProgress?.({ phase: 'complete', total: targets.length })
 
     return syncResults
-  },
 }

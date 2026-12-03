@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import SecureStorage from '@modules/auth/data/secureStorage';
 
 const STORAGE_KEYS = {
-  TOKEN: 'user_session_data',
   USER_DATA: 'userData',
   OFFLINE_MAP_VERSION: 'offlineMap_lastDownloaded',
   SELECTED_TENANT_ID: 'selectedTenantId',
@@ -11,6 +11,7 @@ const STORAGE_KEYS = {
   SELECTED_TENANT_FILTER: 'selectedTenantFilter',
   TENANT_PREPARATION_META: 'tenantPreparationMeta',
   TENANT_PREPARATION_META_PREFIX: 'tenantPreparationMeta:',
+  INVENTORY_TENANTS_PREFIX: 'inventoryTenants:',
   PUBLIC_MODE: 'isPublicMode',
   EVENT_ID: 'eventId',
   EVENT_END_DATE: 'eventEndDate',
@@ -38,6 +39,9 @@ export interface SelectedTenant {
   bounds?: [[number | null, number | null], [number | null, number | null]] | null;
   boundaryGeoJson?: string | Record<string, any> | null;
   mapVersion?: string | null;
+  /** Permisos efectivos de la asignación en este tenant; ausentes = permitido (backend sin el campo). */
+  canRegister?: boolean;
+  canUpdate?: boolean;
 }
 
 export interface TenantPreparationMeta {
@@ -80,17 +84,17 @@ const isStorageFullError = (error: unknown): boolean => {
 };
 
 export const StorageService = {
-  // Token
+  // Token de sesión: en el almacén cifrado del sistema (expo-secure-store), nunca en AsyncStorage.
   async saveToken(token: string): Promise<void> {
-    await AsyncStorage.setItem(STORAGE_KEYS.TOKEN, token);
+    await SecureStorage.setToken(token);
   },
 
   async getToken(): Promise<string | null> {
-    return await AsyncStorage.getItem(STORAGE_KEYS.TOKEN);
+    return await SecureStorage.getToken();
   },
 
   async removeToken(): Promise<void> {
-    await AsyncStorage.removeItem(STORAGE_KEYS.TOKEN);
+    await SecureStorage.removeToken();
   },
 
   // User Data
@@ -126,8 +130,65 @@ export const StorageService = {
     return val !== null ? parseInt(val, 10) : null;
   },
 
+  // Resolver canónico del tenant activo. El tenant activo se guarda en DOS claves:
+  // `selectedTenantId` (escalar, escrito en login/splash/drawer/activate) y el objeto
+  // `selectedTenant` (escrito solo al preparar el tenant). Si divergen, una pantalla puede
+  // mostrar datos de un tenant y otra de otro (p. ej. el mapa muestra borradores que "Mis
+  // Registros" no encuentra). Este resolver lee ambas, loguea el mismatch (no lo esconde) y
+  // entrega un único `tenantId`. Canon: preferir el escalar (lo usan guardado y sync).
+  async getSelectedTenantContext(): Promise<{
+    scalarId: number | null;
+    objectId: number | null;
+    tenantId: number | null;
+    mismatch: boolean;
+  }> {
+    const [scalarRaw, objectRaw] = await Promise.all([
+      AsyncStorage.getItem(STORAGE_KEYS.SELECTED_TENANT_ID),
+      AsyncStorage.getItem(STORAGE_KEYS.SELECTED_TENANT),
+    ]);
+
+    const toValidId = (value: unknown): number | null =>
+      typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+
+    const scalarId = scalarRaw !== null ? toValidId(parseInt(scalarRaw, 10)) : null;
+
+    let objectId: number | null = null;
+    if (objectRaw) {
+      try {
+        objectId = toValidId((JSON.parse(objectRaw) as SelectedTenant)?.tenantId);
+      } catch {
+        objectId = null;
+      }
+    }
+
+    const mismatch = scalarId !== null && objectId !== null && scalarId !== objectId;
+    if (mismatch) {
+      console.error(
+        '[tenant] mismatch entre selectedTenantId y selectedTenant.tenantId',
+        { scalarId, objectId }
+      );
+    }
+
+    return { scalarId, objectId, tenantId: scalarId ?? objectId, mismatch };
+  },
+
   async removeSelectedTenantId(): Promise<void> {
     await AsyncStorage.removeItem(STORAGE_KEYS.SELECTED_TENANT_ID);
+  },
+
+  // Tenants cuyo inventario se descarga y lista junto al activo (alcance por cantón; lo decide el servidor).
+  async saveInventoryTenantIds(activeTenantId: number, tenantIds: number[]): Promise<void> {
+    await AsyncStorage.setItem(`${STORAGE_KEYS.INVENTORY_TENANTS_PREFIX}${activeTenantId}`, JSON.stringify(tenantIds));
+  },
+
+  async getInventoryTenantIds(activeTenantId: number): Promise<number[]> {
+    try {
+      const raw = await AsyncStorage.getItem(`${STORAGE_KEYS.INVENTORY_TENANTS_PREFIX}${activeTenantId}`);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.map((id) => Number(id)).filter((id) => Number.isFinite(id) && id > 0) : [];
+    } catch {
+      return [];
+    }
   },
 
   async saveSelectedTenant(tenant: SelectedTenant): Promise<void> {
@@ -349,8 +410,8 @@ export const StorageService = {
   async clearAll(): Promise<void> {
     await clearMapCaches();
     await this.removeTenantPreparationMeta();
+    await SecureStorage.removeToken();
     await AsyncStorage.multiRemove([
-      STORAGE_KEYS.TOKEN,
       STORAGE_KEYS.USER_DATA,
       STORAGE_KEYS.SELECTED_TENANT_ID,
       STORAGE_KEYS.SELECTED_TENANT,

@@ -1,10 +1,15 @@
 import React from 'react';
 import { View, Text, StyleSheet, Platform } from 'react-native';
-import { spacing, globalTextStyles, colors, shadows, borderRadius } from '@styles/theme';
-import { MaterialIcons } from '@expo/vector-icons';
+import { useShallow } from 'zustand/react/shallow';
+import { spacing, globalTextStyles, colors, borderRadius } from '@styles/theme';
+import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
 import { useCollabStore } from '@store/slices/collabSlice';
 import { roleDisplayName } from '@modules/collab/collabUtils';
+import { ROLE_COLORS, ROLE_ICONS } from '@modules/collab/collabConstants';
+
+const MY_SECTION_COLOR = '#00E676';
+const LOCKED_COLOR = '#F87171';
 
 interface SectionCardProps {
   title: string;
@@ -18,38 +23,53 @@ interface SectionCardProps {
 
 const SectionCard = React.memo(({ title, subtitle, children, right, icon, section, zIndex = 1 }: SectionCardProps) => {
   const { isTablet } = useScreenDimensions();
-  const { roleLocks, networkRole, myName } = useCollabStore();
+  // Selector mínimo: con el store completo, cada tarjeta se redibujaba con cualquier cambio de la
+  // cola, los pares o las observaciones.
+  const { lockData, isCollab, myName } = useCollabStore(useShallow((s) => ({
+    lockData: section ? s.roleLocks[section] : undefined,
+    isCollab: s.networkRole !== 'none',
+    myName: s.myName,
+  })));
 
-  const isCollab = networkRole !== 'none';
-  const lockData = section ? roleLocks[section] : null;
-  const isLocked = isCollab && lockData && lockData.lockedBy !== myName;
-  const isMySection = isCollab && lockData && lockData.lockedBy === myName;
-  const lockOwner = lockData ? `${lockData.lockedBy} (${roleDisplayName(lockData.role)})` : null;
+  const isLocked = Boolean(isCollab && lockData && lockData.lockedBy !== myName);
+  const isMySection = Boolean(isCollab && lockData && lockData.lockedBy === myName);
+  const roleColor = lockData?.role ? ROLE_COLORS[lockData.role] : MY_SECTION_COLOR;
 
   return (
     <View style={[styles.outerWrapper, { zIndex }]}>
       <View style={[
         styles.cardContainerInner,
-        isLocked && { borderColor: colors.status.error, borderWidth: 2 },
-        isMySection && { borderColor: '#00E676', borderWidth: 2 }
+        isLocked && { borderColor: `${LOCKED_COLOR}AA`, borderWidth: 2 },
+        isMySection && { borderColor: MY_SECTION_COLOR, borderWidth: 2 }
       ]}>
         <View style={styles.glassBackground} />
 
-        {/* Minimalist Collab Banner */}
+        {/* Franja colaborativa: de quién es la sección */}
         {isCollab && lockData && (
-          <View style={{ 
-            backgroundColor: isLocked ? colors.status.error : '#00E676', 
-            paddingVertical: 6, 
-            paddingHorizontal: 12, 
-            flexDirection: 'row', 
-            justifyContent: 'center',
-            alignItems: 'center',
-            zIndex: 10
-          }}>
-             <MaterialIcons name={isLocked ? "lock" : "edit"} size={14} color={isLocked ? "#fff" : colors.primary.dark} style={{ marginRight: 6 }} />
-             <Text style={{ fontSize: 12, color: isLocked ? '#fff' : colors.primary.dark, fontWeight: 'bold' }}>
-               {isLocked ? `Asignado a: ${lockOwner}` : `Tu sección - ${roleDisplayName(lockData.role)}`}
-             </Text>
+          <View style={[styles.collabBanner, isLocked ? styles.collabBannerLocked : styles.collabBannerMine]}>
+            <MaterialIcons
+              name={isLocked ? 'lock' : 'edit'}
+              size={14}
+              color={isLocked ? LOCKED_COLOR : colors.primary.dark}
+            />
+            <Text
+              style={[styles.collabBannerText, { color: isLocked ? '#FDE2E2' : colors.primary.dark }]}
+              numberOfLines={1}
+            >
+              {isLocked ? `A cargo de ${lockData.lockedBy}` : 'Tu sección'}
+            </Text>
+            {lockData.role ? (
+              <View style={[styles.collabRole, { backgroundColor: isLocked ? `${roleColor}26` : 'rgba(15, 42, 28, 0.14)' }]}>
+                <MaterialCommunityIcons
+                  name={ROLE_ICONS[lockData.role] as any}
+                  size={12}
+                  color={isLocked ? roleColor : colors.primary.dark}
+                />
+                <Text style={[styles.collabRoleText, { color: isLocked ? roleColor : colors.primary.dark }]}>
+                  {roleDisplayName(lockData.role)}
+                </Text>
+              </View>
+            ) : null}
           </View>
         )}
 
@@ -178,6 +198,39 @@ const styles = StyleSheet.create({
   },
   headerRight: {
     marginLeft: spacing.md,
+  },
+  collabBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    zIndex: 10,
+  },
+  collabBannerMine: {
+    backgroundColor: MY_SECTION_COLOR,
+  },
+  collabBannerLocked: {
+    backgroundColor: 'rgba(248, 113, 113, 0.16)',
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(248, 113, 113, 0.35)',
+  },
+  collabBannerText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  collabRole: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  collabRoleText: {
+    fontSize: 11,
+    fontWeight: '700',
   },
   content: {
     // Más aire vertical: el contenido del step se sentía compactado. paddingVertical mayor que el

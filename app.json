@@ -1,6 +1,6 @@
 {
   "expo": {
-    "owner": "j41m3-06",
+    "owner": "universidad-nacional-de-loja",
     "version": "1.0.0",
     "name": "Árbol Ec",
     "orientation": "default",
@@ -23,7 +23,11 @@
         "backgroundColor": "#ffffff"
       },
       "package": "ec.arbolec.app",
-      "googleServicesFile": "./google-services.json"
+      "googleServicesFile": "./google-services.json",
+      "allowBackup": false,
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -33,8 +37,9 @@
         "expo-build-properties",
         {
           "android": {
-            "usesCleartextTraffic": true,
-            "kotlinVersion": "2.1.20"
+            "usesCleartextTraffic": false,
+            "kotlinVersion": "2.1.20",
+            "largeHeap": true
           }
         }
       ],
@@ -49,11 +54,12 @@
       "expo-asset",
       "expo-task-manager",
       "./plugins/withFixFoojay.js",
+      "./plugins/withAndroidBackupRules.js",
       [
         "expo-notifications",
         {
-          "icon": "./assets/logo-arbol-ec.png",
-          "color": "#2E7D32",
+          "icon": "./assets/notification-icon.png",
+          "color": "#1E3B4F",
           "defaultChannel": "catalog-updates"
         }
       ],
@@ -65,13 +71,13 @@
         {
           "image": "./src/assets/backgrounds/screen_splash.png",
           "resizeMode": "cover",
-          "backgroundColor": "#183B58",
+          "backgroundColor": "#ffffff",
           "enableFullScreenImage_legacy": true,
           "android": {
             "image": "./assets/logo-arbol-ec.png",
-            "imageWidth": 220,
+            "imageWidth": 240,
             "resizeMode": "contain",
-            "backgroundColor": "#183B58"
+            "backgroundColor": "#ffffff"
           }
         }
       ]
@@ -83,7 +89,7 @@
     },
     "slug": "app",
     "runtimeVersion": {
-      "policy": "appVersion"
+      "policy": "fingerprint"
     },
     "updates": {
       "url": "https://u.expo.dev/2cc3b0d1-58ee-4fd5-bf91-06e24b82b35d"

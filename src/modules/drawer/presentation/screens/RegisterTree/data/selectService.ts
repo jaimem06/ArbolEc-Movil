@@ -1,10 +1,11 @@
 import { API_CONFIG } from '../../../../../../config/apiConfig';
+import { StorageService } from '@utils/storage';
 
 // --- API responses (campos reales de la API)
 interface FamilyResponse { id_f: number; nombre: string; habilitado?: any; estado_validacion?: string; }
 interface SpecieResponse { id_e: number; nombre_cientifico: string; idFamilia: number; habilitado?: any; estado_validacion?: string; }
 interface PseudonymApiItem { id_ps: number; nombre_comun: string; idEspecie: number; habilitado?: { type?: string; data?: number[] } | number | boolean | null; estado_validacion?: string; }
-interface SiteResponse { id_s: number; nombre: string; tipo: string; acronimoSitio: string; seccion: string; idParroquia: number; }
+interface SiteResponse { id_s: number; nombre: string; tipo: string; acronimoSitio: string; seccion: string; idParroquia: number; estado_validacion?: string; }
 interface CategoryResponse { id_ctg: number; nombre: string; habilitado?: any; }
 interface CategoryTypeResponse { id_ctgT: number; key: string; descripcion: string; enum: string; habilitado?: any; }
 interface MetaFeatureResponse { id_mc: number; key: string; nombre: string; tipo_dato: string; u_medida: string; habilitado?: any; }
@@ -63,8 +64,6 @@ const handleFetchError = (endpoint: string) => (error: any) => {
 const validateResponse = async (response: Response, endpoint: string) => {
   if (!response.ok) throw new Error(`Error ${response.status}: No se pudieron obtener los datos de ${endpoint}`);
   const data = await response.json();
-  // Consola útil solo durante integración
-  // console.log(`[${endpoint}]`, JSON.stringify(data).slice(0, 500));
   return data;
 };
 
@@ -144,7 +143,11 @@ export const fetchCommonNames = async (): Promise<CommonName[]> => {
 
 export const fetchSites = async (): Promise<Site[]> => {
   try {
-    const data = await validateResponse(await fetch(API_CONFIG.GEO.SITE), 'sitios');
+    const tenantId = await StorageService.getSelectedTenantId();
+    // Sin tenant activo no se piden sitios: /site sin filtro devuelve los de todos los tenants.
+    if (tenantId == null) return [];
+
+    const data = await validateResponse(await fetch(`${API_CONFIG.GEO.SITE}?tenantId=${tenantId}`), 'sitios');
     if (!data.res || !Array.isArray(data.res)) throw new Error('Formato de respuesta inválido para sitios');
     return data.res.map((s: SiteResponse) => ({
       id: s.id_s,
@@ -153,6 +156,7 @@ export const fetchSites = async (): Promise<Site[]> => {
       acronym: s.acronimoSitio,
       section: s.seccion,
       parishId: s.idParroquia,
+      estadoValidacion: s.estado_validacion ?? 'verificado',
     }));
   } catch (e) { return handleFetchError('sitios')(e); }
 };

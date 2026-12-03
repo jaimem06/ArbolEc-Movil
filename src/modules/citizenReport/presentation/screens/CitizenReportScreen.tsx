@@ -2,79 +2,59 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Image,
+  InteractionManager,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
-  StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
-import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
+import { RouteProp, useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons';
-import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
-import { colors } from '@styles/theme';
-import { scale } from '@styles/utils';
+import { showAlert, showConfirm } from '@components/Alerts';
+import PhotoViewerModal from '@components/photoEditing/PhotoViewerModal';
 import type { RootStackParamList } from '@navigation/AppNavigator';
-import { ErrorAlert, SuccessAlert, showAlert } from '@components/Alerts';
 import {
-  MAX_REPORT_PHOTOS,
-  MIN_REPORT_PHOTOS,
-  ProblemCatalogCategory,
+  capturePhotoFromCamera,
+  consumePendingPickerPhotos,
+  hasRecentPendingPicker,
+  pickPhotosFromGallery,
+  type PickResult,
+} from '@services/treePhotoPicker';
+import { colors, spacing } from '@styles/theme';
+import { scale } from '@styles/utils';
+import { haversineMeters } from '@utils/distanceUtils';
+import { hasInternetConnection } from '@utils/networkService';
+import {
+  checkReportEligibility,
   fetchProblemCatalog,
-  getFriendlyReportError,
+  MissingReportPhotoError,
+  recordSentReport,
   submitCitizenReport,
+  type ProblemCatalogCategory,
 } from '../../data/citizenReportService';
+import {
+  isReportableTreeId,
+  mapReportError,
+  REPORT_LIMITS,
+  sanitizeNameInput,
+  validateCitizenForm,
+  validateContact,
+} from '../../domain/reportRules';
+import { reportUi, styles } from './CitizenReportScreen.styles';
 
 type CitizenReportRoute = RouteProp<RootStackParamList, 'CitizenReport'>;
+type SectionKey = 'problemas' | 'descripcion' | 'fotos' | 'contacto';
 
+/** Distancia a partir de la cual se avisa que quizá no es el árbol correcto (solo informativo). */
 const FAR_FROM_TREE_METERS = 200;
-const MIN_DESCRIPTION_LENGTH = 10;
-const MAX_DESCRIPTION_WORDS = 100;
-const MAX_DESCRIPTION_CHARS = 1000;
-const MAX_NAME_LENGTH = 60;
-const MAX_CONTACT_LENGTH = 60;
-
-// Solo letras (con tildes/ñ), espacios y separadores propios de nombres.
-const INVALID_NAME_CHARS = /[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ\s'-]/g;
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/;
-// Ecuador: celular/fijo local (0 + 8-9 dígitos) o formato internacional +593.
-const PHONE_REGEX = /^(\+593\d{8,9}|0\d{8,9})$/;
-
-const countWords = (text: string): number => {
-  const trimmed = text.trim();
-  return trimmed.length === 0 ? 0 : trimmed.split(/\s+/).length;
-};
-
-/** Recorta el texto al máximo de palabras permitido, preservando lo ya escrito. */
-const limitToWords = (text: string, maxWords: number): string => {
-  const words = text.split(/(\s+)/);
-  let wordCount = 0;
-  let result = '';
-  for (const chunk of words) {
-    if (chunk.trim().length > 0) {
-      if (wordCount >= maxWords) break;
-      wordCount += 1;
-    }
-    result += chunk;
-  }
-  return result;
-};
-
-const distanceInMeters = (lat1: number, lng1: number, lat2: number, lng2: number): number => {
-  const EARTH_RADIUS_M = 6371000;
-  const toRad = (deg: number) => (deg * Math.PI) / 180;
-  const dLat = toRad(lat2 - lat1);
-  const dLng = toRad(lng2 - lng1);
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
-  return Math.round(2 * EARTH_RADIUS_M * Math.asin(Math.sqrt(a)));
-};
+const LAST_POSITION_MAX_AGE_MS = 2 * 60 * 1000;
 
 const CitizenReportScreen: React.FC = () => {
   const route = useRoute<CitizenReportRoute>();
@@ -83,37 +63,59 @@ const CitizenReportScreen: React.FC = () => {
   const { treeId, treeCode, specieName, treeLat, treeLng } = route.params;
 
   const [catalog, setCatalog] = useState<ProblemCatalogCategory[]>([]);
-  const [catalogLoading, setCatalogLoading] = useState(true);
-  const [catalogError, setCatalogError] = useState(false);
-  const [selectedProblemIds, setSelectedProblemIds] = useState<Set<number>>(new Set());
+  const [catalogStatus, setCatalogStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [descripcion, setDescripcion] = useState('');
   const [nombre, setNombre] = useState('');
   const [contacto, setContacto] = useState('');
-  const [photoUris, setPhotoUris] = useState<string[]>([]);
-  const [distanceToTree, setDistanceToTree] = useState<number | null>(null);
+  const [contactTouched, setContactTouched] = useState(false);
+  const [photos, setPhotos] = useState<string[]>([]);
+  const [picking, setPicking] = useState(false);
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  const [showErrors, setShowErrors] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [successVisible, setSuccessVisible] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [distance, setDistance] = useState<number | null>(null);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+
   const scrollRef = useRef<ScrollView>(null);
+  const sectionOffsets = useRef<Partial<Record<SectionKey, number>>>({});
+  const submittingRef = useRef(false);
+  /** El último envío terminó por red o timeout: el servidor pudo haberlo recibido. */
+  const ambiguousRef = useRef(false);
+  /** Salida permitida sin confirmar (tras enviar con éxito). */
+  const allowLeaveRef = useRef(false);
+  const consumingPendingRef = useRef(false);
 
-  /**
-   * Desplaza el formulario al enfocar los campos del final para que el teclado
-   * no los tape. Se hace a mano (y no con KeyboardAwareScrollView) porque esa
-   * librería corre sobre worklets de reanimated y disparaba errores de UI thread.
-   */
-  const scrollToBottomFields = useCallback(() => {
-    setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 120);
-  }, []);
+  const hasContent =
+    selectedIds.length > 0 ||
+    descripcion.trim().length > 0 ||
+    nombre.trim().length > 0 ||
+    contacto.trim().length > 0 ||
+    photos.length > 0;
+  const hasContentRef = useRef(hasContent);
+  hasContentRef.current = hasContent;
 
-  const loadCatalog = useCallback(async () => {
-    setCatalogLoading(true);
-    setCatalogError(false);
+  const validation = useMemo(
+    () => validateCitizenForm({ problemIds: selectedIds, descripcion, nombre, contacto, photoCount: photos.length }),
+    [selectedIds, descripcion, nombre, contacto, photos.length],
+  );
+  const contactError = showErrors || contactTouched ? validateContact(contacto) : null;
+  const remainingPhotos = REPORT_LIMITS.maxPhotos - photos.length;
+
+  // ---- Catálogo ----
+
+  const loadCatalog = useCallback(async (force = false) => {
+    setCatalogStatus('loading');
     try {
-      setCatalog(await fetchProblemCatalog());
+      const data = await fetchProblemCatalog({ force });
+      setCatalog(data);
+      // Descarta selecciones que el catálogo ya no ofrece.
+      const validIds = new Set(data.flatMap((category) => category.tipos.map((tipo) => tipo.id)));
+      setSelectedIds((current) => current.filter((id) => validIds.has(id)));
+      setCatalogStatus('ready');
     } catch {
-      setCatalogError(true);
-    } finally {
-      setCatalogLoading(false);
+      setCatalogStatus('error');
     }
   }, []);
 
@@ -121,516 +123,527 @@ const CitizenReportScreen: React.FC = () => {
     loadCatalog();
   }, [loadCatalog]);
 
-  // Distancia al árbol (best-effort): valida que el ciudadano esté frente al árbol correcto.
+  const toggleProblem = useCallback((id: number) => {
+    setSelectedIds((current) => (current.includes(id) ? current.filter((value) => value !== id) : [...current, id]));
+  }, []);
+
+  // ---- Distancia al árbol (informativa; no pide permiso de ubicación) ----
+
   useEffect(() => {
     if (typeof treeLat !== 'number' || typeof treeLng !== 'number') return;
     let cancelled = false;
-
-    const measureDistance = async () => {
+    (async () => {
       try {
-        const { status } = await Location.requestForegroundPermissionsAsync();
-        if (status !== 'granted') return;
-        const position = await Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.Balanced,
-        });
-        if (cancelled) return;
-        setDistanceToTree(
-          distanceInMeters(position.coords.latitude, position.coords.longitude, treeLat, treeLng),
+        const permission = await Location.getForegroundPermissionsAsync();
+        if (permission.status !== 'granted') return;
+        const position =
+          (await Location.getLastKnownPositionAsync({ maxAge: LAST_POSITION_MAX_AGE_MS })) ??
+          (await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }));
+        if (cancelled || !position) return;
+        setDistance(
+          Math.round(haversineMeters([position.coords.longitude, position.coords.latitude], [treeLng, treeLat])),
         );
       } catch {
-        // Sin GPS o módulo no disponible: la distancia es informativa, no bloquea.
+        // Sin GPS: la distancia solo es una ayuda.
       }
-    };
-
-    measureDistance();
+    })();
     return () => {
       cancelled = true;
     };
   }, [treeLat, treeLng]);
 
-  const toggleProblem = (problemId: number) => {
-    setSelectedProblemIds(previous => {
-      const next = new Set(previous);
-      if (next.has(problemId)) next.delete(problemId);
-      else next.add(problemId);
-      return next;
-    });
-  };
+  // ---- Fotos ----
 
-  const addPhotos = (uris: string[]) => {
-    setPhotoUris(previous => {
-      const merged = [...previous, ...uris];
-      return Array.from(new Set(merged)).slice(0, MAX_REPORT_PHOTOS);
-    });
-  };
-
-  const handleTakePhoto = useCallback(async () => {
-    if (!ImagePicker.launchCameraAsync) {
-      showAlert({ variant: 'error', title: 'Cámara no disponible', message: 'Este build no incluye el módulo de cámara.' });
-      return;
-    }
-    const { status } = await ImagePicker.requestCameraPermissionsAsync();
-    if (status !== 'granted') {
-      showAlert({ variant: 'error', title: 'Permiso denegado', message: 'Se necesita permiso para acceder a la cámara.' });
-      return;
-    }
-    const result = await ImagePicker.launchCameraAsync({ quality: 0.5 });
-    if (!result.canceled && result.assets?.length) {
-      addPhotos([result.assets[0].uri]);
-    }
+  const addPhotos = useCallback((uris: string[]) => {
+    setPhotos((current) => Array.from(new Set([...current, ...uris])).slice(0, REPORT_LIMITS.maxPhotos));
   }, []);
 
-  const handlePickImage = useCallback(async () => {
-    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== 'granted') {
-      showAlert({ variant: 'error', title: 'Permiso denegado', message: 'Se necesita permiso para acceder a la galería.' });
-      return;
-    }
-    const availableSlots = Math.max(1, MAX_REPORT_PHOTOS - photoUris.length);
-    const result = await ImagePicker.launchImageLibraryAsync({
-      quality: 0.5,
-      allowsMultipleSelection: true,
-      selectionLimit: availableSlots,
-    });
-    if (!result.canceled && result.assets?.length) {
-      addPhotos(result.assets.map(asset => asset.uri));
-    }
-  }, [photoUris.length]);
+  const applyPickResult = useCallback(
+    (result: PickResult) => {
+      if (result.status === 'ok') {
+        addPhotos(result.uris);
+      } else if (result.status !== 'canceled' && result.message) {
+        showAlert({ variant: 'error', title: 'Fotos', message: result.message });
+      }
+    },
+    [addPhotos],
+  );
 
-  const removePhoto = (uri: string) => {
-    setPhotoUris(previous => previous.filter(existing => existing !== uri));
+  const runPicker = useCallback(
+    async (pick: () => Promise<PickResult>) => {
+      if (picking || remainingPhotos <= 0) return;
+      setPicking(true);
+      try {
+        applyPickResult(await pick());
+      } finally {
+        setPicking(false);
+      }
+    },
+    [applyPickResult, picking, remainingPhotos],
+  );
+
+  const handleCamera = () => runPicker(() => capturePhotoFromCamera('citizenReport'));
+  const handleGallery = () => runPicker(() => pickPhotosFromGallery(remainingPhotos, 'citizenReport'));
+  const removePhoto = (uri: string) => setPhotos((current) => current.filter((value) => value !== uri));
+
+  // Android puede destruir la Activity mientras la cámara está abierta: al volver se recupera la foto.
+  const consumePendingOnFocus = useCallback(async () => {
+    if (consumingPendingRef.current) return;
+    if (!(await hasRecentPendingPicker('citizenReport'))) return;
+    consumingPendingRef.current = true;
+    try {
+      applyPickResult(await consumePendingPickerPhotos({ owner: 'citizenReport' }));
+    } finally {
+      consumingPendingRef.current = false;
+    }
+  }, [applyPickResult]);
+
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      const task = InteractionManager.runAfterInteractions(() => {
+        if (active) consumePendingOnFocus();
+      });
+      return () => {
+        active = false;
+        task.cancel?.();
+      };
+    }, [consumePendingOnFocus]),
+  );
+
+  // ---- Teclado y desplazamiento ----
+
+  useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', (event) => setKeyboardHeight(event.endCoordinates.height));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboardHeight(0));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+
+  const rememberOffset = (key: SectionKey) => (event: { nativeEvent: { layout: { y: number } } }) => {
+    sectionOffsets.current[key] = event.nativeEvent.layout.y;
   };
 
-  const descriptionWordCount = useMemo(() => countWords(descripcion), [descripcion]);
+  /** Lleva la sección al borde superior para que el teclado no tape el campo. */
+  const scrollToSection = useCallback((key: SectionKey) => {
+    setTimeout(() => {
+      const y = sectionOffsets.current[key];
+      if (typeof y === 'number') scrollRef.current?.scrollTo({ y: Math.max(0, y - 12), animated: true });
+    }, 180);
+  }, []);
 
-  const contactoError = useMemo((): string | null => {
-    const value = contacto.trim();
-    if (value.length === 0) return null;
-    if (value.includes('@')) {
-      return EMAIL_REGEX.test(value) ? null : 'Correo inválido. Ej: nombre@correo.com';
-    }
-    const digitsOnly = value.replace(/[\s()-]/g, '');
-    return PHONE_REGEX.test(digitsOnly)
-      ? null
-      : 'Teléfono inválido. Ej: 0991234567 o +593991234567';
-  }, [contacto]);
+  // ---- Salida con datos sin enviar ----
 
-  const validationError = useMemo((): string | null => {
-    const hasProblems = selectedProblemIds.size > 0;
-    const hasDescription = descripcion.trim().length >= MIN_DESCRIPTION_LENGTH;
-    if (!hasProblems && !hasDescription) {
-      return `Selecciona al menos un problema o describe lo que observas (mínimo ${MIN_DESCRIPTION_LENGTH} caracteres).`;
-    }
-    if (descriptionWordCount > MAX_DESCRIPTION_WORDS) {
-      return `La descripción no debe superar las ${MAX_DESCRIPTION_WORDS} palabras.`;
-    }
-    if (contactoError) return contactoError;
-    if (photoUris.length < MIN_REPORT_PHOTOS) {
-      return `Adjunta al menos ${MIN_REPORT_PHOTOS} fotos del problema (tienes ${photoUris.length}).`;
-    }
-    return null;
-  }, [selectedProblemIds, descripcion, descriptionWordCount, contactoError, photoUris]);
+  useEffect(() => {
+    const unsubscribe = navigation.addListener('beforeRemove', (event) => {
+      if (allowLeaveRef.current) return;
+      if (submittingRef.current) {
+        event.preventDefault();
+        return;
+      }
+      if (!hasContentRef.current) return;
+      event.preventDefault();
+      showConfirm({
+        title: 'Descartar reporte',
+        message: 'Se perderán las fotos y los datos que ingresaste.',
+        confirmText: 'Descartar',
+        cancelText: 'Seguir editando',
+        variant: 'warning',
+      }).then((confirmed) => {
+        if (!confirmed) return;
+        allowLeaveRef.current = true;
+        navigation.dispatch(event.data.action);
+      });
+    });
+    return unsubscribe;
+  }, [navigation]);
+
+  const leaveScreen = useCallback(() => {
+    allowLeaveRef.current = true;
+    if (navigation.canGoBack()) navigation.goBack();
+    else navigation.navigate('MainTabs', { screen: 'Map' });
+  }, [navigation]);
+
+  const finishWithSuccess = useCallback(
+    (message: string) => {
+      allowLeaveRef.current = true;
+      showAlert({ variant: 'success', title: 'Reporte enviado', message, buttonText: 'Listo', onClose: leaveScreen });
+    },
+    [leaveScreen],
+  );
+
+  // ---- Envío ----
 
   const handleSubmit = async () => {
-    if (validationError) {
-      showAlert({ variant: 'warning', title: 'Faltan datos', message: validationError });
+    if (submittingRef.current) return;
+    Keyboard.dismiss();
+
+    if (!validation.ok) {
+      setShowErrors(true);
+      const firstField = (['problemas', 'descripcion', 'fotos', 'nombre', 'contacto'] as const).find(
+        (field) => validation.errors[field],
+      );
+      if (firstField) scrollToSection(firstField === 'nombre' ? 'contacto' : firstField);
+      showAlert({ variant: 'warning', title: 'Revisa tu reporte', message: validation.firstError ?? '' });
       return;
     }
-    setSubmitting(true);
-    try {
-      await submitCitizenReport({
-        treeId,
-        problemIds: Array.from(selectedProblemIds),
-        descripcion: descripcion.trim() || undefined,
-        nombreReportante: nombre.trim() || undefined,
-        contactoReportante: contacto.trim() || undefined,
-        photoUris,
+    if (!isReportableTreeId(treeId)) {
+      showAlert({
+        variant: 'error',
+        title: 'No se puede reportar',
+        message: 'Este árbol todavía no está registrado en el servidor.',
       });
-      setSuccessVisible(true);
-    } catch (err) {
-      setErrorMessage(getFriendlyReportError(err));
+      return;
+    }
+
+    submittingRef.current = true;
+    setSubmitting(true);
+    setProgress(null);
+    try {
+      if (!(await hasInternetConnection())) {
+        showAlert({
+          variant: 'warning',
+          title: 'Sin conexión',
+          message: 'Necesitas internet para enviar el reporte. Tus datos y fotos se conservan en esta pantalla.',
+        });
+        return;
+      }
+      const eligibility = await checkReportEligibility(treeId);
+      if (!eligibility.ok) {
+        showAlert({ variant: 'warning', title: 'No se puede enviar', message: eligibility.message });
+        return;
+      }
+
+      const report = await submitCitizenReport(
+        {
+          treeId,
+          problemIds: selectedIds,
+          descripcion: descripcion.trim() || undefined,
+          nombreReportante: nombre.trim() || undefined,
+          contactoReportante: contacto.trim() || undefined,
+          photoUris: photos,
+        },
+        { onProgress: setProgress },
+      );
+      ambiguousRef.current = false;
+      await recordSentReport(treeId, report.id);
+      finishWithSuccess(
+        `Tu reporte N.º ${report.id} fue enviado. El equipo municipal lo revisará pronto. ¡Gracias por cuidar el arbolado!`,
+      );
+    } catch (error) {
+      if (error instanceof MissingReportPhotoError) {
+        showAlert({ variant: 'error', title: 'Foto no disponible', message: error.message });
+        return;
+      }
+      const mapped = mapReportError(error, { ambiguousRetry: ambiguousRef.current });
+      if (mapped.alreadyReceived) {
+        ambiguousRef.current = false;
+        await recordSentReport(treeId, 0);
+        finishWithSuccess('Tu reporte ya había llegado al servidor. ¡Gracias por cuidar el arbolado!');
+        return;
+      }
+      if (mapped.kind === 'offline') ambiguousRef.current = true;
+      // El servidor ya tiene un reporte de este árbol desde este teléfono: no volver a subir fotos.
+      if (mapped.code === 'treeCooldown' || mapped.code === 'duplicateOpenReport') {
+        await recordSentReport(treeId, 0);
+      }
+      if (mapped.kind === 'refresh') loadCatalog(true);
+      showAlert({
+        variant: mapped.kind === 'offline' || mapped.kind === 'retryable' ? 'warning' : 'error',
+        title: mapped.kind === 'offline' ? 'Sin conexión' : 'No se pudo enviar',
+        message: mapped.message,
+      });
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
+      setProgress(null);
     }
   };
 
-  const handleSuccessClose = () => {
-    setSuccessVisible(false);
-    navigation.goBack();
-  };
+  const submitLabel = !submitting
+    ? 'Enviar reporte'
+    : progress === null
+      ? 'Preparando fotos…'
+      : progress >= 1
+        ? 'Procesando…'
+        : `Enviando… ${Math.round(progress * 100)} %`;
 
-  const isFarFromTree = distanceToTree !== null && distanceToTree > FAR_FROM_TREE_METERS;
+  const isFar = distance !== null && distance > FAR_FROM_TREE_METERS;
 
   return (
     <View style={styles.container}>
-      <View style={[styles.headerBar, { paddingTop: insets.top + 8, minHeight: insets.top + 56 }]}>
-        <TouchableOpacity style={styles.backButton} onPress={() => navigation.goBack()} activeOpacity={0.7}>
-          <MaterialIcons name="arrow-back" size={scale(22)} color="#1E293B" />
+      <View style={[styles.headerBar, { paddingTop: insets.top + spacing.base, minHeight: insets.top + scale(56) }]}>
+        <TouchableOpacity
+          style={styles.backButton}
+          onPress={() => navigation.goBack()}
+          activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityLabel="Volver"
+        >
+          <MaterialIcons name="arrow-back" size={scale(20)} color={reportUi.text} />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Reportar Incidencia</Text>
+        <Text style={styles.headerTitle} pointerEvents="none">
+          Reportar un problema
+        </Text>
       </View>
 
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
           ref={scrollRef}
           style={styles.flex}
-          contentContainerStyle={[
-            styles.scrollContent,
-            // Espacio extra al final: deja sitio para que los campos de contacto
-            // suban por encima del teclado al hacer scrollToEnd.
-            { paddingBottom: insets.bottom + scale(320) },
-          ]}
-          showsVerticalScrollIndicator={false}
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: scale(32) + keyboardHeight }]}
           keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
         >
-          {/* Árbol reportado */}
-          <View style={styles.treeCard}>
-            <MaterialCommunityIcons name="tree" size={scale(30)} color={colors.primary.green} />
-            <View style={styles.treeCardInfo}>
-              <Text style={styles.treeCardCode}>{treeCode || treeId}</Text>
-              {!!specieName && <Text style={styles.treeCardSpecie}>{specieName}</Text>}
+          <View style={styles.content}>
+            <View style={styles.treeHeader}>
+              <View style={styles.treeIcon}>
+                <MaterialCommunityIcons name="tree" size={scale(22)} color={reportUi.accent} />
+              </View>
+              <View style={styles.treeInfo}>
+                <Text style={styles.treeLabel}>Árbol reportado</Text>
+                <View style={styles.treeTitleRow}>
+                  <Text style={styles.treeCode}>{treeCode || 'Sin código'}</Text>
+                  {!!specieName && specieName !== 'N/A' && (
+                    <Text style={styles.treeSpecie} numberOfLines={1}>{specieName}</Text>
+                  )}
+                </View>
+                {distance !== null && (
+                  <Text style={[styles.treeDistance, { color: isFar ? reportUi.warning : reportUi.textSubtle }]}>
+                    {isFar
+                      ? `Estás a unos ${distance} m de este árbol: verifica que sea el correcto.`
+                      : `Estás a unos ${distance} m del árbol.`}
+                  </Text>
+                )}
+              </View>
             </View>
-          </View>
 
-          {distanceToTree !== null && (
-            <View style={[styles.distanceBadge, isFarFromTree && styles.distanceBadgeWarning]}>
-              <MaterialIcons
-                name={isFarFromTree ? 'warning-amber' : 'my-location'}
-                size={scale(16)}
-                color={isFarFromTree ? '#92400E' : '#166534'}
+            {/* Problemas */}
+            <View style={styles.section} onLayout={rememberOffset('problemas')}>
+              <View style={styles.sectionHeader}>
+                <View style={styles.sectionStep}><Text style={styles.sectionStepText}>1</Text></View>
+                <Text style={styles.sectionTitle}>¿Qué observas?</Text>
+              </View>
+              <Text style={styles.sectionHint}>Marca uno o varios problemas.</Text>
+              {catalogStatus === 'loading' && catalog.length === 0 && (
+                <View style={styles.stateBox}>
+                  <ActivityIndicator color={reportUi.textMuted} />
+                  <Text style={styles.stateText}>Cargando la lista de problemas…</Text>
+                </View>
+              )}
+              {catalogStatus === 'error' && catalog.length === 0 && (
+                <TouchableOpacity style={styles.stateBox} onPress={() => loadCatalog(true)} activeOpacity={0.7}>
+                  <MaterialIcons name="refresh" size={scale(18)} color={reportUi.textMuted} />
+                  <Text style={styles.stateText}>
+                    No se pudo cargar la lista. Toca para reintentar, o describe el problema abajo.
+                  </Text>
+                </TouchableOpacity>
+              )}
+              {catalog.map((category) => (
+                <View key={category.idCategoria} style={styles.categoryBlock}>
+                  <Text style={styles.categoryTitle}>{category.categoria}</Text>
+                  <View style={styles.chipWrap}>
+                    {category.tipos.map((tipo) => {
+                      const selected = selectedIds.includes(tipo.id);
+                      return (
+                        <TouchableOpacity
+                          key={tipo.id}
+                          style={[styles.chip, selected && styles.chipSelected]}
+                          onPress={() => toggleProblem(tipo.id)}
+                          activeOpacity={0.75}
+                          accessibilityRole="checkbox"
+                          accessibilityState={{ checked: selected }}
+                        >
+                          {selected && <MaterialIcons name="check" size={scale(14)} color={colors.primary.dark} />}
+                          <Text style={[styles.chipText, selected && styles.chipTextSelected]}>{tipo.descripcion}</Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </View>
+              ))}
+              {showErrors && !!validation.errors.problemas && (
+                <Text style={styles.fieldError}>{validation.errors.problemas}</Text>
+              )}
+            </View>
+
+            {/* Descripción */}
+            <View style={styles.section} onLayout={rememberOffset('descripcion')}>
+              <View style={styles.sectionHeader}>
+                <View style={styles.sectionStep}><Text style={styles.sectionStepText}>2</Text></View>
+                <Text style={styles.sectionTitle}>Describe el problema</Text>
+              </View>
+              <Text style={styles.sectionHint}>
+                Opcional si marcaste un problema. Si no está en la lista, descríbelo aquí.
+              </Text>
+              <TextInput
+                style={[styles.input, styles.textArea, showErrors && validation.errors.descripcion && styles.inputError]}
+                placeholder="Ej. Una rama grande está a punto de caer sobre la vereda."
+                placeholderTextColor={reportUi.inputHint}
+                multiline
+                maxLength={REPORT_LIMITS.descripcion}
+                value={descripcion}
+                onChangeText={setDescripcion}
+                onFocus={() => scrollToSection('descripcion')}
               />
-              <Text style={[styles.distanceText, isFarFromTree && styles.distanceTextWarning]}>
-                {isFarFromTree
-                  ? `Estás a ~${distanceToTree} m del árbol. Verifica que sea el correcto.`
-                  : `Estás a ~${distanceToTree} m del árbol.`}
+              <Text style={styles.counter}>
+                {descripcion.length}/{REPORT_LIMITS.descripcion}
               </Text>
             </View>
-          )}
 
-          {/* Problemas del catálogo */}
-          <Text style={styles.sectionTitle}>¿Qué problema observas?</Text>
-          {catalogLoading && <ActivityIndicator color={colors.primary.green} style={styles.catalogLoader} />}
-          {catalogError && (
-            <TouchableOpacity style={styles.retryBox} onPress={loadCatalog} activeOpacity={0.7}>
-              <MaterialIcons name="refresh" size={scale(18)} color={colors.primary.green} />
-              <Text style={styles.retryText}>No se pudo cargar el catálogo. Toca para reintentar.</Text>
-            </TouchableOpacity>
-          )}
-          {catalog.map(category => (
-            <View key={category.idCategoria} style={styles.categoryBlock}>
-              <Text style={styles.categoryTitle}>{category.categoria}</Text>
-              <View style={styles.chipContainer}>
-                {category.tipos.map(tipo => {
-                  const selected = selectedProblemIds.has(tipo.id);
-                  return (
-                    <TouchableOpacity
-                      key={tipo.id}
-                      style={[styles.chip, selected && styles.chipSelected]}
-                      onPress={() => toggleProblem(tipo.id)}
-                      activeOpacity={0.7}
-                    >
-                      <Text style={[styles.chipText, selected && styles.chipTextSelected]}>
-                        {tipo.descripcion}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
+            {/* Fotos */}
+            <View style={styles.section} onLayout={rememberOffset('fotos')}>
+              <View style={styles.sectionHeader}>
+                <View style={styles.sectionStep}><Text style={styles.sectionStepText}>3</Text></View>
+                <Text style={styles.sectionTitle}>Fotos del problema</Text>
+                <View style={[styles.photoCounter, photos.length >= REPORT_LIMITS.minPhotos && styles.photoCounterReady]}>
+                  <Text
+                    style={[
+                      styles.photoCounterText,
+                      photos.length >= REPORT_LIMITS.minPhotos && styles.photoCounterTextReady,
+                    ]}
+                  >
+                    {photos.length}/{REPORT_LIMITS.maxPhotos}
+                  </Text>
+                </View>
               </View>
-            </View>
-          ))}
-
-          {/* Descripción libre */}
-          <Text style={styles.sectionTitle}>Describe el problema</Text>
-          <Text style={styles.sectionHint}>
-            Si no encuentras el problema en la lista, descríbelo con tus palabras.
-          </Text>
-          <TextInput
-            style={styles.textArea}
-            placeholder="Ej. El árbol tiene una rama a punto de caer sobre la vereda..."
-            placeholderTextColor="#94A3B8"
-            multiline
-            maxLength={MAX_DESCRIPTION_CHARS}
-            value={descripcion}
-            onFocus={scrollToBottomFields}
-            onChangeText={text => setDescripcion(limitToWords(text, MAX_DESCRIPTION_WORDS))}
-          />
-          <Text
-            style={[
-              styles.counterText,
-              descriptionWordCount >= MAX_DESCRIPTION_WORDS && styles.counterTextLimit,
-            ]}
-          >
-            {descriptionWordCount}/{MAX_DESCRIPTION_WORDS} palabras
-          </Text>
-
-          {/* Fotos */}
-          <Text style={styles.sectionTitle}>
-            Fotos del problema ({photoUris.length}/{MAX_REPORT_PHOTOS})
-          </Text>
-          <Text style={styles.sectionHint}>Obligatorio: mínimo {MIN_REPORT_PHOTOS} fotos.</Text>
-          <View style={styles.photoRow}>
-            {photoUris.map(uri => (
-              <View key={uri} style={styles.photoThumbWrapper}>
-                <Image source={{ uri }} style={styles.photoThumb} />
-                <TouchableOpacity style={styles.photoRemove} onPress={() => removePhoto(uri)}>
-                  <MaterialIcons name="close" size={scale(14)} color="#FFFFFF" />
+              <Text style={styles.sectionHint}>
+                Entre {REPORT_LIMITS.minPhotos} y {REPORT_LIMITS.maxPhotos} fotos donde se vea el problema.
+              </Text>
+              <View style={styles.photoRow}>
+              <View style={styles.photoGrid}>
+                {photos.map((uri, index) => (
+                  <View key={uri} style={styles.photoThumbWrapper}>
+                    <TouchableOpacity activeOpacity={0.85} onPress={() => setViewerIndex(index)}>
+                      <Image source={{ uri }} style={styles.photoThumb} />
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.photoRemove}
+                      onPress={() => removePhoto(uri)}
+                      hitSlop={8}
+                      accessibilityLabel={`Quitar foto ${index + 1}`}
+                    >
+                      <MaterialIcons name="close" size={scale(13)} color={reportUi.accent} />
+                    </TouchableOpacity>
+                  </View>
+                ))}
+                {Array.from({ length: Math.max(0, REPORT_LIMITS.minPhotos - photos.length) }).map((_, index) => (
+                  <View key={`slot-${index}`} style={styles.photoSlot}>
+                    <MaterialIcons name="add-a-photo" size={scale(20)} color={reportUi.textSubtle} />
+                  </View>
+                ))}
+              </View>
+              </View>
+              <View style={styles.photoButtons}>
+                <TouchableOpacity
+                  style={[styles.photoButton, (remainingPhotos <= 0 || picking) && styles.disabled]}
+                  onPress={handleCamera}
+                  disabled={remainingPhotos <= 0 || picking || submitting}
+                  activeOpacity={0.75}
+                >
+                  <MaterialIcons name="photo-camera" size={scale(18)} color={reportUi.accent} />
+                  <Text style={styles.photoButtonText}>Tomar foto</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.photoButton, (remainingPhotos <= 0 || picking) && styles.disabled]}
+                  onPress={handleGallery}
+                  disabled={remainingPhotos <= 0 || picking || submitting}
+                  activeOpacity={0.75}
+                >
+                  <MaterialIcons name="photo-library" size={scale(18)} color={reportUi.accent} />
+                  <Text style={styles.photoButtonText}>Galería</Text>
                 </TouchableOpacity>
               </View>
-            ))}
-          </View>
-          <View style={styles.photoButtons}>
-            <TouchableOpacity
-              style={[styles.photoButton, photoUris.length >= MAX_REPORT_PHOTOS && styles.photoButtonDisabled]}
-              onPress={handleTakePhoto}
-              disabled={photoUris.length >= MAX_REPORT_PHOTOS}
-              activeOpacity={0.7}
-            >
-              <MaterialIcons name="photo-camera" size={scale(20)} color={colors.primary.green} />
-              <Text style={styles.photoButtonText}>Tomar foto</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.photoButton, photoUris.length >= MAX_REPORT_PHOTOS && styles.photoButtonDisabled]}
-              onPress={handlePickImage}
-              disabled={photoUris.length >= MAX_REPORT_PHOTOS}
-              activeOpacity={0.7}
-            >
-              <MaterialIcons name="photo-library" size={scale(20)} color={colors.primary.green} />
-              <Text style={styles.photoButtonText}>Galería</Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* Datos del reportante (opcionales) */}
-          <Text style={styles.sectionTitle}>Tus datos (opcional)</Text>
-          <Text style={styles.sectionHint}>
-            Solo si quieres que el equipo técnico pueda contactarte.
-          </Text>
-          <TextInput
-            style={styles.input}
-            placeholder="Nombre"
-            placeholderTextColor="#94A3B8"
-            maxLength={MAX_NAME_LENGTH}
-            autoCapitalize="words"
-            value={nombre}
-            onFocus={scrollToBottomFields}
-            // Se descartan dígitos y símbolos al escribir: el nombre solo admite texto.
-            onChangeText={text => setNombre(text.replace(INVALID_NAME_CHARS, ''))}
-          />
-          <TextInput
-            style={[styles.input, !!contactoError && styles.inputError]}
-            placeholder="Teléfono o correo de contacto"
-            placeholderTextColor="#94A3B8"
-            maxLength={MAX_CONTACT_LENGTH}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType={contacto.includes('@') ? 'email-address' : 'default'}
-            value={contacto}
-            onFocus={scrollToBottomFields}
-            onChangeText={setContacto}
-          />
-          {!!contactoError && (
-            <View style={styles.fieldErrorRow}>
-              <MaterialIcons name="error-outline" size={scale(14)} color="#DC2626" />
-              <Text style={styles.fieldErrorText}>{contactoError}</Text>
+              {picking && (
+                <View style={[styles.notice, styles.noticeOk]}>
+                  <ActivityIndicator size="small" color={reportUi.accent} />
+                  <Text style={[styles.noticeText, { color: reportUi.accent }]}>Preparando fotos…</Text>
+                </View>
+              )}
+              {showErrors && !!validation.errors.fotos && <Text style={styles.fieldError}>{validation.errors.fotos}</Text>}
             </View>
-          )}
 
+            {/* Datos de contacto */}
+            <View style={styles.section} onLayout={rememberOffset('contacto')}>
+              <View style={styles.sectionHeader}>
+                <View style={styles.sectionStep}><Text style={styles.sectionStepText}>4</Text></View>
+                <Text style={styles.sectionTitle}>Tus datos</Text>
+              </View>
+              <Text style={styles.sectionHint}>Opcional. Solo si quieres que el equipo te contacte.</Text>
+              <View style={styles.fieldRow}>
+                <View style={styles.field}>
+                  <Text style={styles.inputLabel}>Nombre</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="María Pérez"
+                    placeholderTextColor={reportUi.inputHint}
+                    value={nombre}
+                    onChangeText={(text) => setNombre(sanitizeNameInput(text))}
+                    onFocus={() => scrollToSection('contacto')}
+                    autoCapitalize="words"
+                    autoComplete="name"
+                    maxLength={REPORT_LIMITS.nombre}
+                  />
+                </View>
+                <View style={styles.field}>
+                  <Text style={styles.inputLabel}>Teléfono o correo</Text>
+                  <TextInput
+                    style={[styles.input, !!contactError && styles.inputError]}
+                    placeholder="0991234567"
+                    placeholderTextColor={reportUi.inputHint}
+                    value={contacto}
+                    onChangeText={setContacto}
+                    onFocus={() => scrollToSection('contacto')}
+                    onBlur={() => setContactTouched(true)}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    maxLength={REPORT_LIMITS.contacto}
+                  />
+                </View>
+              </View>
+              {!!contactError && <Text style={styles.fieldError}>{contactError}</Text>}
+              <View style={styles.privacyNote}>
+                <MaterialIcons name="lock-outline" size={scale(14)} color={reportUi.textSubtle} />
+                <Text style={styles.privacyText}>
+                  Solo el personal municipal que atiende el reporte verá tu nombre y contacto.
+                </Text>
+              </View>
+            </View>
+          </View>
+        </ScrollView>
+
+        <View style={[styles.footer, { paddingBottom: insets.bottom + scale(12) }]}>
           <TouchableOpacity
-            style={[styles.submitButton, submitting && styles.submitButtonDisabled]}
+            style={[styles.submitButton, submitting && styles.disabled]}
             onPress={handleSubmit}
             disabled={submitting}
-            activeOpacity={0.8}
+            activeOpacity={0.85}
+            accessibilityRole="button"
           >
             {submitting ? (
-              <ActivityIndicator color="#FFFFFF" />
+              <ActivityIndicator color={colors.primary.dark} />
             ) : (
-              <>
-                <MaterialIcons name="send" size={scale(20)} color="#FFFFFF" />
-                <Text style={styles.submitButtonText}>Enviar reporte</Text>
-              </>
+              <MaterialIcons name="send" size={scale(18)} color={colors.primary.dark} />
             )}
+            <Text style={styles.submitText}>{submitLabel}</Text>
           </TouchableOpacity>
-        </ScrollView>
+          {!submitting && <Text style={styles.submitHint}>Necesitas conexión a internet para enviarlo.</Text>}
+        </View>
       </KeyboardAvoidingView>
 
-      <SuccessAlert
-        visible={successVisible}
-        title="Reporte enviado"
-        message="Gracias por tu colaboración. El equipo técnico revisará el árbol reportado."
-        onClose={handleSuccessClose}
-      />
-      <ErrorAlert
-        visible={errorMessage !== null}
-        title="No se pudo enviar"
-        message={errorMessage || ''}
-        onClose={() => setErrorMessage(null)}
-      />
+      {viewerIndex !== null && (
+        <PhotoViewerModal
+          visible
+          uris={photos}
+          index={viewerIndex}
+          onClose={() => setViewerIndex(null)}
+          onIndexChange={setViewerIndex}
+        />
+      )}
     </View>
   );
 };
-
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F8FAFC' },
-  flex: { flex: 1 },
-  headerBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: scale(16),
-    paddingBottom: scale(10),
-    borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
-  },
-  backButton: { marginRight: scale(12), padding: scale(4) },
-  headerTitle: { fontSize: scale(18), fontWeight: '700', color: '#1E293B' },
-  scrollContent: { padding: scale(16) },
-  treeCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    borderRadius: scale(12),
-    padding: scale(14),
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  treeCardInfo: { marginLeft: scale(12), flex: 1 },
-  treeCardCode: { fontSize: scale(15), fontWeight: '700', color: '#1E293B' },
-  treeCardSpecie: { fontSize: scale(13), color: '#64748B', marginTop: scale(2) },
-  distanceBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#F0FDF4',
-    borderRadius: scale(8),
-    paddingHorizontal: scale(10),
-    paddingVertical: scale(8),
-    marginTop: scale(10),
-    gap: scale(6),
-  },
-  distanceBadgeWarning: { backgroundColor: '#FFFBEB' },
-  distanceText: { fontSize: scale(12), color: '#166534', flex: 1 },
-  distanceTextWarning: { color: '#92400E' },
-  sectionTitle: {
-    fontSize: scale(15),
-    fontWeight: '700',
-    color: '#1E293B',
-    marginTop: scale(20),
-    marginBottom: scale(6),
-  },
-  sectionHint: { fontSize: scale(12), color: '#64748B', marginBottom: scale(8) },
-  catalogLoader: { marginVertical: scale(12) },
-  retryBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: scale(8),
-    backgroundColor: '#FFFFFF',
-    borderRadius: scale(8),
-    padding: scale(12),
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  retryText: { fontSize: scale(12), color: '#475569', flex: 1 },
-  categoryBlock: { marginBottom: scale(10) },
-  categoryTitle: { fontSize: scale(13), fontWeight: '600', color: '#475569', marginBottom: scale(6) },
-  chipContainer: { flexDirection: 'row', flexWrap: 'wrap', gap: scale(8) },
-  chip: {
-    borderRadius: scale(16),
-    paddingHorizontal: scale(12),
-    paddingVertical: scale(6),
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-  },
-  chipSelected: { backgroundColor: colors.primary.green, borderColor: colors.primary.green },
-  chipText: { fontSize: scale(12), color: '#475569' },
-  chipTextSelected: { color: '#FFFFFF', fontWeight: '600' },
-  textArea: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: scale(10),
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    padding: scale(12),
-    minHeight: scale(90),
-    textAlignVertical: 'top',
-    fontSize: scale(14),
-    color: '#1E293B',
-  },
-  input: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: scale(10),
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    padding: scale(12),
-    fontSize: scale(14),
-    color: '#1E293B',
-    marginBottom: scale(10),
-  },
-  inputError: {
-    borderColor: '#DC2626',
-  },
-  fieldErrorRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: scale(5),
-    marginTop: -scale(4),
-    marginBottom: scale(10),
-  },
-  fieldErrorText: {
-    fontSize: scale(11),
-    color: '#DC2626',
-    flex: 1,
-  },
-  counterText: {
-    fontSize: scale(11),
-    color: '#94A3B8',
-    textAlign: 'right',
-    marginTop: scale(4),
-  },
-  counterTextLimit: {
-    color: '#D97706',
-    fontWeight: '600',
-  },
-  photoRow: { flexDirection: 'row', flexWrap: 'wrap', gap: scale(10), marginBottom: scale(10) },
-  photoThumbWrapper: { position: 'relative' },
-  photoThumb: { width: scale(72), height: scale(72), borderRadius: scale(8) },
-  photoRemove: {
-    position: 'absolute',
-    top: -scale(6),
-    right: -scale(6),
-    backgroundColor: '#DC2626',
-    borderRadius: scale(10),
-    width: scale(20),
-    height: scale(20),
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  photoButtons: { flexDirection: 'row', gap: scale(10) },
-  photoButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: scale(6),
-    backgroundColor: '#FFFFFF',
-    borderRadius: scale(10),
-    borderWidth: 1,
-    borderColor: colors.primary.green,
-    paddingHorizontal: scale(14),
-    paddingVertical: scale(10),
-  },
-  photoButtonDisabled: { opacity: 0.4 },
-  photoButtonText: { fontSize: scale(13), color: colors.primary.green, fontWeight: '600' },
-  submitButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: scale(8),
-    backgroundColor: colors.primary.green,
-    borderRadius: scale(12),
-    paddingVertical: scale(14),
-    marginTop: scale(24),
-  },
-  submitButtonDisabled: { opacity: 0.6 },
-  submitButtonText: { fontSize: scale(15), fontWeight: '700', color: '#FFFFFF' },
-});
 
 export default CitizenReportScreen;

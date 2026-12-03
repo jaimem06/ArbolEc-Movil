@@ -1,26 +1,31 @@
 import { create } from 'zustand';
-import { SpecializedRole, ROLE_STEP_MAP } from '@modules/collab/collabConstants';
+import { SpecializedRole, AssignedRole, ROLE_STEP_MAP } from '@modules/collab/collabConstants';
 import { TreeQueueItem } from '@modules/collab/treeQueue';
+import {
+  ObservationEntry,
+  deepMergeForm,
+  generateCollabId,
+  mergeObservationLists,
+  mergeSections,
+  stageFromSections,
+} from '@modules/collab/collabUtils';
 import { RegisterTreeForm } from '../../modules/drawer/presentation/screens/RegisterTree/types';
+
+export type { ObservationEntry } from '@modules/collab/collabUtils';
 
 export type CollabRole = 'master' | 'worker' | 'none';
 
 export interface CollabPeer {
   id: string;           // clientId of socket (ip:port) or internal ID
-  name: string;         // Real user name
+  name: string;         // Nombre único dentro de la sesión
   role: CollabRole;     // master | worker
   specializedRole: SpecializedRole;
   isConnected: boolean;
   lastSeen: number;
+  deviceId?: string;    // Identidad estable del dispositivo (protocolo v2)
 }
 
-export interface ObservationEntry {
-  id: string;           // UUID unique
-  author: string;       // Peer name
-  authorRole: SpecializedRole;
-  text: string;
-  timestamp: number;    // Date.now() for CRDT merge
-}
+export type RoleLock = { lockedBy: string; role: SpecializedRole };
 
 interface CollabState {
   // Identity
@@ -28,27 +33,24 @@ interface CollabState {
   specializedRole: SpecializedRole;
   myId: string;
   myName: string;
-  
+
   // Session
   isConnected: boolean;
   sessionActive: boolean;
   rolesAssigned: boolean;          // Flag: roles were assigned
-  
+
   // Peers
   peers: CollabPeer[];
-  
-  // Locks per step
-  roleLocks: Record<string, {      // key: "step-0", "step-1", etc.
-    lockedBy: string;              // Peer name
-    role: SpecializedRole;
-  }>;
-  
-  // Concurrent observations
+
+  // Locks per step — key: "step-0", "step-1", etc.
+  roleLocks: Record<string, RoleLock>;
+
+  // Concurrent observations (incluye tombstones; la UI usa visibleObservations)
   observations: ObservationEntry[];
-  
+
   // State version for conflict resolution
   stateVersion: number;
-  
+
   // Actions
   setNetworkRole: (role: CollabRole) => void;
   setSpecializedRole: (role: SpecializedRole) => void;
@@ -57,48 +59,68 @@ interface CollabState {
   setConnected: (connected: boolean) => void;
   setSessionActive: (active: boolean) => void;
   setRolesAssigned: (assigned: boolean) => void;
-  
+
   // Peer management
   addPeer: (peer: CollabPeer) => void;
   removePeer: (id: string) => void;
   removePeerCompletely: (id: string) => void;
   updatePeerRole: (id: string, specializedRole: SpecializedRole) => void;
   setPeers: (peers: CollabPeer[]) => void;
-  
+
   // Role locks
-  applyRoleLocks: (assignments: Record<string, { lockedBy: string; role: SpecializedRole }>) => void;
-  
+  applyRoleLocks: (assignments: Record<string, RoleLock>) => void;
+
   // Observations CRDT
   addObservation: (entry: ObservationEntry) => void;
   removeObservation: (id: string) => void;
   updateObservation: (id: string, newText: string) => void;
   mergeObservations: (remote: ObservationEntry[]) => void;
+  /**
+   * Marca como borradas (tombstone) las observaciones de árboles ya guardados y, si se pide, las
+   * generales. Sin tombstone, un trabajador que no recibió el guardado las devolvía al reconectar.
+   */
+  pruneObservations: (queueIds: string[], includeGeneral: boolean) => void;
   clearObservations: () => void;
-  
+
   // Helpers
   canEditStep: (stepIndex: number) => boolean;
   getStepLockInfo: (stepIndex: number) => { locked: boolean; lockedBy: string; role: SpecializedRole | null } | null;
   incrementVersion: () => void;
-  
+
   // --- PIPELINE QUEUE ---
   treeQueue: TreeQueueItem[];
   activeQueueId: string | null;
   pipelineMode: boolean;
   treeCounter: number;
+  /** Id que tendrá en la cola el árbol que el georreferencial está llenando (para etiquetar observaciones). */
+  draftQueueId: string;
 
   setPipelineMode: (active: boolean) => void;
   pushToQueue: (item: TreeQueueItem) => void;
   updateQueueItem: (queueId: string, updates: Partial<TreeQueueItem>) => void;
   updateQueueItemForm: (queueId: string, formUpdates: Partial<RegisterTreeForm>) => void;
   setActiveQueueId: (queueId: string | null) => void;
-  markSectionComplete: (queueId: string, role: NonNullable<SpecializedRole>) => void;
+  markSectionComplete: (queueId: string, role: AssignedRole) => void;
   getNextForMyRole: () => TreeQueueItem | null;
   syncQueue: (remoteQueue: TreeQueueItem[]) => void;
+  removeQueueItems: (queueIds: string[]) => void;
   incrementTreeCounter: () => number;
+  renewDraftQueueId: () => string;
   clearQueue: () => void;
 
   resetSession: () => void;
 }
+
+const isWaitingFor = (item: TreeQueueItem, role: SpecializedRole): boolean => {
+  if (item.stage === 'geo_pending' || item.stage === 'completed') return false;
+  if (role === 'dasometrico') return !item.completedSections.dasometrico;
+  if (role === 'fitosanitario') return !item.completedSections.fitosanitario;
+  return false;
+};
+
+/** Árboles que esperan la sección de `role`, en orden de llegada. */
+export const getPendingForRole = (queue: TreeQueueItem[], role: SpecializedRole): TreeQueueItem[] =>
+  queue.filter((item) => isWaitingFor(item, role));
 
 export const useCollabStore = create<CollabState>((set, get) => ({
   networkRole: 'none',
@@ -112,11 +134,12 @@ export const useCollabStore = create<CollabState>((set, get) => ({
   roleLocks: {},
   observations: [],
   stateVersion: 0,
-  
+
   treeQueue: [],
   activeQueueId: null,
   pipelineMode: false,
   treeCounter: 1,
+  draftQueueId: generateCollabId(),
 
   setNetworkRole: (role) => set({ networkRole: role }),
   setSpecializedRole: (role) => set({ specializedRole: role }),
@@ -125,7 +148,7 @@ export const useCollabStore = create<CollabState>((set, get) => ({
   setConnected: (isConnected) => set({ isConnected }),
   setSessionActive: (active) => set({ sessionActive: active }),
   setRolesAssigned: (assigned) => set({ rolesAssigned: assigned }),
-  
+
   addPeer: (peer) => set((state) => {
     const existing = state.peers.find(p => p.id === peer.id);
     if (existing) {
@@ -133,11 +156,11 @@ export const useCollabStore = create<CollabState>((set, get) => ({
     }
     return { peers: [...state.peers, peer] };
   }),
-  
+
   removePeer: (id) => set((state) => ({
     peers: state.peers.map(p => p.id === id ? { ...p, isConnected: false } : p)
   })),
-  
+
   removePeerCompletely: (id) => set((state) => {
     const peerToRemove = state.peers.find(p => p.id === id);
     const newLocks = { ...state.roleLocks };
@@ -153,43 +176,66 @@ export const useCollabStore = create<CollabState>((set, get) => ({
       roleLocks: newLocks
     };
   }),
-  
+
   updatePeerRole: (id, role) => set((state) => ({
     peers: state.peers.map(p => p.id === id ? { ...p, specializedRole: role } : p)
   })),
-  
-  setPeers: (peers) => set({ peers }),
-  
-  applyRoleLocks: (assignments) => set({ roleLocks: assignments, rolesAssigned: true }),
-  
+
+  setPeers: (peers) => set({ peers: Array.isArray(peers) ? peers : [] }),
+
+  applyRoleLocks: (assignments) => {
+    // Llegan de la red: solo se aceptan candados `step-N` con dueño.
+    const locks: Record<string, RoleLock> = {};
+    if (assignments && typeof assignments === 'object' && !Array.isArray(assignments)) {
+      Object.entries(assignments).forEach(([key, lock]) => {
+        if (/^step-\d+$/.test(key) && typeof lock?.lockedBy === 'string' && lock.lockedBy) locks[key] = lock;
+      });
+    }
+    set({
+      roleLocks: locks,
+      // Un JOIN_ACK antes de asignar roles trae {}: no debe marcar los roles como asignados.
+      rolesAssigned: Object.keys(locks).length > 0,
+    });
+  },
+
   addObservation: (entry) => set(state => ({
-    observations: [...state.observations, entry],
+    observations: [...state.observations, { ...entry, updatedAt: entry.updatedAt ?? entry.timestamp }],
     stateVersion: state.stateVersion + 1
   })),
   removeObservation: (id) => set(state => ({
-    observations: state.observations.filter(o => o.id !== id),
+    observations: state.observations.map(o => o.id === id
+      ? { ...o, text: '', deleted: true, updatedAt: Math.max(Date.now(), (o.updatedAt ?? o.timestamp) + 1) }
+      : o),
     stateVersion: state.stateVersion + 1
   })),
   updateObservation: (id, newText) => set(state => ({
-    observations: state.observations.map(o => o.id === id ? { ...o, text: newText, timestamp: Date.now() } : o),
+    observations: state.observations.map(o => o.id === id && !o.deleted
+      ? { ...o, text: newText, updatedAt: Math.max(Date.now(), (o.updatedAt ?? o.timestamp) + 1) }
+      : o),
     stateVersion: state.stateVersion + 1
   })),
   mergeObservations: (remote) => set(state => {
-    const existingIds = new Set(state.observations.map(o => o.id));
-    const newObs = remote.filter(o => !existingIds.has(o.id));
-    if (newObs.length === 0) return state; // No new observations
-    
+    const { list, changed } = mergeObservationLists(state.observations, remote);
+    return changed ? { observations: list } : state;
+  }),
+  pruneObservations: (queueIds, includeGeneral) => set(state => {
+    const ids = new Set(queueIds);
+    const now = Date.now();
     return {
-      observations: [...state.observations, ...newObs].sort((a, b) => a.timestamp - b.timestamp),
+      observations: state.observations.map(o =>
+        !o.deleted && (o.queueId ? ids.has(o.queueId) : includeGeneral)
+          ? { ...o, text: '', deleted: true, updatedAt: Math.max(now, (o.updatedAt ?? o.timestamp) + 1) }
+          : o
+      ),
     };
   }),
 
   clearObservations: () => set({ observations: [] }),
-  
+
   incrementVersion: () => set((state) => ({ stateVersion: state.stateVersion + 1 })),
-  
+
   canEditStep: (stepIndex) => {
-    const { networkRole, specializedRole, sessionActive, rolesAssigned } = get();
+    const { specializedRole, sessionActive, rolesAssigned } = get();
     // If not in a session, or session is just started without roles, everyone can edit
     if (!sessionActive || !rolesAssigned) return true;
     // Step 5 is review, read-only
@@ -199,120 +245,109 @@ export const useCollabStore = create<CollabState>((set, get) => ({
     const allowedSteps = ROLE_STEP_MAP[specializedRole];
     return allowedSteps?.includes(stepIndex) ?? false;
   },
-  
+
   getStepLockInfo: (stepIndex) => {
     const { sessionActive, rolesAssigned, roleLocks } = get();
     if (!sessionActive || !rolesAssigned) return null;
-    
+
     const lock = roleLocks[`step-${stepIndex}`];
     if (!lock) return null;
-    
+
     return {
       locked: true,
       lockedBy: lock.lockedBy,
       role: lock.role,
     };
   },
-  
+
   setPipelineMode: (active) => set({ pipelineMode: active }),
-  
-  pushToQueue: (item) => set((state) => ({ treeQueue: [...state.treeQueue, item] })),
-  
+
+  pushToQueue: (item) => set((state) => {
+    const existingIndex = state.treeQueue.findIndex(i => i.queueId === item.queueId);
+    if (existingIndex === -1) return { treeQueue: [...state.treeQueue, item] };
+    // Reenvío del mismo árbol (p. ej. tras reconexión): se mezcla en vez de duplicar.
+    const next = [...state.treeQueue];
+    const current = next[existingIndex];
+    const completedSections = mergeSections(current.completedSections, item.completedSections);
+    next[existingIndex] = {
+      ...current,
+      form: deepMergeForm(current.form, item.form),
+      completedSections,
+      stage: stageFromSections(completedSections),
+    };
+    return { treeQueue: next };
+  }),
+
   updateQueueItem: (queueId, updates) => set((state) => ({
     treeQueue: state.treeQueue.map(item => item.queueId === queueId ? { ...item, ...updates } : item)
   })),
 
   updateQueueItemForm: (queueId, formUpdates) => set((state) => ({
-    treeQueue: state.treeQueue.map(item => item.queueId === queueId ? { ...item, form: { ...item.form, ...formUpdates } } : item)
+    treeQueue: state.treeQueue.map(item => item.queueId === queueId
+      ? { ...item, form: deepMergeForm(item.form, formUpdates as Record<string, any>) }
+      : item)
   })),
 
   setActiveQueueId: (queueId) => set({ activeQueueId: queueId }),
 
-  markSectionComplete: (queueId, role) => set((state) => {
-    return {
-      treeQueue: state.treeQueue.map(item => {
-        if (item.queueId !== queueId) return item;
-        const newCompleted = { ...item.completedSections, [role]: true };
-        
-        let newStage = item.stage;
-        if (newCompleted.dasometrico && newCompleted.fitosanitario) {
-            newStage = 'completed';
-        } else if (newCompleted.dasometrico || newCompleted.fitosanitario) {
-            newStage = 'in_progress';
-        }
-
-        return {
-          ...item,
-          completedSections: newCompleted,
-          stage: newStage,
-        };
-      })
-    };
-  }),
+  markSectionComplete: (queueId, role) => set((state) => ({
+    treeQueue: state.treeQueue.map(item => {
+      if (item.queueId !== queueId) return item;
+      const completedSections = { ...item.completedSections, [role]: true };
+      return { ...item, completedSections, stage: stageFromSections(completedSections) };
+    })
+  })),
 
   getNextForMyRole: () => {
     const state = get();
     if (!state.pipelineMode || !state.specializedRole) return null;
-    
     if (state.specializedRole === 'georreferencial') return null; // Geo always creates new
-
-    return state.treeQueue.find(item => {
-      if (item.stage === 'geo_pending') return false; // Not ready yet
-      if (item.stage === 'completed') return false; // Done
-      
-      if (state.specializedRole === 'dasometrico') {
-        return !item.completedSections.dasometrico;
-      }
-      if (state.specializedRole === 'fitosanitario') {
-        return !item.completedSections.fitosanitario;
-      }
-      return false;
-    }) || null;
+    return getPendingForRole(state.treeQueue, state.specializedRole)[0] || null;
   },
 
   syncQueue: (remoteQueue) => set((state) => {
-    if (!remoteQueue || remoteQueue.length === 0) return state;
-    
+    if (!Array.isArray(remoteQueue) || remoteQueue.length === 0) return state;
+
     const newQueue = [...state.treeQueue];
-    
     remoteQueue.forEach(remoteItem => {
+      if (!remoteItem?.queueId) return;
       const localIdx = newQueue.findIndex(i => i.queueId === remoteItem.queueId);
       if (localIdx === -1) {
         newQueue.push(remoteItem);
-      } else {
-        const localItem = newQueue[localIdx];
-        
-        // Deep merge of the form fields is complex, but for syncQueue we trust the remote data if we don't have it,
-        // or we take a simple approach for now. Real partial merges happen in QUEUE_UPDATE.
-        // For queue metadata:
-        const mergedCompleted = {
-            georreferencial: localItem.completedSections.georreferencial || remoteItem.completedSections.georreferencial,
-            dasometrico: localItem.completedSections.dasometrico || remoteItem.completedSections.dasometrico,
-            fitosanitario: localItem.completedSections.fitosanitario || remoteItem.completedSections.fitosanitario,
-        };
-        
-        let newStage = localItem.stage;
-        if (mergedCompleted.dasometrico && mergedCompleted.fitosanitario) newStage = 'completed';
-        else if (mergedCompleted.dasometrico || mergedCompleted.fitosanitario) newStage = 'in_progress';
-        else if (mergedCompleted.georreferencial) newStage = 'queued';
-
-        newQueue[localIdx] = {
-            ...localItem,
-            ...remoteItem,
-            form: { ...localItem.form, ...remoteItem.form }, // rudimentary merge, proper merge is in QUEUE_UPDATE
-            completedSections: mergedCompleted,
-            stage: newStage,
-            activeEditors: Array.from(new Set([...(localItem.activeEditors||[]), ...(remoteItem.activeEditors||[])]))
-        };
+        return;
       }
+      const localItem = newQueue[localIdx];
+      const completedSections = mergeSections(localItem.completedSections, remoteItem.completedSections);
+      newQueue[localIdx] = {
+        ...localItem,
+        ...remoteItem,
+        form: deepMergeForm(localItem.form, remoteItem.form || {}),
+        completedSections,
+        stage: stageFromSections(completedSections),
+        activeEditors: Array.from(new Set([...(localItem.activeEditors || []), ...(remoteItem.activeEditors || [])])),
+      };
     });
-    
+
     return { treeQueue: newQueue };
+  }),
+
+  removeQueueItems: (queueIds) => set((state) => {
+    const ids = new Set(queueIds);
+    return {
+      treeQueue: state.treeQueue.filter(item => !ids.has(item.queueId)),
+      activeQueueId: state.activeQueueId && ids.has(state.activeQueueId) ? null : state.activeQueueId,
+    };
   }),
 
   incrementTreeCounter: () => {
     const next = get().treeCounter + 1;
     set({ treeCounter: next });
+    return next;
+  },
+
+  renewDraftQueueId: () => {
+    const next = generateCollabId();
+    set({ draftQueueId: next });
     return next;
   },
 
@@ -331,5 +366,6 @@ export const useCollabStore = create<CollabState>((set, get) => ({
     activeQueueId: null,
     pipelineMode: false,
     treeCounter: 1,
+    draftQueueId: generateCollabId(),
   }),
 }));

@@ -135,24 +135,22 @@ export const cardStyles = StyleSheet.create({
   minimalDividerTablet: {
     marginVertical: spacing.lg,
   },
-  infoRow: {
+  // Cuadrícula de datos generales: celdas del mismo ancho, separadas por una línea sutil.
+  infoGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
-    gap: spacing.sm,
+    rowGap: spacing.sm,
   },
-  infoColumn: {
-    flex: 1,
+  infoCell: {
+    width: '48%',
     minWidth: 0,
+    paddingLeft: spacing.sm,
+    borderLeftWidth: 2,
+    borderLeftColor: 'rgba(0,0,0,0.06)',
   },
-  infoColumnCode: {
-    flexBasis: '100%',
-  },
-  infoColumnHalf: {
-    flexBasis: '47%',
-  },
-  infoColumnTablet: {
-    flexBasis: '31%',
+  infoCellTablet: {
+    width: '23.5%',
   },
   infoLabel: {
     fontSize: 9,
@@ -171,6 +169,7 @@ export const cardStyles = StyleSheet.create({
     gap: 4,
   },
   infoValue: {
+    flexShrink: 1,
     fontSize: 13,
     fontWeight: '700',
     color: colors.primary.dark,
@@ -313,14 +312,12 @@ export const cardStyles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: 'rgba(0,0,0,0.04)',
   },
+  // Fila FIJA de acciones icon-only (sin ScrollView): todas visibles de un vistazo.
   actionsLeft: {
     flexDirection: 'row',
-    gap: spacing.sm,
-  },
-  actionsScroll: {
-    gap: spacing.sm,
-    paddingRight: spacing.sm,
     alignItems: 'center',
+    gap: spacing.sm,
+    flexShrink: 1,
   },
   actionIconBtn: {
     width: 36,
@@ -389,6 +386,28 @@ export const cardStyles = StyleSheet.create({
 })
 
 export const expandedStyles = StyleSheet.create({
+  // Aviso de ficha parcial (tarjeta de servidor sin detalle descargado) al abrir "Más info".
+  partialNotice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+    marginTop: spacing.sm,
+    marginBottom: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.sm,
+    borderRadius: borderRadius.sm,
+    backgroundColor: colors.status.warning + '1A',
+    borderWidth: 1,
+    borderColor: colors.status.warning + '66',
+  },
+  partialNoticeText: {
+    flex: 1,
+    minWidth: 160,
+    fontSize: 12,
+    lineHeight: 16,
+    color: colors.text.dark,
+  },
   expandedContent: {
     paddingHorizontal: spacing.md,
     paddingBottom: spacing.md,

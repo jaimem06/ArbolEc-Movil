@@ -11,11 +11,14 @@ import {
 } from '../screens/RegisterTree/data/serverTreeService';
 import {
   adoptRemoteTreeForEdit,
+  deleteLocalTree,
   getLocalEditTargetByIdA,
   getLocalTrees,
   isCrossTenantTreeError,
   isServerBackedSyncStatus,
 } from '../screens/RegisterTree/data/localTreeService';
+import { disableServerTree } from '../screens/RegisterTree/data/treeStatusService';
+import { useTenantPermissionsStore } from '@store/slices/tenantPermissionsSlice';
 import { mapLocalRecordToForm } from '../screens/RegisterTree/utils/mapLocalRecordToForm';
 import { RegisterTreeForm } from '../screens/RegisterTree/types';
 
@@ -55,9 +58,16 @@ const PENDING_PHOTOS_MESSAGE =
 export function useMapTreeEdit(
   navigation: any,
   publicMode: boolean,
+  // eventId de la sesión de prueba (null en modo normal). Discriminante para gatear en modo público.
+  sessionEventId: number | null,
+  // Resuelve el eventId de un árbol del mapa (null = real). Lo provee la screen desde mapLocations.
+  getTreeEventId: (treeId: string) => number | null,
   // Se invoca justo antes de navegar al editor (solo en éxito). Permite cerrar el mapa a pantalla
   // completa: un Modal de RN se renderiza sobre el stack y taparía la pantalla de edición.
   onBeforeEditNavigate?: () => void,
+  // Dueño de cada marcador y tenant activo: el mapa muestra todo el cantón, pero solo se edita lo
+  // propio (la API exige permiso en el tenant del árbol). Sin dato, no se restringe.
+  ownership?: { activeTenantId: number | null; getTreeTenantId: (treeId: string) => number | null },
 ) {
   const [readyTreeIds, setReadyTreeIds] = useState<Set<string>>(new Set());
   const [checkedTreeIds, setCheckedTreeIds] = useState<Set<string>>(new Set());
@@ -65,10 +75,26 @@ export function useMapTreeEdit(
   const [editTargets, setEditTargets] = useState<Map<string, ResolvedEditTarget>>(new Map());
   const [errorAlert, setErrorAlert] = useState<string | null>(null);
 
-  // Modo normal: cualquier árbol del tenant es editable. Modo público: solo lectura.
+  // Permiso de actualizar en el tenant activo (API de permisos por asignación): sin él la API
+  // responde 403 updateNotAllowed, así que el control de edición del mapa se oculta.
+  const canUpdate = useTenantPermissionsStore((s) => s.canUpdate);
+
+  // Modo normal: cualquier árbol del tenant es editable si la asignación lo permite. Modo público: solo lectura.
   const isEditable = useCallback(
-    (treeId: string): boolean => !!treeId && !publicMode,
-    [publicMode],
+    (treeId: string): boolean => {
+      if (!treeId) return false;
+      // Árbol de otro tenant del cantón: solo lectura.
+      if (ownership?.activeTenantId != null) {
+        const owner = ownership.getTreeTenantId(treeId);
+        if (owner != null && owner !== ownership.activeTenantId) return false;
+      }
+      // Modo normal: cualquier árbol del tenant es editable si la asignación tiene canUpdate.
+      if (!publicMode) return canUpdate;
+      // Modo prueba: solo los árboles de la sesión de evento (mismo eventId). Los reales (eventId
+      // null o de otro evento) quedan en solo lectura y sirven de guía en el mapa.
+      return sessionEventId != null && getTreeEventId(treeId) === sessionEventId;
+    },
+    [publicMode, canUpdate, sessionEventId, getTreeEventId, ownership],
   );
 
   // Resuelve el "kind" de un marcador. Los ids sin prefijo son árboles remotos del tenant; los
@@ -261,7 +287,8 @@ export function useMapTreeEdit(
         codeMode: initialData.codeMode,
       };
 
-      const localTreeId = await adoptRemoteTreeForEdit(remoteId, initialData, codePayload);
+      // Edición normal desde el mapa: no es una corrección.
+      const localTreeId = await adoptRemoteTreeForEdit(remoteId, initialData, codePayload, { mode: 'edit' });
       onBeforeEditNavigate?.();
       navigation.navigate('RegisterTree', {
         localTreeId,
@@ -305,11 +332,65 @@ export function useMapTreeEdit(
     [isEditable, editTargets, editLocalDraft, editRemote],
   );
 
+  // ¿El borrado de este marcador es un deshabilitado lógico en el servidor (exige motivo) o el
+  // borrado físico de un borrador local que aún no existe en el servidor (sin motivo)? Lo consume
+  // el diálogo de confirmación para pedir el motivo solo cuando aplica.
+  const isServerBackedDelete = useCallback(
+    (treeId: string): boolean => {
+      const target = editTargets.get(treeId);
+      if (!target) return false;
+      return target.kind === 'remote' || target.kind === 'localSynced' || target.kind === 'blocked';
+    },
+    [editTargets],
+  );
+
+  // Elimina un árbol de prueba: deshabilitado lógico offline-first en el servidor (remoto/synced), o
+  // borrado del borrador local si aún no existe en el servidor. Devuelve true si se aplicó o quedó
+  // encolada (offline). El gating por eventId lo cubre isEditable.
+  const disable = useCallback(
+    async (treeId: string, reason?: string | null): Promise<boolean> => {
+      if (!isEditable(treeId)) return false;
+      const target = editTargets.get(treeId);
+      if (!target) return false;
+      try {
+        switch (target.kind) {
+          case 'unresolvable':
+            return false;
+          case 'localPending':
+            // Borrador local aún no sincronizado: no existe en el servidor, se borra localmente.
+            await deleteLocalTree(target.idInterno);
+            return true;
+          case 'blocked':
+          case 'remote':
+          case 'localSynced': {
+            const outcome = await disableServerTree(target.remoteId, reason ?? null);
+            if (outcome.rejected) {
+              setErrorAlert(outcome.message || 'No tienes permiso para eliminar árboles de esta institución.');
+              return false;
+            }
+            return true;
+          }
+        }
+      } catch (error: any) {
+        console.error('[useMapTreeEdit] No se pudo eliminar el árbol:', error);
+        setErrorAlert(
+          isCrossTenantTreeError(error)
+            ? 'Este árbol pertenece a otro tenant. Actívalo para poder eliminarlo.'
+            : 'No se pudo eliminar el árbol. Intenta nuevamente.',
+        );
+        return false;
+      }
+    },
+    [isEditable, editTargets],
+  );
+
   return {
     getEditState,
     checkReadiness,
     prepare,
     edit,
+    disable,
+    isServerBackedDelete,
     errorAlert,
     setErrorAlert,
   };

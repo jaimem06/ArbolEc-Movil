@@ -1,0 +1,1751 @@
+{
+  "meta": {
+    "generado": "2026-12-03T03:09:42.058Z",
+    "commit": "5b10da7",
+    "node": "v26.13.0",
+    "duracionS": 314,
+    "parametros": {
+      "SEEDS": 20,
+      "SENS_SEEDS": 10,
+      "TREES": 6,
+      "TICK_MS": 500,
+      "REVIEW_MS": 5000,
+      "LEADER_WAIT_MS": 120000,
+      "MAX_AUTO_RETRIES": 5,
+      "TRANSIENT_FAIL_RATE": 0.2,
+      "LOST_RESPONSE_RATE": 0.1,
+      "CORRECTION_RATE": 0.15
+    },
+    "campos": [
+      {
+        "campo": "lat",
+        "rol": "geo",
+        "obligatorio": true,
+        "enServidor": true
+      },
+      {
+        "campo": "lng",
+        "rol": "geo",
+        "obligatorio": true,
+        "enServidor": true
+      },
+      {
+        "campo": "sitio",
+        "rol": "geo",
+        "obligatorio": true,
+        "enServidor": true
+      },
+      {
+        "campo": "referencia_ubicacion",
+        "rol": "geo",
+        "obligatorio": true,
+        "enServidor": true
+      },
+      {
+        "campo": "ejeVerdeId",
+        "rol": "geo",
+        "obligatorio": true,
+        "enServidor": true
+      },
+      {
+        "campo": "emplazamientoId",
+        "rol": "geo",
+        "obligatorio": true,
+        "enServidor": true
+      },
+      {
+        "campo": "especieId",
+        "rol": "geo",
+        "obligatorio": true,
+        "enServidor": true
+      },
+      {
+        "campo": "familia",
+        "rol": "geo",
+        "obligatorio": true,
+        "enServidor": true
+      },
+      {
+        "campo": "nombreComun",
+        "rol": "geo",
+        "obligatorio": true,
+        "enServidor": false
+      },
+      {
+        "campo": "colector",
+        "rol": "geo",
+        "obligatorio": true,
+        "enServidor": true
+      },
+      {
+        "campo": "fotos",
+        "rol": "geo",
+        "obligatorio": true,
+        "enServidor": true
+      },
+      {
+        "campo": "altitud",
+        "rol": "geo",
+        "obligatorio": false,
+        "enServidor": true
+      },
+      {
+        "campo": "alturaTotal",
+        "rol": "daso",
+        "obligatorio": true,
+        "enServidor": true
+      },
+      {
+        "campo": "circunferencia",
+        "rol": "daso",
+        "obligatorio": true,
+        "enServidor": true
+      },
+      {
+        "campo": "diametro",
+        "rol": "daso",
+        "obligatorio": true,
+        "enServidor": true
+      },
+      {
+        "campo": "alturaComercial",
+        "rol": "daso",
+        "obligatorio": true,
+        "enServidor": true
+      },
+      {
+        "campo": "bifurcaciones",
+        "rol": "daso",
+        "obligatorio": true,
+        "enServidor": true
+      },
+      {
+        "campo": "inclArbol",
+        "rol": "daso",
+        "obligatorio": true,
+        "enServidor": true
+      },
+      {
+        "campo": "compInclArbol",
+        "rol": "daso",
+        "obligatorio": true,
+        "enServidor": true
+      },
+      {
+        "campo": "copaNS",
+        "rol": "daso",
+        "obligatorio": true,
+        "enServidor": true
+      },
+      {
+        "campo": "copaEO",
+        "rol": "daso",
+        "obligatorio": true,
+        "enServidor": true
+      },
+      {
+        "campo": "follaje",
+        "rol": "daso",
+        "obligatorio": true,
+        "enServidor": true
+      },
+      {
+        "campo": "madurez",
+        "rol": "daso",
+        "obligatorio": true,
+        "enServidor": true
+      },
+      {
+        "campo": "floracion",
+        "rol": "daso",
+        "obligatorio": true,
+        "enServidor": true
+      },
+      {
+        "campo": "fructificacion",
+        "rol": "daso",
+        "obligatorio": true,
+        "enServidor": true
+      },
+      {
+        "campo": "rectitud",
+        "rol": "daso",
+        "obligatorio": true,
+        "enServidor": true
+      },
+      {
+        "campo": "espacioCrec",
+        "rol": "daso",
+        "obligatorio": true,
+        "enServidor": true
+      },
+      {
+        "campo": "fitosanitario.copa",
+        "rol": "daso",
+        "obligatorio": true,
+        "enServidor": true
+      },
+      {
+        "campo": "fitosanitario.raiz",
+        "rol": "fito",
+        "obligatorio": true,
+        "enServidor": true
+      },
+      {
+        "campo": "fitosanitario.fuste",
+        "rol": "fito",
+        "obligatorio": true,
+        "enServidor": true
+      },
+      {
+        "campo": "fitosanitario.corteza",
+        "rol": "fito",
+        "obligatorio": true,
+        "enServidor": true
+      },
+      {
+        "campo": "fitosanitario.ramas",
+        "rol": "fito",
+        "obligatorio": true,
+        "enServidor": true
+      },
+      {
+        "campo": "fitosanitario.hojas",
+        "rol": "fito",
+        "obligatorio": true,
+        "enServidor": true
+      },
+      {
+        "campo": "fitosanitario.cima",
+        "rol": "fito",
+        "obligatorio": true,
+        "enServidor": true
+      },
+      {
+        "campo": "riesgos.caida",
+        "rol": "fito",
+        "obligatorio": true,
+        "enServidor": true
+      },
+      {
+        "campo": "riesgos.construcciones",
+        "rol": "fito",
+        "obligatorio": true,
+        "enServidor": true
+      },
+      {
+        "campo": "riesgos.circulacion",
+        "rol": "fito",
+        "obligatorio": true,
+        "enServidor": true
+      },
+      {
+        "campo": "riesgos.redesAereas",
+        "rol": "fito",
+        "obligatorio": true,
+        "enServidor": true
+      },
+      {
+        "campo": "riesgos.danoRaices",
+        "rol": "fito",
+        "obligatorio": true,
+        "enServidor": true
+      },
+      {
+        "campo": "nivelRiesgoGeneral",
+        "rol": "fito",
+        "obligatorio": true,
+        "enServidor": true
+      },
+      {
+        "campo": "prioridadAtencion",
+        "rol": "fito",
+        "obligatorio": true,
+        "enServidor": true
+      },
+      {
+        "campo": "enfermedades",
+        "rol": "fito",
+        "obligatorio": false,
+        "enServidor": true
+      },
+      {
+        "campo": "ubicEnfermedades",
+        "rol": "fito",
+        "obligatorio": false,
+        "enServidor": true
+      },
+      {
+        "campo": "plagas",
+        "rol": "fito",
+        "obligatorio": false,
+        "enServidor": true
+      },
+      {
+        "campo": "ubicPlagas",
+        "rol": "fito",
+        "obligatorio": false,
+        "enServidor": true
+      },
+      {
+        "campo": "problemasFisicos",
+        "rol": "fito",
+        "obligatorio": false,
+        "enServidor": true
+      },
+      {
+        "campo": "acciones",
+        "rol": "fito",
+        "obligatorio": false,
+        "enServidor": true
+      },
+      {
+        "campo": "riesgos.otros",
+        "rol": "fito",
+        "obligatorio": false,
+        "enServidor": true
+      }
+    ]
+  },
+  "resultados": [
+    {
+      "condicion": "A",
+      "corteSegundos": 0,
+      "semillas": 20,
+      "total": {
+        "arboles": 240,
+        "guardados": 240,
+        "borradores": 0,
+        "sincronizados": 240,
+        "intentosEnvio": 339,
+        "registrosServidor": 240,
+        "completitudObligatoriosLocal": {
+          "valor": 100,
+          "num": 9600,
+          "den": 9600
+        },
+        "completitudObligatoriosServidor": {
+          "valor": 100,
+          "num": 9360,
+          "den": 9360
+        },
+        "completitudOpcionalesLocal": {
+          "valor": 100,
+          "num": 1920,
+          "den": 1920
+        },
+        "completitudOpcionalesServidor": {
+          "valor": 100,
+          "num": 1920,
+          "den": 1920
+        },
+        "contradicciones": {
+          "valor": 0,
+          "num": 0,
+          "den": 240
+        },
+        "coincidenciaLocalServidor": {
+          "valor": 100,
+          "num": 11280,
+          "den": 11280
+        },
+        "fidelidadAtributos": {
+          "valor": 100,
+          "num": 11280,
+          "den": 11280
+        },
+        "errorGeodesicoIntroducido": {
+          "rmseM": 0,
+          "maxM": 0,
+          "pares": 240
+        },
+        "trazabilidad": {
+          "valor": 100,
+          "num": 240,
+          "den": 240
+        },
+        "duplicidad": {
+          "valor": 0,
+          "num": 0,
+          "den": 240
+        }
+      },
+      "porConfiguracion": {
+        "C3": {
+          "arboles": 120,
+          "guardados": 120,
+          "borradores": 0,
+          "sincronizados": 120,
+          "intentosEnvio": 161,
+          "registrosServidor": 120,
+          "completitudObligatoriosLocal": {
+            "valor": 100,
+            "num": 4800,
+            "den": 4800
+          },
+          "completitudObligatoriosServidor": {
+            "valor": 100,
+            "num": 4680,
+            "den": 4680
+          },
+          "completitudOpcionalesLocal": {
+            "valor": 100,
+            "num": 960,
+            "den": 960
+          },
+          "completitudOpcionalesServidor": {
+            "valor": 100,
+            "num": 960,
+            "den": 960
+          },
+          "contradicciones": {
+            "valor": 0,
+            "num": 0,
+            "den": 120
+          },
+          "coincidenciaLocalServidor": {
+            "valor": 100,
+            "num": 5640,
+            "den": 5640
+          },
+          "fidelidadAtributos": {
+            "valor": 100,
+            "num": 5640,
+            "den": 5640
+          },
+          "errorGeodesicoIntroducido": {
+            "rmseM": 0,
+            "maxM": 0,
+            "pares": 120
+          },
+          "trazabilidad": {
+            "valor": 100,
+            "num": 120,
+            "den": 120
+          },
+          "duplicidad": {
+            "valor": 0,
+            "num": 0,
+            "den": 120
+          }
+        },
+        "C2": {
+          "arboles": 120,
+          "guardados": 120,
+          "borradores": 0,
+          "sincronizados": 120,
+          "intentosEnvio": 178,
+          "registrosServidor": 120,
+          "completitudObligatoriosLocal": {
+            "valor": 100,
+            "num": 4800,
+            "den": 4800
+          },
+          "completitudObligatoriosServidor": {
+            "valor": 100,
+            "num": 4680,
+            "den": 4680
+          },
+          "completitudOpcionalesLocal": {
+            "valor": 100,
+            "num": 960,
+            "den": 960
+          },
+          "completitudOpcionalesServidor": {
+            "valor": 100,
+            "num": 960,
+            "den": 960
+          },
+          "contradicciones": {
+            "valor": 0,
+            "num": 0,
+            "den": 120
+          },
+          "coincidenciaLocalServidor": {
+            "valor": 100,
+            "num": 5640,
+            "den": 5640
+          },
+          "fidelidadAtributos": {
+            "valor": 100,
+            "num": 5640,
+            "den": 5640
+          },
+          "errorGeodesicoIntroducido": {
+            "rmseM": 0,
+            "maxM": 0,
+            "pares": 120
+          },
+          "trazabilidad": {
+            "valor": 100,
+            "num": 120,
+            "den": 120
+          },
+          "duplicidad": {
+            "valor": 0,
+            "num": 0,
+            "den": 120
+          }
+        }
+      },
+      "ablacionSinIdempotencia": {
+        "arboles": 240,
+        "guardados": 240,
+        "borradores": 0,
+        "sincronizados": 240,
+        "intentosEnvio": 339,
+        "registrosServidor": 267,
+        "completitudObligatoriosLocal": {
+          "valor": 100,
+          "num": 9600,
+          "den": 9600
+        },
+        "completitudObligatoriosServidor": {
+          "valor": 99.72,
+          "num": 9334,
+          "den": 9360
+        },
+        "completitudOpcionalesLocal": {
+          "valor": 100,
+          "num": 1920,
+          "den": 1920
+        },
+        "completitudOpcionalesServidor": {
+          "valor": 100,
+          "num": 1920,
+          "den": 1920
+        },
+        "contradicciones": {
+          "valor": 0,
+          "num": 0,
+          "den": 240
+        },
+        "coincidenciaLocalServidor": {
+          "valor": 99.77,
+          "num": 11254,
+          "den": 11280
+        },
+        "fidelidadAtributos": {
+          "valor": 99.77,
+          "num": 11254,
+          "den": 11280
+        },
+        "errorGeodesicoIntroducido": {
+          "rmseM": 0,
+          "maxM": 0,
+          "pares": 240
+        },
+        "trazabilidad": {
+          "valor": 89.17,
+          "num": 214,
+          "den": 240
+        },
+        "duplicidad": {
+          "valor": 10.11,
+          "num": 27,
+          "den": 267
+        }
+      },
+      "operacion": {
+        "esperaMediaTrasTerminarS": 5,
+        "guardadosPorTiempoAgotado": 0,
+        "reconexiones": 0,
+        "reunionesManuales": 0,
+        "camposEscritosSinConexion": 0,
+        "arbolesConEdicionSinConexion": 0
+      }
+    },
+    {
+      "condicion": "B",
+      "corteSegundos": 30,
+      "semillas": 20,
+      "total": {
+        "arboles": 240,
+        "guardados": 240,
+        "borradores": 0,
+        "sincronizados": 240,
+        "intentosEnvio": 339,
+        "registrosServidor": 240,
+        "completitudObligatoriosLocal": {
+          "valor": 100,
+          "num": 9600,
+          "den": 9600
+        },
+        "completitudObligatoriosServidor": {
+          "valor": 100,
+          "num": 9360,
+          "den": 9360
+        },
+        "completitudOpcionalesLocal": {
+          "valor": 100,
+          "num": 1920,
+          "den": 1920
+        },
+        "completitudOpcionalesServidor": {
+          "valor": 100,
+          "num": 1920,
+          "den": 1920
+        },
+        "contradicciones": {
+          "valor": 0,
+          "num": 0,
+          "den": 240
+        },
+        "coincidenciaLocalServidor": {
+          "valor": 100,
+          "num": 11280,
+          "den": 11280
+        },
+        "fidelidadAtributos": {
+          "valor": 100,
+          "num": 11280,
+          "den": 11280
+        },
+        "errorGeodesicoIntroducido": {
+          "rmseM": 0,
+          "maxM": 0,
+          "pares": 240
+        },
+        "trazabilidad": {
+          "valor": 100,
+          "num": 240,
+          "den": 240
+        },
+        "duplicidad": {
+          "valor": 0,
+          "num": 0,
+          "den": 240
+        }
+      },
+      "porConfiguracion": {
+        "C3": {
+          "arboles": 120,
+          "guardados": 120,
+          "borradores": 0,
+          "sincronizados": 120,
+          "intentosEnvio": 161,
+          "registrosServidor": 120,
+          "completitudObligatoriosLocal": {
+            "valor": 100,
+            "num": 4800,
+            "den": 4800
+          },
+          "completitudObligatoriosServidor": {
+            "valor": 100,
+            "num": 4680,
+            "den": 4680
+          },
+          "completitudOpcionalesLocal": {
+            "valor": 100,
+            "num": 960,
+            "den": 960
+          },
+          "completitudOpcionalesServidor": {
+            "valor": 100,
+            "num": 960,
+            "den": 960
+          },
+          "contradicciones": {
+            "valor": 0,
+            "num": 0,
+            "den": 120
+          },
+          "coincidenciaLocalServidor": {
+            "valor": 100,
+            "num": 5640,
+            "den": 5640
+          },
+          "fidelidadAtributos": {
+            "valor": 100,
+            "num": 5640,
+            "den": 5640
+          },
+          "errorGeodesicoIntroducido": {
+            "rmseM": 0,
+            "maxM": 0,
+            "pares": 120
+          },
+          "trazabilidad": {
+            "valor": 100,
+            "num": 120,
+            "den": 120
+          },
+          "duplicidad": {
+            "valor": 0,
+            "num": 0,
+            "den": 120
+          }
+        },
+        "C2": {
+          "arboles": 120,
+          "guardados": 120,
+          "borradores": 0,
+          "sincronizados": 120,
+          "intentosEnvio": 178,
+          "registrosServidor": 120,
+          "completitudObligatoriosLocal": {
+            "valor": 100,
+            "num": 4800,
+            "den": 4800
+          },
+          "completitudObligatoriosServidor": {
+            "valor": 100,
+            "num": 4680,
+            "den": 4680
+          },
+          "completitudOpcionalesLocal": {
+            "valor": 100,
+            "num": 960,
+            "den": 960
+          },
+          "completitudOpcionalesServidor": {
+            "valor": 100,
+            "num": 960,
+            "den": 960
+          },
+          "contradicciones": {
+            "valor": 0,
+            "num": 0,
+            "den": 120
+          },
+          "coincidenciaLocalServidor": {
+            "valor": 100,
+            "num": 5640,
+            "den": 5640
+          },
+          "fidelidadAtributos": {
+            "valor": 100,
+            "num": 5640,
+            "den": 5640
+          },
+          "errorGeodesicoIntroducido": {
+            "rmseM": 0,
+            "maxM": 0,
+            "pares": 120
+          },
+          "trazabilidad": {
+            "valor": 100,
+            "num": 120,
+            "den": 120
+          },
+          "duplicidad": {
+            "valor": 0,
+            "num": 0,
+            "den": 120
+          }
+        }
+      },
+      "ablacionSinIdempotencia": {
+        "arboles": 240,
+        "guardados": 240,
+        "borradores": 0,
+        "sincronizados": 240,
+        "intentosEnvio": 339,
+        "registrosServidor": 267,
+        "completitudObligatoriosLocal": {
+          "valor": 100,
+          "num": 9600,
+          "den": 9600
+        },
+        "completitudObligatoriosServidor": {
+          "valor": 99.72,
+          "num": 9334,
+          "den": 9360
+        },
+        "completitudOpcionalesLocal": {
+          "valor": 100,
+          "num": 1920,
+          "den": 1920
+        },
+        "completitudOpcionalesServidor": {
+          "valor": 100,
+          "num": 1920,
+          "den": 1920
+        },
+        "contradicciones": {
+          "valor": 0,
+          "num": 0,
+          "den": 240
+        },
+        "coincidenciaLocalServidor": {
+          "valor": 99.77,
+          "num": 11254,
+          "den": 11280
+        },
+        "fidelidadAtributos": {
+          "valor": 99.77,
+          "num": 11254,
+          "den": 11280
+        },
+        "errorGeodesicoIntroducido": {
+          "rmseM": 0,
+          "maxM": 0,
+          "pares": 240
+        },
+        "trazabilidad": {
+          "valor": 89.17,
+          "num": 214,
+          "den": 240
+        },
+        "duplicidad": {
+          "valor": 10.11,
+          "num": 27,
+          "den": 267
+        }
+      },
+      "operacion": {
+        "esperaMediaTrasTerminarS": 5.7,
+        "guardadosPorTiempoAgotado": 0,
+        "reconexiones": 240,
+        "reunionesManuales": 0,
+        "camposEscritosSinConexion": 1703,
+        "arbolesConEdicionSinConexion": 240
+      }
+    },
+    {
+      "condicion": "S10",
+      "corteSegundos": 10,
+      "semillas": 10,
+      "total": {
+        "arboles": 120,
+        "guardados": 120,
+        "borradores": 0,
+        "sincronizados": 120,
+        "intentosEnvio": 166,
+        "registrosServidor": 120,
+        "completitudObligatoriosLocal": {
+          "valor": 100,
+          "num": 4800,
+          "den": 4800
+        },
+        "completitudObligatoriosServidor": {
+          "valor": 100,
+          "num": 4680,
+          "den": 4680
+        },
+        "completitudOpcionalesLocal": {
+          "valor": 100,
+          "num": 960,
+          "den": 960
+        },
+        "completitudOpcionalesServidor": {
+          "valor": 100,
+          "num": 960,
+          "den": 960
+        },
+        "contradicciones": {
+          "valor": 0,
+          "num": 0,
+          "den": 120
+        },
+        "coincidenciaLocalServidor": {
+          "valor": 100,
+          "num": 5640,
+          "den": 5640
+        },
+        "fidelidadAtributos": {
+          "valor": 100,
+          "num": 5640,
+          "den": 5640
+        },
+        "errorGeodesicoIntroducido": {
+          "rmseM": 0,
+          "maxM": 0,
+          "pares": 120
+        },
+        "trazabilidad": {
+          "valor": 100,
+          "num": 120,
+          "den": 120
+        },
+        "duplicidad": {
+          "valor": 0,
+          "num": 0,
+          "den": 120
+        }
+      },
+      "porConfiguracion": {
+        "C3": {
+          "arboles": 60,
+          "guardados": 60,
+          "borradores": 0,
+          "sincronizados": 60,
+          "intentosEnvio": 84,
+          "registrosServidor": 60,
+          "completitudObligatoriosLocal": {
+            "valor": 100,
+            "num": 2400,
+            "den": 2400
+          },
+          "completitudObligatoriosServidor": {
+            "valor": 100,
+            "num": 2340,
+            "den": 2340
+          },
+          "completitudOpcionalesLocal": {
+            "valor": 100,
+            "num": 480,
+            "den": 480
+          },
+          "completitudOpcionalesServidor": {
+            "valor": 100,
+            "num": 480,
+            "den": 480
+          },
+          "contradicciones": {
+            "valor": 0,
+            "num": 0,
+            "den": 60
+          },
+          "coincidenciaLocalServidor": {
+            "valor": 100,
+            "num": 2820,
+            "den": 2820
+          },
+          "fidelidadAtributos": {
+            "valor": 100,
+            "num": 2820,
+            "den": 2820
+          },
+          "errorGeodesicoIntroducido": {
+            "rmseM": 0,
+            "maxM": 0,
+            "pares": 60
+          },
+          "trazabilidad": {
+            "valor": 100,
+            "num": 60,
+            "den": 60
+          },
+          "duplicidad": {
+            "valor": 0,
+            "num": 0,
+            "den": 60
+          }
+        },
+        "C2": {
+          "arboles": 60,
+          "guardados": 60,
+          "borradores": 0,
+          "sincronizados": 60,
+          "intentosEnvio": 82,
+          "registrosServidor": 60,
+          "completitudObligatoriosLocal": {
+            "valor": 100,
+            "num": 2400,
+            "den": 2400
+          },
+          "completitudObligatoriosServidor": {
+            "valor": 100,
+            "num": 2340,
+            "den": 2340
+          },
+          "completitudOpcionalesLocal": {
+            "valor": 100,
+            "num": 480,
+            "den": 480
+          },
+          "completitudOpcionalesServidor": {
+            "valor": 100,
+            "num": 480,
+            "den": 480
+          },
+          "contradicciones": {
+            "valor": 0,
+            "num": 0,
+            "den": 60
+          },
+          "coincidenciaLocalServidor": {
+            "valor": 100,
+            "num": 2820,
+            "den": 2820
+          },
+          "fidelidadAtributos": {
+            "valor": 100,
+            "num": 2820,
+            "den": 2820
+          },
+          "errorGeodesicoIntroducido": {
+            "rmseM": 0,
+            "maxM": 0,
+            "pares": 60
+          },
+          "trazabilidad": {
+            "valor": 100,
+            "num": 60,
+            "den": 60
+          },
+          "duplicidad": {
+            "valor": 0,
+            "num": 0,
+            "den": 60
+          }
+        }
+      },
+      "operacion": {
+        "esperaMediaTrasTerminarS": 5.1,
+        "guardadosPorTiempoAgotado": 0,
+        "reconexiones": 120,
+        "reunionesManuales": 0,
+        "camposEscritosSinConexion": 253,
+        "arbolesConEdicionSinConexion": 103
+      }
+    },
+    {
+      "condicion": "S60",
+      "corteSegundos": 60,
+      "semillas": 10,
+      "total": {
+        "arboles": 120,
+        "guardados": 120,
+        "borradores": 0,
+        "sincronizados": 120,
+        "intentosEnvio": 166,
+        "registrosServidor": 120,
+        "completitudObligatoriosLocal": {
+          "valor": 100,
+          "num": 4800,
+          "den": 4800
+        },
+        "completitudObligatoriosServidor": {
+          "valor": 100,
+          "num": 4680,
+          "den": 4680
+        },
+        "completitudOpcionalesLocal": {
+          "valor": 100,
+          "num": 960,
+          "den": 960
+        },
+        "completitudOpcionalesServidor": {
+          "valor": 100,
+          "num": 960,
+          "den": 960
+        },
+        "contradicciones": {
+          "valor": 0,
+          "num": 0,
+          "den": 120
+        },
+        "coincidenciaLocalServidor": {
+          "valor": 100,
+          "num": 5640,
+          "den": 5640
+        },
+        "fidelidadAtributos": {
+          "valor": 100,
+          "num": 5640,
+          "den": 5640
+        },
+        "errorGeodesicoIntroducido": {
+          "rmseM": 0,
+          "maxM": 0,
+          "pares": 120
+        },
+        "trazabilidad": {
+          "valor": 100,
+          "num": 120,
+          "den": 120
+        },
+        "duplicidad": {
+          "valor": 0,
+          "num": 0,
+          "den": 120
+        }
+      },
+      "porConfiguracion": {
+        "C3": {
+          "arboles": 60,
+          "guardados": 60,
+          "borradores": 0,
+          "sincronizados": 60,
+          "intentosEnvio": 84,
+          "registrosServidor": 60,
+          "completitudObligatoriosLocal": {
+            "valor": 100,
+            "num": 2400,
+            "den": 2400
+          },
+          "completitudObligatoriosServidor": {
+            "valor": 100,
+            "num": 2340,
+            "den": 2340
+          },
+          "completitudOpcionalesLocal": {
+            "valor": 100,
+            "num": 480,
+            "den": 480
+          },
+          "completitudOpcionalesServidor": {
+            "valor": 100,
+            "num": 480,
+            "den": 480
+          },
+          "contradicciones": {
+            "valor": 0,
+            "num": 0,
+            "den": 60
+          },
+          "coincidenciaLocalServidor": {
+            "valor": 100,
+            "num": 2820,
+            "den": 2820
+          },
+          "fidelidadAtributos": {
+            "valor": 100,
+            "num": 2820,
+            "den": 2820
+          },
+          "errorGeodesicoIntroducido": {
+            "rmseM": 0,
+            "maxM": 0,
+            "pares": 60
+          },
+          "trazabilidad": {
+            "valor": 100,
+            "num": 60,
+            "den": 60
+          },
+          "duplicidad": {
+            "valor": 0,
+            "num": 0,
+            "den": 60
+          }
+        },
+        "C2": {
+          "arboles": 60,
+          "guardados": 60,
+          "borradores": 0,
+          "sincronizados": 60,
+          "intentosEnvio": 82,
+          "registrosServidor": 60,
+          "completitudObligatoriosLocal": {
+            "valor": 100,
+            "num": 2400,
+            "den": 2400
+          },
+          "completitudObligatoriosServidor": {
+            "valor": 100,
+            "num": 2340,
+            "den": 2340
+          },
+          "completitudOpcionalesLocal": {
+            "valor": 100,
+            "num": 480,
+            "den": 480
+          },
+          "completitudOpcionalesServidor": {
+            "valor": 100,
+            "num": 480,
+            "den": 480
+          },
+          "contradicciones": {
+            "valor": 0,
+            "num": 0,
+            "den": 60
+          },
+          "coincidenciaLocalServidor": {
+            "valor": 100,
+            "num": 2820,
+            "den": 2820
+          },
+          "fidelidadAtributos": {
+            "valor": 100,
+            "num": 2820,
+            "den": 2820
+          },
+          "errorGeodesicoIntroducido": {
+            "rmseM": 0,
+            "maxM": 0,
+            "pares": 60
+          },
+          "trazabilidad": {
+            "valor": 100,
+            "num": 60,
+            "den": 60
+          },
+          "duplicidad": {
+            "valor": 0,
+            "num": 0,
+            "den": 60
+          }
+        }
+      },
+      "operacion": {
+        "esperaMediaTrasTerminarS": 14.2,
+        "guardadosPorTiempoAgotado": 0,
+        "reconexiones": 120,
+        "reunionesManuales": 0,
+        "camposEscritosSinConexion": 1372,
+        "arbolesConEdicionSinConexion": 120
+      }
+    },
+    {
+      "condicion": "S90",
+      "corteSegundos": 90,
+      "semillas": 10,
+      "total": {
+        "arboles": 120,
+        "guardados": 120,
+        "borradores": 0,
+        "sincronizados": 120,
+        "intentosEnvio": 166,
+        "registrosServidor": 120,
+        "completitudObligatoriosLocal": {
+          "valor": 100,
+          "num": 4800,
+          "den": 4800
+        },
+        "completitudObligatoriosServidor": {
+          "valor": 100,
+          "num": 4680,
+          "den": 4680
+        },
+        "completitudOpcionalesLocal": {
+          "valor": 100,
+          "num": 960,
+          "den": 960
+        },
+        "completitudOpcionalesServidor": {
+          "valor": 100,
+          "num": 960,
+          "den": 960
+        },
+        "contradicciones": {
+          "valor": 0,
+          "num": 0,
+          "den": 120
+        },
+        "coincidenciaLocalServidor": {
+          "valor": 100,
+          "num": 5640,
+          "den": 5640
+        },
+        "fidelidadAtributos": {
+          "valor": 100,
+          "num": 5640,
+          "den": 5640
+        },
+        "errorGeodesicoIntroducido": {
+          "rmseM": 0,
+          "maxM": 0,
+          "pares": 120
+        },
+        "trazabilidad": {
+          "valor": 100,
+          "num": 120,
+          "den": 120
+        },
+        "duplicidad": {
+          "valor": 0,
+          "num": 0,
+          "den": 120
+        }
+      },
+      "porConfiguracion": {
+        "C3": {
+          "arboles": 60,
+          "guardados": 60,
+          "borradores": 0,
+          "sincronizados": 60,
+          "intentosEnvio": 84,
+          "registrosServidor": 60,
+          "completitudObligatoriosLocal": {
+            "valor": 100,
+            "num": 2400,
+            "den": 2400
+          },
+          "completitudObligatoriosServidor": {
+            "valor": 100,
+            "num": 2340,
+            "den": 2340
+          },
+          "completitudOpcionalesLocal": {
+            "valor": 100,
+            "num": 480,
+            "den": 480
+          },
+          "completitudOpcionalesServidor": {
+            "valor": 100,
+            "num": 480,
+            "den": 480
+          },
+          "contradicciones": {
+            "valor": 0,
+            "num": 0,
+            "den": 60
+          },
+          "coincidenciaLocalServidor": {
+            "valor": 100,
+            "num": 2820,
+            "den": 2820
+          },
+          "fidelidadAtributos": {
+            "valor": 100,
+            "num": 2820,
+            "den": 2820
+          },
+          "errorGeodesicoIntroducido": {
+            "rmseM": 0,
+            "maxM": 0,
+            "pares": 60
+          },
+          "trazabilidad": {
+            "valor": 100,
+            "num": 60,
+            "den": 60
+          },
+          "duplicidad": {
+            "valor": 0,
+            "num": 0,
+            "den": 60
+          }
+        },
+        "C2": {
+          "arboles": 60,
+          "guardados": 60,
+          "borradores": 0,
+          "sincronizados": 60,
+          "intentosEnvio": 82,
+          "registrosServidor": 60,
+          "completitudObligatoriosLocal": {
+            "valor": 100,
+            "num": 2400,
+            "den": 2400
+          },
+          "completitudObligatoriosServidor": {
+            "valor": 100,
+            "num": 2340,
+            "den": 2340
+          },
+          "completitudOpcionalesLocal": {
+            "valor": 100,
+            "num": 480,
+            "den": 480
+          },
+          "completitudOpcionalesServidor": {
+            "valor": 100,
+            "num": 480,
+            "den": 480
+          },
+          "contradicciones": {
+            "valor": 0,
+            "num": 0,
+            "den": 60
+          },
+          "coincidenciaLocalServidor": {
+            "valor": 100,
+            "num": 2820,
+            "den": 2820
+          },
+          "fidelidadAtributos": {
+            "valor": 100,
+            "num": 2820,
+            "den": 2820
+          },
+          "errorGeodesicoIntroducido": {
+            "rmseM": 0,
+            "maxM": 0,
+            "pares": 60
+          },
+          "trazabilidad": {
+            "valor": 100,
+            "num": 60,
+            "den": 60
+          },
+          "duplicidad": {
+            "valor": 0,
+            "num": 0,
+            "den": 60
+          }
+        }
+      },
+      "operacion": {
+        "esperaMediaTrasTerminarS": 41.3,
+        "guardadosPorTiempoAgotado": 0,
+        "reconexiones": 120,
+        "reunionesManuales": 120,
+        "camposEscritosSinConexion": 1706,
+        "arbolesConEdicionSinConexion": 120
+      }
+    },
+    {
+      "condicion": "S120",
+      "corteSegundos": 120,
+      "semillas": 10,
+      "total": {
+        "arboles": 120,
+        "guardados": 120,
+        "borradores": 1,
+        "sincronizados": 119,
+        "intentosEnvio": 164,
+        "registrosServidor": 119,
+        "completitudObligatoriosLocal": {
+          "valor": 99.98,
+          "num": 4799,
+          "den": 4800
+        },
+        "completitudObligatoriosServidor": {
+          "valor": 99.17,
+          "num": 4641,
+          "den": 4680
+        },
+        "completitudOpcionalesLocal": {
+          "valor": 100,
+          "num": 960,
+          "den": 960
+        },
+        "completitudOpcionalesServidor": {
+          "valor": 99.17,
+          "num": 952,
+          "den": 960
+        },
+        "contradicciones": {
+          "valor": 0,
+          "num": 0,
+          "den": 119
+        },
+        "coincidenciaLocalServidor": {
+          "valor": 100,
+          "num": 5593,
+          "den": 5593
+        },
+        "fidelidadAtributos": {
+          "valor": 99.17,
+          "num": 5593,
+          "den": 5640
+        },
+        "errorGeodesicoIntroducido": {
+          "rmseM": 0,
+          "maxM": 0,
+          "pares": 119
+        },
+        "trazabilidad": {
+          "valor": 99.17,
+          "num": 119,
+          "den": 120
+        },
+        "duplicidad": {
+          "valor": 0,
+          "num": 0,
+          "den": 119
+        }
+      },
+      "porConfiguracion": {
+        "C3": {
+          "arboles": 60,
+          "guardados": 60,
+          "borradores": 0,
+          "sincronizados": 60,
+          "intentosEnvio": 84,
+          "registrosServidor": 60,
+          "completitudObligatoriosLocal": {
+            "valor": 100,
+            "num": 2400,
+            "den": 2400
+          },
+          "completitudObligatoriosServidor": {
+            "valor": 100,
+            "num": 2340,
+            "den": 2340
+          },
+          "completitudOpcionalesLocal": {
+            "valor": 100,
+            "num": 480,
+            "den": 480
+          },
+          "completitudOpcionalesServidor": {
+            "valor": 100,
+            "num": 480,
+            "den": 480
+          },
+          "contradicciones": {
+            "valor": 0,
+            "num": 0,
+            "den": 60
+          },
+          "coincidenciaLocalServidor": {
+            "valor": 100,
+            "num": 2820,
+            "den": 2820
+          },
+          "fidelidadAtributos": {
+            "valor": 100,
+            "num": 2820,
+            "den": 2820
+          },
+          "errorGeodesicoIntroducido": {
+            "rmseM": 0,
+            "maxM": 0,
+            "pares": 60
+          },
+          "trazabilidad": {
+            "valor": 100,
+            "num": 60,
+            "den": 60
+          },
+          "duplicidad": {
+            "valor": 0,
+            "num": 0,
+            "den": 60
+          }
+        },
+        "C2": {
+          "arboles": 60,
+          "guardados": 60,
+          "borradores": 1,
+          "sincronizados": 59,
+          "intentosEnvio": 80,
+          "registrosServidor": 59,
+          "completitudObligatoriosLocal": {
+            "valor": 99.96,
+            "num": 2399,
+            "den": 2400
+          },
+          "completitudObligatoriosServidor": {
+            "valor": 98.33,
+            "num": 2301,
+            "den": 2340
+          },
+          "completitudOpcionalesLocal": {
+            "valor": 100,
+            "num": 480,
+            "den": 480
+          },
+          "completitudOpcionalesServidor": {
+            "valor": 98.33,
+            "num": 472,
+            "den": 480
+          },
+          "contradicciones": {
+            "valor": 0,
+            "num": 0,
+            "den": 59
+          },
+          "coincidenciaLocalServidor": {
+            "valor": 100,
+            "num": 2773,
+            "den": 2773
+          },
+          "fidelidadAtributos": {
+            "valor": 98.33,
+            "num": 2773,
+            "den": 2820
+          },
+          "errorGeodesicoIntroducido": {
+            "rmseM": 0,
+            "maxM": 0,
+            "pares": 59
+          },
+          "trazabilidad": {
+            "valor": 98.33,
+            "num": 59,
+            "den": 60
+          },
+          "duplicidad": {
+            "valor": 0,
+            "num": 0,
+            "den": 59
+          }
+        }
+      },
+      "operacion": {
+        "esperaMediaTrasTerminarS": 70.1,
+        "guardadosPorTiempoAgotado": 3,
+        "reconexiones": 118,
+        "reunionesManuales": 119,
+        "camposEscritosSinConexion": 1796,
+        "arbolesConEdicionSinConexion": 120
+      }
+    },
+    {
+      "condicion": "S180",
+      "corteSegundos": 180,
+      "semillas": 10,
+      "total": {
+        "arboles": 120,
+        "guardados": 120,
+        "borradores": 66,
+        "sincronizados": 54,
+        "intentosEnvio": 77,
+        "registrosServidor": 54,
+        "completitudObligatoriosLocal": {
+          "valor": 89.23,
+          "num": 4283,
+          "den": 4800
+        },
+        "completitudObligatoriosServidor": {
+          "valor": 45,
+          "num": 2106,
+          "den": 4680
+        },
+        "completitudOpcionalesLocal": {
+          "valor": 89.69,
+          "num": 861,
+          "den": 960
+        },
+        "completitudOpcionalesServidor": {
+          "valor": 44.9,
+          "num": 431,
+          "den": 960
+        },
+        "contradicciones": {
+          "valor": 0,
+          "num": 0,
+          "den": 54
+        },
+        "coincidenciaLocalServidor": {
+          "valor": 100,
+          "num": 2538,
+          "den": 2538
+        },
+        "fidelidadAtributos": {
+          "valor": 44.98,
+          "num": 2537,
+          "den": 5640
+        },
+        "errorGeodesicoIntroducido": {
+          "rmseM": 0,
+          "maxM": 0,
+          "pares": 54
+        },
+        "trazabilidad": {
+          "valor": 45,
+          "num": 54,
+          "den": 120
+        },
+        "duplicidad": {
+          "valor": 0,
+          "num": 0,
+          "den": 54
+        }
+      },
+      "porConfiguracion": {
+        "C3": {
+          "arboles": 60,
+          "guardados": 60,
+          "borradores": 29,
+          "sincronizados": 31,
+          "intentosEnvio": 42,
+          "registrosServidor": 31,
+          "completitudObligatoriosLocal": {
+            "valor": 93.88,
+            "num": 2253,
+            "den": 2400
+          },
+          "completitudObligatoriosServidor": {
+            "valor": 51.67,
+            "num": 1209,
+            "den": 2340
+          },
+          "completitudOpcionalesLocal": {
+            "valor": 95.42,
+            "num": 458,
+            "den": 480
+          },
+          "completitudOpcionalesServidor": {
+            "valor": 51.46,
+            "num": 247,
+            "den": 480
+          },
+          "contradicciones": {
+            "valor": 0,
+            "num": 0,
+            "den": 31
+          },
+          "coincidenciaLocalServidor": {
+            "valor": 100,
+            "num": 1457,
+            "den": 1457
+          },
+          "fidelidadAtributos": {
+            "valor": 51.63,
+            "num": 1456,
+            "den": 2820
+          },
+          "errorGeodesicoIntroducido": {
+            "rmseM": 0,
+            "maxM": 0,
+            "pares": 31
+          },
+          "trazabilidad": {
+            "valor": 51.67,
+            "num": 31,
+            "den": 60
+          },
+          "duplicidad": {
+            "valor": 0,
+            "num": 0,
+            "den": 31
+          }
+        },
+        "C2": {
+          "arboles": 60,
+          "guardados": 60,
+          "borradores": 37,
+          "sincronizados": 23,
+          "intentosEnvio": 35,
+          "registrosServidor": 23,
+          "completitudObligatoriosLocal": {
+            "valor": 84.58,
+            "num": 2030,
+            "den": 2400
+          },
+          "completitudObligatoriosServidor": {
+            "valor": 38.33,
+            "num": 897,
+            "den": 2340
+          },
+          "completitudOpcionalesLocal": {
+            "valor": 83.96,
+            "num": 403,
+            "den": 480
+          },
+          "completitudOpcionalesServidor": {
+            "valor": 38.33,
+            "num": 184,
+            "den": 480
+          },
+          "contradicciones": {
+            "valor": 0,
+            "num": 0,
+            "den": 23
+          },
+          "coincidenciaLocalServidor": {
+            "valor": 100,
+            "num": 1081,
+            "den": 1081
+          },
+          "fidelidadAtributos": {
+            "valor": 38.33,
+            "num": 1081,
+            "den": 2820
+          },
+          "errorGeodesicoIntroducido": {
+            "rmseM": 0,
+            "maxM": 0,
+            "pares": 23
+          },
+          "trazabilidad": {
+            "valor": 38.33,
+            "num": 23,
+            "den": 60
+          },
+          "duplicidad": {
+            "valor": 0,
+            "num": 0,
+            "den": 23
+          }
+        }
+      },
+      "operacion": {
+        "esperaMediaTrasTerminarS": 112.5,
+        "guardadosPorTiempoAgotado": 72,
+        "reconexiones": 51,
+        "reunionesManuales": 53,
+        "camposEscritosSinConexion": 1796,
+        "arbolesConEdicionSinConexion": 120
+      }
+    }
+  ]
+}

@@ -1,14 +1,33 @@
-import React, { useMemo, useState, useEffect, useCallback, useRef } from 'react';
-import { View, Text, TouchableOpacity, ImageBackground, useWindowDimensions, Modal, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
+import React, { useMemo, useState, useEffect, useCallback, useRef, useDeferredValue } from 'react';
+import { View, Text, TouchableOpacity, ImageBackground, useWindowDimensions, Modal, ScrollView, KeyboardAvoidingView, Platform, InteractionManager } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { CollabProvider, useCollabForm } from '../../../../../services/CollabProvider';
 import CollabSessionModal from './components/CollabSessionModal';
 import FloatingObservationButton from './components/FloatingObservationButton';
+import { CollabHeaderButton, CollabStatusBar } from './components/collab/CollabStatus';
 import { useCollabStore } from '../../../../../store/slices/collabSlice';
+import { useShallow } from 'zustand/react/shallow';
 import { useSelector } from '@legendapp/state/react';
-import CollabManager from '../../../../collab/CollabManager';
-// import removed
-import { SuccessAlert, ErrorAlert, WarningAlert, ConfirmationAlert, showAlert } from '@components/Alerts';
+import {
+  completeMySection,
+  finishSessionAfterSave,
+  leaveSession,
+  pushTreeToQueue,
+  runBatchSave,
+  selectQueueItem,
+  startNextTree,
+  isQueueItemReady,
+  isBatchSaveInProgress,
+  whenIncomingProcessed,
+} from '@modules/collab/collabSession';
+import { getOwnedSteps, observationsTextFor, appendObservations } from '@modules/collab/collabUtils';
+import { ROLE_STEP_MAP } from '@modules/collab/collabConstants';
+import {
+  type RequiredFieldConfig,
+  getMissingRequiredFields,
+  hasInvalidHeights,
+} from './data/requiredFields';
+import { SuccessAlert, ErrorAlert, WarningAlert, ConfirmationAlert, showAlert, showConfirm } from '@components/Alerts';
 import { useFocusEffect } from '@react-navigation/native';
 import NetInfo from '@react-native-community/netinfo';
 import HeaderBar from './components/HeaderBar';
@@ -16,14 +35,19 @@ import Stepper from './components/Stepper';
 import OptionSelectModal from './components/OptionSelectModal';
 import MapModal from './components/MapModal';
 import FooterActions from './components/FooterActions';
-import PhotoMarkerEditorModal from '@components/photoEditing/PhotoMarkerEditorModal';
+import PhotoMarkerEditorModal from './components/PhotoMarkerEditorModal';
 import CropEditorModal from '@components/photoEditing/CropEditorModal';
 import PhotoActionsSheet from '@components/photoEditing/PhotoActionsSheet';
 import PhotoViewerModal from '@components/photoEditing/PhotoViewerModal';
-import Loader from '@components/Loader/Loader';
+import LoadingOverlay from '@components/Loader/LoadingOverlay';
 import StepGeneral, { type TaxonomySearchMode } from './steps/StepGeneral';
 import { RegisterCatalogsProvider, useRegisterCatalogs } from './context/RegisterCatalogsContext';
 import RegisterCatalogsGate from './components/RegisterCatalogsGate';
+import TenantPreparationGate from './components/TenantPreparationGate';
+import RegistrationBlockedGate from './components/RegistrationBlockedGate';
+import { useTenantPermissionsStore } from '@store/slices/tenantPermissionsSlice';
+import { getApiErrorCode } from '@utils/apiErrorCodes';
+import { useTenantPreparationStore, selectBlocksRegistration } from '@store/index';
 import { useStep1Selects } from './hooks/useStep1Selects';
 import { usePhotoMarkerQueue } from './hooks/usePhotoMarkerQueue';
 import { useAutoAltitude } from './hooks/useAutoAltitude';
@@ -37,11 +61,29 @@ import TreeQueueBar from './components/TreeQueueBar';
 import { spacing, globalComponentStyles, colors } from '@styles/theme';
 import { RegisterTreeForm, PickerState } from './types';
 import { useNestedSetter } from './useNestedSetter';
-import { TreeQueueItem } from '@modules/collab/treeQueue';
 
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
-import { saveLocalTree, saveSyncedLocalTree, updateLocalTree, markCorrectionSubmitted } from './data/localTreeService';
+import {
+  pickPhotosFromGallery,
+  capturePhotoFromCamera,
+  consumePendingPickerPhotos,
+  hasRecentPendingPicker,
+  NATIVE_UNAVAILABLE_MESSAGE,
+} from '@services/treePhotoPicker';
+import {
+  saveLocalTree,
+  saveSyncedLocalTree,
+  updateLocalTree,
+  markCorrectionSubmitted,
+  syncLocalTree,
+  savePhotoUploadPendingTree,
+  isMissingActiveTenantError,
+  getLocalTreeUuid,
+  generateClientRequestId,
+} from './data/localTreeService';
+import { isPendingPhotoUploadError } from './data/registerService';
+import { markLocalSiteVerifiedByName } from './data/localSelectService';
 import { findLiveTreeAtCoordinate } from './data/duplicateCoordinateService';
 import { isAdmin } from '@modules/auth/data/authService';
 import {
@@ -49,11 +91,12 @@ import {
   labelToEnum,
   hasRevisionObservations,
 } from './utils/registrationStatus';
-import { submitFullRegistration, MAX_TREE_PHOTOS } from './data/registerService';
+import { submitFullRegistration, MAX_TREE_PHOTOS, MIN_TREE_PHOTOS } from './data/registerService';
 import { hasInternetConnection } from '../../../../../utils/networkService';
 import { useScreenDimensions } from '../../hooks/useScreenDimensions';
 import { createRegisterTreeScreenStyles } from './RegisterTreeScreen.styles';
-import { getCurrentTenantMapConfig, syncTenantBoundaryFromApi } from '@utils/tenantMapConfig';
+import { createActiveBoundaryResolver } from './data/activeBoundaryResolver';
+import { REGISTER_STEPS } from './data/registerSteps';
 import { isPointInsideBoundary, isValidLngLat } from '@utils/geoBoundaryUtils';
 import { invalidateDashboardCache } from '@utils/mapService';
 import { StorageService } from '@utils/storage';
@@ -61,7 +104,7 @@ import { useMapStore, useMeasureStore } from '@store/index';
 import { resolveLocalTreeCode, type ResolvedTreeCode } from '@utils/treeCodeResolver';
 import { generatePlusCodeFromStrings } from '@utils/plusCode';
 import { validateCodeOnline } from '@utils/treeCodeValidator';
-import { getAuthHeaders } from '@utils/apiUtils';
+import { getAuthHeaders, isApiError } from '@utils/apiUtils';
 
 
 const createDefaultForm = (): RegisterTreeForm => ({
@@ -151,13 +194,6 @@ const KEEP_ALIVE_STEP_IDS = ['measure', 'phyto', 'risk'];
 // Separación entre pre-montajes: cada step se monta en su propio frame de reposo para no encadenar el
 // costo en un solo salto (evita jank mientras el usuario llena el primer step).
 const WARMUP_STAGGER_MS = 350;
-
-type RequiredFieldConfig = {
-  keyPath: string;
-  label: string;
-  step: number;
-  isMissing?: (source: RegisterTreeForm) => boolean;
-};
 
 // Baseline del código del servidor para edición synced. Los entry points no siempre hidratan
 // `googleCode` en initialData (p. ej. "Árboles" solo trae `codigoFinal`=item.code), así que la celda
@@ -249,22 +285,24 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
   // cuando no están listos (empty/error) para guiar a preparar el tenant o reintentar.
   const { status: catalogStatus, errorDetail: catalogErrorDetail, refreshCatalogs } = useRegisterCatalogs();
   const [step, setStep] = useState(0);
+  // El Stepper y el pie siguen a `step` al instante; el contenido del paso (lo caro: montar el
+  // formulario destino) sigue a `contentStep`, que React renderiza con menor prioridad. Así el
+  // resaltado del paso responde al toque aunque el montaje tarde unos frames.
+  const contentStep = useDeferredValue(step);
+  const stepRef = useRef(step);
+  useEffect(() => { stepRef.current = step; }, [step]);
   // Modo del toggle de taxonomía (Común/Especie/Familia) — elevado aquí para sobrevivir al remonte del step.
   const [searchMode, setSearchMode] = useState<TaxonomySearchMode>('comun');
-  const { sessionActive, pipelineMode, specializedRole } = useCollabStore();
+  const { pipelineMode, specializedRole, activeQueueId } = useCollabStore(useShallow((s) => ({
+    pipelineMode: s.pipelineMode, specializedRole: s.specializedRole, activeQueueId: s.activeQueueId,
+  })));
 
-  const stepItems = useMemo(() => {
-    const defaultSteps = [
-      { id: 'location', label: 'Ubicación Geográfica', icon: <MaterialCommunityIcons key="step-location" name="map-marker" size={22} color={colors.primary.dark} /> },
-      { id: 'info', label: 'Información General', icon: <MaterialCommunityIcons key="step-info" name="information-outline" size={22} color={colors.primary.dark} /> },
-      { id: 'measure', label: 'Mediciones Avanzadas', icon: <MaterialCommunityIcons key="step-measure" name="ruler-square-compass" size={22} color={colors.primary.dark} /> },
-      { id: 'phyto', label: 'Estado Fitosanitario', icon: <MaterialCommunityIcons key="step-phytosanitary" name="bug" size={22} color={colors.primary.dark} /> },
-      { id: 'risk', label: 'Riesgos del Árbol', icon: <MaterialCommunityIcons key="step-risk" name="alert-outline" size={22} color={colors.primary.dark} /> },
-      { id: 'review', label: 'Revisión de Datos', icon: <MaterialCommunityIcons key="step-review" name="clipboard-check-outline" size={22} color={colors.primary.dark} /> },
-    ];
-
-    return defaultSteps;
-  }, [pipelineMode, specializedRole]);
+  // Pasos y sus íconos: fuente única en data/registerSteps.ts (la revisión usa los mismos).
+  const stepItems = useMemo(() => REGISTER_STEPS.map((item) => ({
+    id: item.id,
+    label: item.label,
+    icon: <MaterialCommunityIcons key={`step-${item.id}`} name={item.icon} size={22} color={colors.primary.dark} />,
+  })), []);
 
   const total = stepItems.length;
   const scrollRef = useRef<any>(null);
@@ -304,7 +342,9 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
   useEffect(() => {
     if (activeDraftId && initialData) {
       setForm(hydrateForm(initialData));
-    } else if (!form$.get().familia && !activeDraftId) {
+    } else if (!form$.get().familia && !activeDraftId && !useCollabStore.getState().sessionActive) {
+      // Con una sesión activa el formulario compartido se conserva al volver a la pantalla: reiniciarlo
+      // borraba la sección propia si el georreferencial aún no había elegido la familia.
       setForm(createDefaultForm());
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -417,6 +457,10 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
   }, [form.lat, form.lng, activeDraftId, codeResolveSession]);
 
   const setF = useNestedSetter(setForm);
+  // Último formulario para los manejadores de navegación: así no cambian de identidad con cada
+  // tecla y el Stepper (React.memo) no se vuelve a renderizar mientras el usuario escribe.
+  const formRef = useRef(form);
+  useEffect(() => { formRef.current = form; }, [form]);
 
   const {
     status: altitudeStatus,
@@ -535,38 +579,13 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
   }, [enqueuePhotoEdit, form.photoUris, setForm]);
 
   const [collabModalVisible, setCollabModalVisible] = useState(false);
-  const { networkRole } = useCollabStore();
+  const openCollabModal = useCallback(() => setCollabModalVisible(true), []);
+  const closeCollabModal = useCallback(() => setCollabModalVisible(false), []);
 
-  const resolveActiveBoundaryGeoJson = useCallback(async () => {
-    const tenantConfig = await getCurrentTenantMapConfig({ allowDefaultFallback: false });
-
-    if (!tenantConfig.tenantId) {
-      return {
-        ok: false as const,
-        message: 'No hay un tenant activo válido. Activa un tenant antes de capturar la ubicación.',
-      };
-    }
-
-    let boundaryGeoJson = tenantConfig.boundaryGeoJson;
-    if (!boundaryGeoJson) {
-      boundaryGeoJson = await syncTenantBoundaryFromApi(tenantConfig.tenantId, {
-        requireAreaBoundary: true,
-      });
-    }
-
-    if (!boundaryGeoJson) {
-      return {
-        ok: false as const,
-        message: 'No se pudo validar la ubicación porque el tenant activo no tiene un boundary_geojson poligonal configurado.',
-      };
-    }
-
-    return {
-      ok: true as const,
-      tenantConfig,
-      boundaryGeoJson,
-    };
-  }, []);
+  // Polígono del tenant cacheado en memoria: antes se leía y parseaba en cada salida del paso de
+  // ubicación (ver data/activeBoundaryResolver.ts). Se invalida al volver a enfocar la pantalla.
+  const boundaryResolverRef = useRef(createActiveBoundaryResolver());
+  const resolveActiveBoundaryGeoJson = useCallback(() => boundaryResolverRef.current.resolve(), []);
 
   const validateLocationAgainstActiveBoundary = useCallback(async (
     location: [number, number],
@@ -594,8 +613,8 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
   }, [resolveActiveBoundaryGeoJson]);
 
   const validateCurrentFormLocation = useCallback(async () => {
-    const latRaw = String(form.lat ?? '').trim();
-    const lngRaw = String(form.lng ?? '').trim();
+    const latRaw = String(formRef.current.lat ?? '').trim();
+    const lngRaw = String(formRef.current.lng ?? '').trim();
 
     if (!latRaw && !lngRaw) {
       return { ok: true as const };
@@ -622,57 +641,49 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
       [lng, lat],
       'Las coordenadas del formulario están fuera de los límites permitidos para el registro.',
     );
-  }, [form.lat, form.lng, validateLocationAgainstActiveBoundary]);
+  }, [validateLocationAgainstActiveBoundary]);
+
+  // Comprobaciones al salir del paso actual hacia `targetStep`. Lee step y form desde refs para que
+  // los manejadores del Stepper y del pie sean estables (ver formRef).
+  const canLeaveCurrentStep = useCallback(async (targetStep: number): Promise<boolean> => {
+    const current = stepRef.current;
+    if (current === 0 && targetStep > 0) {
+      const locationValidation = await validateCurrentFormLocation();
+      if (locationValidation.ok === false) {
+        showAlert({ variant: 'error', title: 'Error', message: (locationValidation as any).message });
+        return false;
+      }
+    }
+
+    // Al salir del step de medición hacia adelante: bloquear si la altura comercial supera la total.
+    if (current === MEASURE_STEP_INDEX && targetStep > MEASURE_STEP_INDEX && isCommercialHeightAboveTotal(formRef.current)) {
+      showAlert({
+        variant: 'error',
+        title: 'Altura inválida',
+        message: 'La altura total debe ser mayor o igual a la altura comercial. Corrige las alturas para continuar.',
+      });
+      return false;
+    }
+    return true;
+  }, [validateCurrentFormLocation]);
 
   const nextWithLocationValidation = useCallback(async () => {
-    if (step === 0) {
-      const locationValidation = await validateCurrentFormLocation();
-      if (locationValidation.ok === false) {
-        showAlert({ variant: 'error', title: 'Error', message: (locationValidation as any).message });
-        return;
-      }
-    }
-
-    // Al salir del step de medición: bloquear si la altura comercial supera la total.
-    if (step === MEASURE_STEP_INDEX && isCommercialHeightAboveTotal(form)) {
-      showAlert({
-        variant: 'error',
-        title: 'Altura inválida',
-        message: 'La altura total debe ser mayor o igual a la altura comercial. Corrige las alturas para continuar.',
-      });
-      return;
-    }
-
-    setStep(s => Math.min(s + 1, total - 1));
-  }, [step, total, validateCurrentFormLocation, form]);
+    const targetStep = Math.min(stepRef.current + 1, total - 1);
+    if (!(await canLeaveCurrentStep(targetStep))) return;
+    setStep(targetStep);
+  }, [total, canLeaveCurrentStep]);
 
   const handleStepPress = useCallback(async (targetStep: number) => {
-    if (step === 0 && targetStep > 0) {
-      const locationValidation = await validateCurrentFormLocation();
-      if (locationValidation.ok === false) {
-        showAlert({ variant: 'error', title: 'Error', message: (locationValidation as any).message });
-        return;
-      }
-    }
-
-    // Bloquear el salto hacia adelante desde medición si la altura comercial supera la total.
-    if (step === MEASURE_STEP_INDEX && targetStep > MEASURE_STEP_INDEX && isCommercialHeightAboveTotal(form)) {
-      showAlert({
-        variant: 'error',
-        title: 'Altura inválida',
-        message: 'La altura total debe ser mayor o igual a la altura comercial. Corrige las alturas para continuar.',
-      });
-      return;
-    }
-
+    if (targetStep === stepRef.current) return;
+    if (!(await canLeaveCurrentStep(targetStep))) return;
     setStep(targetStep);
-  }, [step, validateCurrentFormLocation, form]);
+  }, [canLeaveCurrentStep]);
 
   useFocusEffect(
     useCallback(() => {
       let mounted = true;
-
-
+      // Al volver (p. ej. desde Configuración tras re-preparar el tenant) se relee el polígono una vez.
+      boundaryResolverRef.current.invalidate();
 
       const unsubscribeNetInfo = NetInfo.addEventListener(state => {
         const isOnline = Boolean(state.isConnected) && state.isInternetReachable !== false;
@@ -744,25 +755,26 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
     };
   };
 
-  const handlePostSave = useCallback(() => {
+  const handlePostSave = useCallback((landingTab?: 'pending' | 'draft') => {
+    // Guarda: onClose de las alertas puede invocar sin argumento (o con un evento). Solo aceptamos los
+    // tabs válidos; cualquier otra cosa cae a undefined (tab por defecto de MyRecords).
+    const tab = landingTab === 'pending' || landingTab === 'draft' ? landingTab : undefined;
     const store = useCollabStore.getState();
     if (store.sessionActive && store.networkRole === 'master') {
       setShowNextTreePrompt(true);
     } else {
-      if (store.sessionActive) {
-        CollabManager.sendMessage({ type: 'FINISH_SESSION' });
-        store.resetSession();
-      }
+      if (store.sessionActive) void leaveSession();
+      // Ya se agregaron al comentario del árbol guardado: no deben pasar al siguiente.
+      useCollabStore.getState().clearObservations();
       setForm(createDefaultForm());
       setStep(0);
-      navigation.navigate('MyRecords');
+      navigation.navigate('MyRecords', tab ? { initialTab: tab } : undefined);
     }
   }, [setForm, navigation]);
 
   const handleNextTreeConfirm = useCallback(() => {
     setShowNextTreePrompt(false);
-    CollabManager.sendMessage({ type: 'NEXT_TREE' });
-    useCollabStore.getState().clearObservations();
+    startNextTree();
     setForm(createDefaultForm());
     setStep(0);
     // Reiniciar el cronómetro de duración: el siguiente árbol no debe heredar el tiempo del anterior.
@@ -771,8 +783,7 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
 
   const handleNextTreeCancel = useCallback(() => {
     setShowNextTreePrompt(false);
-    CollabManager.sendMessage({ type: 'FINISH_SESSION' });
-    useCollabStore.getState().resetSession();
+    finishSessionAfterSave();
     setForm(createDefaultForm());
     setStep(0);
     navigation.navigate('MyRecords');
@@ -792,17 +803,20 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
         return;
       }
 
-      const formToSubmit = { ...form };
+      // En sesión colaborativa lo último del equipo puede estar procesándose (p. ej. una foto): se
+      // espera y se toma el formulario vigente, no el de este render.
+      if (useCollabStore.getState().sessionActive) await whenIncomingProcessed();
+      const formToSubmit = { ...form$.peek() };
       // Cap de 20 min (1200 s): por encima se descarta como sesión abandonada (formulario dejado abierto).
       const MAX_DURATION_SEC = 1200;
       const rawDuracion = Math.max(0, Math.floor((Date.now() - startedAtRef.current) / 1000));
       formToSubmit.duracionRegistroSeg = rawDuracion <= MAX_DURATION_SEC ? rawDuracion : undefined;
 
-      const obs = useCollabStore.getState().observations;
-      if (obs && obs.length > 0) {
-        const obsText = obs.map(o => o.text).join(', ');
-        formToSubmit.comentario = formToSubmit.comentario ? `${formToSubmit.comentario}, ${obsText}` : obsText;
-      }
+      // Solo las visibles: las borradas quedan como tombstones para que el borrado se propague.
+      formToSubmit.comentario = appendObservations(
+        formToSubmit.comentario,
+        observationsTextFor(useCollabStore.getState().observations, null),
+      );
 
       const isOnline = await hasInternetConnection();
       const freshCode = await resolveFreshCode(activeDraftId);
@@ -874,20 +888,32 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
         }
         if (isOnline) {
           try {
-            await submitFullRegistration(formToSubmit, freshCode);
+            // syncLocalTree, NUNCA submitFullRegistration: la fila ya quedó pending_update/
+            // pending_full arriba, y register-complete crearía un SEGUNDO árbol en el servidor
+            // (el push posterior del SyncManager mandaría además la misma fila como update).
+            await syncLocalTree(localTreeId);
             showAlert({
               variant: 'success',
               title: 'Éxito',
               message: 'Los cambios se guardaron y sincronizaron con el servidor.',
               onClose: handlePostSave,
             });
-          } catch {
-            showAlert({
-              variant: 'success',
-              title: 'Cambios Guardados',
-              message: 'Los cambios se guardaron localmente. Se sincronizarán cuando haya conexión.',
-              onClose: handlePostSave,
-            });
+          } catch (syncError: any) {
+            if (isPendingPhotoUploadError(syncError)) {
+              showAlert({
+                variant: 'warning',
+                title: 'Fotos pendientes',
+                message: 'El árbol se actualizó en el servidor, pero faltan fotos por confirmar. Reintenta la sincronización desde Mis Registros.',
+                onClose: handlePostSave,
+              });
+            } else {
+              showAlert({
+                variant: 'success',
+                title: 'Cambios Guardados',
+                message: 'Los cambios se guardaron localmente. Se sincronizarán cuando haya conexión.',
+                onClose: handlePostSave,
+              });
+            }
           }
         } else {
           showAlert({
@@ -901,9 +927,21 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
       }
 
       if (isOnline) {
+        // Clave de idempotencia estable: reusar el id_a del borrador si existe; si no, generar una
+        // y, al fallar, persistir el borrador con ESA clave para que el reintento envíe la misma
+        // (el backend deduplica por UNIQUE clientRequestId).
+        const clientRequestId = localTreeId != null
+          ? (await getLocalTreeUuid(localTreeId)) ?? generateClientRequestId()
+          : generateClientRequestId();
         try {
-          const result = await submitFullRegistration(formToSubmit, freshCode);
+          const hasPhotos = (formToSubmit.photoUris || []).length > 0;
+          const result = await submitFullRegistration(formToSubmit, freshCode, {
+            requirePhotoUpload: hasPhotos,
+            clientRequestId,
+          });
           didSave = true;
+          // El servidor creó el árbol y su sitio: promover el sitio local pendiente a verificado.
+          await markLocalSiteVerifiedByName(formToSubmit.sitio);
           try {
             await saveSyncedLocalTree(formToSubmit, result);
             showAlert({
@@ -913,22 +951,79 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
               onClose: handlePostSave,
             });
           } catch {
-            showAlert({
-              variant: 'success',
-              title: 'Éxito',
-              message: `El registro remoto fue exitoso, pero no se pudo guardar la auditoría local.`,
-              onClose: handlePostSave,
-            });
+            // El árbol YA existe en el servidor: si la auditoría 'synced' falló, guardar un
+            // respaldo con remoteTreeId para que aparezca en Pendientes y el sync reconcilie
+            // sin recrear el árbol.
+            try {
+              await savePhotoUploadPendingTree(formToSubmit, result.treeId, formToSubmit.photoUris, result);
+              showAlert({
+                variant: 'success',
+                title: 'Éxito',
+                message: `El registro remoto fue exitoso. Quedó pendiente de confirmar en tu dispositivo; lo verás en "Pendientes".`,
+                onClose: () => handlePostSave('pending'),
+              });
+            } catch {
+              showAlert({
+                variant: 'success',
+                title: 'Éxito',
+                message: `El registro remoto fue exitoso, pero no se pudo guardar la auditoría local.`,
+                onClose: handlePostSave,
+              });
+            }
           }
         } catch (apiError: any) {
-          // Server failed, save locally
-          await saveLocalTree(formToSubmit, freshCode);
+          // Árbol creado pero fotos sin confirmar: NO es fallo total — persistir como
+          // pending_photos para que el retry SOLO suba fotos (recrear duplicaría el árbol).
+          if (isPendingPhotoUploadError(apiError)) {
+            // El árbol (y su sitio) SÍ se crearon en el servidor; solo faltan fotos.
+            await markLocalSiteVerifiedByName(formToSubmit.sitio);
+            await savePhotoUploadPendingTree(formToSubmit, apiError.treeId, apiError.pendingPhotoUris, apiError);
+            didSave = true;
+            showAlert({
+              variant: 'warning',
+              title: 'Fotos pendientes',
+              message: 'El árbol se creó en el servidor, pero faltan fotos por confirmar. Reintenta la sincronización desde Mis Registros.',
+              onClose: () => handlePostSave('pending'),
+            });
+            return;
+          }
+          // 422 registerNotAllowed: la asignación no permite registrar en el tenant activo. No es un
+          // error de datos: conservar el trabajo como borrador (sin auto-sync) y mostrar el motivo.
+          if (isApiError(apiError) && getApiErrorCode(apiError.body) === 'registerNotAllowed') {
+            if (localTreeId == null) {
+              await saveLocalTree(formToSubmit, freshCode, { isDraft: true, forcedTreeId: clientRequestId });
+              didSave = true;
+            }
+            void useTenantPermissionsStore.getState().refresh();
+            showAlert({
+              variant: 'error',
+              title: 'Registro no permitido',
+              message: `${apiError.message || 'Tu asignación no permite registrar árboles en este tenant.'} El registro se conservó como borrador.`,
+              onClose: localTreeId == null ? () => handlePostSave('pending') : undefined,
+            });
+            return;
+          }
+          // 4xx de validación (no reintentable): guardar pending solo quemaría los 5 reintentos
+          // contra el mismo error. Mostrar el userMessage del backend y dejar al usuario corregir.
+          if (isApiError(apiError) && !apiError.retryable) {
+            showAlert({
+              variant: 'error',
+              title: 'No se pudo registrar',
+              message: apiError.message || 'Revisa los datos e inténtalo de nuevo.',
+            });
+            return;
+          }
+          // Reintentable / ambiguo (timeout, 5xx): persistir con la MISMA clave para que el
+          // reintento deduplique en el backend (no crear un borrador con id_a nuevo).
+          await saveLocalTree(formToSubmit, freshCode, { forcedTreeId: clientRequestId });
           didSave = true;
           showAlert({
             variant: 'success',
             title: 'Guardado Localmente',
-            message: `Error del servidor: ${apiError.message}. El árbol se sincronizará cuando haya conexión.`,
-            onClose: handlePostSave,
+            message: isApiError(apiError) && apiError.timeout
+              ? 'No pudimos confirmar el envío por conexión inestable. Lo reintentaremos automáticamente.'
+              : 'No se pudo completar el envío. El árbol se sincronizará automáticamente.',
+            onClose: () => handlePostSave('pending'),
           });
         }
       } else {
@@ -939,15 +1034,17 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
           variant: 'success',
           title: 'Guardado Localmente',
           message: 'Sin conexión a internet. El árbol se sincronizará cuando haya conexión.',
-          onClose: handlePostSave,
+          onClose: () => handlePostSave('pending'),
         });
       }
     } catch (error: any) {
       console.error('Error en registro de árbol:', error);
       showAlert({
         variant: 'error',
-        title: 'Error de registro',
-        message: `No se pudo guardar el árbol: ${error.message}`,
+        title: isMissingActiveTenantError(error) ? 'Tenant requerido' : 'Error de registro',
+        message: isMissingActiveTenantError(error)
+          ? error.message
+          : `No se pudo guardar el árbol: ${error.message}`,
       });
     } finally {
       if (didSave) {
@@ -1093,53 +1190,93 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
   };
 
   const handleTakePhoto = useCallback(async () => {
-    // Verificar si el módulo nativo está disponible
-    if (!ImagePicker.launchCameraAsync) {
+    if ((form.photoUris || []).length >= MAX_TREE_PHOTOS) {
+      showAlert({
+        variant: 'warning',
+        title: 'Límite de fotos',
+        message: `Ya tienes ${MAX_TREE_PHOTOS} fotos. Elimina una para agregar otra.`,
+      });
+      return;
+    }
+    // Captura blindada + resize/recompresión (OOM) vía servicio compartido. Recortar es opcional
+    // luego vía el menú por foto; aquí la foto entra tal cual (ya redimensionada).
+    const result = await capturePhotoFromCamera();
+    if (result.status === 'ok') {
+      addPhotos(result.uris);
+      return;
+    }
+    if (result.status === 'canceled') return;
+    if (result.status === 'error' && result.message === NATIVE_UNAVAILABLE_MESSAGE) {
       setCameraErrorAlert(true);
       return;
     }
+    showAlert({
+      variant: 'error',
+      title: result.status === 'permission-denied' ? 'Permiso denegado' : 'Error',
+      message: result.message ?? 'No se pudo tomar la foto.',
+    });
+  }, [addPhotos, form.photoUris]);
 
-    const { status } = await ImagePicker.requestCameraPermissionsAsync();
-    if (status !== 'granted') {
+  const handlePickImage = useCallback(async () => {
+    const currentCount = (form.photoUris || []).length;
+    // Math.max(0): con el tope alcanzado NO se abre el picker. Con max(1) se abría, el usuario
+    // elegía una 7ª foto y addPhotos la recortaba en silencio — parecía un bug de guardado.
+    const availableSlots = Math.max(0, MAX_TREE_PHOTOS - currentCount);
+    if (availableSlots <= 0) {
       showAlert({
-        variant: 'error',
-        title: 'Permiso denegado',
-        message: 'Se necesita permiso para acceder a la cámara.',
+        variant: 'warning',
+        title: 'Límite de fotos',
+        message: `Ya tienes ${MAX_TREE_PHOTOS} fotos. Elimina una para agregar otra.`,
       });
       return;
     }
-
-    // Sin recorte forzado: la foto se agrega tal cual; recortar es opcional vía el menú por foto.
-    const result = await ImagePicker.launchCameraAsync({
-      quality: 0.5,
+    // Selección múltiple blindada + resize/recompresión (OOM) vía servicio compartido.
+    const result = await pickPhotosFromGallery(availableSlots);
+    if (result.status === 'ok') {
+      addPhotos(result.uris.slice(0, availableSlots));
+      return;
+    }
+    if (result.status === 'canceled') return;
+    showAlert({
+      variant: 'error',
+      title: result.status === 'permission-denied' ? 'Permiso denegado' : 'Error',
+      message: result.message ?? 'No se pudieron cargar las fotos.',
     });
+  }, [addPhotos, form.photoUris]);
 
-    if (!result.canceled && result.assets && result.assets.length > 0) {
-      addPhotos([result.assets[0].uri]);
+  // Recupera el resultado pendiente de CUALQUIER picker (cámara o galería) tras recreación de la
+  // MainActivity en Android (memoria baja al volver de WhatsApp): al remontar la pantalla se drena
+  // el resultado con `getPendingResultAsync` y se agregan las fotos que se hubieran perdido.
+  // El ref evita reentradas mientras la recuperación async está en curso.
+  const isConsumingPendingRef = useRef(false);
+  const consumePendingPickerOnFocus = useCallback(async () => {
+    if (isConsumingPendingRef.current) return;
+    if (!(await hasRecentPendingPicker())) return;
+    isConsumingPendingRef.current = true;
+    try {
+      const result = await consumePendingPickerPhotos();
+      if (result.status === 'ok') {
+        addPhotos(result.uris);
+      } else if (result.status !== 'canceled' && result.message) {
+        showAlert({ variant: 'error', title: 'Error', message: result.message });
+      }
+    } finally {
+      isConsumingPendingRef.current = false;
     }
   }, [addPhotos]);
 
-  const handlePickImage = useCallback(async () => {
-    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== 'granted') {
-      showAlert({
-        variant: 'error',
-        title: 'Permiso denegado',
-        message: 'Se necesita permiso para acceder a la galería.',
+  useFocusEffect(
+    useCallback(() => {
+      let isActive = true;
+      const task = InteractionManager.runAfterInteractions(() => {
+        if (isActive) consumePendingPickerOnFocus();
       });
-      return;
-    }
-    const currentCount = (form.photoUris || []).length;
-    const availableSlots = Math.max(1, MAX_TREE_PHOTOS - currentCount);
-    const result = await ImagePicker.launchImageLibraryAsync({
-      quality: 0.5,
-      allowsMultipleSelection: true,
-      selectionLimit: availableSlots,
-    });
-    if (!result.canceled && result.assets && result.assets.length > 0) {
-      addPhotos(result.assets.map(asset => asset.uri));
-    }
-  }, [addPhotos, form.photoUris]);
+      return () => {
+        isActive = false;
+        task.cancel?.();
+      };
+    }, [consumePendingPickerOnFocus]),
+  );
 
   const handleSaveDraft = useCallback(async () => {
     // Árbol respaldado por servidor: no se guarda borrador (botón oculto). Guard defensivo antes del
@@ -1163,6 +1300,7 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
           variant: 'success',
           title: 'Cambios Guardados',
           message: 'Los cambios se han guardado localmente.',
+          onClose: () => navigation.navigate('MyRecords', { initialTab: 'draft' }),
         });
       } else {
         const newId = await saveLocalTree(form, freshCode, { isDraft: true });
@@ -1171,6 +1309,7 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
           variant: 'success',
           title: 'Borrador Guardado',
           message: 'Los datos se han guardado localmente.',
+          onClose: () => navigation.navigate('MyRecords', { initialTab: 'draft' }),
         });
       }
     } catch (error) {
@@ -1187,69 +1326,23 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
   }, [isEditMode, localTreeId, form, activeDraftId, preserveCode, isServerBackedEdit]);
 
   const handleSubmit = async () => {
-    const requiredFields: RequiredFieldConfig[] = [
-      { keyPath: 'lat', label: 'Latitud', step: 0 },
-      { keyPath: 'lng', label: 'Longitud', step: 0 },
-      { keyPath: 'sitio', label: 'Sitio', step: 0 },
-      { keyPath: 'familia', label: 'Familia', step: 1 },
-      { keyPath: 'especie', label: 'Especie', step: 1 },
-      { keyPath: 'nombreComun', label: 'Nombre común', step: 1 },
-      { keyPath: 'colector', label: 'Colector', step: 1 },
-      { keyPath: 'alturaTotal', label: 'Altura total', step: 2 },
-      { keyPath: 'circunferencia', label: 'Circunferencia', step: 2 },
-      { keyPath: 'diametro', label: 'Diámetro', step: 2 },
-      { keyPath: 'alturaComercial', label: 'Altura comercial', step: 2 },
-      { keyPath: 'copaNS', label: 'Copa N-S', step: 2 },
-      { keyPath: 'copaEO', label: 'Copa E-O', step: 2 },
-      { keyPath: 'follaje', label: 'Follaje', step: 2 },
-      { keyPath: 'fitosanitario.copa', label: 'Estado de copa', step: 2 },
-      { keyPath: 'madurez', label: 'Madurez', step: 2 },
-      { keyPath: 'floracion', label: 'Floración', step: 2 },
-      { keyPath: 'fructificacion', label: 'Fructificación', step: 2 },
-      { keyPath: 'rectitud', label: 'Rectitud', step: 2 },
-      { keyPath: 'espacioCrec', label: 'Espacio de crecimiento', step: 2 },
-      {
-        keyPath: 'riesgos',
-        label: 'Riesgos Potenciales',
-        step: 4,
-        isMissing: (source: RegisterTreeForm) => {
-          const riskValues = source?.riesgos;
-          if (!riskValues) return true;
-
-          const requiredRiskKeys: Array<keyof RegisterTreeForm['riesgos']> = [
-            'caida',
-            'construcciones',
-            'circulacion',
-            'redesAereas',
-            'danoRaices',
-          ];
-
-          return requiredRiskKeys.some((riskKey) => {
-            const riskValue = riskValues[riskKey];
-            return typeof riskValue !== 'string' || riskValue.trim() === '';
-          });
-        },
-      },
-    ];
-
-    const getValueByPath = (source: any, path: string) =>
-      path.split('.').reduce((current, key) => (current == null ? undefined : current[key]), source);
-
-    const missing = requiredFields.filter(({ keyPath, isMissing }) => {
-      if (isMissing) {
-        return isMissing(form);
-      }
-
-      const v = getValueByPath(form, keyPath);
-      if (v === null || v === undefined) return true;
-      if (typeof v === 'string') return v.toString().trim() === '';
-      if (Array.isArray(v)) return v.length === 0;
-      return false;
-    });
-
+    // Mismas reglas que la revisión del pipeline y el guardado en lote (data/requiredFields).
+    const missing = getMissingRequiredFields(form);
     if (missing.length > 0) {
       setMissingFields(missing);
       setMissingFieldsOpen(true);
+      return;
+    }
+
+    // Regla del backend re-chequeada EN SUBMIT (no solo en la transición de step): con salto al
+    // campo ofensor, igual que el modal de faltantes.
+    if (hasInvalidHeights(form)) {
+      handleGoToField({ keyPath: 'alturaComercial', label: 'Altura comercial', step: 2 });
+      showAlert({
+        variant: 'error',
+        title: 'Altura inválida',
+        message: 'La altura total debe ser mayor o igual a la altura comercial.',
+      });
       return;
     }
 
@@ -1266,46 +1359,77 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
     setConfirmRegister(true);
   };
 
+  /**
+   * Faltantes en mis pasos: se avisa (no se bloquea, como antes) y se puede completar ahora o
+   * continuar; un árbol con obligatorios vacíos se guarda como borrador al guardar el lote.
+   */
+  const confirmMyStepsComplete = async (steps: number[]): Promise<boolean> => {
+    const missing = getMissingRequiredFields(form, steps);
+    if (missing.length === 0) return true;
+    const preview = missing.slice(0, 3).map((field) => field.label).join(', ');
+    const proceed = await showConfirm({
+      title: 'Faltan datos de tu sección',
+      message: `Faltan ${missing.length} ${missing.length === 1 ? 'campo' : 'campos'}: ${preview}${missing.length > 3 ? '…' : ''}.`
+        + ' Si continúas, el árbol se guardará como borrador hasta completarlos.',
+      confirmText: 'Continuar igual',
+      cancelText: 'Completar ahora',
+      variant: 'warning',
+    });
+    if (!proceed) {
+      setMissingFields(missing);
+      setMissingFieldsOpen(true);
+    }
+    return proceed;
+  };
+
   const handlePipelineSubmit = async () => {
-    if (specializedRole === 'georreferencial') {
-      const locationValidation = await validateCurrentFormLocation();
-      if (!locationValidation.ok) {
-        showAlert({ variant: 'error', title: 'Error', message: (locationValidation as any).message });
+    const collab = useCollabStore.getState();
+    const mySteps = getOwnedSteps(collab.roleLocks, collab.myName);
+    const steps = mySteps.length ? mySteps : (collab.specializedRole ? ROLE_STEP_MAP[collab.specializedRole] : []);
+
+    if (!collab.activeQueueId) {
+      if (!steps.includes(0)) {
+        showAlert({ variant: 'warning', title: 'Sin árbol abierto', message: 'Elige un árbol de la cola para completar tu sección.' });
         return;
       }
-      
-      const newQueueId = Date.now().toString();
-      const newItem: TreeQueueItem = {
-        queueId: newQueueId,
-        form: { ...form },
-        stage: 'queued' as const,
-        label: form.nombreComun || 'Árbol ' + newQueueId.slice(-4),
-        completedSections: { georreferencial: true, dasometrico: false, fitosanitario: false },
-        activeEditors: [],
-        createdAt: Date.now()
-      };
-      
-      useCollabStore.getState().pushToQueue(newItem);
-      CollabManager.sendMessage({ type: 'QUEUE_PUSH', data: { item: newItem } });
-      
-      showAlert({ variant: 'success', title: 'Árbol a la cola', message: 'Se ha añadido el árbol a la cola colaborativa.' });
-      
-      setForm(createDefaultForm());
-      setStep(0);
-    } else {
-      const queueId = useCollabStore.getState().activeQueueId;
-      if (queueId) {
-        useCollabStore.getState().markSectionComplete(queueId, specializedRole!);
-        CollabManager.sendMessage({ type: 'QUEUE_SECTION_DONE', data: { queueId, role: specializedRole! } });
-        CollabManager.sendMessage({ type: 'QUEUE_EDIT_END', data: { queueId, editor: useCollabStore.getState().myName } });
-        useCollabStore.getState().setActiveQueueId(null);
-        
-        showAlert({ variant: 'success', title: 'Sección completada', message: 'Has terminado tu parte para este árbol.' });
+      // Georreferencial: el árbol nuevo entra a la cola con su ubicación e identificación completas.
+      const locationValidation = await validateCurrentFormLocation();
+      if (!locationValidation.ok) {
+        showAlert({ variant: 'error', title: 'Ubicación inválida', message: (locationValidation as any).message });
+        return;
+      }
+      if (!(await confirmMyStepsComplete(steps))) return;
+      setIsSubmitting(true);
+      try {
+        const item = await pushTreeToQueue(form);
         setForm(createDefaultForm());
         setStep(0);
-      } else {
-        showAlert({ variant: 'warning', title: 'Atención', message: 'No tienes ningún árbol activo en la cola.' });
+        startedAtRef.current = Date.now();
+        showAlert({ variant: 'success', title: 'Árbol en la cola', message: `${item.label} ya está disponible para el equipo.` });
+      } finally {
+        setIsSubmitting(false);
       }
+      return;
+    }
+
+    // Árbol de la cola abierto: valida solo mis secciones (no la parte de otro).
+    if (!(await confirmMyStepsComplete(steps.filter((step) => step !== 0 && step !== 1)))) return;
+    if (steps.includes(2) && hasInvalidHeights(form)) {
+      handleGoToField({ keyPath: 'alturaComercial', label: 'Altura comercial', step: 2 });
+      showAlert({ variant: 'error', title: 'Altura inválida', message: 'La altura total debe ser mayor o igual a la altura comercial.' });
+      return;
+    }
+    setIsSubmitting(true);
+    try {
+      const result = await completeMySection();
+      const next = result?.next;
+      showAlert({
+        variant: 'success',
+        title: 'Sección completada',
+        message: next ? `Listo. Se abrió ${next.label}, el siguiente pendiente.` : 'Listo. No quedan árboles pendientes para ti por ahora.',
+      });
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -1328,7 +1452,7 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
       .filter(group => group.fields.length > 0);
   }, [missingFields, stepItems]);
 
-  const currentStepId = stepItems[step]?.id;
+  const currentStepId = stepItems[contentStep]?.id;
 
   // Keep-alive de steps LIVIANOS (medición/fitosanitario/riesgos): quedan montados ocultos
   // (display:none) para que navegar a ellos sea instantáneo (sin unmount+mount del árbol) y frozen
@@ -1366,61 +1490,65 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
     };
   }, [isReady, markStepMounted]);
 
-  const handleSelectTreeQueue = (queueId: string) => {
-    useCollabStore.getState().setActiveQueueId(queueId);
-    const item = useCollabStore.getState().treeQueue.find(i => i.queueId === queueId);
-    if (item) {
-      setForm(item.form);
-      setStep(0);
-      CollabManager.sendMessage({ type: 'QUEUE_EDIT_START', data: { queueId, editor: useCollabStore.getState().myName } });
-    }
-  };
+  const handleSelectTreeQueue = useCallback((queueId: string) => {
+    void selectQueueItem(queueId);
+  }, []);
 
-  const handleBatchSave = async () => {
-    if (networkRole !== 'master') return;
-    const treeQueue = useCollabStore.getState().treeQueue;
+  // Al abrir o cerrar un árbol de la cola (a mano o automáticamente) se va al primer paso propio:
+  // el dasométrico aterriza en Mediciones y no en la revisión del árbol anterior.
+  useEffect(() => {
+    if (!pipelineMode) return;
+    const collab = useCollabStore.getState();
+    const firstOwned = getOwnedSteps(collab.roleLocks, collab.myName)[0];
+    setStep(firstOwned ?? 0);
+  }, [activeQueueId, pipelineMode]);
 
-    if (treeQueue.length === 0) {
-        showAlert({ variant: 'warning', title: 'Cola Vacía', message: 'No hay árboles para guardar.' });
-        return;
+  const handleBatchSave = useCallback(async () => {
+    const collab = useCollabStore.getState();
+    if (collab.networkRole !== 'master') return;
+    if (isBatchSaveInProgress()) {
+      showAlert({ variant: 'warning', title: 'Guardando el lote', message: 'Espera a que termine el guardado en curso.' });
+      return;
     }
+    const queue = collab.treeQueue;
+    if (queue.length === 0) {
+      showAlert({ variant: 'warning', title: 'Cola vacía', message: 'No hay árboles para guardar.' });
+      return;
+    }
+    const ready = queue.filter(isQueueItemReady).length;
+    const drafts = queue.length - ready;
+    const confirmed = await showConfirm({
+      title: 'Guardar lote',
+      message: `Se guardarán ${queue.length} ${queue.length === 1 ? 'árbol' : 'árboles'}: ${ready} ${ready === 1 ? 'completo' : 'completos'}`
+        + ` y ${drafts} como ${drafts === 1 ? 'borrador' : 'borradores'} (les falta alguna sección o dato).`,
+      confirmText: 'Guardar',
+      cancelText: 'Cancelar',
+      variant: 'warning',
+    });
+    if (!confirmed) return;
 
     setIsSubmitting(true);
-    let savedCount = 0;
-    let draftCount = 0;
-
     try {
-        for (const item of treeQueue) {
-            const isComplete = item.completedSections.georreferencial && item.completedSections.dasometrico && item.completedSections.fitosanitario;
-            const freshCode = await resolveLocalTreeCode(item.form.lat, item.form.lng, { tenantId: await StorageService.getSelectedTenantId() });
-            const finalCode = freshCode || { googleCode: '', googleCodeSuffix: null, codigoFinal: '', allLocalOccupiedSuffixes: [], pendingLocalOccupiedSuffixes: [] };
-            
-            const formToSubmit = { ...item.form };
-            const obs = useCollabStore.getState().observations;
-            if (obs && obs.length > 0) {
-                const obsText = obs.map(o => o.text).join(', ');
-                formToSubmit.comentario = formToSubmit.comentario ? `${formToSubmit.comentario}, ${obsText}` : obsText;
-            }
-
-            await saveLocalTree(formToSubmit, finalCode, { isDraft: !isComplete });
-            if (isComplete) savedCount++;
-            else draftCount++;
-        }
-
-        CollabManager.sendMessage({ type: 'BATCH_SAVE', data: { savedCount, draftCount } });
-        useCollabStore.getState().clearQueue();
-        useCollabStore.getState().clearObservations();
-        setForm(createDefaultForm());
-        setStep(0);
-        
-        showAlert({ variant: 'success', title: 'Lote Guardado', message: `Se han guardado ${savedCount} completos y ${draftCount} borradores.` });
-
+      const tenantId = await StorageService.getSelectedTenantId();
+      const result = await runBatchSave(async (treeForm, { isDraft }) => {
+        const freshCode = await resolveLocalTreeCode(treeForm.lat, treeForm.lng, { tenantId });
+        const finalCode = freshCode || {
+          googleCode: '', googleCodeSuffix: null, codigoFinal: '', allLocalOccupiedSuffixes: [], pendingLocalOccupiedSuffixes: [],
+        };
+        await saveLocalTree(treeForm, finalCode, { isDraft });
+      });
+      showAlert({
+        variant: result.failed ? 'warning' : 'success',
+        title: result.failed ? 'Lote guardado con errores' : 'Lote guardado',
+        message: `Se guardaron ${result.saved} ${result.saved === 1 ? 'árbol completo' : 'árboles completos'} y ${result.drafts} ${result.drafts === 1 ? 'borrador' : 'borradores'}.`
+          + (result.failed ? ` ${result.failed} siguen en la cola: vuelve a intentarlo.` : ''),
+      });
     } catch (e) {
-        showAlert({ variant: 'error', title: 'Error', message: 'Ocurrió un error al guardar los árboles.' });
+      showAlert({ variant: 'error', title: 'Error', message: 'Ocurrió un error al guardar los árboles.' });
     } finally {
-        setIsSubmitting(false);
+      setIsSubmitting(false);
     }
-  };
+  }, []);
 
   return (
     <View style={[globalComponentStyles.container, { backgroundColor: '#F0F4F8' }]}>
@@ -1428,17 +1556,10 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
         onMenu={onToggleDrawer}
         onBack={() => navigation.goBack()}
         title={isEditMode ? 'Editar Árbol Local' : 'Registro de Árbol'}
-        rightAction={
-          <TouchableOpacity onPress={() => setCollabModalVisible(true)}>
-            <MaterialCommunityIcons 
-              name={networkRole !== 'none' ? 'account-group' : 'account-group-outline'} 
-              size={26} 
-              color={networkRole !== 'none' ? colors.primary.green : colors.primary.white} 
-            />
-          </TouchableOpacity>
-        }
+        rightAction={<CollabHeaderButton onPress={openCollabModal} />}
       />
-      
+
+      <CollabStatusBar onPress={openCollabModal} />
       <TreeQueueBar onSelectTree={handleSelectTreeQueue} onBatchSave={handleBatchSave} />
 
       {isReady && (
@@ -1526,14 +1647,28 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
         {mountedLightSteps.has('phyto') && (
           <View style={{ display: currentStepId === 'phyto' ? 'flex' : 'none' }}>
             <FrozenStep active={currentStepId === 'phyto'}>
-              <StepPhytosanitary form={form} setF={setF} setPicker={setPicker} setForm={setForm} useOnlineCatalogs={useOnlineCatalogs === true} />
+              <StepPhytosanitary
+                form={form}
+                setF={setF}
+                setPicker={setPicker}
+                setForm={setForm}
+                useOnlineCatalogs={useOnlineCatalogs === true}
+                onFieldLayout={(fieldKey: string, y: number) => registerFieldLayout(3, fieldKey, y)}
+              />
             </FrozenStep>
           </View>
         )}
         {mountedLightSteps.has('risk') && (
           <View style={{ display: currentStepId === 'risk' ? 'flex' : 'none' }}>
             <FrozenStep active={currentStepId === 'risk'}>
-              <StepRisks form={form} setF={setF} setPicker={setPicker} setForm={setForm} useOnlineCatalogs={useOnlineCatalogs === true} />
+              <StepRisks
+                form={form}
+                setF={setF}
+                setPicker={setPicker}
+                setForm={setForm}
+                useOnlineCatalogs={useOnlineCatalogs === true}
+                onFieldLayout={(fieldKey: string, y: number) => registerFieldLayout(4, fieldKey, y)}
+              />
             </FrozenStep>
           </View>
         )}
@@ -1720,26 +1855,14 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
       </>
       )}
 
-      {(!isReady || useOnlineCatalogs === null || isLocating || isSubmitting) && (
-        <View
-          style={{
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: colors.primary.light + 'CC',
-            justifyContent: 'center',
-            alignItems: 'center',
-            paddingHorizontal: spacing.lg,
-          }}
-        >
-          <Loader text={!isReady ? "Preparando interfaz..." : undefined} />
-        </View>
-      )}
+      {/* Un solo loader global (el mismo que la lista de árboles): arranque, catálogos locales,
+          catálogos online, ubicación y envío. El gate de catálogos no muestra otro mientras carga. */}
+      <LoadingOverlay
+        visible={!isReady || catalogStatus === 'loading' || useOnlineCatalogs === null || isLocating || isSubmitting}
+      />
       <CollabSessionModal
         visible={collabModalVisible}
-        onClose={() => setCollabModalVisible(false)}
+        onClose={closeCollabModal}
       />
 
       <FloatingObservationButton />
@@ -1748,6 +1871,62 @@ function RegisterTreeContent({ navigation, onToggleDrawer, route }: any) {
 }
 
 export default function RegisterTreeScreen(props: any) {
+  const blocksRegistration = useTenantPreparationStore(selectBlocksRegistration);
+  // Solo puede pasar de bloqueado a desbloqueado: si la preparación arranca con el formulario ya
+  // abierto (p. ej. el usuario fue a Configuración y volvió), no se desmonta para no perder lo escrito.
+  const [gated, setGated] = useState(blocksRegistration);
+  useEffect(() => {
+    if (!blocksRegistration) setGated(false);
+  }, [blocksRegistration]);
+
+  // Permiso de registrar en el tenant activo (API de permisos por asignación). Solo bloquea el
+  // registro NUEVO: editar un borrador o un árbol adoptado se decide en el servidor por `canUpdate`.
+  const canRegister = useTenantPermissionsStore((s) => s.canRegister);
+  const permissionsTenantId = useTenantPermissionsStore((s) => s.tenantId);
+  const [activeTenantName, setActiveTenantName] = useState<string | null>(null);
+  useEffect(() => {
+    void useTenantPermissionsStore.getState().refresh();
+    StorageService.getSelectedTenant().then((tenant) => setActiveTenantName(tenant?.tenantName ?? null)).catch(() => {});
+  }, []);
+  const isEditingExisting = props.route?.params?.localTreeId != null;
+  const registrationBlocked = !canRegister && permissionsTenantId != null && !isEditingExisting;
+
+  // Tenant ya preparado antes: se puede registrar con los catálogos actuales, pero se avisa.
+  // Todos los hooks van antes de cualquier `return` condicional: si `canRegister` cambia tras el
+  // refresco, un hook después del return hace que React lance "Rendered fewer hooks than expected"
+  // y la pantalla se cierra en vez de mostrar la compuerta.
+  useEffect(() => {
+    const { status, hadPreviousPreparation } = useTenantPreparationStore.getState();
+    if (status === 'running' && hadPreviousPreparation) {
+      showAlert({
+        variant: 'warning',
+        title: 'Preparación en curso',
+        message:
+          'Se están actualizando los datos del tenant. Puedes registrar con los catálogos actuales; los cambios llegarán al terminar.',
+      });
+    }
+  }, []);
+
+  if (registrationBlocked) {
+    return (
+      <RegistrationBlockedGate
+        onMenu={() => props.onToggleDrawer?.()}
+        onBack={() => props.navigation.goBack()}
+        tenantName={activeTenantName}
+      />
+    );
+  }
+
+  if (gated) {
+    return (
+      <TenantPreparationGate
+        onMenu={() => props.onToggleDrawer?.()}
+        onBack={() => props.navigation.goBack()}
+        onOpenSettings={() => props.navigation.navigate('Settings')}
+      />
+    );
+  }
+
   return (
     <CollabProvider>
       <RegisterCatalogsProvider>

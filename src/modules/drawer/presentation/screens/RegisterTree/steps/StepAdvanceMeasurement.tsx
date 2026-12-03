@@ -11,6 +11,8 @@ import {
   getDefaultFruitingVariantForFlowering,
   matchFloweringVariantFromLabel,
   matchFruitingVariantFromLabel,
+  getFloweringToneForFruiting,
+  getFruitingToneForFlowering,
 } from '../utils/phenologySuggestion';
 import { globalTextStyles, spacing, colors } from '@styles/theme';
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
@@ -118,6 +120,38 @@ export default function StepAdvanceMeasurement({
     }
   }, [form.fitosanitario?.copa, setF, suggestedCopaValue]);
 
+  // Tono de guía por opción (coherencia floración↔fructificación): el selector desalienta
+  // visualmente combinaciones fenológicas raras (plena floración + fructificación terminando),
+  // sin bloquearlas. Los tonos se recalculan al cambiar el campo contrario.
+  const selectedFloweringVariant = React.useMemo(
+    () => matchFloweringVariantFromLabel(form.floracion),
+    [form.floracion],
+  );
+  const selectedFruitingVariant = React.useMemo(
+    () => matchFruitingVariantFromLabel(form.fructificacion),
+    [form.fructificacion],
+  );
+  const floracionTonedOptions = React.useMemo(
+    () => floracionOptions.map((option: { label: string; value: any }) => ({
+      ...option,
+      guidanceTone: getFloweringToneForFruiting(
+        matchFloweringVariantFromLabel(option.label),
+        selectedFruitingVariant,
+      ),
+    })),
+    [floracionOptions, selectedFruitingVariant],
+  );
+  const fructificacionTonedOptions = React.useMemo(
+    () => fructificacionOptions.map((option: { label: string; value: any }) => ({
+      ...option,
+      guidanceTone: getFruitingToneForFlowering(
+        selectedFloweringVariant,
+        matchFruitingVariantFromLabel(option.label),
+      ),
+    })),
+    [fructificacionOptions, selectedFloweringVariant],
+  );
+
   // Fructificación-auto: según la floración seleccionada sugiere la fructificación por defecto (p.ej.
   // "Iniciando"/"En floración" → "Sin fructificación") sin pisar una elección manual. Mismo guard por ref.
   const lastAutoFructificacionRef = React.useRef('');
@@ -168,7 +202,7 @@ export default function StepAdvanceMeasurement({
   // ... (keep loading/error checks)
   if (loading) {
     return (
-      <SectionCard title="Mediciones Avanzadas" icon="straighten" subtitle="Cargando información...">
+      <SectionCard section="step-2" title="Mediciones Avanzadas" icon="straighten" subtitle="Cargando información...">
         <View style={{ alignItems: 'center' }}>
           <ActivityIndicator size="large" color={colors.primary.green} />
           <Text style={[globalTextStyles.bodyMedium, { marginTop: spacing.md, color: colors.text.primary }]}>Cargando datos...</Text>
@@ -179,7 +213,7 @@ export default function StepAdvanceMeasurement({
 
   if (error) {
     return (
-      <SectionCard title="Mediciones Avanzadas" icon="error" subtitle="Error al cargar">
+      <SectionCard section="step-2" title="Mediciones Avanzadas" icon="error" subtitle="Error al cargar">
         <View style={{ alignItems: 'center' }}>
           <MaterialIcons name="error-outline" size={48} color={colors.status.error} />
           <Text style={[globalTextStyles.bodyMedium, { color: colors.status.error, marginTop: spacing.md, textAlign: 'center' }]}>Error: {error}</Text>
@@ -189,7 +223,7 @@ export default function StepAdvanceMeasurement({
   }
 
   return (
-    <SectionCard title="Mediciones Avanzadas" icon="straighten" subtitle="Dimensiones y características del árbol">
+    <SectionCard section="step-2" title="Mediciones Avanzadas" icon="straighten" subtitle="Dimensiones y características del árbol">
       <View style={styles.formWrapper}>
 
         {/* Tablet: 4 columns for first few metrics */}
@@ -247,6 +281,29 @@ export default function StepAdvanceMeasurement({
                 />
               </Col>
             </Row>
+            {/* Inclinación de fuste: obligatoria en requiredFields (paridad con la app v1); los
+                inputs se perdieron en el refactor de bifurcaciones de junio de 2026 y el formulario
+                quedaba bloqueado en "campos faltantes" sin forma de llenarlos. */}
+            <Row style={styles.row}>
+              <Col style={styles.col} onLayout={handleFieldLayout('inclArbol')}>
+                <Label text="Inclinación de fuste (°)" required={true} />
+                <Input
+                  value={form.inclArbol}
+                  onChangeText={(t: string) => setF('inclArbol', normalizeDecimalText(t))}
+                  placeholder="Ingresar grados"
+                  keyboardType="decimal-pad"
+                />
+              </Col>
+              <Col style={styles.col} onLayout={handleFieldLayout('compInclArbol')}>
+                <Label text="Compensación de inclinación (m)" required={true} />
+                <Input
+                  value={form.compInclArbol}
+                  onChangeText={(t: string) => setF('compInclArbol', normalizeDecimalText(t))}
+                  placeholder="Ingresar metros"
+                  keyboardType="decimal-pad"
+                />
+              </Col>
+            </Row>
 
             <Row style={styles.row}>
               <Col style={styles.col} onLayout={handleFieldLayout('copaNS')}>
@@ -294,7 +351,9 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'fitosanitario.copa',
                     displayName: 'Estado de Copa',
-                    options: estadoCopaOptions
+                    options: estadoCopaOptions,
+                    hideSearch: true,
+                    optionLayout: 'grid3',
                   })}
                 />
               </Col>
@@ -307,7 +366,9 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'rectitud',
                     displayName: 'Rectitud de Fuste',
-                    options: rectitudOptions
+                    options: rectitudOptions,
+                    hideSearch: true,
+                    optionLayout: 'grid4',
                   })}
                 />
               </Col>
@@ -323,7 +384,9 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'madurez',
                     displayName: 'Madurez',
-                    options: madurezOptions
+                    options: madurezOptions,
+                    hideSearch: true,
+                    optionLayout: 'grid3',
                   })}
                 />
               </Col>
@@ -336,7 +399,9 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'floracion',
                     displayName: 'Floración',
-                    options: floracionOptions
+                    options: floracionTonedOptions,
+                    hideSearch: true,
+                    optionLayout: 'grid4',
                   })}
                 />
               </Col>
@@ -352,7 +417,9 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'fructificacion',
                     displayName: 'Fructificación',
-                    options: fructificacionOptions
+                    options: fructificacionTonedOptions,
+                    hideSearch: true,
+                    optionLayout: 'grid4',
                   })}
                 />
               </Col>
@@ -365,7 +432,9 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'espacioCrec',
                     displayName: 'Espacio de Crecimiento',
-                    options: espacioCrecOptions
+                    options: espacioCrecOptions,
+                    hideSearch: true,
+                    optionLayout: 'grid3',
                   })}
                 />
               </Col>
@@ -425,6 +494,29 @@ export default function StepAdvanceMeasurement({
                 />
               </Col>
             </Row>
+            {/* Inclinación de fuste: obligatoria en requiredFields (paridad con la app v1); los
+                inputs se perdieron en el refactor de bifurcaciones de junio de 2026 y el formulario
+                quedaba bloqueado en "campos faltantes" sin forma de llenarlos. */}
+            <Row style={styles.row}>
+              <Col style={styles.col} onLayout={handleFieldLayout('inclArbol')}>
+                <Label text="Inclinación de fuste (°)" required={true} />
+                <Input
+                  value={form.inclArbol}
+                  onChangeText={(t: string) => setF('inclArbol', normalizeDecimalText(t))}
+                  placeholder="Ingresar en grados"
+                  keyboardType="decimal-pad"
+                />
+              </Col>
+              <Col style={styles.col} onLayout={handleFieldLayout('compInclArbol')}>
+                <Label text="Compensación de inclinación (m)" required={true} />
+                <Input
+                  value={form.compInclArbol}
+                  onChangeText={(t: string) => setF('compInclArbol', normalizeDecimalText(t))}
+                  placeholder="Ingresar en metros"
+                  keyboardType="decimal-pad"
+                />
+              </Col>
+            </Row>
             <Row style={styles.row}>
               <Col style={styles.col} onLayout={handleFieldLayout('copaNS')}>
                 <Label text="Copa N-S (m)" required={true} />
@@ -472,7 +564,9 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'fitosanitario.copa',
                     displayName: 'Estado de Copa',
-                    options: estadoCopaOptions
+                    options: estadoCopaOptions,
+                    hideSearch: true,
+                    optionLayout: 'grid3',
                   })}
                 />
               </Col>
@@ -485,7 +579,9 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'rectitud',
                     displayName: 'Rectitud de Fuste',
-                    options: rectitudOptions
+                    options: rectitudOptions,
+                    hideSearch: true,
+                    optionLayout: 'grid4',
                   })}
                 />
               </Col>
@@ -501,7 +597,9 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'madurez',
                     displayName: 'Madurez',
-                    options: madurezOptions
+                    options: madurezOptions,
+                    hideSearch: true,
+                    optionLayout: 'grid3',
                   })}
                 />
               </Col>
@@ -514,7 +612,9 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'floracion',
                     displayName: 'Floración',
-                    options: floracionOptions
+                    options: floracionTonedOptions,
+                    hideSearch: true,
+                    optionLayout: 'grid4',
                   })}
                 />
               </Col>
@@ -530,7 +630,9 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'fructificacion',
                     displayName: 'Fructificación',
-                    options: fructificacionOptions
+                    options: fructificacionTonedOptions,
+                    hideSearch: true,
+                    optionLayout: 'grid4',
                   })}
                 />
               </Col>
@@ -543,7 +645,9 @@ export default function StepAdvanceMeasurement({
                     open: true,
                     field: 'espacioCrec',
                     displayName: 'Espacio de Crecimiento',
-                    options: espacioCrecOptions
+                    options: espacioCrecOptions,
+                    hideSearch: true,
+                    optionLayout: 'grid3',
                   })}
                 />
               </Col>

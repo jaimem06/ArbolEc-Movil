@@ -10,7 +10,7 @@ import {
   Alert,
 } from 'react-native'
 import type { GestureResponderEvent, PanResponderGestureState } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { MaterialIcons } from '@expo/vector-icons'
 import { colors } from '@styles/theme'
 import { useScreenDimensions } from '../hooks/useScreenDimensions'
@@ -22,10 +22,14 @@ import {
   isTestSessionExpired,
 } from '@modules/auth/data/authService'
 import { drawerStyles } from './DrawerStyles'
-import { getLocalTreeCount } from '../screens/RegisterTree/data/localTreeService'
+// getMyRecordsTotalCount y no getLocalTreeCount: aplica el criterio de visibilidad completo
+// (correcciones guardadas, synced adoptados, deshabilitados, cross-tenant) — el badge debe
+// coincidir con lo que la lista muestra.
+import { getMyRecordsTotalCount } from '../utils/myRecordsCount'
 import { getCorrectionCount } from '../screens/Corrections/data/correctionsService'
-import { fetchMyAssignedCount } from '@modules/citizenReport/data/citizenReportService'
 import TestModeFeedbackModal from '@modules/auth/presentation/components/TestModeFeedbackModal'
+import DeveloperCredit from '@modules/about/presentation/components/DeveloperCredit'
+import { useCitizenReportBadgeStore, useTenantPermissionsStore } from '@store/index'
 
 interface CustomDrawerProps {
   navigation: any
@@ -38,7 +42,6 @@ type DrawerVisualState = {
   userData: UserData | null
   recordsCount: number
   correctionsCount: number
-  assignedReportsCount: number
   hasActiveTenant: boolean
   isPublicMode: boolean
 }
@@ -54,10 +57,13 @@ export default function CustomDrawer({
   currentRoute,
 }: CustomDrawerProps) {
   const { width: screenWidth, isTablet } = useScreenDimensions()
+  // Insets como padding desde el primer render: el SafeAreaView nativo los aplicaba tras el primer
+  // layout y el menú cambiaba de alto un instante al abrirse.
+  const insets = useSafeAreaInsets()
+  const citizenReportCount = useCitizenReportBadgeStore((state) => state.count)
   const [userData, setUserData] = useState<UserData | null>(null)
   const [recordsCount, setRecordsCount] = useState(0)
   const [correctionsCount, setCorrectionsCount] = useState(0)
-  const [assignedReportsCount, setAssignedReportsCount] = useState(0)
   const [slideAnim] = useState(new Animated.Value(-400)) // Increased offset for wider drawer
   const [fadeAnim] = useState(new Animated.Value(0))
   const [hasActiveTenant, setHasActiveTenant] = useState(true)
@@ -69,6 +75,9 @@ export default function CustomDrawer({
   const [logoutErrorAlert, setLogoutErrorAlert] = useState(false)
   const [feedbackModalVisible, setFeedbackModalVisible] = useState(false)
   const [testSessionExpiredModalVisible, setTestSessionExpiredModalVisible] = useState(false)
+  // Permiso de registrar en el tenant activo: sin él se oculta "Registrar Árbol" (la API respondería
+  // 422 registerNotAllowed). Se refresca al abrir el menú junto con el resto de datos.
+  const canRegister = useTenantPermissionsStore((s) => s.canRegister)
   const testSessionExpiredShownRef = useRef(false)
   const testSessionCheckIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const isOpenRef = useRef(isOpen)
@@ -114,7 +123,6 @@ export default function CustomDrawer({
     if ('userData' in updates) setUserData(updates.userData ?? null)
     if (typeof updates.recordsCount === 'number') setRecordsCount(updates.recordsCount)
     if (typeof updates.correctionsCount === 'number') setCorrectionsCount(updates.correctionsCount)
-    if (typeof updates.assignedReportsCount === 'number') setAssignedReportsCount(updates.assignedReportsCount)
     if (typeof updates.hasActiveTenant === 'boolean') setHasActiveTenant(updates.hasActiveTenant)
     if (typeof updates.isPublicMode === 'boolean') setIsPublicMode(updates.isPublicMode)
   }, [])
@@ -127,9 +135,6 @@ export default function CustomDrawer({
     if ('userData' in pendingVisualState) setUserData(pendingVisualState.userData ?? null)
     if (typeof pendingVisualState.recordsCount === 'number') {
       setRecordsCount(pendingVisualState.recordsCount)
-    }
-    if (typeof pendingVisualState.assignedReportsCount === 'number') {
-      setAssignedReportsCount(pendingVisualState.assignedReportsCount)
     }
     if (typeof pendingVisualState.correctionsCount === 'number') {
       setCorrectionsCount(pendingVisualState.correctionsCount)
@@ -150,7 +155,10 @@ export default function CustomDrawer({
         useNativeDriver: true,
       }),
       Animated.timing(fadeAnim, { toValue: 0, duration: 200, useNativeDriver: true }),
-    ]).start(() => {
+    ]).start(({ finished }) => {
+      // Si la animación se interrumpe (navigation.reset del logout desmonta los nodos), RN
+      // invoca el callback dentro de un useInsertionEffect: un setState ahí crashea en release.
+      if (!finished) return
       onClose()
       flushPendingVisualState()
       afterClose?.()
@@ -180,12 +188,9 @@ export default function CustomDrawer({
       }
 
       const tenantForCount = tokenTenantId ?? selectedTenantId ?? undefined
-      const [count, correctionsTotal, assignedReportsTotal] = await Promise.all([
-        getLocalTreeCount(tenantForCount),
+      const [count, correctionsTotal] = await Promise.all([
+        getMyRecordsTotalCount(tenantForCount),
         getCorrectionCount(tenantForCount ?? null),
-        // Reportes ciudadanos asignados: hace visible la asignación aunque el
-        // push no llegue (sin credenciales FCM o con permiso denegado).
-        publicMode || !token ? Promise.resolve(0) : fetchMyAssignedCount(),
       ])
 
       if (requestId !== refreshRequestIdRef.current) return
@@ -196,8 +201,11 @@ export default function CustomDrawer({
         hasActiveTenant: hasTenant,
         recordsCount: count,
         correctionsCount: correctionsTotal,
-        assignedReportsCount: assignedReportsTotal,
       })
+      // Requiere red: después de los contadores locales y sin esperar (respeta su propio TTL).
+      useCitizenReportBadgeStore.getState().refresh()
+      // Permisos de la asignación en el tenant activo (lectura local, sin red).
+      void useTenantPermissionsStore.getState().refresh()
 
       if (token) {
         const verifyResponse = await verifyToken(token)
@@ -304,7 +312,7 @@ export default function CustomDrawer({
   const drawerItems = [
     { name: 'Inicio', icon: 'home', route: 'Inicio', badge: null },
     { name: 'Lista de Árboles', icon: 'list', route: 'TreeList', badge: null },
-    { name: 'Registrar Árbol', icon: 'nature', route: 'RegisterTree', badge: null },
+    ...(canRegister ? [{ name: 'Registrar Árbol', icon: 'nature', route: 'RegisterTree', badge: null }] : []),
     {
       name: 'Mis Registros',
       icon: 'list-alt',
@@ -317,12 +325,17 @@ export default function CustomDrawer({
       route: 'Corrections',
       badge: correctionsCount > 0 ? String(correctionsCount) : null,
     },
-    {
-      name: 'Reportes Ciudadanos',
-      icon: 'report-problem',
-      route: 'AssignedReports',
-      badge: assignedReportsCount > 0 ? String(assignedReportsCount) : null,
-    },
+    // Reportes ciudadanos asignados (y por asignar, si es admin). No aplica en modo pruebas.
+    ...(isPublicMode
+      ? []
+      : [
+          {
+            name: 'Reportes Ciudadanos',
+            icon: 'report-problem',
+            route: 'AssignedReports',
+            badge: citizenReportCount > 0 ? String(citizenReportCount) : null,
+          },
+        ]),
     // { name: 'Edicion de Árbol', icon: 'edit', route: 'EditTree', badge: null },
     { name: 'Configuración', icon: 'settings', route: 'Settings', badge: null },
   ]
@@ -347,6 +360,8 @@ export default function CustomDrawer({
   const doLogout = async () => {
     try {
       await StorageService.clearAll()
+      useCitizenReportBadgeStore.getState().reset()
+      useTenantPermissionsStore.getState().reset()
       closeDrawer()
       setTimeout(() => {
         navigation.reset({
@@ -383,6 +398,7 @@ export default function CustomDrawer({
   const handleSessionExpiredClose = async () => {
     setSessionExpiredAlert(false)
     await StorageService.clearAll()
+    useCitizenReportBadgeStore.getState().reset()
     closeDrawer()
     setTimeout(() => {
       navigation.reset({
@@ -418,7 +434,7 @@ export default function CustomDrawer({
           drawerStyles.drawerContainer,
           { width: drawerWidth, transform: [{ translateX: slideAnim }] },
         ]}>
-        <SafeAreaView edges={['left', 'top', 'bottom']} style={drawerStyles.safeArea}>
+        <View style={[drawerStyles.safeArea, { paddingTop: insets.top, paddingBottom: insets.bottom, paddingLeft: insets.left }]}>
           {isPublicMode && (
             <View
               style={{
@@ -545,7 +561,9 @@ export default function CustomDrawer({
               )}
 
               {drawerItems.map((item, index) => {
-                const isActive = currentRoute === item.route
+                const isActive =
+                  currentRoute === item.route ||
+                  (item.route === 'AssignedReports' && currentRoute === 'AssignedReportDetail')
                 const isDisabledByTenant = shouldBlockRouteWithoutTenant(item.route)
                 const isBlockedByTestMode = shouldBlockRouteInTestMode(item.route)
                 const isDisabled = isDisabledByTenant || isBlockedByTestMode
@@ -639,11 +657,7 @@ export default function CustomDrawer({
           </ScrollView>
 
           <View style={[drawerStyles.footer, isTablet && { paddingVertical: 24 }]}>
-            <View style={drawerStyles.logoContainer}>
-              <Text style={[drawerStyles.versionText, isTablet && { fontSize: 12 }]}>
-                v1.0.0
-              </Text>
-            </View>
+            <DeveloperCredit onPress={() => closeDrawer(() => navigation.navigate('Developer'))} />
 
             <TouchableOpacity
               style={[drawerStyles.logoutButton, isTablet && { paddingVertical: 12 }]}
@@ -659,7 +673,7 @@ export default function CustomDrawer({
               </Text>
             </TouchableOpacity>
           </View>
-        </SafeAreaView>
+        </View>
       </Animated.View>
 
       {/* Alertas Personalizadas */}

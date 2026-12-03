@@ -2,13 +2,17 @@ import { API_CONFIG } from '../../../../../../config/apiConfig';
 import { StorageService } from '@utils/storage';
 import SecureStorage from '@modules/auth/data/secureStorage';
 import { getDb } from '@modules/database/config';
-import { getAuthHeaders, apiFetch, isApiError, type ApiHeaders } from '@utils/apiUtils';
+import { ApiError, getAuthHeaders, apiFetch, isApiError, type ApiHeaders } from '@utils/apiUtils';
+import { getApiErrorCode, getApiUserMessage } from '@utils/apiErrorCodes';
+import { handleAccountDisabledResponse } from '@services/sessionGuard';
 import { type ResolvedTreeCode } from '@utils/treeCodeResolver';
 import { tb_tipo_sitio, tb_tipo_zona } from '@db/schema/sitio';
 import { and, eq } from 'drizzle-orm';
 import { RegisterTreeForm } from '../types';
+import { findPrincipalIndexInBatch } from './photoPrincipal';
 import { labelToEnum, cleanRevisionObservations, REGISTRATION_STATUS } from '../utils/registrationStatus';
 import { isUnconfirmedCatalogId } from './selectService';
+import { postMultipart, type MultipartResponse } from '@utils/multipartUpload';
 
 export { getAuthHeaders, type ApiHeaders };
 
@@ -90,8 +94,6 @@ interface RegisterCompleteApiResponse {
   googleCodeSuffix?: string | null;
 }
 
-const PHOTO_UPLOAD_TIMEOUT_MS = 60000;
-
 export interface UploadedPhoto {
   id_tp: number;
   idArbol: string;
@@ -100,8 +102,14 @@ export interface UploadedPhoto {
   originalName: string;
   size: number;
   order: number;
+  /** Flag de foto principal del backend (se muestra primero). Puede llegar como tinyint. */
+  es_principal?: boolean;
   createdAt: string;
 }
+
+/** Parser tolerante de es_principal: acepta true, 1 o '1' (Sequelize/MySQL puede devolver tinyint). */
+export const isPrincipalFlag = (value: unknown): boolean =>
+  value === true || value === 1 || value === '1';
 
 export interface TreePhotosUploadResponse {
   saved: boolean;
@@ -109,8 +117,11 @@ export interface TreePhotosUploadResponse {
   photos: UploadedPhoto[];
 }
 
-const DEFAULT_ZONE_TYPE_ID = 1;       // idTipoZona (from web payload reference)
-const DEFAULT_SITE_TYPE_ID = 5;       // idTipoSitio (from web payload reference)
+// Exportados: el vinculo sitio<->tenant creado offline (insertLocalSite) debe usar los mismos
+// defaults que el registro, para que un sitio creado en campo case con lo que el servidor espera.
+export const DEFAULT_ZONE_TYPE_ID = 1;       // idTipoZona (from web payload reference)
+export const DEFAULT_SITE_TYPE_ID = 5;       // idTipoSitio (from web payload reference)
+export const DEFAULT_SITE_ACRONYM = 'GPS';   // acronimoSitio usado por createSite
 export const MAX_TREE_PHOTOS = 6;
 export const MIN_TREE_PHOTOS = 5;
 
@@ -283,8 +294,10 @@ type PendingPhotoUploadErrorArgs = {
   confirmedPhotoCount: number;
   pendingPhotoUris: string[];
   message?: string;
-  /** HTTP status del fallo de subida, para distinguir reintentable (red/5xx) de definitivo (403 tenant). */
+  /** HTTP status del fallo de subida, para distinguir reintentable (red/5xx) de definitivo (403 permiso). */
   status?: number;
+  /** Código estable del backend (`body.error`, p. ej. 'updateNotAllowed'): decide si se reintenta. */
+  code?: string | null;
   cause?: unknown;
 };
 
@@ -300,6 +313,7 @@ export class PendingPhotoUploadError extends Error {
   confirmedPhotoCount: number;
   pendingPhotoUris: string[];
   status?: number;
+  code: string | null;
   cause?: unknown;
 
   constructor({
@@ -315,6 +329,7 @@ export class PendingPhotoUploadError extends Error {
     pendingPhotoUris,
     message,
     status,
+    code,
     cause,
   }: PendingPhotoUploadErrorArgs) {
     super(
@@ -333,6 +348,7 @@ export class PendingPhotoUploadError extends Error {
     this.confirmedPhotoCount = confirmedPhotoCount;
     this.pendingPhotoUris = pendingPhotoUris;
     this.status = status;
+    this.code = code ?? null;
     this.cause = cause;
   }
 }
@@ -612,9 +628,13 @@ export const registerNewPseudonymIfNeeded = async (
   }
 };
 
+/** Hasta 6 fotos de ~1,5 MB en redes de campo lentas: más margen que el timeout por defecto. */
+const PHOTO_UPLOAD_TIMEOUT_MS = 5 * 60 * 1000;
+
 export const registerTreePhotos = async (
   treeId: string,
   photoUris: string[],
+  opts?: { principalUri?: string },
 ): Promise<TreePhotosUploadResponse | null> => {
   if (!treeId || !photoUris?.length) return null;
 
@@ -639,47 +659,57 @@ export const registerTreePhotos = async (
     } as any);
   });
 
-  const tenantId = await StorageService.getSelectedTenantId();
+  // Si la principal está DENTRO de este batch, enviar su índice → el backend la marca atómicamente.
+  // Si no está (null), no se envía y el backend conserva/define la principal por su cuenta.
+  const principalIndex = findPrincipalIndexInBatch(photosToUpload, opts?.principalUri);
+  if (principalIndex !== null) {
+    multipartBody.append('principalIndex', String(principalIndex));
+  }
 
-  let uploadResponse: { status: number; text: string };
+  // XHR y no fetch: el fetch de Expo no admite archivos por URI en FormData (ver multipartUpload.ts).
+  // Sin Content-Type manual: lo genera RN con el boundary. Sin `x-tenant-id`: la API ya no la lee;
+  // el permiso se decide por el tenant del árbol guardado en la BD.
+  let response: MultipartResponse;
   try {
-    uploadResponse = await postMultipart(API_CONFIG.TREE.PHOTO_UPLOAD(treeId), multipartBody, {
-      Authorization: `Bearer ${token}`,
-      ...(tenantId ? { 'x-tenant-id': String(tenantId) } : {}),
+    response = await postMultipart(API_CONFIG.TREE.PHOTO_UPLOAD(treeId), multipartBody, {
+      headers: { Authorization: `Bearer ${token}` },
+      timeoutMs: PHOTO_UPLOAD_TIMEOUT_MS,
     });
-  } catch (error: any) {
+  } catch (error) {
+    // Red o timeout: el árbol ya existe en el servidor; las fotos quedan pendientes (reintentable).
     throw new PendingPhotoUploadError({
       treeId,
       expectedPhotoCount: photosToUpload.length,
       confirmedPhotoCount: 0,
       pendingPhotoUris: photosToUpload,
-      message: error?.message || 'No se pudo conectar con el servidor para subir las fotos.',
+      message: 'No se pudo conectar con el servidor para subir las fotos.',
+      status: 0,
       cause: error,
     });
   }
 
-  if (uploadResponse.status < 200 || uploadResponse.status >= 300) {
+  if (!response.ok) {
+    handleAccountDisabledResponse(response.status, response.body);
     throw new PendingPhotoUploadError({
       treeId,
       expectedPhotoCount: photosToUpload.length,
       confirmedPhotoCount: 0,
       pendingPhotoUris: photosToUpload,
-      message: `Error de API (${uploadResponse.status}) al subir fotos: ${uploadResponse.text || 'sin detalle'}`,
-      status: uploadResponse.status,
+      message: getApiUserMessage(response.body)
+        || `Error de API (${response.status}) al subir fotos: ${response.text || 'sin detalle'}`,
+      status: response.status,
+      code: getApiErrorCode(response.body),
     });
   }
 
-  let payload: TreePhotosUploadResponse;
-  try {
-    payload = JSON.parse(uploadResponse.text) as TreePhotosUploadResponse;
-  } catch (error) {
+  const payload = response.body as TreePhotosUploadResponse | null;
+  if (!payload || typeof payload !== 'object') {
     throw new PendingPhotoUploadError({
       treeId,
       expectedPhotoCount: photosToUpload.length,
       confirmedPhotoCount: 0,
       pendingPhotoUris: photosToUpload,
       message: 'El servidor respondió, pero no confirmó el guardado de imágenes del árbol.',
-      cause: error,
     });
   }
   const savedPhotosCount = Array.isArray(payload?.photos) ? payload.photos.length : 0;
@@ -703,44 +733,21 @@ export const registerTreePhotos = async (
 };
 
 /**
- * POST multipart vía XMLHttpRequest.
- *
- * NO usar `fetch`: Expo sustituye el fetch global por `expo/fetch` (WinterCG),
- * cuyo serializador de FormData solo admite string, Blob o File y rechaza el
- * descriptor de archivo por URI de React Native ({uri, type, name}) con
- * "Unsupported FormDataPart implementation". XHR es la capa que usa RN por
- * debajo y sí sube archivos locales por URI sin cargarlos en memoria JS.
- *
- * No se fija Content-Type: RN lo genera con el boundary correcto.
+ * Convierte una respuesta no-2xx de /tree-photos en `ApiError` (status + body): así el sync puede
+ * clasificar un 403 updateNotAllowed como rechazo definitivo y un 401 accountDisabled cierra la sesión.
+ * Un fallo al listar NUNCA debe interpretarse como "sin fotos": con un token que no verifica la API
+ * ya no responde `[]`, responde error.
  */
-const postMultipart = (
-  url: string,
-  formData: FormData,
-  headers: Record<string, string> = {},
-): Promise<{ status: number; text: string }> =>
-  new Promise((resolve, reject) => {
-    const request = new XMLHttpRequest();
-    request.open('POST', url);
-    request.timeout = PHOTO_UPLOAD_TIMEOUT_MS;
-    Object.entries(headers).forEach(([key, value]) => request.setRequestHeader(key, value));
-    request.onload = () => resolve({ status: request.status, text: request.responseText ?? '' });
-    request.onerror = () => reject(new Error('No se pudo conectar con el servidor'));
-    request.ontimeout = () => reject(new Error('Tiempo de espera agotado al subir las fotos'));
-    request.send(formData);
-  });
-
-/**
- * Reescribe el origen (esquema + host + puerto) de las URLs que devuelve el
- * backend para que apunten al host que la app realmente usa. El backend las
- * construye con su propio API_BASE_URL, que en desarrollo es `localhost` —
- * desde el dispositivo eso apunta al teléfono y las imágenes no cargan. Se
- * conserva la ruta, así que en producción (mismo host) la URL no cambia.
- */
-const rebaseToApiHost = (url: string | null | undefined): string => {
-  if (!url) return '';
-  const origin = API_CONFIG.BASE_URL.match(/^https?:\/\/[^/]+/i)?.[0];
-  if (!origin) return url;
-  return url.replace(/^https?:\/\/[^/]+/i, origin);
+const throwTreePhotosApiError = async (response: Response, action: string): Promise<never> => {
+  const text = await response.text();
+  let body: any = null;
+  try { body = text ? JSON.parse(text) : null; } catch { body = null; }
+  handleAccountDisabledResponse(response.status, body);
+  throw new ApiError(
+    response.status,
+    body,
+    `al ${action}: ${text || response.statusText}`,
+  );
 };
 
 export const getTreePhotos = async (treeId: string): Promise<UploadedPhoto[]> => {
@@ -751,27 +758,24 @@ export const getTreePhotos = async (treeId: string): Promise<UploadedPhoto[]> =>
     throw new Error('Token de autenticación no encontrado.');
   }
 
-  const tenantId = await StorageService.getSelectedTenantId();
-
   const response = await fetch(API_CONFIG.TREE.PHOTO_LIST(treeId), {
     method: 'GET',
     headers: {
       Authorization: `Bearer ${token}`,
       Accept: 'application/json',
-      ...(tenantId ? { 'x-tenant-id': String(tenantId) } : {}),
     },
   });
 
   if (!response.ok) {
-    const errorBody = await response.text();
-    throw new Error(
-      `Error de API (${response.status}) al listar fotos del árbol: ${errorBody || response.statusText}`,
-    );
+    await throwTreePhotosApiError(response, 'listar fotos del árbol');
   }
 
   const payload = await response.json();
-  const photos = Array.isArray(payload?.photos) ? (payload.photos as UploadedPhoto[]) : [];
-  return photos.map(photo => ({ ...photo, url: rebaseToApiHost(photo.url) }));
+  if (!Array.isArray(payload?.photos)
+    || payload.photos.some((photo: UploadedPhoto) => !photo || typeof photo.url !== 'string' || !photo.url.trim())) {
+    throw new Error('El servidor no devolvió una lista válida de fotos del árbol.');
+  }
+  return payload.photos as UploadedPhoto[];
 };
 
 export const deleteTreePhoto = async (photoId: number | string): Promise<void> => {
@@ -780,22 +784,35 @@ export const deleteTreePhoto = async (photoId: number | string): Promise<void> =
     throw new Error('Token de autenticación no encontrado.');
   }
 
-  const tenantId = await StorageService.getSelectedTenantId();
-
   const response = await fetch(API_CONFIG.TREE.PHOTO_DELETE(photoId), {
     method: 'DELETE',
     headers: {
       Authorization: `Bearer ${token}`,
       Accept: 'application/json',
-      ...(tenantId ? { 'x-tenant-id': String(tenantId) } : {}),
     },
   });
 
   if (!response.ok) {
-    const errorBody = await response.text();
-    throw new Error(
-      `Error de API (${response.status}) al eliminar foto: ${errorBody || response.statusText}`,
-    );
+    await throwTreePhotosApiError(response, 'eliminar foto');
+  }
+};
+
+export const setPrincipalTreePhoto = async (photoId: number | string): Promise<void> => {
+  const token = await SecureStorage.getToken();
+  if (!token) {
+    throw new Error('Token de autenticación no encontrado.');
+  }
+
+  const response = await fetch(API_CONFIG.TREE.PHOTO_SET_PRINCIPAL(photoId), {
+    method: 'PATCH',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/json',
+    },
+  });
+
+  if (!response.ok) {
+    await throwTreePhotosApiError(response, 'marcar foto principal');
   }
 };
 
@@ -811,6 +828,7 @@ const getPhotoFilename = (uri: string): string => uri.split('?')[0].split('/').p
 export const reconcileTreePhotos = async (
   remoteTreeId: string | null | undefined,
   desiredPhotoUris: string[],
+  principalUri?: string,
 ): Promise<void> => {
   if (!remoteTreeId) return;
 
@@ -828,8 +846,24 @@ export const reconcileTreePhotos = async (
   }
 
   const toUpload = desired.filter((uri) => uri.startsWith('file://'));
+  const principalIsNew = !!principalUri && toUpload.includes(principalUri);
+
   if (toUpload.length > 0) {
-    await registerTreePhotos(remoteTreeId, toUpload);
+    // Si la principal es una foto NUEVA, se marca atómicamente en la subida (principalIndex).
+    await registerTreePhotos(remoteTreeId, toUpload, principalIsNew ? { principalUri } : undefined);
+  }
+
+  // Si la principal es una foto REMOTA ya subida: resolver su id_tp por filename y PATCH
+  // (idempotente) — solo si difiere de la principal actual del server para evitar escrituras de más.
+  if (principalUri && !principalIsNew) {
+    const principalFilename = getPhotoFilename(principalUri);
+    const target = serverPhotos.find(
+      (sp) => sp.url === principalUri || getPhotoFilename(sp.url) === principalFilename,
+    );
+    const alreadyPrincipal = target ? isPrincipalFlag(target.es_principal) : false;
+    if (target && !alreadyPrincipal) {
+      await setPrincipalTreePhoto(target.id_tp);
+    }
   }
 };
 
@@ -957,6 +991,11 @@ export const submitFullRegistration = async (
   try {
     const headers = await getAuthHeaders();
     const uploadablePhotoUris = getUploadablePhotoUris(formData.photoUris).slice(0, MAX_TREE_PHOTOS);
+    // URI de la principal (foto marcada o, por defecto, la primera) para marcarla al subir.
+    const allPhotoUris = formData.photoUris || [];
+    const principalUri = allPhotoUris.length > 0
+      ? allPhotoUris[Math.min(Math.max(formData.principalPhotoIndex ?? 0, 0), allPhotoUris.length - 1)]
+      : undefined;
 
     // 1. Get category types (needed to build inconveniences body)
     const categoryTypesRes = await fetchCategoryTypes(headers);
@@ -1055,7 +1094,7 @@ export const submitFullRegistration = async (
     let photoUpload: TreePhotosUploadResponse | null = null;
     if (uploadablePhotoUris.length > 0) {
       try {
-        photoUpload = await registerTreePhotos(treeId, uploadablePhotoUris);
+        photoUpload = await registerTreePhotos(treeId, uploadablePhotoUris, { principalUri });
       } catch (photoError) {
         if (requirePhotoUpload) {
           if (isPendingPhotoUploadError(photoError)) {

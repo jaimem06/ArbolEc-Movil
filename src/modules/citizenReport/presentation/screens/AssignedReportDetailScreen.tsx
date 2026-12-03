@@ -1,554 +1,552 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  ActivityIndicator,
-  Image,
-  Modal,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from 'react-native';
-import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons';
-import { useFocusEffect } from '@react-navigation/native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Image, Linking, RefreshControl, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons';
+import { showAlert, showConfirm } from '@components/Alerts';
+import PhotoViewerModal from '@components/photoEditing/PhotoViewerModal';
+import ScreenHeader from '@components/ScreenHeader';
+import { useCitizenReportBadgeStore } from '@store/index';
 import { colors } from '@styles/theme';
-import { scale } from '@styles/utils';
-import { StorageService } from '@utils/storage';
+import { ApiError } from '@utils/apiUtils';
+import { fetchTreeDetailById } from '@utils/mapService';
+import { hasInternetConnection } from '@utils/networkService';
 import {
-  decodeJWT,
-  getTenantIdFromToken,
-  isAdmin as isAdminToken,
-} from '@modules/auth/data/authService';
-import { showAlert } from '@components/Alerts';
-import { isApiError } from '@utils/apiUtils';
-import {
-  CitizenReportDetail,
-  ReportPrioridad,
-  TenantUserOption,
   assignReport,
+  discardReport,
   fetchReportDetail,
   fetchTenantUsers,
   updateReportStatus,
+  type CitizenReportDetail,
+  type TenantUserOption,
 } from '../../data/citizenReportService';
 import {
-  ESTADO_LABELS,
-  PRIORITY_COLORS,
-  PRIORITY_LABELS,
-  formatReportDate,
-} from '../components/reportUi';
+  getReportActions,
+  mapReportError,
+  REPORT_LIMITS,
+  type MappedReportError,
+  type ReportPrioridad,
+} from '../../domain/reportRules';
+import { EstadoBadge, PrioridadBadge } from '../components/ReportCard';
+import { AssignReportSheet, ReportNoteSheet } from '../components/ReportActionSheets';
+import { formatReportDate } from '../components/reportUi';
+import { useReportSession, useSessionExpiredExit } from '../hooks/useReportSession';
+import { styles } from './AssignedReportDetailScreen.styles';
 
 interface AssignedReportDetailScreenProps {
   navigation: any;
   route: { params: { reportId: number } };
+  onToggleDrawer: () => void;
 }
 
-const PRIORITY_OPTIONS: ReportPrioridad[] = ['baja', 'media', 'alta', 'urgente'];
+type Sheet = 'resolve' | 'discard' | 'assign' | null;
 
-const getActionErrorMessage = (err: unknown): string => {
-  if (isApiError(err)) {
-    if (err.body?.message) return err.body.message;
-    if (err.status === 403) return 'No tienes permisos para esta acción.';
-  }
-  return 'No se pudo completar la acción. Inténtalo de nuevo.';
-};
+const isEmail = (value: string) => value.includes('@');
+const phoneDigits = (value: string) => value.replace(/[^\d+]/g, '');
 
-export default function AssignedReportDetailScreen({ navigation, route }: AssignedReportDetailScreenProps) {
-  const { reportId } = route.params;
+export default function AssignedReportDetailScreen({ navigation, route, onToggleDrawer }: AssignedReportDetailScreenProps) {
+  const reportId = Number(route.params?.reportId);
   const insets = useSafeAreaInsets();
+  const session = useReportSession();
+  const exitExpiredSession = useSessionExpiredExit();
+  const refreshBadge = useCitizenReportBadgeStore((state) => state.refresh);
 
   const [report, setReport] = useState<CitizenReportDetail | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [actionLoading, setActionLoading] = useState(false);
-  const [isAdminUser, setIsAdminUser] = useState(false);
-  const [myUserId, setMyUserId] = useState<string | null>(null);
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [error, setError] = useState<MappedReportError | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [sheet, setSheet] = useState<Sheet>(null);
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  const [openingTree, setOpeningTree] = useState(false);
+  const [users, setUsers] = useState<TenantUserOption[]>([]);
+  const [usersStatus, setUsersStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const busyRef = useRef(false);
 
-  // Asignación (admin)
-  const [tenantUsers, setTenantUsers] = useState<TenantUserOption[]>([]);
-  const [selectedUser, setSelectedUser] = useState<TenantUserOption | null>(null);
-  const [selectedPriority, setSelectedPriority] = useState<ReportPrioridad>('media');
-  const [userPickerVisible, setUserPickerVisible] = useState(false);
-
-  // Resolución
-  const [resolveModalVisible, setResolveModalVisible] = useState(false);
-  const [notaResolucion, setNotaResolucion] = useState('');
-
-  useEffect(() => {
-    StorageService.getToken()
-      .then(token => {
-        if (!token) return;
-        setIsAdminUser(isAdminToken(token));
-        setMyUserId(decodeJWT(token)?.user?.id ?? null);
-      })
-      .catch(() => {});
-  }, []);
-
-  const loadReport = useCallback(async () => {
-    setLoading(true);
-    try {
-      setReport(await fetchReportDetail(reportId));
-    } catch (err) {
-      showAlert({ variant: 'error', title: 'Error', message: getActionErrorMessage(err) });
-    } finally {
-      setLoading(false);
-    }
-  }, [reportId]);
-
-  useFocusEffect(
-    useCallback(() => {
-      loadReport();
-    }, [loadReport]),
-  );
-
-  // Usuarios asignables del tenant del reporte (solo admins con reporte pendiente).
-  useEffect(() => {
-    if (!isAdminUser || !report || report.estado !== 'pendiente') return;
-    const loadUsers = async () => {
-      try {
-        const tenantId = report.tenantId ?? (await getTenantIdFromToken());
-        if (!tenantId) return;
-        setTenantUsers(await fetchTenantUsers(tenantId));
-      } catch {
-        // El picker mostrará vacío; el admin puede reintentar recargando.
+  const load = useCallback(
+    async (mode: 'initial' | 'refresh' = 'initial') => {
+      if (!Number.isFinite(reportId)) {
+        setStatus('error');
+        setError({ message: 'El reporte no es válido.', kind: 'terminal', code: 'notFound', alreadyReceived: false });
+        return;
       }
-    };
-    loadUsers();
-  }, [isAdminUser, report]);
-
-  const isAssignee = useMemo(
-    () => !!report?.asignado?.id && report.asignado.id === myUserId,
-    [report, myUserId],
+      if (mode === 'refresh') setRefreshing(true);
+      try {
+        if (!(await hasInternetConnection())) {
+          throw new ApiError(0, null, 'Sin conexión');
+        }
+        const detail = await fetchReportDetail(reportId);
+        setReport(detail);
+        setStatus('ready');
+        setError(null);
+      } catch (err) {
+        const mapped = mapReportError(err);
+        setError(mapped);
+        // Con el reporte ya en pantalla, un refresco fallido no lo oculta.
+        setStatus((current) => (current === 'ready' && mode === 'refresh' ? current : 'error'));
+        if (mode === 'refresh') showAlert({ variant: 'warning', title: 'No se pudo actualizar', message: mapped.message });
+      } finally {
+        setRefreshing(false);
+      }
+    },
+    [reportId],
   );
 
-  const runAction = async (action: () => Promise<void>, successMessage: string) => {
-    setActionLoading(true);
-    try {
-      await action();
-      showAlert({ variant: 'success', title: 'Listo', message: successMessage });
-      await loadReport();
-    } catch (err) {
-      showAlert({ variant: 'error', title: 'Error', message: getActionErrorMessage(err) });
-    } finally {
-      setActionLoading(false);
-    }
-  };
+  useEffect(() => {
+    load('initial');
+  }, [load]);
 
-  const handleAssign = () => {
-    if (!selectedUser) {
-      showAlert({ variant: 'warning', title: 'Falta el usuario', message: 'Selecciona a quién asignar el reporte.' });
+  const actions = useMemo(
+    () =>
+      report
+        ? getReportActions({
+            estado: report.estado,
+            isAdmin: session.isAdmin,
+            isAssignee: !!session.userId && report.asignado?.id === session.userId,
+          })
+        : null,
+    [report, session.isAdmin, session.userId],
+  );
+
+  const loadUsers = useCallback(async () => {
+    const tenantId = report?.tenantId ?? session.tenantId;
+    if (!tenantId) {
+      setUsersStatus('error');
       return;
     }
-    runAction(
-      () => assignReport(reportId, selectedUser.userId, selectedPriority),
-      `Reporte asignado a ${selectedUser.userName} con prioridad ${PRIORITY_LABELS[selectedPriority].toLowerCase()}.`,
-    );
-  };
+    setUsersStatus('loading');
+    try {
+      setUsers(await fetchTenantUsers(tenantId));
+      setUsersStatus('ready');
+    } catch {
+      setUsersStatus('error');
+    }
+  }, [report?.tenantId, session.tenantId]);
 
-  const handleStartAttention = () =>
-    runAction(() => updateReportStatus(reportId, 'en_atencion'), 'El reporte pasó a "En atención".');
-
-  const handleResolve = () => {
-    setResolveModalVisible(false);
-    runAction(
-      () => updateReportStatus(reportId, 'resuelto', notaResolucion.trim() || undefined),
-      'El reporte fue marcado como resuelto.',
-    );
-  };
-
-  const handleViewOnMap = () => {
-    if (!report) return;
-    navigation.navigate('MainTabs', {
-      screen: 'Map',
-      params: { targetId: report.arbol.id },
-    });
-  };
-
-  const renderHeader = () => (
-    <View style={[styles.headerBar, { paddingTop: insets.top + 8, minHeight: insets.top + 56 }]}>
-      <TouchableOpacity style={styles.backButton} onPress={() => navigation.goBack()} activeOpacity={0.7}>
-        <MaterialIcons name="arrow-back" size={scale(22)} color="#1E293B" />
-      </TouchableOpacity>
-      <Text style={styles.headerTitle}>Detalle del Reporte</Text>
-    </View>
+  /** Ejecuta una acción del backend, recarga el detalle y avisa. */
+  const runAction = useCallback(
+    async (action: () => Promise<void>, successTitle: string, successMessage: string) => {
+      if (busyRef.current) return;
+      busyRef.current = true;
+      setBusy(true);
+      try {
+        if (!(await hasInternetConnection())) {
+          showAlert({ variant: 'warning', title: 'Sin conexión', message: 'Necesitas internet para actualizar el reporte.' });
+          return;
+        }
+        await action();
+        setSheet(null);
+        await load('initial');
+        refreshBadge({ force: true });
+        showAlert({ variant: 'success', title: successTitle, message: successMessage });
+      } catch (err) {
+        const mapped = mapReportError(err);
+        if (mapped.kind === 'session') {
+          setSheet(null);
+          showAlert({ variant: 'error', title: 'Sesión expirada', message: mapped.message, onClose: exitExpiredSession });
+          return;
+        }
+        if (mapped.kind === 'refresh') {
+          setSheet(null);
+          load('initial');
+        }
+        showAlert({ variant: 'error', title: 'No se pudo actualizar', message: mapped.message });
+      } finally {
+        busyRef.current = false;
+        setBusy(false);
+      }
+    },
+    [exitExpiredSession, load, refreshBadge],
   );
 
-  if (loading || !report) {
+  const handleStart = async () => {
+    const confirmed = await showConfirm({
+      title: 'Iniciar atención',
+      message: 'El reporte pasará a "En atención".',
+      confirmText: 'Iniciar',
+      cancelText: 'Cancelar',
+      variant: 'warning',
+    });
+    if (!confirmed) return;
+    runAction(() => updateReportStatus(reportId, 'en_atencion'), 'Atención iniciada', 'El reporte está en atención.');
+  };
+
+  const handleResolve = (nota: string) =>
+    runAction(
+      () => updateReportStatus(reportId, 'resuelto', nota),
+      'Reporte resuelto',
+      'Se registró la atención del reporte. ¡Gracias!',
+    );
+
+  // La hoja de descarte ya es el paso de confirmación (botón destructivo explícito).
+  const handleDiscard = (motivo: string) =>
+    runAction(() => discardReport(reportId, motivo), 'Reporte descartado', 'El reporte quedó cerrado.');
+
+  const handleAssign = (userId: string, prioridad: ReportPrioridad) => {
+    const name = users.find((user) => user.userId === userId)?.userName ?? 'el responsable';
+    runAction(
+      () => assignReport(reportId, userId, prioridad),
+      actions?.isReassign ? 'Reporte reasignado' : 'Reporte asignado',
+      `Se notificó a ${name}.`,
+    );
+  };
+
+  const openAssignSheet = () => {
+    setSheet('assign');
+    if (usersStatus !== 'ready') loadUsers();
+  };
+
+  const handleOpenTree = async () => {
+    if (!report || openingTree) return;
+    setOpeningTree(true);
+    try {
+      const treeData = await fetchTreeDetailById(report.arbol.id);
+      if (treeData) {
+        navigation.navigate('QRInfo', { treeData, hideReport: true });
+      } else {
+        showAlert({ variant: 'error', title: 'Árbol', message: 'No se pudo cargar la información del árbol.' });
+      }
+    } catch {
+      showAlert({ variant: 'error', title: 'Árbol', message: 'No se pudo cargar la información del árbol.' });
+    } finally {
+      setOpeningTree(false);
+    }
+  };
+
+  const contactCitizen = (value: string) => {
+    const url = isEmail(value) ? `mailto:${value}` : `tel:${phoneDigits(value)}`;
+    Linking.openURL(url).catch(() =>
+      showAlert({ variant: 'error', title: 'Contacto', message: 'No se pudo abrir la aplicación de contacto.' }),
+    );
+  };
+
+  const header = (
+    <ScreenHeader
+      title={Number.isFinite(reportId) ? `Reporte N.º ${reportId}` : 'Reporte'}
+      onToggleDrawer={onToggleDrawer}
+      icon="report-problem"
+      onBack={() => navigation.goBack()}
+    />
+  );
+
+  if (status !== 'ready' || !report) {
+    const isSession = error?.kind === 'session';
     return (
       <View style={styles.container}>
-        {renderHeader()}
-        <ActivityIndicator color={colors.primary.green} style={styles.loader} />
+        {header}
+        <View style={styles.centered}>
+          {status === 'loading' ? (
+            <>
+              <ActivityIndicator size="large" color={colors.primary.green} />
+              <Text style={styles.stateText}>Cargando reporte…</Text>
+            </>
+          ) : (
+            <>
+              <MaterialIcons
+                name={error?.kind === 'offline' ? 'wifi-off' : 'error-outline'}
+                size={48}
+                color={error?.kind === 'offline' ? colors.text.tertiary : colors.status.error}
+              />
+              <Text style={styles.stateText}>{error?.message ?? 'No se pudo cargar el reporte.'}</Text>
+              <TouchableOpacity
+                style={styles.retryButton}
+                onPress={() => (isSession ? exitExpiredSession() : error?.code === 'notAssignee' || error?.code === 'notFound' ? navigation.goBack() : load('initial'))}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.retryButtonText}>
+                  {isSession ? 'Iniciar sesión' : error?.code === 'notAssignee' || error?.code === 'notFound' ? 'Volver' : 'Reintentar'}
+                </Text>
+              </TouchableOpacity>
+            </>
+          )}
+        </View>
       </View>
     );
   }
 
-  const canStartAttention = report.estado === 'asignado' && (isAssignee || isAdminUser);
-  const canResolve =
-    (report.estado === 'asignado' || report.estado === 'en_atencion') && (isAssignee || isAdminUser);
-  const canAssign = report.estado === 'pendiente' && isAdminUser;
+  const fullPhotos = report.fotos.map((foto) => foto.url);
+  const hasActions = !!actions && (actions.canStart || actions.canResolve || actions.canAssign || actions.canDiscard);
+  const problemsByCategory = report.problemas.reduce<Record<string, string[]>>((groups, problema) => {
+    const key = problema.categoria || 'Otros';
+    (groups[key] ??= []).push(problema.descripcion || `Problema ${problema.id}`);
+    return groups;
+  }, {});
 
   return (
     <View style={styles.container}>
-      {renderHeader()}
-
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        {/* Estado y prioridad */}
-        <View style={styles.badgeRow}>
-          <View style={styles.estadoBadge}>
-            <Text style={styles.estadoBadgeText}>{ESTADO_LABELS[report.estado]}</Text>
+      {header}
+      <ScrollView
+        contentContainerStyle={[styles.content, { paddingBottom: (hasActions ? 140 : 32) + insets.bottom }]}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={() => load('refresh')} tintColor={colors.primary.green} />
+        }
+      >
+        {/* Fotos */}
+        {report.fotos.length > 0 ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.photoStrip}>
+            {report.fotos.map((foto, index) => (
+              <TouchableOpacity key={foto.id} activeOpacity={0.85} onPress={() => setViewerIndex(index)}>
+                <Image source={{ uri: foto.variants.md || foto.url }} style={styles.photo} />
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        ) : (
+          <View style={styles.noPhotos}>
+            <MaterialIcons name="hide-image" size={28} color={colors.text.tertiary} />
+            <Text style={styles.mutedText}>Sin fotos</Text>
           </View>
-          {report.prioridad && (
-            <View style={[styles.estadoBadge, { backgroundColor: PRIORITY_COLORS[report.prioridad] }]}>
-              <Text style={styles.estadoBadgeText}>Prioridad {PRIORITY_LABELS[report.prioridad]}</Text>
-            </View>
-          )}
-        </View>
+        )}
 
-        {/* Árbol */}
+        {/* Resumen */}
         <View style={styles.card}>
-          <View style={styles.cardHeaderRow}>
-            <MaterialCommunityIcons name="tree" size={scale(22)} color={colors.primary.green} />
-            <Text style={styles.cardTitle}>{report.arbol.codigo || report.arbol.id}</Text>
-            <TouchableOpacity style={styles.mapLink} onPress={handleViewOnMap} activeOpacity={0.7}>
-              <MaterialIcons name="map" size={scale(16)} color={colors.primary.green} />
-              <Text style={styles.mapLinkText}>Ver en mapa</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* Fotos del problema */}
-        {report.fotos.length > 0 && (
-          <>
-            <Text style={styles.sectionTitle}>Fotos del problema</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.photosRow}>
-              {report.fotos.map(foto => (
-                <Image key={foto.id} source={{ uri: foto.variants?.md || foto.url }} style={styles.photo} />
-              ))}
-            </ScrollView>
-          </>
-        )}
-
-        {/* Problemas reportados */}
-        {report.problemas.length > 0 && (
-          <>
-            <Text style={styles.sectionTitle}>Problemas señalados</Text>
-            <View style={styles.chipContainer}>
-              {report.problemas.map(problema => (
-                <View key={problema.id} style={styles.problemChip}>
-                  <Text style={styles.problemChipText}>{problema.descripcion}</Text>
-                </View>
-              ))}
+          <View style={styles.treeRow}>
+            <MaterialCommunityIcons name="tree" size={22} color={colors.primary.green} />
+            <View style={styles.flex}>
+              <Text style={styles.cardLabel}>Árbol</Text>
+              <Text style={styles.treeCode}>{report.arbol.codigo || 'Sin código'}</Text>
             </View>
-          </>
-        )}
-
-        {/* Descripción */}
-        {!!report.descripcion && (
-          <>
-            <Text style={styles.sectionTitle}>Descripción del ciudadano</Text>
-            <View style={styles.card}>
-              <Text style={styles.bodyText}>{report.descripcion}</Text>
-            </View>
-          </>
-        )}
-
-        {/* Reportante */}
-        <Text style={styles.sectionTitle}>Datos del reporte</Text>
-        <View style={styles.card}>
-          <Text style={styles.metaLine}>
-            Reportado por: {report.nombreReportante || 'Anónimo'}
-            {report.contactoReportante ? ` · ${report.contactoReportante}` : ''}
-          </Text>
-          <Text style={styles.metaLine}>Fecha: {formatReportDate(report.createdAt)}</Text>
-          {report.asignado && <Text style={styles.metaLine}>Asignado a: {report.asignado.nombre}</Text>}
-          {report.fechaResolucion && (
-            <Text style={styles.metaLine}>Resuelto: {formatReportDate(report.fechaResolucion)}</Text>
-          )}
-          {!!report.notaResolucion && (
-            <Text style={styles.metaLine}>Nota de resolución: {report.notaResolucion}</Text>
-          )}
-        </View>
-
-        {/* Panel de asignación (admin, reporte pendiente) */}
-        {canAssign && (
-          <>
-            <Text style={styles.sectionTitle}>Asignar reporte</Text>
-            <TouchableOpacity
-              style={styles.userSelector}
-              onPress={() => setUserPickerVisible(true)}
-              activeOpacity={0.7}
-            >
-              <MaterialIcons name="person-search" size={scale(18)} color="#475569" />
-              <Text style={styles.userSelectorText}>
-                {selectedUser ? `${selectedUser.userName} (${selectedUser.userEmail})` : 'Seleccionar usuario...'}
-              </Text>
-            </TouchableOpacity>
-            <View style={styles.chipContainer}>
-              {PRIORITY_OPTIONS.map(priority => {
-                const selected = selectedPriority === priority;
-                return (
-                  <TouchableOpacity
-                    key={priority}
-                    style={[
-                      styles.priorityChip,
-                      selected && { backgroundColor: PRIORITY_COLORS[priority], borderColor: PRIORITY_COLORS[priority] },
-                    ]}
-                    onPress={() => setSelectedPriority(priority)}
-                    activeOpacity={0.7}
-                  >
-                    <Text style={[styles.priorityChipText, selected && styles.priorityChipTextSelected]}>
-                      {PRIORITY_LABELS[priority]}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-            <TouchableOpacity
-              style={[styles.primaryButton, actionLoading && styles.buttonDisabled]}
-              onPress={handleAssign}
-              disabled={actionLoading}
-              activeOpacity={0.8}
-            >
-              {actionLoading ? (
-                <ActivityIndicator color="#FFFFFF" />
+            <TouchableOpacity style={styles.linkButton} onPress={handleOpenTree} disabled={openingTree} activeOpacity={0.8}>
+              {openingTree ? (
+                <ActivityIndicator size="small" color={colors.primary.green} />
               ) : (
-                <>
-                  <MaterialIcons name="assignment-ind" size={scale(18)} color="#FFFFFF" />
-                  <Text style={styles.primaryButtonText}>Asignar</Text>
-                </>
+                <MaterialIcons name="visibility" size={16} color={colors.primary.green} />
               )}
+              <Text style={styles.linkButtonText}>Ver árbol</Text>
             </TouchableOpacity>
-          </>
-        )}
-
-        {/* Acciones del asignado */}
-        {(canStartAttention || canResolve) && (
-          <View style={styles.actionsRow}>
-            {canStartAttention && (
-              <TouchableOpacity
-                style={[styles.secondaryButton, actionLoading && styles.buttonDisabled]}
-                onPress={handleStartAttention}
-                disabled={actionLoading}
-                activeOpacity={0.8}
-              >
-                <MaterialIcons name="play-circle-outline" size={scale(18)} color={colors.primary.green} />
-                <Text style={styles.secondaryButtonText}>Iniciar atención</Text>
-              </TouchableOpacity>
-            )}
-            {canResolve && (
-              <TouchableOpacity
-                style={[styles.primaryButton, styles.actionFlex, actionLoading && styles.buttonDisabled]}
-                onPress={() => setResolveModalVisible(true)}
-                disabled={actionLoading}
-                activeOpacity={0.8}
-              >
-                <MaterialIcons name="check-circle-outline" size={scale(18)} color="#FFFFFF" />
-                <Text style={styles.primaryButtonText}>Marcar resuelto</Text>
-              </TouchableOpacity>
-            )}
           </View>
-        )}
+          <View style={styles.badgeRow}>
+            <EstadoBadge estado={report.estado} />
+            {report.prioridad && <PrioridadBadge prioridad={report.prioridad} />}
+          </View>
+          <Text style={styles.mutedText}>Recibido el {formatReportDate(report.createdAt, true)}</Text>
+        </View>
+
+        {/* Problemas y descripción */}
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Problemas reportados</Text>
+          {report.problemas.length === 0 && <Text style={styles.mutedText}>El ciudadano no marcó problemas de la lista.</Text>}
+          {Object.entries(problemsByCategory).map(([categoria, nombres]) => (
+            <View key={categoria} style={styles.problemGroup}>
+              <Text style={styles.cardLabel}>{categoria}</Text>
+              <View style={styles.chipWrap}>
+                {nombres.map((nombre) => (
+                  <View key={nombre} style={styles.chip}>
+                    <Text style={styles.chipText}>{nombre}</Text>
+                  </View>
+                ))}
+              </View>
+            </View>
+          ))}
+          {!!report.descripcion && (
+            <>
+              <Text style={[styles.cardLabel, styles.spacedLabel]}>Descripción del ciudadano</Text>
+              <Text style={styles.bodyText}>{report.descripcion}</Text>
+            </>
+          )}
+        </View>
+
+        {/* Ciudadano */}
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Ciudadano</Text>
+          {!report.nombreReportante && !report.contactoReportante ? (
+            <Text style={styles.mutedText}>Reporte anónimo.</Text>
+          ) : (
+            <>
+              {!!report.nombreReportante && <Text style={styles.bodyText}>{report.nombreReportante}</Text>}
+              {!!report.contactoReportante && (
+                <TouchableOpacity
+                  style={styles.contactRow}
+                  onPress={() => contactCitizen(report.contactoReportante!)}
+                  activeOpacity={0.8}
+                >
+                  <MaterialIcons
+                    name={isEmail(report.contactoReportante) ? 'email' : 'phone'}
+                    size={18}
+                    color={colors.primary.green}
+                  />
+                  <Text style={styles.contactText}>{report.contactoReportante}</Text>
+                </TouchableOpacity>
+              )}
+            </>
+          )}
+        </View>
+
+        {/* Seguimiento */}
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Seguimiento</Text>
+          <TimelineItem icon="campaign" title="Reporte recibido" date={report.createdAt} />
+          {report.asignado && (
+            <TimelineItem
+              icon="assignment-ind"
+              title={`Asignado a ${report.asignado.nombre}`}
+              detail={report.asignador ? `Por ${report.asignador.nombre}` : undefined}
+              date={report.fechaAsignacion}
+            />
+          )}
+          {report.estado === 'resuelto' && (
+            <TimelineItem
+              icon="task-alt"
+              title="Resuelto"
+              detail={report.notaResolucion || undefined}
+              date={report.fechaResolucion ?? report.updatedAt}
+            />
+          )}
+          {report.estado === 'descartado' && (
+            <TimelineItem
+              icon="block"
+              title="Descartado"
+              detail={report.motivoDescarte || undefined}
+              date={report.fechaResolucion ?? report.updatedAt}
+            />
+          )}
+        </View>
       </ScrollView>
 
-      {/* Selector de usuario */}
-      <Modal visible={userPickerVisible} transparent animationType="fade" onRequestClose={() => setUserPickerVisible(false)}>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Asignar a</Text>
-            <ScrollView style={styles.userList}>
-              {tenantUsers.length === 0 && (
-                <Text style={styles.metaLine}>No hay usuarios asignados a este tenant.</Text>
+      {hasActions && actions && (
+        <View style={[styles.actionsBar, { paddingBottom: insets.bottom + 12 }]}>
+          <View style={styles.actionsRow}>
+            {actions.canStart && (
+              <ActionButton icon="play-arrow" label="Iniciar atención" onPress={handleStart} disabled={busy} />
+            )}
+            {actions.canResolve && (
+              <ActionButton icon="task-alt" label="Marcar resuelto" onPress={() => setSheet('resolve')} disabled={busy} primary />
+            )}
+          </View>
+          {(actions.canAssign || actions.canDiscard) && (
+            <View style={styles.actionsRow}>
+              {actions.canAssign && (
+                <ActionButton
+                  icon="assignment-ind"
+                  label={actions.isReassign ? 'Reasignar' : 'Asignar'}
+                  onPress={openAssignSheet}
+                  disabled={busy}
+                  primary={!actions.canResolve}
+                />
               )}
-              {tenantUsers.map(user => (
-                <TouchableOpacity
-                  key={user.userId}
-                  style={styles.userOption}
-                  onPress={() => {
-                    setSelectedUser(user);
-                    setUserPickerVisible(false);
-                  }}
-                  activeOpacity={0.7}
-                >
-                  <Text style={styles.userOptionName}>{user.userName}</Text>
-                  <Text style={styles.userOptionEmail}>{user.userEmail}</Text>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-            <TouchableOpacity style={styles.modalCancel} onPress={() => setUserPickerVisible(false)}>
-              <Text style={styles.modalCancelText}>Cancelar</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
-
-      {/* Nota de resolución */}
-      <Modal visible={resolveModalVisible} transparent animationType="fade" onRequestClose={() => setResolveModalVisible(false)}>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Marcar como resuelto</Text>
-            <TextInput
-              style={styles.notaInput}
-              placeholder="Nota de resolución (opcional). Ej: Se realizó la poda."
-              placeholderTextColor="#94A3B8"
-              multiline
-              maxLength={2000}
-              value={notaResolucion}
-              onChangeText={setNotaResolucion}
-            />
-            <View style={styles.modalActionsRow}>
-              <TouchableOpacity style={styles.modalCancel} onPress={() => setResolveModalVisible(false)}>
-                <Text style={styles.modalCancelText}>Cancelar</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={[styles.primaryButton, styles.actionFlex]} onPress={handleResolve} activeOpacity={0.8}>
-                <Text style={styles.primaryButtonText}>Confirmar</Text>
-              </TouchableOpacity>
+              {actions.canDiscard && (
+                <ActionButton icon="block" label="Descartar" onPress={() => setSheet('discard')} disabled={busy} destructive />
+              )}
             </View>
-          </View>
+          )}
         </View>
-      </Modal>
+      )}
+
+      {sheet === 'resolve' && (
+        <ReportNoteSheet
+          title="Marcar como resuelto"
+          message="Describe brevemente qué se hizo. El ciudadano no verá esta nota."
+          label="Nota de resolución (opcional)"
+          placeholder="Ej. Se podó la rama que estaba en riesgo de caer."
+          maxLength={REPORT_LIMITS.notaResolucion}
+          confirmText="Resolver"
+          busy={busy}
+          onConfirm={handleResolve}
+          onClose={() => setSheet(null)}
+        />
+      )}
+      {sheet === 'discard' && (
+        <ReportNoteSheet
+          title="Descartar reporte"
+          message="Para reportes duplicados, falsos o ajenos al arbolado. El reporte se cerrará sin atención y no se puede deshacer."
+          label="Motivo (opcional)"
+          placeholder="Ej. Reporte duplicado del N.º 120."
+          maxLength={REPORT_LIMITS.motivoDescarte}
+          confirmText="Descartar"
+          destructive
+          busy={busy}
+          onConfirm={handleDiscard}
+          onClose={() => setSheet(null)}
+        />
+      )}
+      {sheet === 'assign' && actions && (
+        <AssignReportSheet
+          isReassign={actions.isReassign}
+          currentAssigneeId={report.asignado?.id ?? null}
+          currentPriority={report.prioridad}
+          users={users}
+          usersStatus={usersStatus}
+          onRetryUsers={loadUsers}
+          busy={busy}
+          onConfirm={handleAssign}
+          onClose={() => setSheet(null)}
+        />
+      )}
+
+      {viewerIndex !== null && (
+        <PhotoViewerModal
+          visible
+          uris={fullPhotos}
+          index={viewerIndex}
+          onClose={() => setViewerIndex(null)}
+          onIndexChange={setViewerIndex}
+        />
+      )}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F8FAFC' },
-  headerBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: scale(16),
-    paddingBottom: scale(10),
-    borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
-  },
-  backButton: { marginRight: scale(12), padding: scale(4) },
-  headerTitle: { fontSize: scale(18), fontWeight: '700', color: '#1E293B' },
-  loader: { marginTop: scale(40) },
-  content: { padding: scale(14), paddingBottom: scale(40) },
-  badgeRow: { flexDirection: 'row', gap: scale(8), marginBottom: scale(12) },
-  estadoBadge: {
-    backgroundColor: '#334155',
-    borderRadius: scale(12),
-    paddingHorizontal: scale(10),
-    paddingVertical: scale(4),
-  },
-  estadoBadgeText: { color: '#FFFFFF', fontSize: scale(11), fontWeight: '700' },
-  card: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: scale(12),
-    padding: scale(12),
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  cardHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: scale(8) },
-  cardTitle: { fontSize: scale(15), fontWeight: '700', color: '#1E293B', flex: 1 },
-  mapLink: { flexDirection: 'row', alignItems: 'center', gap: scale(4) },
-  mapLinkText: { fontSize: scale(12), color: colors.primary.green, fontWeight: '600' },
-  sectionTitle: {
-    fontSize: scale(14),
-    fontWeight: '700',
-    color: '#1E293B',
-    marginTop: scale(16),
-    marginBottom: scale(8),
-  },
-  photosRow: { gap: scale(8) },
-  photo: { width: scale(140), height: scale(140), borderRadius: scale(10) },
-  chipContainer: { flexDirection: 'row', flexWrap: 'wrap', gap: scale(8) },
-  problemChip: {
-    backgroundColor: '#FEF2F2',
-    borderColor: '#FECACA',
-    borderWidth: 1,
-    borderRadius: scale(14),
-    paddingHorizontal: scale(10),
-    paddingVertical: scale(5),
-  },
-  problemChipText: { fontSize: scale(12), color: '#991B1B' },
-  bodyText: { fontSize: scale(13), color: '#334155', lineHeight: scale(19) },
-  metaLine: { fontSize: scale(12), color: '#64748B', marginBottom: scale(4) },
-  userSelector: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: scale(8),
-    backgroundColor: '#FFFFFF',
-    borderRadius: scale(10),
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    padding: scale(12),
-    marginBottom: scale(10),
-  },
-  userSelectorText: { fontSize: scale(13), color: '#475569', flex: 1 },
-  priorityChip: {
-    borderRadius: scale(14),
-    paddingHorizontal: scale(12),
-    paddingVertical: scale(6),
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-  },
-  priorityChipText: { fontSize: scale(12), color: '#475569', fontWeight: '600' },
-  priorityChipTextSelected: { color: '#FFFFFF' },
-  primaryButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: scale(6),
-    backgroundColor: colors.primary.green,
-    borderRadius: scale(10),
-    paddingVertical: scale(12),
-    paddingHorizontal: scale(16),
-    marginTop: scale(12),
-  },
-  primaryButtonText: { color: '#FFFFFF', fontSize: scale(13), fontWeight: '700' },
-  secondaryButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: scale(6),
-    backgroundColor: '#FFFFFF',
-    borderRadius: scale(10),
-    borderWidth: 1,
-    borderColor: colors.primary.green,
-    paddingVertical: scale(12),
-    paddingHorizontal: scale(16),
-    marginTop: scale(12),
-    flex: 1,
-  },
-  secondaryButtonText: { color: colors.primary.green, fontSize: scale(13), fontWeight: '700' },
-  actionsRow: { flexDirection: 'row', gap: scale(10), marginTop: scale(8) },
-  actionFlex: { flex: 1 },
-  buttonDisabled: { opacity: 0.6 },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.5)',
-    justifyContent: 'center',
-    padding: scale(20),
-  },
-  modalCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: scale(14),
-    padding: scale(16),
-    maxHeight: '75%',
-  },
-  modalTitle: { fontSize: scale(16), fontWeight: '700', color: '#1E293B', marginBottom: scale(12) },
-  userList: { marginBottom: scale(8) },
-  userOption: {
-    paddingVertical: scale(10),
-    borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
-  },
-  userOptionName: { fontSize: scale(14), fontWeight: '600', color: '#1E293B' },
-  userOptionEmail: { fontSize: scale(12), color: '#64748B' },
-  notaInput: {
-    borderRadius: scale(10),
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    padding: scale(12),
-    minHeight: scale(80),
-    textAlignVertical: 'top',
-    fontSize: scale(13),
-    color: '#1E293B',
-  },
-  modalActionsRow: { flexDirection: 'row', gap: scale(10), alignItems: 'center' },
-  modalCancel: { paddingVertical: scale(12), paddingHorizontal: scale(14), marginTop: scale(12) },
-  modalCancelText: { color: '#64748B', fontSize: scale(13), fontWeight: '600' },
-});
+const TimelineItem = ({
+  icon,
+  title,
+  detail,
+  date,
+}: {
+  icon: keyof typeof MaterialIcons.glyphMap;
+  title: string;
+  detail?: string;
+  date?: string | null;
+}) => (
+  <View style={styles.timelineItem}>
+    <View style={styles.timelineIcon}>
+      <MaterialIcons name={icon} size={16} color={colors.primary.green} />
+    </View>
+    <View style={styles.flex}>
+      <Text style={styles.timelineTitle}>{title}</Text>
+      {!!detail && <Text style={styles.bodyText}>{detail}</Text>}
+      {!!date && <Text style={styles.mutedText}>{formatReportDate(date, true)}</Text>}
+    </View>
+  </View>
+);
+
+const ActionButton = ({
+  icon,
+  label,
+  onPress,
+  disabled,
+  primary,
+  destructive,
+}: {
+  icon: keyof typeof MaterialIcons.glyphMap;
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+  primary?: boolean;
+  destructive?: boolean;
+}) => (
+  <TouchableOpacity
+    style={[
+      styles.actionButton,
+      primary && styles.actionButtonPrimary,
+      destructive && styles.actionButtonDestructive,
+      disabled && styles.disabled,
+    ]}
+    onPress={onPress}
+    disabled={disabled}
+    activeOpacity={0.85}
+    accessibilityRole="button"
+  >
+    <MaterialIcons
+      name={icon}
+      size={18}
+      color={primary ? colors.primary.dark : destructive ? colors.status.error : colors.text.white}
+    />
+    <Text
+      style={[
+        styles.actionButtonText,
+        primary && styles.actionButtonTextPrimary,
+        destructive && styles.actionButtonTextDestructive,
+      ]}
+    >
+      {label}
+    </Text>
+  </TouchableOpacity>
+);

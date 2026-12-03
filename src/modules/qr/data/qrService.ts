@@ -3,6 +3,8 @@ import { tb_arbol } from '../../../db/schema';
 import { eq } from 'drizzle-orm';
 import { QR_URL_PREFIXES } from '@env';
 import { API_CONFIG } from '@config/apiConfig';
+import { apiFetch, isApiError, PUBLIC_JSON_HEADERS } from '@utils/apiUtils';
+import { hasInternetConnection } from '@utils/networkService';
 
 // Tipos
 interface TreeData { 
@@ -59,28 +61,35 @@ export const findTreeByCode = async (code: string): Promise<TreeData | null> => 
   }
 };
 
+type ResolveResponse = { found?: boolean; tree?: { id?: string; code?: string | null } };
+
+const RESOLVE_TIMEOUT_MS = 10000;
+
 /**
- * Resuelve un código de árbol contra el backend (público). Cubre el caso de
- * usuarios anónimos sin catálogo local sincronizado o árboles recién creados.
- * @param code - Código del árbol (codigo, plus code o UUID)
- * @returns Datos del árbol con ID o null
+ * Busca el árbol en el servidor (`GET /tree/resolve/:identifier`, público) cuando no está en la
+ * base local (árboles de otros tenants o aún no sincronizados). El backend responde 409 con
+ * `found: true` si encontró el árbol pero no su ruta territorial: también sirve.
  */
 export const resolveTreeCodeRemote = async (code: string): Promise<TreeData | null> => {
+  if (!(await hasInternetConnection())) return null;
+  const toTree = (body: ResolveResponse | null): TreeData | null =>
+    body?.found && body.tree?.id ? { id: body.tree.id, code: body.tree.code ?? code } : null;
   try {
-    const response = await fetch(API_CONFIG.TREE.RESOLVE(code));
-    if (!response.ok) return null;
-    const payload = await response.json();
-    if (!payload?.found || !payload?.tree?.id) return null;
-    return { id: payload.tree.id, code: payload.tree.code ?? undefined };
+    const body = await apiFetch<ResolveResponse>(
+      API_CONFIG.TREE.RESOLVE(code),
+      { method: 'GET' },
+      PUBLIC_JSON_HEADERS,
+      RESOLVE_TIMEOUT_MS,
+    );
+    return toTree(body);
   } catch (error) {
-    console.error('Error resolviendo árbol contra el backend:', error);
+    if (isApiError(error) && error.status === 409) return toTree(error.body);
     return null;
   }
 };
 
 /**
- * Procesa QR y busca el árbol: primero en la BD local y, si no está
- * (usuario sin sync local), contra el backend.
+ * Procesa QR y busca el árbol: primero en la base local y, si no está, en el servidor.
  * @param qrUrl - URL del QR
  * @returns Datos del árbol con ID o null
  */
@@ -90,8 +99,5 @@ export const processQRCode = async (qrUrl: string): Promise<TreeData | null> => 
     return null;
   }
 
-  const localTree = await findTreeByCode(code);
-  if (localTree) return localTree;
-
-  return await resolveTreeCodeRemote(code);
+  return (await findTreeByCode(code)) ?? (await resolveTreeCodeRemote(code));
 };

@@ -1,19 +1,50 @@
 import { API_CONFIG } from '../../../../../../config/apiConfig';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import SecureStorage from '@modules/auth/data/secureStorage';
 import { hasInternetConnection } from '../../../../../../utils/networkService';
+import { StorageService } from '@utils/storage';
 import { RegisterTreeForm } from '../../RegisterTree/types';
 import { labelToEnum, cleanRevisionObservations, REGISTRATION_STATUS } from '../../RegisterTree/utils/registrationStatus';
 
 import { reconcileTreePhotos, resolveServerTaxonomy, registerNewPseudonymIfNeeded, getAuthHeaders } from '../../RegisterTree/data/registerService';
+import { getApiErrorCode, getApiUserMessage } from '@utils/apiErrorCodes';
+import { handleAccountDisabledResponse } from '@services/sessionGuard';
 
 export interface TreeApiResponse {
   success: boolean;
   data?: any;
   message?: string;
   error?: string;
+  complete?: boolean;
+  /** HTTP status del rechazo del backend (solo cuando `success` es false por respuesta del servidor). */
+  status?: number;
+  /** Body JSON del rechazo, para que el sync lo clasifique (`error`, `userMessage`, `retryable`). */
+  body?: any;
+  /** Avisos no bloqueantes del servidor (p. ej. zona/emplazamiento no guardados por sitio ambiguo). */
+  warnings?: string[];
+  /** Clasificación del sitio resuelta por el servidor en register-site (puede diferir de la pedida). */
+  siteConfig?: { idTipoZona: number | null; idTipoSitio: number | null };
 }
 
+/**
+ * Rechazo del backend como TreeApiResponse. Conserva status y body para que `syncLocalTree` lo
+ * convierta en ApiError y `classifySyncError` decida por `body.error` (p. ej. 403 updateNotAllowed =
+ * rechazo definitivo por permiso, no "tenant equivocado"). Dispara el cierre de sesión ante 401
+ * accountDisabled.
+ */
+const rejectedResponse = (status: number, body: any, fallbackMessage: string): TreeApiResponse => {
+  handleAccountDisabledResponse(status, body);
+  return {
+    success: false,
+    error: getApiErrorCode(body) || 'API_ERROR',
+    message: getApiUserMessage(body) || body?.message || fallbackMessage,
+    status,
+    body: body ?? null,
+  };
+};
+
 export interface TreeServerData {
+  // Campos de la ficha que no representa el resumen anidado de TreeServerData.
+  formData?: Partial<RegisterTreeForm>;
   id: string;
   codigo: string;
   especie: {
@@ -99,22 +130,10 @@ export interface FieldDifference {
 }
 
 /**
- * Get auth token from storage
- */
-const getAuthToken = async (): Promise<string | null> => {
-  try {
-    return await AsyncStorage.getItem('accessToken');
-  } catch (error) {
-    console.error('Error getting auth token:', error);
-    return null;
-  }
-};
-
-/**
  * Build headers with auth token
  */
 const buildHeaders = async (): Promise<HeadersInit> => {
-  const token = await getAuthToken();
+  const token = await SecureStorage.getToken();
   const headers: HeadersInit = {
     'Content-Type': 'application/json',
     'Accept': 'application/json',
@@ -123,73 +142,15 @@ const buildHeaders = async (): Promise<HeadersInit> => {
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
   }
+  // Sin `x-tenant-id`: ninguna ruta de la API la lee ya. Editar, borrar o subir fotos se decide por
+  // el tenant del árbol guardado en la BD, y registrar por el tenant activo del JWT.
 
   return headers;
 };
 
-/**
- * Transform form data to API format
- */
-const transformFormToApi = (form: RegisterTreeForm): Record<string, any> => {
-  return {
-    codigo: `ARB-${Date.now()}`,
-    especieId: form.especieId,
-    sitioId: undefined,
-    ubicacion: {
-      latitud: parseFloat(form.lat) || 0,
-      longitud: parseFloat(form.lng) || 0,
-      altitud: form.altitud ? parseFloat(form.altitud) : undefined,
-    },
-    caracteristicas: {
-      diametro: parseFloat(form.diametro) || 0,
-      alturaTotal: parseFloat(form.alturaTotal) || 0,
-      alturaComercial: parseFloat(form.alturaComercial) || 0,
-      copaNS: parseFloat(form.copaNS) || 0,
-      copaEW: parseFloat(form.copaEO) || 0,
-      madurez: form.madurez,
-      follaje: form.follaje,
-      floracion: form.floracion,
-      fructificacion: form.fructificacion,
-      rectitud: form.rectitud,
-      espaciamiento: form.espacioCrec,
-    },
-    fitosanitario: {
-      raiz: form.fitosanitario.raiz,
-      fuste: form.fitosanitario.fuste,
-      corteza: form.fitosanitario.corteza,
-      ramas: form.fitosanitario.ramas,
-      hojas: form.fitosanitario.hojas,
-      cima: form.fitosanitario.cima,
-      copa: form.fitosanitario.copa,
-      tipoEnfermedad: form.tipoEnfermedad,
-      enfermedades: form.enfermedades,
-      ubicEnfermedades: form.ubicEnfermedades,
-      plagas: form.plagas,
-      ubicPlagas: form.ubicPlagas,
-      problemasFisicos: form.problemasFisicos,
-    },
-    riesgos: {
-      caida: form.riesgos.caida,
-      construcciones: form.riesgos.construcciones,
-      circulacion: form.riesgos.circulacion,
-      redesAereas: form.riesgos.redesAereas,
-      danoRaices: form.riesgos.danoRaices,
-      otros: form.riesgos.otros,
-    },
-    acciones: form.acciones,
-    colector: form.colector,
-    comentario: form.comentario,
-    estado: form.estadoActual,
-    fotos: form.photoUris || [],
-  };
-};
-
-/**
- * Interface for the raw /feature/{id} API response
- * This matches the actual backend response structure
- */
 interface FeatureApiResponse {
   properties: {
+    _dataType?: string;
     id: string;
     code: string;
     recorded: string;
@@ -217,6 +178,8 @@ interface FeatureApiResponse {
       name: string;
       type: string;
       siteAcronym: string;
+      zoneType?: string;
+      siteType?: string;
       section: string;
       parish?: {
         id: number;
@@ -232,6 +195,10 @@ interface FeatureApiResponse {
       };
     };
     dateLog: string;
+    estadoRegistro?: string;
+    observacionesRevision?: RegisterTreeForm['observacionesRevision'];
+    locationReference?: string;
+    prioridadAtencion?: string;
     treeVerified: boolean | 'Y' | 'N';
     alive: boolean;
     commit: string;
@@ -268,7 +235,7 @@ const transformFeatureResponseToServerData = (response: FeatureApiResponse): Tre
   const getAttrValue = (...keys: string[]): string => {
     for (const key of keys) {
       const attr = props.attributes?.find(a => a.metaFeature?.key === key);
-      if (attr?.value) return attr.value;
+      if (attr?.value != null) return String(attr.value);
     }
     return '';
   };
@@ -355,6 +322,30 @@ const transformFeatureResponseToServerData = (response: FeatureApiResponse): Tre
     fechaRegistro: props.dateLog || '',
     fechaActualizacion: props.dateLog || '',
     version: 1,
+    formData: {
+      // Mantener cadenas y valores cero; no sustituir mediciones ausentes por ceros.
+      lat: getAttrValue('latY', 'latitud', 'lat'),
+      lng: getAttrValue('longX', 'longitud', 'lng'),
+      altitud: getAttrValue('altitud'),
+      diametro: props.dap != null ? String(props.dap) : getAttrValue('dap'),
+      alturaTotal: props.ht != null ? String(props.ht) : getAttrValue('ht'),
+      alturaComercial: getAttrValue('hc'),
+      copaNS: getAttrValue('copaNS', 'copa_ns'),
+      copaEO: getAttrValue('copaEW', 'copa_ew', 'copaEO'),
+      circunferencia: getAttrValue('cap'),
+      bifurcaciones: getAttrValue('bifurcaciones') || '1',
+      inclArbol: getAttrValue('inclArbol'),
+      compInclArbol: getAttrValue('compInclArbol'),
+      ejeVerde: props.site?.zoneType || '',
+      emplazamiento: props.site?.siteType || '',
+      referencia_ubicacion: props.locationReference || '',
+      prioridadAtencion: props.prioridadAtencion || '',
+      estadoRegistro: props.estadoRegistro || (isVerified ? 'verificado' : 'no_verificado'),
+      observacionesRevision: props.observacionesRevision,
+      tipoEnfermedad: getInconvenienceValue('Estado fitosanitario', 'tipoEnfermedad'),
+      nivelRiesgoGeneral: ['nivelRiesgoGeneral', 'generalRiskLevel', 'nivel_riesgo_general', 'disabled_generalRiskLevel']
+        .map(key => getInconvenienceValue('Riesgos potenciales', key)).find(Boolean) || '',
+    },
   };
 };
 
@@ -369,6 +360,46 @@ const extractStringValue = (val: any): string => {
 };
 
 export const transformServerToForm = (item: any): RegisterTreeForm => {
+  // /feature se normaliza a TreeServerData anidado; otros callers usan campos planos.
+  // Hidratar ambas formas evita guardar una ficha descargada con mediciones vacías.
+  if (item.ubicacion && item.caracteristicas) {
+    const tree: TreeServerData = item;
+    const text = (value: unknown): string => value == null ? '' : String(value);
+    item = {
+      ...item,
+      familia: tree.especie?.familia?.nombre,
+      familiaId: tree.especie?.familia?.id,
+      especie: tree.especie?.nombre_cientifico,
+      especieId: tree.especie?.id,
+      nombreComun: tree.especie?.nombre_comun,
+      sitio: tree.sitio?.nombre,
+      sitioId: tree.sitio?.id,
+      estadoActual: tree.estado,
+      photoUris: tree.fotos,
+      lat: text(tree.ubicacion.latitud),
+      lng: text(tree.ubicacion.longitud),
+      altitud: text(tree.ubicacion.altitud),
+      diametro: text(tree.caracteristicas.dap),
+      alturaTotal: text(tree.caracteristicas.alturaTotal),
+      alturaComercial: text(tree.caracteristicas.alturaComercial),
+      copaNS: text(tree.caracteristicas.copaNS),
+      copaEO: text(tree.caracteristicas.copaEW),
+      madurez: tree.caracteristicas.madurez,
+      follaje: tree.caracteristicas.follaje,
+      floracion: tree.caracteristicas.floracion,
+      fructificacion: tree.caracteristicas.fructificacion,
+      rectitud: tree.caracteristicas.rectitud,
+      espacioCrec: tree.caracteristicas.espaciamiento,
+      tipoEnfermedad: tree.fitosanitario?.tipoEnfermedad,
+      enfermedades: tree.fitosanitario?.enfermedades,
+      ubicEnfermedades: tree.fitosanitario?.ubicEnfermedades,
+      plagas: tree.fitosanitario?.plagas,
+      ubicPlagas: tree.fitosanitario?.ubicPlagas,
+      problemasFisicos: tree.fitosanitario?.problemasFisicos,
+      acciones: tree.fitosanitario?.acciones,
+      ...tree.formData,
+    };
+  }
   return {
     familia: extractStringValue(item.familia),
     especie: extractStringValue(item.especie),
@@ -386,6 +417,9 @@ export const transformServerToForm = (item: any): RegisterTreeForm => {
     estadoRegistro: extractStringValue(item.estadoRegistro) || 'No verificado',
     colector: extractStringValue(item.colector),
     comentario: extractStringValue(item.comentario),
+    referencia_ubicacion: item.referencia_ubicacion || '',
+    prioridadAtencion: item.prioridadAtencion || '',
+    observacionesRevision: item.observacionesRevision,
     photoUris: item.photoUris || [],
 
     lat: item.lat || '',
@@ -443,53 +477,6 @@ export const transformServerToForm = (item: any): RegisterTreeForm => {
   };
 };
 
-// Register a new tree
-export const registerTree = async (form: RegisterTreeForm): Promise<TreeApiResponse> => {
-  try {
-    const isOnline = await hasInternetConnection();
-
-    if (!isOnline) {
-      return {
-        success: false,
-        error: 'NO_CONNECTION',
-        message: 'Sin conexión a internet. El árbol se guardará localmente.',
-      };
-    }
-
-    const headers = await buildHeaders();
-    const body = transformFormToApi(form);
-
-    const response = await fetch(API_CONFIG.TREE.REGISTER, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(body),
-    });
-
-    const data = await response.json();
-
-    if (!response.ok) {
-      return {
-        success: false,
-        error: data.error || 'API_ERROR',
-        message: data.message || `Error ${response.status}: ${response.statusText}`,
-      };
-    }
-
-    return {
-      success: true,
-      data: data.data,
-      message: 'Árbol registrado exitosamente',
-    };
-  } catch (error) {
-    console.error('Error registering tree:', error);
-    return {
-      success: false,
-      error: 'NETWORK_ERROR',
-      message: 'Error de conexión. Intenta de nuevo.',
-    };
-  }
-};
-
 /**
  * Update tree table - PUT /tree/update-tree/:id
  * Updates basic tree info: species, alive status, verified status
@@ -522,7 +509,7 @@ const updateTreeTable = async (
     }
 
     if (!response.ok) {
-      return { success: false, error: 'API_ERROR', message: result.message || `Error ${response.status}` };
+      return rejectedResponse(response.status, result, `Error ${response.status}`);
     }
 
     return { success: true, data: result.data };
@@ -548,12 +535,46 @@ const updateSiteTable = async (
     });
 
     const result = await response.json();
+    // register-site responde { message, action: { typeAction, message, idTipoZona, idTipoSitio,
+    // skippedFields? } }. En un 400 el motivo real está en action.message (message es genérico).
+    const action = result && typeof result.action === 'object' && result.action ? result.action : null;
 
     if (!response.ok) {
-      return { success: false, error: 'API_ERROR', message: result.message || `Error ${response.status}` };
+      const rejected = rejectedResponse(response.status, result, `Error ${response.status}`);
+      if (typeof action?.message === 'string' && action.message.trim() && !getApiUserMessage(result)) {
+        rejected.message = action.message;
+      }
+      return rejected;
     }
 
-    return { success: true, data: result.data };
+    if (action?.typeAction === 'error') {
+      // Rechazo con 200 (formato antiguo): tratarlo igual que un 400 para no dar por guardado el sitio.
+      return { success: false, error: 'SITE_ERROR', message: action.message || 'No se pudo guardar el sitio.', body: result };
+    }
+
+    const toId = (value: unknown): number | null => {
+      const num = Number(value);
+      return Number.isFinite(num) && num > 0 ? num : null;
+    };
+    const warnings: string[] = [];
+    if (Array.isArray(action?.skippedFields) && action.skippedFields.length > 0) {
+      // Caso "sitio ambiguo": varias configuraciones y ninguna con el acrónimo GPS. El servidor usó
+      // la de acrónimo menor y NO escribió zona ni emplazamiento; avisar y guardar los suyos.
+      warnings.push(
+        typeof action.message === 'string' && action.message.trim()
+          ? action.message
+          : 'El servidor no guardó la zona ni el emplazamiento del sitio porque tiene varias configuraciones.',
+      );
+    }
+
+    return {
+      success: true,
+      data: result.data ?? action,
+      warnings: warnings.length > 0 ? warnings : undefined,
+      siteConfig: action
+        ? { idTipoZona: toId(action.idTipoZona), idTipoSitio: toId(action.idTipoSitio) }
+        : undefined,
+    };
   } catch (error) {
     console.error('Error updating site:', error);
     return { success: false, error: 'NETWORK_ERROR', message: 'Error de conexión' };
@@ -579,7 +600,7 @@ const updateFeatures = async (
     const result = await response.json();
 
     if (!response.ok) {
-      return { success: false, error: 'API_ERROR', message: result.message || `Error ${response.status}` };
+      return rejectedResponse(response.status, result, `Error ${response.status}`);
     }
 
     return { success: true, data: result.data };
@@ -608,7 +629,7 @@ const updateInconveniences = async (
     const result = await response.json();
 
     if (!response.ok) {
-      return { success: false, error: 'API_ERROR', message: result.message || `Error ${response.status}` };
+      return rejectedResponse(response.status, result, `Error ${response.status}`);
     }
 
     return { success: true, data: result.data };
@@ -649,12 +670,26 @@ const transformFormToTreeTable = (
 };
 
 /**
- * Transform form to site format
+ * Construye el payload de clasificación del sitio para POST /site/register-site (backend createSite).
+ *
+ * El backend EXIGE `sitio` y `acronimoSitio`: sin `acronimoSitio` responde 'warning' con HTTP 200
+ * y NO crea ni actualiza nada (era el bug: se mandaba `{ nombre }` y el éxito era fantasma).
+ * Ubica el siteTenant por (idSitio, tenantId), por eso se envía `tenantId`. `acronimoSitio`/
+ * `seccion` usan los defaults del registro móvil ('GPS'/'S1'). Contrato espejo del web.
  */
-const transformFormToSite = (form: RegisterTreeForm): Record<string, any> => {
-  return {
-    nombre: form.sitio,
+const transformFormToSite = (
+  form: RegisterTreeForm,
+  tenantId?: number | null,
+): Record<string, any> => {
+  const payload: Record<string, any> = {
+    sitio: form.sitio,
+    acronimoSitio: 'GPS',
+    seccion: 'S1',
   };
+  if (form.ejeVerdeId !== undefined && form.ejeVerdeId !== null) payload.idTipoZona = form.ejeVerdeId;
+  if (form.emplazamientoId !== undefined && form.emplazamientoId !== null) payload.idTipoSitio = form.emplazamientoId;
+  if (tenantId !== undefined && tenantId !== null) payload.tenantId = tenantId;
+  return payload;
 };
 
 /**
@@ -729,6 +764,23 @@ const transformFormToInconveniences = (form: RegisterTreeForm): Record<string, a
  * Update an existing tree - sends to multiple endpoints like the web app
  * Endpoints: /tree/update-tree, /site/register-site, /feature/update-feature, /inconvenience/update-inconvenience
  */
+/**
+ * Devuelve solo las entradas de `current` cuyo value difiere (o no existe) en `original`.
+ * Sirve para features ({key:{id,value}}) e inconvenientes ({key:{categorytype,value}}): en ambos
+ * la key identifica la seleccion y el value el dato concreto.
+ */
+const diffPayloadByKey = <T extends { value?: any }>(
+  current: Record<string, T>,
+  original: Record<string, T>,
+): Record<string, T> => {
+  const changed: Record<string, T> = {};
+  for (const [key, item] of Object.entries(current)) {
+    const prev = original[key];
+    if (!prev || prev.value !== item.value) changed[key] = item;
+  }
+  return changed;
+};
+
 export const updateTree = async (
   treeId: string,
   form: RegisterTreeForm,
@@ -801,22 +853,46 @@ export const updateTree = async (
       };
     }
 
-    // 2. Update site (if site data changed)
-    const siteData = transformFormToSite(form);
-    if (Object.keys(siteData).some(k => siteData[k])) {
+    // Estado actual en el servidor: base del diff de caracteristicas e inconvenientes. Si no se
+    // puede leer (red intermitente, 404), se hace fallback a enviar todo, que es el comportamiento
+    // previo: perder el diff es aceptable, perder la edicion no.
+    let originalForm: RegisterTreeForm | null = null;
+    try {
+      const original = await getTreeById(treeId);
+      if (original.success && original.data) {
+        originalForm = transformServerToForm(original.data);
+      }
+    } catch {
+      originalForm = null;
+    }
+
+    // 2. Update site (if site data changed). Solo con nombre de sitio: el payload ahora siempre
+    //    lleva acronimoSitio/seccion, así que el guard anterior (algún valor truthy) dispararía
+    //    el POST aunque el formulario no tenga sitio.
+    if (form.sitio && form.sitio.trim()) {
+      const activeTenantId = await StorageService.getSelectedTenantId();
+      const siteData = transformFormToSite(form, activeTenantId);
       const siteResult = await updateSiteTable(siteData, headers);
       results.push(siteResult);
     }
 
-    // 3. Update features/characteristics
-    const featuresData = transformFormToFeatures(form);
+    // 3. Update features/characteristics: solo las que cambiaron respecto al servidor. Mandar
+    //    todo generaba una entrada de historial en tb_caracteristica por cada campo en cada
+    //    edicion, aunque no se hubiera tocado.
+    const currentFeatures = transformFormToFeatures(form);
+    const featuresData = originalForm
+      ? diffPayloadByKey(currentFeatures, transformFormToFeatures(originalForm))
+      : currentFeatures;
     if (Object.keys(featuresData).length > 0) {
       const featuresResult = await updateFeatures(treeId, featuresData, headers);
       results.push(featuresResult);
     }
 
-    // 4. Update inconveniences (fitosanitario, enfermedades, riesgos)
-    const inconveniencesData = transformFormToInconveniences(form);
+    // 4. Update inconveniences (fitosanitario, enfermedades, riesgos): solo los que cambiaron.
+    const currentInconveniences = transformFormToInconveniences(form);
+    const inconveniencesData = originalForm
+      ? diffPayloadByKey(currentInconveniences, transformFormToInconveniences(originalForm))
+      : currentInconveniences;
     if (Object.keys(inconveniencesData).length > 0) {
       const inconveniencesResult = await updateInconveniences(treeId, inconveniencesData, headers);
       results.push(inconveniencesResult);
@@ -829,8 +905,15 @@ export const updateTree = async (
         success: false,
         error: failedResult.error || 'API_ERROR',
         message: failedResult.message || 'Error al actualizar algunos datos.',
+        // status/body: el sync los convierte en ApiError para clasificar 403 updateNotAllowed como
+        // rechazo definitivo (sin reintentos) en vez de error transitorio.
+        status: failedResult.status,
+        body: failedResult.body,
       };
     }
+
+    const warnings = results.flatMap(r => r.warnings ?? []);
+    const siteConfig = results.find(r => r.siteConfig)?.siteConfig;
 
     // 5. Reconciliar fotos (borrar quitadas, subir nuevas) usando los endpoints
     // dedicados de /tree-photos. Se hace SOLO tras confirmar que los datos se
@@ -839,7 +922,13 @@ export const updateTree = async (
     // reconcilePhotos garantiza que el caller cargó el set actual del servidor.
     if (reconcilePhotos) {
       try {
-        await reconcileTreePhotos(treeId, form.photoUris || []);
+        // URI de la principal (marcada o, por defecto, la primera) para que el reconcile la fije
+        // en el server: si es foto nueva va como principalIndex al subir; si es remota, vía PATCH.
+        const photoUris = form.photoUris || [];
+        const principalUri = photoUris.length > 0
+          ? photoUris[Math.min(Math.max(form.principalPhotoIndex ?? 0, 0), photoUris.length - 1)]
+          : undefined;
+        await reconcileTreePhotos(treeId, photoUris, principalUri);
       } catch (photoError) {
         console.error('Error reconciling tree photos:', photoError);
         return {
@@ -861,6 +950,8 @@ export const updateTree = async (
     return {
       success: true,
       message: 'Árbol actualizado exitosamente',
+      warnings: warnings.length > 0 ? warnings : undefined,
+      siteConfig,
     };
   } catch (error) {
     console.error('Error updating tree:', error);
@@ -898,21 +989,36 @@ export const getTreeById = async (treeId: string): Promise<TreeApiResponse> => {
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
-      return {
-        success: false,
-        error: errorData.error || 'API_ERROR',
-        message: errorData.message || `Error ${response.status}: No se encontró el árbol`,
-      };
+      // 403 detailNotAllowed: ficha completa sin asignación activa al tenant del árbol. El userMessage
+      // del backend explica el motivo; la pantalla no debe tratarlo como "árbol no encontrado".
+      return rejectedResponse(response.status, errorData, `Error ${response.status}: No se encontró el árbol`);
     }
 
     const data = await response.json();
 
-    const responseData = data.properties ? data : { properties: data };
+    const responseData = data?.properties ? data : { properties: data };
+    const props = responseData.properties;
+    // /feature devuelve arrays vacíos cuando no hay características o inconvenientes.
+    // Un árbol inexistente devuelve HTTP 200 con ambos en null; un popup es parcial.
+    const complete = props != null
+      && props.id === treeId
+      && (props._dataType == null || props._dataType === 'full')
+      && Array.isArray(props.attributes)
+      && Array.isArray(props.inconveniences);
+    if (!complete) {
+      return {
+        success: false,
+        complete: false,
+        error: 'DETAIL_INCOMPLETE',
+        message: 'El servidor no devolvió el detalle completo de este árbol. Vuelve a intentarlo.',
+      };
+    }
     const serverData = transformFeatureResponseToServerData(responseData);
 
     return {
       success: true,
       data: serverData,
+      complete: true,
     };
   } catch (error) {
     console.error('Error fetching tree:', error);

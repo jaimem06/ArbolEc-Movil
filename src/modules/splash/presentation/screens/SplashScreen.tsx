@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, ActivityIndicator, View, Text, Image } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '@navigation/AppNavigator';
@@ -12,9 +11,14 @@ import {
 } from '@modules/auth/data/authService';
 import { hasInternetConnection } from '@utils/networkService';
 import { TenantLocalRepository } from '@modules/auth/data/tenantLocalRepository';
-import { colors, typography, spacing } from '@styles/theme';
-
-const backgroundImage = require('@assets/backgrounds/screen_splash.png');
+import { ensureTenantBoundaryCached } from '@utils/tenantMapConfig';
+import LaunchBackground from '../components/LaunchBackground';
+import {
+  consumePendingNotificationIntent,
+  notificationIntentToDrawerParams,
+  registerForPushNotifications,
+} from '@services/NotificationService';
+import { useTenantPermissionsStore } from '@store/slices/tenantPermissionsSlice';
 
 const MIN_SPLASH_MS = 1200;
 
@@ -65,10 +69,19 @@ export default function SplashScreen() {
               const isOnline = await hasInternetConnection();
               if (isOnline) {
                 await TenantLocalRepository.refreshCurrentUserAssignments();
+                if (tokenTenantId) void ensureTenantBoundaryCached(tokenTenantId);
               }
             } catch (tenantSyncError) {
               console.warn('[Splash] No se pudo refrescar snapshot local de tenants:', tenantSyncError);
             }
+            // Permisos de la asignación (canRegister/canUpdate) y contraseña temporal: is-verify los
+            // devuelve en cada arranque; la UI los usa para ocultar acciones y forzar el cambio.
+            if (!isPublicMode) {
+              const temporaryPassword =
+                verifyResponse.contrasena_temporal === true || verifyResponse.user?.contrasena_temporal === true;
+              useTenantPermissionsStore.getState().setMustChangePassword(temporaryPassword);
+            }
+            void useTenantPermissionsStore.getState().refresh();
 
             await ensureMinimumSplash(startTime);
 
@@ -76,7 +89,11 @@ export default function SplashScreen() {
 
             if (tokenTenantId) {
               await StorageService.saveSelectedTenantId(tokenTenantId);
-              navigation.replace('AppDrawer', { screen: 'Inicio' });
+              // Auto-login: también registra el token push (antes solo se hacía en el login manual).
+              registerForPushNotifications().catch(() => {});
+              // Arranque desde una notificación de reporte ciudadano: se abre el reporte sobre Inicio.
+              const intent = isPublicMode ? null : consumePendingNotificationIntent();
+              navigation.replace('AppDrawer', intent ? notificationIntentToDrawerParams(intent) : { screen: 'Inicio' });
               return;
             }
 
@@ -86,6 +103,10 @@ export default function SplashScreen() {
               params: { requiredTenantSetup: true },
             } as any);
           } else {
+            // Incluye 401 accountDisabled (usuario o rol deshabilitados aunque el JWT siga vigente).
+            if (verifyResponse.error === 'accountDisabled') {
+              setStatusText(verifyResponse.userMessage || 'Tu cuenta no está habilitada. Contacta al administrador.');
+            }
             await StorageService.clearAll();
             await ensureMinimumSplash(startTime);
             if (!mounted) return;
@@ -111,41 +132,5 @@ export default function SplashScreen() {
     };
   }, [navigation]);
 
-  return (
-    <View style={styles.container}>
-      <Image
-        source={backgroundImage}
-        style={[StyleSheet.absoluteFill, { width: '100%', height: '100%' }]}
-        resizeMode="cover"
-      />
-      <View style={styles.bottomContainer}>
-        <ActivityIndicator size="large" color={colors.primary.dark} />
-        <Text style={styles.statusText}>{statusText}</Text>
-      </View>
-    </View>
-  );
+  return <LaunchBackground statusText={statusText} />;
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    // Mismo azul del fondo de screen_splash.png y del splash nativo: evita un
-    // destello blanco entre el splash del sistema y esta pantalla.
-    backgroundColor: '#183B58',
-  },
-  bottomContainer: {
-    width: '100%',
-    alignItems: 'center',
-    paddingHorizontal: spacing['2xl'],
-    marginTop: '40%',
-    gap: spacing.md,
-  },
-  statusText: {
-    color: colors.primary.dark,
-    fontSize: typography.fontSize.sm,
-    fontWeight: typography.fontWeight.medium,
-    textAlign: 'center',
-  },
-});

@@ -36,6 +36,7 @@ export const colors = {
     darkOverlay: 'rgba(30, 59, 79, 0.85)',
     mediumOverlay: 'rgba(30, 59, 79, 0.7)',
     lightOverlay: 'rgba(255, 255, 255, 0.92)',
+    mapGlass: 'rgba(21, 33, 43, 0.9)', // Controles sobre el mapa (barra, leyenda)
   },
 
   // Colores de texto

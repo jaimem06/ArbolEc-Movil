@@ -7,7 +7,6 @@ import {
   RefreshControl,
   LayoutAnimation,
   ImageBackground,
-  Image,
   Modal,
   ScrollView,
   ActivityIndicator,
@@ -15,8 +14,9 @@ import {
   TextInput,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import RemotePhoto from '@components/RemotePhoto/RemotePhoto'
 import PhotoCarousel from '@components/PhotoCarousel/PhotoCarousel'
-import PhotoMarkerEditorModal from '@components/photoEditing/PhotoMarkerEditorModal'
+import PhotoMarkerEditorModal from './RegisterTree/components/PhotoMarkerEditorModal'
 import CropEditorModal from '@components/photoEditing/CropEditorModal'
 import PhotoActionsSheet from '@components/photoEditing/PhotoActionsSheet'
 import PhotoViewerModal from '@components/photoEditing/PhotoViewerModal'
@@ -25,11 +25,13 @@ import { ErrorAlert, ConfirmationAlert } from '@components/Alerts'
 import { styles as alertStyles } from '@components/Alerts/CustomAlerts.styles'
 import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons'
 import { colors, spacing } from '@styles/theme'
-import * as ImagePicker from 'expo-image-picker'
+import { pickPhotosFromGallery, capturePhotoFromCamera } from '@services/treePhotoPicker'
 import { adoptRemoteTreeForEdit, updateLocalTreePhotos } from './RegisterTree/data/localTreeService'
 import { resolvePrincipalIndex } from './RegisterTree/data/photoPrincipal'
 import { enumToLabel, parseObservaciones } from './RegisterTree/utils/registrationStatus'
 import { getTreeDetailCache, resolveDetailCacheId, resolveServerTreeId } from './RegisterTree/data/treeDetailService'
+import { getServerTreeRegistrationById } from './RegisterTree/data/serverTreeService'
+import { mapLocalRecordToForm } from './RegisterTree/utils/mapLocalRecordToForm'
 import { DEFAULT_DISABLE_REASON } from './RegisterTree/data/treeStatusService'
 import { RegisterTreeForm } from './RegisterTree/types'
 import { useScreenDimensions } from '../hooks/useScreenDimensions'
@@ -771,7 +773,7 @@ const RecordItem = React.memo(
     onExport: (id: number) => void
     onEdit: (item: any) => void
     onManagePhotos: (item: any) => void
-    onPrepare: (item: any) => void
+    onPrepare: (item: any, options?: { silent?: boolean }) => void
     isSyncing: boolean
     isReady: boolean
     isPreparing: boolean
@@ -855,8 +857,15 @@ const RecordItem = React.memo(
       item.codigoFinal || item.codigoTemporal || item.acronimo || '—'
     const treeCodeLabel = item.codigoFinal ? 'CÓDIGO FINAL' : 'CÓDIGO TEMPORAL'
 
+    // Tarjeta pura de servidor: sin copia local, "Más info" depende del espejo y de la ficha descargada.
+    const isServerCard = item.recordSource === 'server' && !item.localDraft
+    const detailMissing = isServerCard && isSynced && !isDisabledTree && !isReady && !item.hasDetail
+
     const toggleExpand = () => {
       LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut)
+      // Al abrir "Más info" sin ficha descargada se pide en silencio: con conexión la tarjeta se
+      // completa sola; sin conexión muestra lo que el espejo tiene y el aviso de ficha parcial.
+      if (!expanded && detailMissing && !isPreparing) onPrepare(item, { silent: true })
       setExpanded(!expanded)
     }
 
@@ -917,98 +926,35 @@ const RecordItem = React.memo(
                 ]}
               />
 
-              <View style={cardStyles.infoRow}>
-                <View
-                  style={[
-                    cardStyles.infoColumn,
-                    cardStyles.infoColumnCode,
-                    isTablet && cardStyles.infoColumnTablet,
-                  ]}>
-                  <Text
-                    style={[
-                      cardStyles.infoLabel,
-                      isTablet && cardStyles.infoLabelTablet,
-                    ]}>
-                    {treeCodeLabel}
-                  </Text>
-                  <View style={cardStyles.infoValueContainer}>
-                    <MaterialIcons
-                      name="tag"
-                      size={isTablet ? 16 : 14}
-                      color={colors.text.dark}
-                    />
+              {/* Cuadrícula simétrica: celdas del mismo ancho (2 por fila; 4 en tablet). */}
+              <View style={cardStyles.infoGrid}>
+                {([
+                  { label: treeCodeLabel, icon: 'tag', value: displayTreeCode },
+                  { label: 'FECHA', icon: 'event', value: safeDateLabel(item.fechaRegistro) },
+                  { label: 'UBICACIÓN', icon: 'place', value: item.sitio || 'Sin sitio' },
+                  { label: 'ESTADO', icon: 'fact-check', value: item.estadoRegistro || 'No verificado' },
+                ] as { label: string; icon: keyof typeof MaterialIcons.glyphMap; value: string }[]).map(cell => (
+                  <View key={cell.label} style={[cardStyles.infoCell, isTablet && cardStyles.infoCellTablet]}>
                     <Text
-                      style={[
-                        cardStyles.infoValue,
-                        isTablet && cardStyles.infoValueTablet,
-                      ]}
+                      style={[cardStyles.infoLabel, isTablet && cardStyles.infoLabelTablet]}
                       numberOfLines={1}>
-                      {displayTreeCode}
+                      {cell.label}
                     </Text>
+                    <View style={cardStyles.infoValueContainer}>
+                      <MaterialIcons name={cell.icon} size={isTablet ? 16 : 14} color={colors.text.dark} />
+                      <Text
+                        style={[cardStyles.infoValue, isTablet && cardStyles.infoValueTablet]}
+                        numberOfLines={1}>
+                        {cell.value}
+                      </Text>
+                    </View>
                   </View>
-                </View>
-                <View
-                  style={[
-                    cardStyles.infoColumn,
-                    cardStyles.infoColumnHalf,
-                    isTablet && cardStyles.infoColumnTablet,
-                  ]}>
-                  <Text
-                    style={[
-                      cardStyles.infoLabel,
-                      isTablet && cardStyles.infoLabelTablet,
-                    ]}>
-                    UBICACIÓN
-                  </Text>
-                  <View style={cardStyles.infoValueContainer}>
-                    <MaterialIcons
-                      name="place"
-                      size={isTablet ? 16 : 14}
-                      color={colors.text.dark}
-                    />
-                    <Text
-                      style={[
-                        cardStyles.infoValue,
-                        isTablet && cardStyles.infoValueTablet,
-                      ]}
-                      numberOfLines={1}>
-                      {item.sitio}
-                    </Text>
-                  </View>
-                </View>
-                <View
-                  style={[
-                    cardStyles.infoColumn,
-                    cardStyles.infoColumnHalf,
-                    isTablet && cardStyles.infoColumnTablet,
-                  ]}>
-                  <Text
-                    style={[
-                      cardStyles.infoLabel,
-                      isTablet && cardStyles.infoLabelTablet,
-                    ]}>
-                    FECHA
-                  </Text>
-                  <View style={cardStyles.infoValueContainer}>
-                    <MaterialIcons
-                      name="event"
-                      size={isTablet ? 16 : 14}
-                      color={colors.text.dark}
-                    />
-                    <Text
-                      style={[
-                        cardStyles.infoValue,
-                        isTablet && cardStyles.infoValueTablet,
-                      ]}>
-                      {safeDateLabel(item.fechaRegistro)}
-                    </Text>
-                  </View>
-                </View>
+                ))}
               </View>
             </View>
 
-            {/* Observaciones visibles en borradores (sin desplegar "Más info") */}
-            {isPendingDraft && item.comentario ? (
+            {/* Observaciones/comentario visibles en la card sin desplegar "Más info" (todas las cards). */}
+            {item.comentario ? (
               <View style={cardStyles.draftObservationsBox}>
                 <View style={cardStyles.draftObservationsHeader}>
                   <MaterialIcons
@@ -1101,7 +1047,7 @@ const RecordItem = React.memo(
                     ? 'Listo para editar'
                     : isPreparing
                       ? 'Descargando datos…'
-                      : 'Descarga los datos para editar'}
+                      : 'Abre "Más info" con conexión para descargar los datos y editar'}
                 </Text>
               </View>
             )}
@@ -1120,7 +1066,9 @@ const RecordItem = React.memo(
             {/* ACTION BAR */}
             <View style={cardStyles.actionBar}>
               <View style={{ flex: 1, marginRight: 8 }}>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={cardStyles.actionsScroll}>
+                {/* Fila FIJA de acciones icon-only: todas visibles sin scroll (preferencia
+                    de campo) y sin el responder de gestos extra por card. */}
+                <View style={cardStyles.actionsLeft}>
                   {isPendingStatusChange ? (
                     <View style={[cardStyles.actionPill, cardStyles.actionSync]}>
                       <MaterialIcons name="cloud-sync" size={16} color={colors.status.warningDark} />
@@ -1130,60 +1078,52 @@ const RecordItem = React.memo(
                     // Deshabilitado: solo lectura + rehabilitar.
                     <TouchableOpacity
                       onPress={() => onEnable(item)}
-                      style={[cardStyles.actionPill, cardStyles.actionEdit]}>
-                      <MaterialIcons name="restore-from-trash" size={16} color={colors.status.successDark} />
-                      <Text style={[cardStyles.actionText, cardStyles.actionEditText, { color: colors.status.successDark }]}>Rehabilitar</Text>
+                      accessibilityRole="button"
+                      accessibilityLabel="Rehabilitar registro"
+                      style={[cardStyles.actionIconBtn, cardStyles.actionEdit]}>
+                      <MaterialIcons name="restore-from-trash" size={18} color={colors.status.successDark} />
                     </TouchableOpacity>
                   ) : (
                     <>
                       <TouchableOpacity
                         onPress={() => onDelete(item)}
-                        style={[cardStyles.actionPill, cardStyles.actionDelete]}>
+                        accessibilityRole="button"
+                        accessibilityLabel="Eliminar registro"
+                        style={[cardStyles.actionIconBtn, cardStyles.actionDelete]}>
                         <MaterialIcons name="delete-outline" size={16} color={colors.status.errorDark} />
-                        <Text style={[cardStyles.actionText, cardStyles.actionDeleteText]}>Eliminar</Text>
                       </TouchableOpacity>
                       
-                      {!isPendingPhotos && (
-                        isSynced && !isReady ? (
-                          <TouchableOpacity
-                            onPress={() => onPrepare(item)}
-                            disabled={isPreparing}
-                            style={[cardStyles.actionPill, cardStyles.actionEdit, isPreparing && { opacity: 0.6 }]}>
-                            {isPreparing ? (
-                              <ActivityIndicator size="small" color={colors.status.infoDark} />
-                            ) : (
-                              <MaterialIcons name="cloud-download" size={16} color={colors.status.infoDark} />
-                            )}
-                            <Text style={[cardStyles.actionText, cardStyles.actionEditText]}>
-                              {isPreparing ? 'Descargando...' : 'Descargar para editar'}
-                            </Text>
-                          </TouchableOpacity>
-                        ) : (
-                          <TouchableOpacity
-                            onPress={() => onEdit(item)}
-                            style={[cardStyles.actionPill, cardStyles.actionEdit]}>
-                            <MaterialIcons name="edit" size={16} color={colors.status.infoDark} />
-                            <Text style={[cardStyles.actionText, cardStyles.actionEditText]}>Editar</Text>
-                          </TouchableOpacity>
-                        )
+                      {/* La ficha se descarga sola al abrir "Más info"; Editar aparece cuando ya está lista. */}
+                      {!isPendingPhotos && (!isSynced || isReady) && (
+                        <TouchableOpacity
+                          onPress={() => onEdit(item)}
+                          accessibilityRole="button"
+                          accessibilityLabel="Editar árbol"
+                          style={[cardStyles.actionIconBtn, cardStyles.actionEdit]}>
+                          <MaterialIcons name="edit" size={16} color={colors.status.infoDark} />
+                        </TouchableOpacity>
                       )}
 
                       <TouchableOpacity
                         onPress={() => onManagePhotos(item)}
-                        style={[cardStyles.actionPill, cardStyles.actionPhotos]}>
+                        accessibilityRole="button"
+                        accessibilityLabel="Gestionar fotos"
+                        style={[cardStyles.actionIconBtn, cardStyles.actionPhotos]}>
                         <MaterialIcons name="photo-library" size={16} color={colors.primary.dark} />
-                        <Text style={[cardStyles.actionText, cardStyles.actionPhotosText]}>Fotos</Text>
                       </TouchableOpacity>
 
                       {!isSynced && !isPendingUpdate && !isPendingDraft && (
                         <TouchableOpacity
                           onPress={() => onSync(item.id)}
                           disabled={isSyncing}
-                          style={[cardStyles.actionPill, cardStyles.actionSync, isSyncing && { opacity: 0.5 }]}>
-                          <MaterialIcons name="sync" size={16} color={isSyncing ? colors.text.medium : colors.status.successDark} />
-                          <Text style={[cardStyles.actionText, cardStyles.actionSyncText, isSyncing && { color: colors.text.medium }]}>
-                            {isSyncing ? 'Sincronizando...' : 'Sincronizar'}
-                          </Text>
+                          accessibilityRole="button"
+                          accessibilityLabel={isSyncing ? 'Sincronizando' : 'Sincronizar registro'}
+                          style={[cardStyles.actionIconBtn, cardStyles.actionSync, isSyncing && { opacity: 0.5 }]}>
+                          {isSyncing ? (
+                            <ActivityIndicator size="small" color={colors.text.medium} />
+                          ) : (
+                            <MaterialIcons name="sync" size={18} color={colors.status.successDark} />
+                          )}
                         </TouchableOpacity>
                       )}
 
@@ -1191,16 +1131,19 @@ const RecordItem = React.memo(
                         <TouchableOpacity
                           onPress={() => onSync(item.id)}
                           disabled={isSyncing}
-                          style={[cardStyles.actionPill, cardStyles.actionSync, isSyncing && { opacity: 0.5 }]}>
-                          <MaterialIcons name="cloud-upload" size={16} color={isSyncing ? colors.text.medium : colors.status.infoDark} />
-                          <Text style={[cardStyles.actionText, { color: isSyncing ? colors.text.medium : colors.status.infoDark }]}>
-                            {isSyncing ? 'Actualizando...' : 'Actualizar'}
-                          </Text>
+                          accessibilityRole="button"
+                          accessibilityLabel={isSyncing ? 'Actualizando' : 'Enviar actualización'}
+                          style={[cardStyles.actionIconBtn, cardStyles.actionSync, isSyncing && { opacity: 0.5 }]}>
+                          {isSyncing ? (
+                            <ActivityIndicator size="small" color={colors.text.medium} />
+                          ) : (
+                            <MaterialIcons name="cloud-upload" size={18} color={colors.status.infoDark} />
+                          )}
                         </TouchableOpacity>
                       )}
                     </>
                   )}
-                </ScrollView>
+                </View>
               </View>
 
               <TouchableOpacity
@@ -1233,6 +1176,20 @@ const RecordItem = React.memo(
               expandedStyles.expandedContent,
               isTablet && expandedStyles.expandedContentTablet,
             ]}>
+            {detailMissing ? (
+              <View style={expandedStyles.partialNotice}>
+                {isPreparing ? (
+                  <ActivityIndicator size="small" color={colors.status.infoDark} />
+                ) : (
+                  <MaterialIcons name="cloud-off" size={16} color={colors.status.warningDark} />
+                )}
+                <Text style={expandedStyles.partialNoticeText}>
+                  {isPreparing
+                    ? 'Descargando la ficha completa del árbol…'
+                    : 'Ficha parcial: sin conexión no se pudo descargar la ficha completa. Vuelve a abrir "Más info" con internet.'}
+                </Text>
+              </View>
+            ) : null}
             <SectionHeader title="Ubicación" icon="location-on" isTablet={isTablet} />
             <View
               style={[
@@ -1560,7 +1517,7 @@ const RecordItem = React.memo(
 // Main screen
 // ---------------------------------------------------------------------------
 
-const backgroundImage = require('@assets/backgrounds/screen_registers.png')
+const backgroundImage = require('@assets/backgrounds/screen_registers.webp')
 
 export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: any) {
   const { isTablet } = useScreenDimensions()
@@ -1664,83 +1621,9 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
     setConfirmAutoSync(false)
   }
 
-  const mapToForm = (item: any): RegisterTreeForm => ({
-    familia: item.familia || '',
-    especie: item.especie || '',
-    nombreComun: item.nombreComun || '',
-    sitio: item.sitio || '',
-    sitioLabel: item.sitio || '',
-    ejeVerde: item.ejeVerde || '',
-    ejeVerdeId: item.ejeVerdeId,
-    emplazamiento: item.emplazamiento || '',
-    emplazamientoId: item.emplazamientoId,
-    estadoActual: item.estadoActual || 'Vivo',
-    // 3 estados: no colapsar 'En revisión' a 'No verificado' (perdía estado+observaciones al reeditar).
-    estadoRegistro: enumToLabel(item.estadoRegistro),
-    observacionesRevision: parseObservaciones(item.observacionesRevision),
-    colector: item.colector || '',
-    comentario: item.comentario || '',
-    photoUris: item.photoUris || [],
-    // @ts-ignore
-    principalPhotoIndex: resolvePrincipalIndex(
-      item.photoUris ?? [],
-      item.principalPhotoUri,
-      item.principalPhotoIndex ?? 0,
-    ),
-    referencia_ubicacion: item.referencia_ubicacion || '',
-    prioridadAtencion: item.prioridadAtencion || '',
-    codigoTemporal: item.codigoTemporal || '',
-    codigoFinal: item.codigoFinal || '',
-    googleCode: item.googleCode || '',
-    googleCodeSuffix: item.googleCodeSuffix || '',
-    codeMode: item.codeMode || 'PLUS_CODE',
-    familiaId: undefined,
-    especieId: item.idEspecie !== 0 ? item.idEspecie : undefined,
-    nombreComunId: undefined,
-    altitud: item.altitud || '',
-    lat: item.lat || '',
-    lng: item.lng || '',
-    circunferencia: item.circunferencia || '',
-    diametro: item.diametro || '',
-    alturaTotal: item.alturaTotal || '',
-    alturaComercial: item.alturaComercial || '',
-    bifurcaciones: item.bifurcaciones || '1',
-    inclArbol: item.inclArbol || '',
-    compInclArbol: item.compInclArbol || '',
-    copaNS: item.copaNS || '',
-    copaEO: item.copaEO || '',
-    follaje: item.follaje || '',
-    madurez: item.madurez || '',
-    floracion: item.floracion || '',
-    fructificacion: item.fructificacion || '',
-    rectitud: item.rectitud || '',
-    espacioCrec: item.espacioCrec || '',
-    fitosanitario: {
-      raiz: item.fitoRaiz || '',
-      fuste: item.fitoFuste || '',
-      corteza: item.fitoCorteza || '',
-      ramas: item.fitoRamas || '',
-      hojas: item.fitoHojas || '',
-      cima: item.fitoCima || '',
-      copa: item.fitoCopa || '',
-    },
-    tipoEnfermedad: item.tipoEnfermedad || '',
-    enfermedades: item.enfermedades || '',
-    ubicEnfermedades: item.ubicEnfermedades || '',
-    plagas: item.plagas || '',
-    ubicPlagas: item.ubicPlagas || '',
-    problemasFisicos: item.problemasFisicos || '',
-    nivelRiesgoGeneral: item.nivelRiesgoGeneral || '',
-    riesgos: {
-      caida: item.riesgoCaida || '',
-      construcciones: item.riesgoConstrucciones || '',
-      circulacion: item.riesgoCirculacion || '',
-      redesAereas: item.riesgoRedesAereas || '',
-      danoRaices: item.riesgoDanoRaices || '',
-      otros: item.riesgoOtros || '',
-    },
-    acciones: item.acciones || '',
-  })
+  // Un solo mapeador local→form para toda la app (útil central compartido con useMapTreeEdit):
+  // la copia inline de 77 líneas que vivía aquí ya podía divergir en silencio.
+  const mapToForm = mapLocalRecordToForm
 
   const handleEditLocal = useCallback(
     async (item: any) => {
@@ -1802,6 +1685,19 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
           }
         }
 
+        // Estado de revisión autoritativo desde el espejo tb_arbol (3 estados + observaciones de
+        // la web): ni el detalle cacheado ni el draft local lo garantizan. Sin esto, editar un
+        // árbol 'En revisión' desde aquí abría el formulario sin el read-only del investigador ni
+        // el checklist de correcciones. Mismo patrón que "Árboles" y "Por Corregir".
+        const registration = await getServerTreeRegistrationById(String(serverTreeId))
+        if (registration) {
+          initialData = {
+            ...initialData,
+            estadoRegistro: registration.estadoRegistro,
+            observacionesRevision: registration.observacionesRevision,
+          }
+        }
+
         const codePayload = {
           codigoTemporal: initialData.codigoTemporal,
           codigoFinal: initialData.codigoFinal,
@@ -1813,8 +1709,10 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
         const localTreeId = await adoptRemoteTreeForEdit(
           serverTreeId,
           initialData,
-          codePayload
-          // @ts-ignore
+          codePayload,
+          // Edición normal, no corrección: conserva la fila visible en Mis Registros y el push
+          // sigue enviando el estado de verificación.
+          { mode: 'edit' }
         )
         navigation.navigate('RegisterTree', {
           localTreeId,
@@ -1919,6 +1817,14 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
             data={activeRecords}
             keyExtractor={item => String(item.id)}
             keyboardShouldPersistTaps="handled"
+            // Tarjetas altas y pesadas: ventana de render amplia y lotes pequeños y frecuentes para
+            // que al desplazar rápido no aparezcan huecos en blanco. removeClippedSubviews se deja
+            // apagado: en Android descarta vistas ya pintadas y provoca justo ese parpadeo.
+            initialNumToRender={6}
+            maxToRenderPerBatch={4}
+            updateCellsBatchingPeriod={30}
+            windowSize={15}
+            removeClippedSubviews={false}
             renderItem={({ item }) => (
               <RecordItem
                 item={item}
@@ -2062,26 +1968,35 @@ export default function MyRecordsScreen({ navigation, route, onToggleDrawer }: a
             }}
             onError={msg => setErrorAlert(msg)}
           />
-          <PhotoMarkerEditorModal
-            visible={photoEdit?.mode === 'pin'}
-            sourceUri={photoEdit?.mode === 'pin' ? managedPhotos[photoEdit.index] : null}
-            onSaveMarked={replaceManagedPhoto}
-            onCancel={() => setPhotoEdit(null)}
-            onError={(msg: string) => setErrorAlert(msg)}
-          />
-          <CropEditorModal
-            visible={photoEdit?.mode === 'crop'}
-            sourceUri={photoEdit?.mode === 'crop' ? managedPhotos[photoEdit.index] : null}
-            onSave={replaceManagedPhoto}
-            onCancel={() => setPhotoEdit(null)}
-            onError={(msg: string) => setErrorAlert(msg)}
-          />
-          <PhotoViewerModal
-            visible={photoViewer !== null}
-            uris={managedPhotos}
-            index={photoViewer ?? 0}
-            onClose={() => setPhotoViewer(null)}
-          />
+          {/* Los editores/visor usan Reanimated (worklets). Se montan SOLO cuando se usan: montarlos
+              siempre (visible=false) hacía correr sus mappers durante el picker externo (pausa/reanuda
+              Activity) y disparaba el crash de worklets al re-adjuntar/soltar listeners. */}
+          {photoEdit?.mode === 'pin' && (
+            <PhotoMarkerEditorModal
+              visible
+              sourceUri={managedPhotos[photoEdit.index] ?? null}
+              onSaveMarked={replaceManagedPhoto}
+              onCancel={() => setPhotoEdit(null)}
+              onError={(msg: string) => setErrorAlert(msg)}
+            />
+          )}
+          {photoEdit?.mode === 'crop' && (
+            <CropEditorModal
+              visible
+              sourceUri={managedPhotos[photoEdit.index] ?? null}
+              onSave={replaceManagedPhoto}
+              onCancel={() => setPhotoEdit(null)}
+              onError={(msg: string) => setErrorAlert(msg)}
+            />
+          )}
+          {photoViewer !== null && (
+            <PhotoViewerModal
+              visible
+              uris={managedPhotos}
+              index={photoViewer ?? 0}
+              onClose={() => setPhotoViewer(null)}
+            />
+          )}
         </>
       )}
       {isPreparingEdit && (
@@ -2140,6 +2055,8 @@ function PhotoManagerModal({
   const { isTablet } = useScreenDimensions()
   const [isSaving, setIsSaving] = useState(false)
   const [menuIndex, setMenuIndex] = useState<number | null>(null)
+  // Serializa cámara/galería: dos pickers concurrentes por doble-tap era el detonante del OOM.
+  const [isProcessingPhotos, setIsProcessingPhotos] = useState(false)
   const isSynced = item.syncStatus === 'synced'
   // Índice de la principal a pintar (default 0 cuando hay fotos).
   const effectivePrincipal = principalIndex ?? 0
@@ -2152,27 +2069,42 @@ function PhotoManagerModal({
   }
 
   const pickFromGallery = async () => {
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      allowsMultipleSelection: true,
-      quality: 0.85,
-    })
-    if (!result.canceled && result.assets.length > 0) {
-      addUris(result.assets.map(a => a.uri))
+    // Guard de reentrada: un doble-tap abría dos pickers concurrentes (el escenario del OOM).
+    if (isProcessingPhotos) return
+    // Math.max(0): con el tope no se abre el picker (max(1) permitía elegir una 7ª que luego
+    // se recortaba en silencio). slice() por si el picker nativo devuelve más de lo pedido.
+    const availableSlots = Math.max(0, 6 - photos.length)
+    if (availableSlots <= 0) return
+    setIsProcessingPhotos(true)
+    try {
+      // Selección múltiple blindada + resize/recompresión (OOM) vía servicio compartido.
+      const result = await pickPhotosFromGallery(availableSlots)
+      if (result.status === 'ok') {
+        addUris(result.uris.slice(0, availableSlots))
+        return
+      }
+      if (result.status === 'canceled') return
+      onError(result.message ?? 'No se pudieron cargar las fotos.')
+    } finally {
+      setIsProcessingPhotos(false)
     }
   }
 
   const pickFromCamera = async () => {
-    const permission = await ImagePicker.requestCameraPermissionsAsync()
-    if (!permission.granted) {
-      onError('Se necesita permiso para acceder a la cámara.')
-      return
-    }
-    const result = await ImagePicker.launchCameraAsync({
-      quality: 0.85,
-    })
-    if (!result.canceled && result.assets.length > 0) {
-      addUris([result.assets[0].uri])
+    if (isProcessingPhotos) return
+    if (photos.length >= 6) return
+    setIsProcessingPhotos(true)
+    try {
+      // Captura blindada + resize/recompresión (OOM) vía servicio compartido.
+      const result = await capturePhotoFromCamera()
+      if (result.status === 'ok') {
+        addUris(result.uris)
+        return
+      }
+      if (result.status === 'canceled') return
+      onError(result.message ?? 'No se pudo tomar la foto.')
+    } finally {
+      setIsProcessingPhotos(false)
     }
   }
 
@@ -2207,7 +2139,6 @@ function PhotoManagerModal({
         onError('No se encontró la copia local para guardar las fotos de este árbol.')
         return
       }
-      // @ts-ignore
       await updateLocalTreePhotos(localTreeId, photos, principalIndex ?? 0)
       onSaved()
     } catch {
@@ -2322,8 +2253,14 @@ function PhotoManagerModal({
                     key={`${uri}-${index}`}
                     style={{ width: isTablet ? 120 : 90, height: isTablet ? 120 : 90 }}>
                     <TouchableOpacity activeOpacity={0.85} onPress={() => onRequestView(index)}>
-                      <Image
-                        source={{ uri }}
+                      {/* Miniatura `_th` (200 px) con caché memoria+disco y estado de carga/error:
+                          este modal ya tuvo OOM cargando fotos full-res (H1). */}
+                      <RemotePhoto
+                        uri={uri}
+                        variant="th"
+                        compact
+                        contentFit="cover"
+                        recyclingKey={uri}
                         style={{
                           width: '100%',
                           height: '100%',

@@ -2,8 +2,10 @@ import React from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, spacing, globalComponentStyles } from '@styles/theme';
+import { useShallow } from 'zustand/react/shallow';
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
 import { useCollabStore } from '../../../../../../store/slices/collabSlice';
+import { getOwnedRoles } from '@modules/collab/collabUtils';
 
 interface FooterActionsProps {
   step: number;
@@ -31,7 +33,14 @@ export default function FooterActions({
   const isLastStep = step >= totalSteps - 1;
   const { isTablet } = useScreenDimensions();
   const insets = useSafeAreaInsets();
-  const { sessionActive, networkRole, pipelineMode, specializedRole } = useCollabStore();
+  const { sessionActive, networkRole, pipelineMode, specializedRole, activeQueueId, ownsGeo } = useCollabStore(useShallow((s) => ({
+    sessionActive: s.sessionActive,
+    networkRole: s.networkRole,
+    pipelineMode: s.pipelineMode,
+    specializedRole: s.specializedRole,
+    activeQueueId: s.activeQueueId,
+    ownsGeo: getOwnedRoles(s.roleLocks, s.myName).includes('georreferencial') || s.specializedRole === 'georreferencial',
+  })));
   const isWorker = sessionActive && networkRole === 'worker';
   const saveDisabled = disabled || isWorker;
 
@@ -43,12 +52,17 @@ export default function FooterActions({
 
   const buttonTextSize = isTablet ? 16 : 13;
 
-  let submitText = isWorker ? 'Esperando al Líder...' : 'Registrar';
+  let submitText = isWorker ? 'Solo el líder registra' : 'Registrar';
+  // Colaborador en cola sin árbol abierto: no hay nada que completar.
+  let pipelineIdle = false;
   if (pipelineMode && specializedRole) {
-    if (specializedRole === 'georreferencial') {
-        submitText = 'Enviar a Cola';
+    if (activeQueueId) {
+      submitText = ownsGeo && specializedRole === 'georreferencial' && !isWorker ? 'Listo, volver' : 'Completar mi sección';
+    } else if (ownsGeo) {
+      submitText = 'Enviar a la cola';
     } else {
-        submitText = 'Completar Sección';
+      submitText = 'Sin árbol abierto';
+      pipelineIdle = true;
     }
   }
 
@@ -56,7 +70,7 @@ export default function FooterActions({
   // con "Registrar", no hay borrador local del remoto).
   const showSaveDraft = !pipelineMode && allowSaveDraft;
   // En modo pipeline, todos pueden "enviar" su sección (incluso workers)
-  const isSubmitDisabled = pipelineMode ? disabled : saveDisabled;
+  const isSubmitDisabled = pipelineMode ? disabled || pipelineIdle : saveDisabled;
 
   return (
     <View style={{

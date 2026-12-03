@@ -51,7 +51,6 @@ export async function registerBackgroundSync(): Promise<void> {
       minimumInterval: 15 * 60, // 15 minutes (OS minimum on both platforms)
     });
 
-    console.log('[BackgroundSync] Task registered successfully');
   } catch (error) {
     console.warn('[BackgroundSync] Registration failed (expected on Expo Go):', error);
   }
@@ -67,7 +66,6 @@ export async function unregisterBackgroundSync(): Promise<void> {
     if (!isRegistered) return;
 
     await BackgroundTask.unregisterTaskAsync(BACKGROUND_SYNC_TASK);
-    console.log('[BackgroundSync] Task unregistered');
   } catch (error) {
     console.warn('[BackgroundSync] Unregistration failed:', error);
   }

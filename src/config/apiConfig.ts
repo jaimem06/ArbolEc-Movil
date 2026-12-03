@@ -16,12 +16,21 @@ const getDevHost = (): string | null => {
   return hostUri.split(':')[0] || null;
 };
 
+const HTTPS_URL_PATTERN = /^https:\/\//i;
+
 const resolveBaseUrl = (rawBaseUrl: string): string => {
   const trimmed = (rawBaseUrl || '').trim();
   if (!trimmed) return '';
 
+  if (!__DEV__) {
+    // Solo HTTPS en release: por http el token viajaría en claro. Sin URL válida la app no llama a la API.
+    if (HTTPS_URL_PATTERN.test(trimmed)) return trimmed.replace(/\/+$/, '');
+    console.error('[API] BASE_URL debe usar https en release: el acceso a la API queda desactivado.');
+    return '';
+  }
+
   const isLocalhost = /:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(trimmed);
-  if (!__DEV__ || !isLocalhost) return trimmed.replace(/\/+$/, '');
+  if (!isLocalhost) return trimmed.replace(/\/+$/, '');
 
   // On Android, adb reverse tcp:4000 tcp:4000 tunnels localhost to the host machine.
   // Replacing localhost with the LAN IP bypasses the tunnel and fails if the backend
@@ -57,6 +66,9 @@ export const API_CONFIG = {
     // (eso es ACTIVATE_TENANT): aplica desde el próximo login, que es cuando el JWT embebe el principal.
     SET_PRIMARY_TENANT: (tenantId: number) => `${API_BASE_URL}/user-tenants/me/primary/${tenantId}`,
     PUBLIC_TOKEN: `${API_BASE_URL}/auth/public-token`,
+    // Cambia la contraseña de la cuenta con sesión (`contrasena`): deja como definitiva la temporal
+    // que el administrador envió por correo al crear la cuenta. No disponible en sesión de evento.
+    UPDATE_ACCOUNT: `${API_BASE_URL}/app-user/update-account`,
   },
 
   // Metadata & Catalogs
@@ -98,8 +110,8 @@ export const API_CONFIG = {
 
   // Trees & Features
   TREE: {
-    // Standard endpoints
-    REGISTER: `${API_BASE_URL}/tree/register-tree`,
+    // Standard endpoints. POST /tree/register-tree quedó solo para administrador y no se usa: el
+    // registro va por REGISTER_COMPLETE.
     UPDATE: (id: string) => `${API_BASE_URL}/tree/update-tree/${id}`,
     DISABLE: (id: string) => `${API_BASE_URL}/tree/delete/${id}`,
     ENABLE: (id: string) => `${API_BASE_URL}/tree/enable/${id}`,
@@ -117,6 +129,7 @@ export const API_CONFIG = {
     PHOTO_UPLOAD: (treeId: string) => `${API_BASE_URL}/tree-photos/upload/${treeId}`,
     PHOTO_LIST: (treeId: string) => `${API_BASE_URL}/tree-photos/${treeId}`,
     PHOTO_DELETE: (photoId: number | string) => `${API_BASE_URL}/tree-photos/${photoId}`,
+    PHOTO_SET_PRINCIPAL: (photoId: number | string) => `${API_BASE_URL}/tree-photos/${photoId}/principal`,
 
     // Locations
     LOCATIONS: `${API_BASE_URL}/feature/locations`,
@@ -131,22 +144,23 @@ export const API_CONFIG = {
     // Count of trees registered by the current user in the active tenant
     MY_COUNT: `${API_BASE_URL}/tree/my-count`,
 
-    // Public resolver: UUID | codigo | plus code -> { found, tree, territory, paths }
+    // Público: resuelve código, plus code o UUID → { found, tree: { id, code } }
     RESOLVE: (identifier: string) => `${API_BASE_URL}/tree/resolve/${encodeURIComponent(identifier)}`,
   },
 
-  // Citizen incident reports
+  // Reportes ciudadanos (crear y catálogo son públicos; el resto requiere sesión)
   CITIZEN_REPORTS: {
     PROBLEM_CATALOG: `${API_BASE_URL}/citizen-reports/problem-catalog`,
     CREATE: `${API_BASE_URL}/citizen-reports`,
     LIST: `${API_BASE_URL}/citizen-reports`,
     MY_ASSIGNED: `${API_BASE_URL}/citizen-reports/my-assigned`,
-    DETAIL: (id: number | string) => `${API_BASE_URL}/citizen-reports/${id}`,
-    ASSIGN: (id: number | string) => `${API_BASE_URL}/citizen-reports/${id}/assign`,
-    STATUS: (id: number | string) => `${API_BASE_URL}/citizen-reports/${id}/status`,
+    DETAIL: (id: number) => `${API_BASE_URL}/citizen-reports/${id}`,
+    ASSIGN: (id: number) => `${API_BASE_URL}/citizen-reports/${id}/assign`,
+    STATUS: (id: number) => `${API_BASE_URL}/citizen-reports/${id}/status`,
+    DISCARD: (id: number) => `${API_BASE_URL}/citizen-reports/${id}/discard`,
   },
 
-  // User-tenant assignments (admin: listado filtrable por tenant para asignar reportes)
+  // Asignaciones usuario ↔ tenant (admin)
   USER_TENANTS: {
     LIST_BY_TENANT: (tenantId: number) => `${API_BASE_URL}/user-tenants?tenantId=${tenantId}`,
   },

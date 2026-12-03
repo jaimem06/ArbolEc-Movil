@@ -1,0 +1,11 @@
+{
+  "braces": {
+    "version": "3.0.3",
+    "files": {
+      "lib/parse.js": "b7aef1ae6088433a18f6ce2cbe817d67e0e4972980b8ff9ae1f0553bd3f5be42",
+      "lib/compile.js": "ed07cc37abcd7683b173656ca6fe90e0756ec1fb8ce118e5a3b5324a7574619a",
+      "lib/expand.js": "9b60cd5f812be5db9e1daedfe298dc63210dc10b74c0241649cc52d9e7c90668",
+      "lib/stringify.js": "5339e02e821fc7002ab01dc869d09d7d1fe5ac65badf0e8dfdcb5ed18cf1c880"
+    }
+  }
+}

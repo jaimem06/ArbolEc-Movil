@@ -1,6 +1,14 @@
 key-arbolec.jks
 @j41m3_06__app.jks
+# Variables de entorno: solo .env.example se versiona (BASE_URL, token público de Mapbox, etc.)
 .env
+.env.*
+!.env.example
+# Credenciales de Firebase/Google y de firma: llegan a EAS como secretos de archivo, nunca por git
+google-services.json
+GoogleService-Info.plist
+credentials.json
+*.keystore
 # Learn more https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files
 
 # dependencies
@@ -80,7 +88,10 @@ yarn-error.*
 *.tsbuildinfo
 
 # @end expo-cli
-.claude/settings.local.json
+
+# Claude Code
+CLAUDE.md
+.claude/
 
 # android
 /android
@@ -90,3 +101,10 @@ yarn-error.*
 
 # Metadata for security scanning tools
 bom.json
+
+# Base y seed: el APK no lleva datos. Se descargan en el primer arranque.
+assets/*.db
+src/assets/bd/
+
+# Ingorar diagramas de documentación
+documentation/diagrams/*

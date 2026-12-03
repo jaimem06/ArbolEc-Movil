@@ -1,21 +1,40 @@
+/**
+ * Cliente del módulo de reportes ciudadanos del backend (`/citizen-reports`).
+ *
+ * - Crear un reporte y leer el catálogo de problemas son públicos (sin sesión).
+ * - La bandeja, el detalle y las acciones requieren sesión; asignar, descartar y el listado del
+ *   tenant requieren rol administrador.
+ * Los errores se lanzan como `ApiError`; la pantalla usa `mapReportError` para el mensaje.
+ */
+
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as Crypto from 'expo-crypto';
+import * as FileSystem from 'expo-file-system/legacy';
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { API_CONFIG } from '@config/apiConfig';
-import { ApiError, apiFetch, getAuthHeaders, isApiError } from '@utils/apiUtils';
-
-const DEVICE_ID_STORAGE_KEY = 'citizen_report_device_id';
-const SUBMIT_TIMEOUT_MS = 60000;
-
-export const MIN_REPORT_PHOTOS = 3;
-export const MAX_REPORT_PHOTOS = 5;
-
-export type ReportEstado = 'pendiente' | 'asignado' | 'en_atencion' | 'resuelto' | 'descartado';
-export type ReportPrioridad = 'baja' | 'media' | 'alta' | 'urgente';
+import { ApiError, apiFetch, getAuthHeaders, PUBLIC_JSON_HEADERS } from '@utils/apiUtils';
+import { getDeviceId } from '@utils/deviceId';
+import { postMultipart } from '@utils/multipartUpload';
+import {
+  checkLocalEligibility,
+  dedupeBy,
+  pruneHistory,
+  rebaseToApiHost,
+  REPORT_LIMITS,
+  type ReportEstado,
+  type ReportPrioridad,
+  type SentReportEntry,
+  type StatusTarget,
+} from '../domain/reportRules';
 
 export interface ProblemCatalogCategory {
   idCategoria: number;
   categoria: string;
   tipos: { id: number; descripcion: string }[];
+}
+
+export interface ReportPerson {
+  id: string;
+  nombre: string;
 }
 
 export interface CitizenReportSummary {
@@ -30,9 +49,16 @@ export interface CitizenReportSummary {
   problemas: { id: number; descripcion: string | null; categoria: string | null }[];
   fotoCount: number;
   thumbnail: string | null;
-  asignado: { id: string; nombre: string } | null;
+  asignado: ReportPerson | null;
   fechaAsignacion: string | null;
   createdAt: string;
+}
+
+export interface CitizenReportPhoto {
+  id: number;
+  orden: number;
+  url: string;
+  variants: { md: string; th: string; mb: string };
 }
 
 export interface CitizenReportDetail extends CitizenReportSummary {
@@ -40,33 +66,28 @@ export interface CitizenReportDetail extends CitizenReportSummary {
   motivoDescarte: string | null;
   fechaResolucion: string | null;
   updatedAt: string;
-  asignador: { id: string; nombre: string } | null;
-  fotos: {
-    id: number;
-    orden: number;
-    originalName: string | null;
-    size: number | null;
-    url: string;
-    variants: { md: string; th: string; mb: string };
-  }[];
+  asignador: ReportPerson | null;
+  fotos: CitizenReportPhoto[];
+}
+
+export interface ReportPagination {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+  hasMore: boolean;
+  nextPage: number | null;
 }
 
 export interface ReportPage {
   data: CitizenReportSummary[];
-  pagination: {
-    page: number;
-    limit: number;
-    total: number;
-    totalPages: number;
-    hasMore: boolean;
-    nextPage: number | null;
-  };
+  pagination: ReportPagination;
 }
 
 export interface TenantUserOption {
   userId: string;
   userName: string;
-  userEmail: string;
+  userEmail: string | null;
 }
 
 export interface SubmitReportInput {
@@ -78,152 +99,106 @@ export interface SubmitReportInput {
   photoUris: string[];
 }
 
-/** Mensajes amigables para los códigos de error del backend de reportes. */
-const FRIENDLY_ERROR_MESSAGES: Record<string, string> = {
-  duplicateOpenReport: 'Ya enviaste un reporte para este árbol y todavía está en proceso de atención.',
-  treeCooldown: 'Ya reportaste este árbol en las últimas 24 horas. Inténtalo más tarde.',
-  deviceRateLimitExceeded: 'Alcanzaste el límite de reportes por hoy desde este dispositivo.',
-  ipRateLimitExceeded: 'Se alcanzó el límite de reportes por hoy desde esta red. Inténtalo mañana.',
-  treeNotFound: 'El árbol que intentas reportar no existe en el sistema.',
-  treeNotAvailable: 'Este árbol ya no está disponible para reportes.',
-  photosRequired: `Debes adjuntar entre ${MIN_REPORT_PHOTOS} y ${MAX_REPORT_PHOTOS} fotos del problema.`,
-  invalidPhotos: 'Alguna foto no es válida (máx. 5 imágenes JPG/PNG/WebP de 5 MB).',
-  invalidImage: 'No se pudo procesar una de las fotos. Intenta tomarla de nuevo.',
-  invalidProblemTypes: 'La selección de problemas no es válida. Actualiza el catálogo e intenta de nuevo.',
-};
+export interface CreatedReport {
+  id: number;
+  estado: ReportEstado;
+  createdAt: string;
+}
 
-export const getFriendlyReportError = (err: unknown): string => {
-  if (isApiError(err)) {
-    const slug = err.body?.error as string | undefined;
-    if (slug && FRIENDLY_ERROR_MESSAGES[slug]) return FRIENDLY_ERROR_MESSAGES[slug];
-    if (err.status === 400 && err.body?.errors?.length) {
-      return err.body.errors[0]?.msg || 'Los datos del reporte no son válidos.';
-    }
-    if (err.status === 0) return 'Sin conexión. Verifica tu internet e inténtalo de nuevo.';
+const PAGE_SIZE = 20;
+/** Margen bajo el límite de 5 MB del backend (multer) para no rozarlo tras recodificar. */
+const SAFE_PHOTO_BYTES = Math.floor(REPORT_LIMITS.maxPhotoBytes * 0.9);
+const UPLOADABLE_EXTENSION_RE = /\.(jpe?g|png|webp)$/i;
+const CATALOG_TTL_MS = 15 * 60 * 1000;
+const SENT_HISTORY_KEY = '@arbolec:citizenReport:sentHistory';
+
+// ---- Público: catálogo y envío -------------------------------------------------------------------
+
+let catalogCache: { at: number; data: ProblemCatalogCategory[] } | null = null;
+
+export const fetchProblemCatalog = async (options: { force?: boolean } = {}): Promise<ProblemCatalogCategory[]> => {
+  if (!options.force && catalogCache && Date.now() - catalogCache.at < CATALOG_TTL_MS) {
+    return catalogCache.data;
   }
-  return 'No se pudo enviar el reporte. Inténtalo de nuevo en unos minutos.';
-};
-
-/** UUID persistente del dispositivo para antispam de reportes anónimos. */
-export const getDeviceId = async (): Promise<string> => {
-  const stored = await AsyncStorage.getItem(DEVICE_ID_STORAGE_KEY);
-  if (stored) return stored;
-  const generated = Crypto.randomUUID().toLowerCase();
-  await AsyncStorage.setItem(DEVICE_ID_STORAGE_KEY, generated);
-  return generated;
-};
-
-const PUBLIC_JSON_HEADERS = { 'Content-Type': 'application/json' } as any;
-
-/**
- * Reescribe el origen (esquema + host + puerto) de las URLs de fotos que
- * devuelve el backend para que apunten al host que la app realmente usa.
- *
- * El backend las construye con su propio API_BASE_URL, que en desarrollo es
- * `http://localhost:4000`: desde el dispositivo Android "localhost" es el
- * propio teléfono, así que las imágenes no cargaban. Solo se sustituye el
- * origen y se conserva la ruta, de modo que en producción (mismo host que
- * BASE_URL) la URL queda idéntica.
- */
-const rebaseToApiHost = (url: string | null | undefined): string => {
-  if (!url) return '';
-  const origin = API_CONFIG.BASE_URL.match(/^https?:\/\/[^/]+/i)?.[0];
-  if (!origin) return url;
-  return url.replace(/^https?:\/\/[^/]+/i, origin);
-};
-
-const normalizeReportSummaryUrls = (report: CitizenReportSummary): CitizenReportSummary => ({
-  ...report,
-  thumbnail: report.thumbnail ? rebaseToApiHost(report.thumbnail) : null,
-});
-
-export const fetchProblemCatalog = async (): Promise<ProblemCatalogCategory[]> => {
   const response = await apiFetch<{ catalog: ProblemCatalogCategory[] }>(
     API_CONFIG.CITIZEN_REPORTS.PROBLEM_CATALOG,
     { method: 'GET' },
     PUBLIC_JSON_HEADERS,
   );
-  return response.catalog;
+  const data = (response?.catalog ?? []).filter((category) => category.tipos?.length > 0);
+  catalogCache = { at: Date.now(), data };
+  return data;
 };
 
-const getMimeTypeFromUri = (uri: string): string => {
-  const normalized = uri.toLowerCase();
-  if (normalized.endsWith('.png')) return 'image/png';
-  if (normalized.endsWith('.webp')) return 'image/webp';
+/** Una foto del formulario ya no existe en disco (caché limpiada, foto borrada…). */
+export class MissingReportPhotoError extends Error {
+  constructor() {
+    super('Una de las fotos ya no está disponible. Quítala y vuelve a tomarla.');
+    this.name = 'MissingReportPhotoError';
+  }
+}
+
+const mimeFromUri = (uri: string): string => {
+  const path = uri.split(/[?#]/)[0].toLowerCase();
+  if (path.endsWith('.png')) return 'image/png';
+  if (path.endsWith('.webp')) return 'image/webp';
   return 'image/jpeg';
 };
 
-const getFileNameFromUri = (uri: string, index: number): string => {
-  const lastSegment = (uri.split('/').pop() || '').split('?')[0];
-  return lastSegment || `reporte_${index + 1}.jpg`;
+const fileSizeOf = async (uri: string): Promise<number | null> => {
+  const info = await FileSystem.getInfoAsync(uri);
+  if (!info.exists) return null;
+  return typeof info.size === 'number' ? info.size : 0;
 };
 
-const LOG_TAG = '[CitizenReport]';
+/** Recodifica a JPEG; solo reduce si el lado mayor supera `maxSide` (nunca agranda). */
+const reencodeJpeg = async (uri: string, maxSide: number, compress: number): Promise<string> => {
+  let image = await ImageManipulator.manipulate(uri).renderAsync();
+  if (Math.max(image.width, image.height) > maxSide) {
+    const context = ImageManipulator.manipulate(image);
+    context.resize(image.width >= image.height ? { width: maxSide } : { height: maxSide });
+    image = await context.renderAsync();
+  }
+  const result = await image.saveAsync({ compress, format: SaveFormat.JPEG, base64: false });
+  return result.uri;
+};
 
 /**
- * POST multipart vía XMLHttpRequest.
- *
- * NO usar `fetch`: Expo sustituye el fetch global por `expo/fetch` (WinterCG),
- * cuyo serializador de FormData solo admite string, Blob o File y rechaza el
- * descriptor de archivo por URI de React Native ({uri, type, name}) con
- * "Unsupported FormDataPart implementation". XHR es la capa que usa RN por
- * debajo y sí sube archivos locales por URI sin cargarlos en memoria JS.
- *
- * Tampoco se fija Content-Type: RN lo genera con el boundary correcto.
+ * Garantiza que la foto sea aceptable para el backend (jpg/png/webp y < 5 MB). Las que ya pasaron
+ * por `prepareTreePhoto` normalmente no necesitan nada; las demás se recodifican a JPEG.
  */
-const postMultipart = (
-  url: string,
-  formData: FormData,
-): Promise<{ status: number; text: string }> =>
-  new Promise((resolve, reject) => {
-    const request = new XMLHttpRequest();
-    request.open('POST', url);
-    request.timeout = SUBMIT_TIMEOUT_MS;
-    request.onload = () => resolve({ status: request.status, text: request.responseText ?? '' });
-    request.onerror = () => reject(new Error('No se pudo conectar con el servidor'));
-    request.ontimeout = () => reject(new Error('Tiempo de espera agotado'));
-    request.send(formData);
-  });
+const ensureUploadablePhoto = async (uri: string, index: number) => {
+  const size = await fileSizeOf(uri);
+  if (size === null) throw new MissingReportPhotoError();
 
-/**
- * Diagnóstico: confirma que el archivo de la foto existe y es legible. Un URI
- * inválido/borrado hace que RN falle todo el multipart con "Network request
- * failed", indistinguible de un fallo de red real.
- */
-const inspectPhotoFile = async (uri: string): Promise<string> => {
-  // API legacy (getInfoAsync) y API nueva (clase File) según versión de expo-file-system.
-  try {
-    const legacy = require('expo-file-system/legacy');
-    const info = await legacy.getInfoAsync(uri);
-    return info?.exists ? `existe (${info.size ?? '?'} bytes)` : 'NO EXISTE';
-  } catch (legacyError: any) {
-    try {
-      const { File } = require('expo-file-system');
-      const file = new File(uri);
-      return file.exists ? `existe (${file.size ?? '?'} bytes)` : 'NO EXISTE';
-    } catch (modernError: any) {
-      return `no verificable (${modernError?.message ?? legacyError?.message ?? 'desconocido'})`;
+  let finalUri = uri;
+  const path = uri.split(/[?#]/)[0];
+  if (!UPLOADABLE_EXTENSION_RE.test(path) || size > SAFE_PHOTO_BYTES) {
+    finalUri = await reencodeJpeg(uri, 2048, 0.7);
+    const reencodedSize = await fileSizeOf(finalUri);
+    if (reencodedSize !== null && reencodedSize > SAFE_PHOTO_BYTES) {
+      finalUri = await reencodeJpeg(uri, 1600, 0.5);
     }
   }
+
+  const type = mimeFromUri(finalUri);
+  const extension = type === 'image/png' ? 'png' : type === 'image/webp' ? 'webp' : 'jpg';
+  return { uri: finalUri, type, name: `reporte_${index + 1}.${extension}` };
 };
 
 /**
- * Envía el reporte ciudadano como multipart (campos + 3–5 fotos) en un solo
- * POST atómico. Público: no requiere sesión. Lanza ApiError en fallo; usar
- * getFriendlyReportError para el mensaje al usuario.
- *
- * Usa fetch directo con Content-Type multipart explícito y SIN AbortController,
- * replicando el patrón de registerService.registerTreePhotos: en Android RN,
- * FormData con archivos vía apiFetch (signal + headers vacíos) falla con
- * "Network request failed" aunque el backend esté accesible.
+ * Envía el reporte (campos + 3–5 fotos) en un solo POST multipart. Público. Rechaza con
+ * `ApiError` (status 0 = sin red o timeout, resultado incierto) o `MissingReportPhotoError`.
  */
 export const submitCitizenReport = async (
   input: SubmitReportInput,
-): Promise<{ id: number; estado: ReportEstado; createdAt: string }> => {
+  options: { onProgress?: (fraction: number) => void } = {},
+): Promise<CreatedReport> => {
   const deviceId = await getDeviceId();
-
-  const url = API_CONFIG.CITIZEN_REPORTS.CREATE;
-  const photoUris = input.photoUris.slice(0, MAX_REPORT_PHOTOS);
+  const photos = [];
+  for (const [index, uri] of input.photoUris.slice(0, REPORT_LIMITS.maxPhotos).entries()) {
+    photos.push(await ensureUploadablePhoto(uri, index));
+  }
 
   const formData = new FormData();
   formData.append('treeId', input.treeId);
@@ -232,130 +207,135 @@ export const submitCitizenReport = async (
   if (input.descripcion) formData.append('descripcion', input.descripcion);
   if (input.nombreReportante) formData.append('nombreReportante', input.nombreReportante);
   if (input.contactoReportante) formData.append('contactoReportante', input.contactoReportante);
+  // Descriptor de archivo por URI propio de React Native (no es un Blob).
+  photos.forEach((photo) => formData.append('photos', photo as unknown as Blob));
 
-  const photoDescriptors = photoUris.map((uri, index) => ({
-    uri,
-    type: getMimeTypeFromUri(uri),
-    name: getFileNameFromUri(uri, index),
-  }));
-
-  photoDescriptors.forEach(descriptor => {
-    formData.append('photos', descriptor as any);
+  const response = await postMultipart(API_CONFIG.CITIZEN_REPORTS.CREATE, formData, {
+    onProgress: options.onProgress,
   });
-
-  if (__DEV__) {
-    console.log(`${LOG_TAG} ── Enviando reporte ──────────────────────────`);
-    console.log(`${LOG_TAG} URL:`, url);
-    console.log(`${LOG_TAG} BASE_URL configurada:`, API_CONFIG.BASE_URL);
-    console.log(`${LOG_TAG} treeId:`, input.treeId);
-    console.log(`${LOG_TAG} deviceId:`, deviceId);
-    console.log(`${LOG_TAG} problemas:`, JSON.stringify(input.problemIds));
-    console.log(`${LOG_TAG} descripcion:`, input.descripcion ? `"${input.descripcion}"` : '(vacía)');
-    console.log(`${LOG_TAG} fotos:`, photoDescriptors.length);
-    for (let i = 0; i < photoDescriptors.length; i += 1) {
-      const descriptor = photoDescriptors[i];
-      const fileState = await inspectPhotoFile(descriptor.uri);
-      console.log(
-        `${LOG_TAG}   foto[${i}] name=${descriptor.name} type=${descriptor.type} archivo=${fileState}`
-      );
-      console.log(`${LOG_TAG}   foto[${i}] uri=${descriptor.uri}`);
-    }
+  if (!response.ok || !response.body?.report) {
+    throw new ApiError(response.status, response.body, response.text || `HTTP ${response.status}`);
   }
+  return response.body.report as CreatedReport;
+};
 
-  let status: number;
-  let text: string;
-  const startedAt = Date.now();
-  try {
-    ({ status, text } = await postMultipart(url, formData));
-  } catch (err: any) {
-    if (__DEV__) {
-      console.error(`${LOG_TAG} ✖ envío FALLÓ tras ${Date.now() - startedAt}ms`);
-      console.error(`${LOG_TAG}   error.name:`, err?.name);
-      console.error(`${LOG_TAG}   error.message:`, err?.message);
-      console.error(
-        `${LOG_TAG}   Revisa que el dispositivo alcance ${API_CONFIG.BASE_URL} y que las fotos existan.`
-      );
-    }
-    throw new ApiError(0, { retryable: true }, err?.message || 'Error de red');
-  }
+// ---- Historial local de envíos -------------------------------------------------------------------
 
-  let body: any = null;
+const readSentHistory = async (): Promise<SentReportEntry[]> => {
   try {
-    body = text ? JSON.parse(text) : null;
+    const raw = await AsyncStorage.getItem(SENT_HISTORY_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? pruneHistory(parsed) : [];
   } catch {
-    body = null;
+    return [];
   }
-
-  if (__DEV__) {
-    console.log(`${LOG_TAG} ✔ respuesta HTTP ${status} en ${Date.now() - startedAt}ms`);
-    console.log(`${LOG_TAG}   body:`, text ? text.slice(0, 500) : '(vacío)');
-  }
-
-  if (status < 200 || status >= 300) {
-    throw new ApiError(status, body, text || `HTTP ${status}`);
-  }
-
-  return body.report;
 };
 
-export const fetchMyAssignedReports = async (estado?: string): Promise<ReportPage> => {
-  const headers = await getAuthHeaders();
-  const url = estado
-    ? `${API_CONFIG.CITIZEN_REPORTS.MY_ASSIGNED}?estado=${encodeURIComponent(estado)}`
-    : API_CONFIG.CITIZEN_REPORTS.MY_ASSIGNED;
-  const page = await apiFetch<ReportPage>(url, { method: 'GET' }, headers);
-  return { ...page, data: page.data.map(normalizeReportSummaryUrls) };
-};
+/** Bloqueo previo (24 h por árbol, 5 por día) para no subir fotos que el backend rechazaría. */
+export const checkReportEligibility = async (treeId: string) =>
+  checkLocalEligibility(await readSentHistory(), treeId);
 
-/**
- * Cantidad de reportes abiertos asignados al usuario (para el badge del menú).
- * Devuelve 0 ante cualquier fallo: el badge nunca debe romper el drawer.
- */
-export const fetchMyAssignedCount = async (): Promise<number> => {
+export const recordSentReport = async (treeId: string, reportId: number): Promise<void> => {
   try {
-    const page = await fetchMyAssignedReports('asignado,en_atencion');
-    return page.pagination?.total ?? page.data.length;
+    const history = await readSentHistory();
+    history.push({ treeId, reportId, createdAt: Date.now() });
+    await AsyncStorage.setItem(SENT_HISTORY_KEY, JSON.stringify(history));
   } catch {
-    return 0;
+    // Solo es una ayuda previa: el backend aplica el antispam de todas formas.
   }
 };
 
-/** Listado admin (por defecto pendientes, para la pestaña "Por asignar"). */
-export const fetchReportsByEstado = async (estado: string): Promise<ReportPage> => {
+// ---- Con sesión: bandeja, detalle y acciones ----------------------------------------------------
+
+const normalizeSummary = <T extends CitizenReportSummary>(report: T): T => ({
+  ...report,
+  thumbnail: rebaseToApiHost(report.thumbnail, API_CONFIG.BASE_URL),
+});
+
+const normalizePage = (page: ReportPage): ReportPage => ({
+  data: (page?.data ?? []).map(normalizeSummary),
+  pagination: page?.pagination ?? {
+    page: 1,
+    limit: PAGE_SIZE,
+    total: page?.data?.length ?? 0,
+    totalPages: 1,
+    hasMore: false,
+    nextPage: null,
+  },
+});
+
+const buildQuery = (params: Record<string, string | number | null | undefined>): string => {
+  const parts = Object.entries(params)
+    .filter(([, value]) => value !== null && value !== undefined && value !== '')
+    .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`);
+  return parts.length ? `?${parts.join('&')}` : '';
+};
+
+export interface ReportListQuery {
+  estados: ReportEstado[];
+  page?: number;
+  limit?: number;
+}
+
+/** Reportes asignados al usuario (de cualquier tenant), ordenados por prioridad y antigüedad. */
+export const fetchMyAssignedReports = async (query: ReportListQuery): Promise<ReportPage> => {
   const headers = await getAuthHeaders();
-  const url = `${API_CONFIG.CITIZEN_REPORTS.LIST}?estado=${encodeURIComponent(estado)}`;
-  const page = await apiFetch<ReportPage>(url, { method: 'GET' }, headers);
-  return { ...page, data: page.data.map(normalizeReportSummaryUrls) };
+  const url = `${API_CONFIG.CITIZEN_REPORTS.MY_ASSIGNED}${buildQuery({
+    estado: query.estados.join(','),
+    page: query.page ?? 1,
+    limit: query.limit ?? PAGE_SIZE,
+  })}`;
+  return normalizePage(await apiFetch<ReportPage>(url, { method: 'GET' }, headers));
+};
+
+/** Listado del tenant (admin), del más reciente al más antiguo. */
+export const fetchTenantReports = async (query: ReportListQuery & { tenantId: number }): Promise<ReportPage> => {
+  const headers = await getAuthHeaders();
+  const url = `${API_CONFIG.CITIZEN_REPORTS.LIST}${buildQuery({
+    estado: query.estados.join(','),
+    tenantId: query.tenantId,
+    page: query.page ?? 1,
+    limit: query.limit ?? PAGE_SIZE,
+  })}`;
+  return normalizePage(await apiFetch<ReportPage>(url, { method: 'GET' }, headers));
+};
+
+/** Reportes abiertos asignados al usuario y, si es admin, los pendientes de asignar del tenant. */
+export const fetchOpenReportCount = async (params: { isAdmin: boolean; tenantId: number | null }): Promise<number> => {
+  const requests: Promise<ReportPage>[] = [
+    fetchMyAssignedReports({ estados: ['asignado', 'en_atencion'], limit: 1 }),
+  ];
+  if (params.isAdmin && params.tenantId) {
+    requests.push(fetchTenantReports({ estados: ['pendiente'], tenantId: params.tenantId, limit: 1 }));
+  }
+  const pages = await Promise.all(requests);
+  return pages.reduce((total, page) => total + (page.pagination?.total ?? page.data.length), 0);
 };
 
 export const fetchReportDetail = async (reportId: number): Promise<CitizenReportDetail> => {
   const headers = await getAuthHeaders();
-  const response = await apiFetch<{ report: CitizenReportDetail }>(
+  const { report } = await apiFetch<{ report: CitizenReportDetail }>(
     API_CONFIG.CITIZEN_REPORTS.DETAIL(reportId),
     { method: 'GET' },
     headers,
   );
-  const report = response.report;
+  const rebase = (url: string | null | undefined) => rebaseToApiHost(url, API_CONFIG.BASE_URL) ?? '';
   return {
-    ...report,
-    thumbnail: report.thumbnail ? rebaseToApiHost(report.thumbnail) : null,
-    fotos: (report.fotos ?? []).map(foto => ({
-      ...foto,
-      url: rebaseToApiHost(foto.url),
+    ...normalizeSummary(report),
+    fotos: (report.fotos ?? []).map((foto) => ({
+      id: foto.id,
+      orden: foto.orden,
+      url: rebase(foto.url),
       variants: {
-        md: rebaseToApiHost(foto.variants?.md),
-        th: rebaseToApiHost(foto.variants?.th),
-        mb: rebaseToApiHost(foto.variants?.mb),
+        md: rebase(foto.variants?.md ?? foto.url),
+        th: rebase(foto.variants?.th ?? foto.url),
+        mb: rebase(foto.variants?.mb ?? foto.url),
       },
     })),
   };
 };
 
-export const assignReport = async (
-  reportId: number,
-  userId: string,
-  prioridad: ReportPrioridad,
-): Promise<void> => {
+export const assignReport = async (reportId: number, userId: string, prioridad: ReportPrioridad): Promise<void> => {
   const headers = await getAuthHeaders();
   await apiFetch(
     API_CONFIG.CITIZEN_REPORTS.ASSIGN(reportId),
@@ -366,18 +346,29 @@ export const assignReport = async (
 
 export const updateReportStatus = async (
   reportId: number,
-  estado: 'en_atencion' | 'resuelto',
+  estado: StatusTarget,
   notaResolucion?: string,
 ): Promise<void> => {
   const headers = await getAuthHeaders();
+  const nota = notaResolucion?.trim();
   await apiFetch(
     API_CONFIG.CITIZEN_REPORTS.STATUS(reportId),
-    { method: 'PUT', body: JSON.stringify({ estado, notaResolucion }) },
+    { method: 'PUT', body: JSON.stringify(nota ? { estado, notaResolucion: nota } : { estado }) },
     headers,
   );
 };
 
-/** Usuarios asignables del tenant (requiere admin). */
+export const discardReport = async (reportId: number, motivo?: string): Promise<void> => {
+  const headers = await getAuthHeaders();
+  const reason = motivo?.trim();
+  await apiFetch(
+    API_CONFIG.CITIZEN_REPORTS.DISCARD(reportId),
+    { method: 'PUT', body: JSON.stringify(reason ? { motivo: reason } : {}) },
+    headers,
+  );
+};
+
+/** Usuarios del tenant a los que se puede asignar (admin). Un usuario aparece una sola vez. */
 export const fetchTenantUsers = async (tenantId: number): Promise<TenantUserOption[]> => {
   const headers = await getAuthHeaders();
   const response = await apiFetch<{ assignments: TenantUserOption[] }>(
@@ -385,11 +376,8 @@ export const fetchTenantUsers = async (tenantId: number): Promise<TenantUserOpti
     { method: 'GET' },
     headers,
   );
-  const uniqueByUser = new Map<string, TenantUserOption>();
-  for (const assignment of response.assignments) {
-    if (assignment.userId && !uniqueByUser.has(assignment.userId)) {
-      uniqueByUser.set(assignment.userId, assignment);
-    }
-  }
-  return Array.from(uniqueByUser.values());
+  const users = dedupeBy(response?.assignments ?? [], (assignment) => assignment.userId);
+  return users
+    .map((user) => ({ userId: user.userId, userName: user.userName || user.userEmail || 'Usuario', userEmail: user.userEmail ?? null }))
+    .sort((a, b) => a.userName.localeCompare(b.userName, 'es'));
 };

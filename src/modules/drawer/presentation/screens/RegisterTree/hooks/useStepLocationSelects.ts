@@ -4,6 +4,8 @@ import { useRegisterCatalogs } from '../context/RegisterCatalogsContext';
 interface SiteOption {
   label: string;
   value: number | string;
+  /** 'pendiente' = sitio creado offline aún sin pushear; alimenta el badge "Nuevo". */
+  estadoValidacion?: string;
 }
 
 interface CatalogOption {
@@ -28,7 +30,11 @@ export function useStepLocationSelects(_useOnline: boolean) {
       : null;
 
   const sites: Site[] = selectData.sites;
-  const siteOptions: SiteOption[] = sites.map(site => ({ label: site.name, value: site.id }));
+  const siteOptions: SiteOption[] = sites.map(site => ({
+    label: site.name,
+    value: site.id,
+    estadoValidacion: site.estadoValidacion,
+  }));
   const zoneTypeOptions: CatalogOption[] = zoneTypes.map(z => ({ label: z.nombre, value: z.id }));
   const siteTypeOptions: CatalogOption[] = siteTypes.map(s => ({ label: s.nombre, value: s.id }));
 

@@ -6,6 +6,13 @@ import { colors } from '@styles/theme';
 import { styles } from './GeolocationButtonStyles';
 import { scale } from '@styles/utils';
 import { WarningAlert, ErrorAlert, ConfirmationAlert } from '@components/Alerts';
+import {
+  MAP_FAB_SLOT,
+  getMapFabMetrics,
+  getMapFabSizeStyle,
+  getMapFabSlotStyle,
+  useMapFabInsets,
+} from '@components/MapComponent/mapFabLayout';
 
 interface GeolocationButtonProps {
   onLocationReceived: (coordinates: [number, number]) => void;
@@ -70,19 +77,19 @@ const GeolocationButton = React.memo(({
     }
   };
 
-  const isTablet = screenData.width >= 768;
-  const finalIconSize = iconSize || (isTablet ? 28 : 22);
+  const fabInsets = useMapFabInsets();
+  const finalIconSize = iconSize || getMapFabMetrics(screenData.width).iconSize;
 
   return (
     <View style={[
       styles.fabContainer,
-      isTablet && styles.fabContainerTablet,
+      getMapFabSlotStyle(MAP_FAB_SLOT.geolocation, screenData.width, fabInsets),
       style
     ]}>
       <TouchableOpacity
         style={[
           styles.fabButton,
-          isTablet && styles.fabButtonTablet,
+          getMapFabSizeStyle(screenData.width),
           buttonStyle
         ]}
         onPress={getCurrentLocation}

@@ -1,5 +1,6 @@
 import SecureStorage from '@modules/auth/data/secureStorage';
 import { API_CONFIG } from '@config/apiConfig';
+import { handleAccountDisabledResponse } from '@services/sessionGuard';
 
 export interface ApiHeaders {
   'Content-Type': 'application/json';
@@ -32,8 +33,15 @@ export class ApiError extends Error {
   timeout: boolean;
 
   constructor(status: number, body: any, fallbackText: string, timeout = false) {
-    const userMessage = body && typeof body === 'object' ? body.userMessage : undefined;
-    super(userMessage || `Error de API (${status}): ${fallbackText || ''}`);
+    // Prioridad del texto: `userMessage` (pensado para mostrar) → `action.message` (motivo de un
+    // rechazo de sitio en register-site) → `message` (register-complete no trae userMessage en los
+    // 400 de sitio, y el texto crudo "Error de API (400): {...}" no sirve al usuario).
+    const isObject = body && typeof body === 'object';
+    const userMessage = isObject ? body.userMessage : undefined;
+    const actionMessage = isObject && body.action && typeof body.action === 'object' ? body.action.message : undefined;
+    const bodyMessage = isObject && status >= 400 && status < 500 ? body.message : undefined;
+    const readable = [userMessage, actionMessage, bodyMessage].find((v) => typeof v === 'string' && v.trim());
+    super(readable || `Error de API (${status}): ${fallbackText || ''}`);
     this.name = 'ApiError';
     this.status = status;
     this.body = body ?? null;
@@ -45,10 +53,13 @@ export class ApiError extends Error {
 export const isApiError = (err: unknown): err is ApiError =>
   err instanceof ApiError || (typeof err === 'object' && err !== null && (err as any).name === 'ApiError');
 
+/** Cabeceras para endpoints públicos (sin sesión). */
+export const PUBLIC_JSON_HEADERS: Record<string, string> = { 'Content-Type': 'application/json' };
+
 export const apiFetch = async <T>(
   endpoint: string,
   options: RequestInit = {},
-  headers: ApiHeaders,
+  headers: Record<string, string>,
   timeoutMs: number = DEFAULT_API_TIMEOUT_MS,
 ): Promise<T> => {
   const fullUrl = endpoint.startsWith('http') ? endpoint : `${API_CONFIG.BASE_URL}${endpoint}`;
@@ -73,6 +84,8 @@ export const apiFetch = async <T>(
     let body: any = null;
     try { body = text ? JSON.parse(text) : null; } catch { body = null; }
     console.error(`[API Error] Status: ${response.status} URL: ${fullUrl} Body: ${text}`);
+    // 401 accountDisabled: la cuenta o el rol fueron deshabilitados → cerrar la sesión (punto único).
+    handleAccountDisabledResponse(response.status, body);
     throw new ApiError(response.status, body, text || response.statusText);
   }
 

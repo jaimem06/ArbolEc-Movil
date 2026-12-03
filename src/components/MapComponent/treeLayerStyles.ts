@@ -13,6 +13,47 @@ export const TREE_CODE_LABEL_MIN_ZOOM = 20;
 const TREE_CODE_LABEL_GROWTH_START_ZOOM = 17;
 const TREE_CODE_LABEL_FULL_ZOOM = 22;
 
+/**
+ * Crecimiento del marcador a zoom alto, por tipo (portado de ArbolEc.v1 en forma adaptada).
+ *
+ * A partir de `TREE_CODE_LABEL_MIN_ZOOM` aparece la etiqueta de código; el círculo crece hasta
+ * `TREE_CODE_LABEL_FULL_ZOOM` para sostenerla y para que el técnico distinga en campo un registro
+ * nuevo de un borrador sin abrir el detalle.
+ *
+ * Adaptación: el source lo resolvió partiendo la capa en TRES `CircleLayer` con filtros por tipo,
+ * porque una expresión `['zoom']` NO puede anidarse dentro de un `case`. Aquí se conserva la capa
+ * única del base invirtiendo el anidamiento: `interpolate` al tope (única posición legal para
+ * `zoom`) y los `case` por tipo como SALIDAS de cada parada. Mismo resultado visual, sin refactor
+ * del MapComponent colaborativo.
+ *
+ * Los valores de la parada cercana son los que el base ya usaba, así que por debajo de zoom 20
+ * (donde `interpolate` satura) el mapa se ve exactamente igual que antes.
+ */
+const zoomScaledByKind = (near: [number, number, number], far: [number, number, number]) => {
+  const byKind = ([newRegistration, localDraft, rest]: [number, number, number]) => [
+    'case',
+    ['==', ['get', 'isNewRegistration'], true],
+    newRegistration,
+    ['==', ['get', 'isLocalDraft'], true],
+    localDraft,
+    rest,
+  ];
+
+  return [
+    'interpolate',
+    ['linear'],
+    ['zoom'],
+    TREE_CODE_LABEL_MIN_ZOOM,
+    byKind(near),
+    TREE_CODE_LABEL_FULL_ZOOM,
+    byKind(far),
+  ] as any;
+};
+
+// [último registro nuevo, borrador de registro, resto]
+export const TREE_CIRCLE_RADIUS = zoomScaledByKind([6, 5, 4], [12, 10, 8]);
+export const TREE_CIRCLE_STROKE_WIDTH = zoomScaledByKind([2, 1.5, 0.8], [3.5, 3, 1.6]);
+
 // Solo etiqueta árboles con `code` presente y no vacío.
 export const TREE_CODE_LABEL_FILTER = [
   'all',

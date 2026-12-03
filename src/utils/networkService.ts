@@ -33,7 +33,6 @@ export const getLocalIpAddress = async (): Promise<string | null> => {
     if (hasNativeModule) {
       ip = await NetworkInfo.getIPV4Address();
       if (ip && ip !== '0.0.0.0') {
-        console.log('[NetworkService] IP obtenida vía NetworkInfo:', ip);
         return ip;
       }
     } else {
@@ -47,7 +46,6 @@ export const getLocalIpAddress = async (): Promise<string | null> => {
     // 2. Fallback a expo-network (funciona bien en WiFi estándar)
     ip = await Network.getIpAddressAsync();
     if (ip && ip !== '0.0.0.0') {
-      console.log('[NetworkService] IP obtenida vía Expo Network:', ip);
       return ip;
     }
   } catch (error) {

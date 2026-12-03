@@ -1,148 +1,118 @@
 import React, { useMemo } from 'react';
-import { View, Text, StyleSheet, ScrollView } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { useShallow } from 'zustand/react/shallow';
+import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons';
 import { RegisterTreeForm } from '../types';
-import { SpecializedRole } from '@modules/collab/collabConstants';
-import { MaterialIcons } from '@expo/vector-icons';
-import { colors, spacing, borderRadius, globalTextStyles } from '@styles/theme';
+import { SpecializedRole, STEP_LABELS } from '@modules/collab/collabConstants';
+import { getOwnedSteps, roleForStep, getByPath } from '@modules/collab/collabUtils';
 import { useCollabStore } from '@store/slices/collabSlice';
+import { REQUIRED_FIELDS, isFieldMissing } from '../data/requiredFields';
+import { REGISTER_STEPS } from '../data/registerSteps';
+import { COLLAB_UI, RoleBadge, collabStyles, roleMeta } from '../components/collab/collabUi';
 
 interface PipelineReviewStepProps {
   form: RegisterTreeForm;
   role: NonNullable<SpecializedRole>;
 }
 
-const toSafeText = (value: unknown): string => {
+const REVIEW_STEPS = [0, 1, 2, 3, 4];
+
+const displayValue = (form: RegisterTreeForm, keyPath: string): string => {
+  if (keyPath === 'photoUris') return `${(form.photoUris || []).length} fotos`;
+  const value = getByPath(form, keyPath);
   if (value === null || value === undefined) return '';
   return String(value).trim();
 };
 
-const isEmptyValue = (value: string) => value.trim() === '';
-
-export default function PipelineReviewStep({ form, role }: PipelineReviewStepProps) {
-  const { roleLocks, myName } = useCollabStore();
+/**
+ * Revisión del árbol en modo pipeline: todas las secciones a la vista, pero los faltantes solo
+ * cuentan en las que son mías (por candado), para no bloquearme por la parte de otro.
+ */
+export default function PipelineReviewStep({ form }: PipelineReviewStepProps) {
+  const { roleLocks, myName } = useCollabStore(useShallow((s) => ({ roleLocks: s.roleLocks, myName: s.myName })));
 
   const sections = useMemo(() => {
-    return [
-      {
-        id: 'step-0',
-        roles: ['georreferencial'],
-        title: 'Ubicación y Sitio',
-        icon: 'location-on' as keyof typeof MaterialIcons.glyphMap,
-        color: '#1976D2',
-        fields: [
-          { label: 'Sitio', value: form.sitio, req: true },
-          { label: 'Latitud', value: form.lat, req: true },
-          { label: 'Longitud', value: form.lng, req: true },
-          { label: 'Altitud', value: form.altitud, req: false },
-        ]
-      },
-      {
-        id: 'step-1',
-        roles: ['georreferencial'],
-        title: 'Identificación Taxonómica',
-        icon: 'nature' as keyof typeof MaterialIcons.glyphMap,
-        color: '#388E3C',
-        fields: [
-          { label: 'Familia', value: form.familia, req: true },
-          { label: 'Especie', value: form.especie, req: true },
-          { label: 'Nombre Común', value: form.nombreComun, req: true },
-          { label: 'Colector', value: form.colector, req: true },
-          { label: 'Estado Actual', value: form.estadoActual, req: false },
-        ]
-      },
-      {
-        id: 'step-2',
-        roles: ['dasometrico'],
-        title: 'Dendrometría',
-        icon: 'straighten' as keyof typeof MaterialIcons.glyphMap,
-        color: '#7B1FA2',
-        fields: [
-          { label: 'Circunferencia', value: form.circunferencia, req: true },
-          { label: 'Diámetro (DAP)', value: form.diametro, req: true },
-          { label: 'Altura Total', value: form.alturaTotal, req: true },
-          { label: 'Altura Comercial', value: form.alturaComercial, req: true },
-          { label: 'Copa N-S', value: form.copaNS, req: true },
-          { label: 'Copa E-O', value: form.copaEO, req: true },
-        ]
-      },
-      {
-        id: 'step-3',
-        roles: ['dasometrico', 'fitosanitario'], // Dependiendo de quién lo haga, validaremos por lock
-        title: 'Características Específicas',
-        icon: 'spa' as keyof typeof MaterialIcons.glyphMap,
-        color: '#F57C00',
-        fields: [
-          { label: 'Copa (Forma)', value: form.fitosanitario?.copa, req: true },
-          { label: 'Follaje', value: form.follaje, req: true },
-          { label: 'Rectitud', value: form.rectitud, req: true },
-          { label: 'Madurez', value: form.madurez, req: true },
-        ]
-      },
-      {
-        id: 'step-4',
-        roles: ['fitosanitario'],
-        title: 'Fitosanitario',
-        icon: 'bug-report' as keyof typeof MaterialIcons.glyphMap,
-        color: '#D32F2F',
-        fields: [
-          { label: 'Enfermedades', value: form.enfermedades, req: false },
-          { label: 'Plagas', value: form.plagas, req: false },
-          { label: 'Problemas Físicos', value: form.problemasFisicos, req: false },
-        ]
-      },
-      {
-        id: 'step-5', // Technically shared, but we can call it step-4/step-5
-        roles: ['fitosanitario'],
-        title: 'Riesgos',
-        icon: 'warning' as keyof typeof MaterialIcons.glyphMap,
-        color: '#FF8F00',
-        fields: [
-          { label: 'Caída', value: form.riesgos?.caida, req: true },
-          { label: 'Construcciones', value: form.riesgos?.construcciones, req: true },
-          { label: 'Circulación', value: form.riesgos?.circulacion, req: true },
-        ]
-      }
-    ];
-  }, [form]);
+    const mySteps = new Set(getOwnedSteps(roleLocks, myName));
+    return REVIEW_STEPS.map((step) => {
+      const fields = REQUIRED_FIELDS.filter((field) => field.step === step).map((field) => ({
+        ...field,
+        missing: isFieldMissing(form, field),
+        value: displayValue(form, field.keyPath),
+      }));
+      return {
+        step,
+        role: roleForStep(step),
+        owner: roleLocks[`step-${step}`]?.lockedBy,
+        mine: mySteps.has(step),
+        fields,
+        missing: fields.filter((f) => f.missing).length,
+      };
+    });
+  }, [form, roleLocks, myName]);
+
+  const myMissing = sections.filter((s) => s.mine).reduce((total, s) => total + s.missing, 0);
+  const myFieldsTotal = sections.filter((s) => s.mine).reduce((total, s) => total + s.fields.length, 0);
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <View style={styles.headerBox}>
-        <MaterialIcons name="fact-check" size={24} color={colors.primary.dark} />
-        <Text style={styles.headerText}>Revisión Completa</Text>
+    <View style={styles.container}>
+      <View style={[styles.summary, myMissing === 0 ? styles.summaryOk : styles.summaryPending]}>
+        <MaterialIcons
+          name={myMissing === 0 ? 'task-alt' : 'pending-actions'}
+          size={28}
+          color={myMissing === 0 ? COLLAB_UI.onAccent : COLLAB_UI.warning}
+        />
+        <View style={styles.flex}>
+          <Text style={[styles.summaryTitle, myMissing === 0 ? { color: COLLAB_UI.onAccent } : { color: COLLAB_UI.text }]}>
+            {myMissing === 0 ? 'Tu parte está completa' : `Te faltan ${myMissing} de ${myFieldsTotal} campos`}
+          </Text>
+          <Text style={[styles.summaryText, myMissing === 0 && { color: 'rgba(15, 42, 28, 0.75)' }]}>
+            {myMissing === 0
+              ? 'Ya puedes completar tu sección; el resto del equipo verá el avance.'
+              : 'Completa los campos marcados en tus secciones antes de terminar.'}
+          </Text>
+        </View>
       </View>
 
-      {sections.map(section => {
-        // En lugar de basarnos en roles, nos basamos en los candados (quién es dueño real de la sección)
-        const isMySection = roleLocks[section.id]?.lockedBy === myName;
-        
-        let missing = 0;
-        if (isMySection) {
-          section.fields.forEach(f => {
-            if (f.req && isEmptyValue(toSafeText(f.value))) missing++;
-          });
-        }
-
+      {sections.map((section) => {
+        const meta = section.role ? roleMeta(section.role) : null;
+        const color = meta?.color ?? COLLAB_UI.subtle;
+        const done = section.fields.length - section.missing;
         return (
-          <View key={section.id} style={[styles.card, { borderLeftColor: section.color }]}>
+          <View key={section.step} style={[styles.card, section.mine && { borderColor: `${color}AA` }]}>
             <View style={styles.cardHeader}>
-              <MaterialIcons name={section.icon} size={20} color={section.color} />
-              <Text style={[styles.cardTitle, { color: section.color }]}>{section.title}</Text>
-              {missing > 0 && (
-                <View style={styles.missingBadge}>
-                  <Text style={styles.missingText}>Faltan {missing}</Text>
-                </View>
-              )}
+              <View style={[styles.stepIcon, { backgroundColor: `${color}22` }]}>
+                {/* Mismo ícono que el paso en el Stepper; el rol se muestra aparte en el badge. */}
+                <MaterialCommunityIcons name={REGISTER_STEPS[section.step].icon} size={18} color={color} />
+              </View>
+              <View style={styles.flex}>
+                <Text style={styles.cardTitle}>{STEP_LABELS[section.step]}</Text>
+                <Text style={collabStyles.caption} numberOfLines={1}>
+                  {section.mine ? 'Tu sección' : section.owner ? `A cargo de ${section.owner}` : 'Sin responsable'}
+                </Text>
+              </View>
+              {section.role ? <RoleBadge role={section.role} compact /> : null}
             </View>
-            <View style={styles.grid}>
-              {section.fields.map((f, i) => {
-                const val = toSafeText(f.value);
-                const isMiss = isMySection && f.req && isEmptyValue(val);
+
+            <View style={styles.progressTrack}>
+              <View style={[styles.progressFill, { width: `${section.fields.length ? (done / section.fields.length) * 100 : 100}%`, backgroundColor: color }]} />
+            </View>
+
+            <View style={styles.fields}>
+              {section.fields.map((field) => {
+                const flagged = field.missing && section.mine;
                 return (
-                  <View key={i} style={styles.row}>
-                    <Text style={styles.label}>{f.label}:</Text>
-                    <Text style={[styles.value, isMiss && styles.valueMissing]}>
-                      {isMiss ? 'Requerido' : (val || '—')}
+                  <View key={field.keyPath} style={styles.fieldRow}>
+                    <MaterialIcons
+                      name={field.missing ? (flagged ? 'error-outline' : 'remove') : 'check'}
+                      size={15}
+                      color={field.missing ? (flagged ? COLLAB_UI.danger : COLLAB_UI.subtle) : COLLAB_UI.success}
+                    />
+                    <Text style={styles.fieldLabel} numberOfLines={1}>{field.label}</Text>
+                    <Text
+                      style={[styles.fieldValue, flagged && styles.fieldMissing, field.missing && !flagged && styles.fieldEmpty]}
+                      numberOfLines={1}
+                    >
+                      {field.missing ? (flagged ? 'Requerido' : 'Pendiente') : field.value}
                     </Text>
                   </View>
                 );
@@ -151,86 +121,31 @@ export default function PipelineReviewStep({ form, role }: PipelineReviewStepPro
           </View>
         );
       })}
-    </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#f5f5f5',
-  },
-  content: {
-    padding: spacing.md,
-    gap: spacing.md,
-  },
-  headerBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.primary.green,
-    padding: spacing.md,
-    borderRadius: borderRadius.md,
-    gap: spacing.sm,
-  },
-  headerText: {
-    ...globalTextStyles.heading3,
-    color: colors.primary.dark,
-    margin: 0,
-  },
+  container: { gap: 14, paddingBottom: 12 },
+  flex: { flex: 1 },
+  summary: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, borderRadius: 18 },
+  summaryOk: { backgroundColor: COLLAB_UI.accent },
+  summaryPending: { backgroundColor: '#1E3B4F', borderWidth: 1, borderColor: 'rgba(251, 191, 36, 0.5)' },
+  summaryTitle: { fontSize: 16, fontWeight: '800' },
+  summaryText: { color: COLLAB_UI.muted, fontSize: 12, lineHeight: 17, marginTop: 2 },
   card: {
-    backgroundColor: '#fff',
-    borderRadius: borderRadius.md,
-    padding: spacing.md,
-    borderLeftWidth: 4,
-    elevation: 2,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1,
-    shadowRadius: 2,
+    backgroundColor: '#1E3B4F', borderRadius: 18, padding: 14, gap: 10,
+    borderWidth: 1.5, borderColor: 'transparent',
   },
-  cardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: spacing.sm,
-    gap: spacing.sm,
-  },
-  cardTitle: {
-    ...globalTextStyles.heading3,
-    flex: 1,
-  },
-  missingBadge: {
-    backgroundColor: colors.status.error,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 10,
-  },
-  missingText: {
-    color: '#fff',
-    fontSize: 10,
-    fontWeight: 'bold',
-  },
-  grid: {
-    gap: spacing.xs,
-  },
-  row: {
-    flexDirection: 'row',
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border.light,
-    paddingVertical: 4,
-  },
-  label: {
-    flex: 1,
-    ...globalTextStyles.bodySmall,
-    color: colors.text.medium,
-  },
-  value: {
-    flex: 2,
-    ...globalTextStyles.bodySmall,
-    fontWeight: 'bold',
-    color: colors.text.dark,
-  },
-  valueMissing: {
-    color: colors.status.error,
-    fontStyle: 'italic',
-  }
+  cardHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  stepIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  cardTitle: { color: COLLAB_UI.text, fontSize: 15, fontWeight: '800' },
+  progressTrack: { height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.1)', overflow: 'hidden' },
+  progressFill: { height: '100%', borderRadius: 2 },
+  fields: { gap: 6 },
+  fieldRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  fieldLabel: { flex: 1, color: COLLAB_UI.muted, fontSize: 13 },
+  fieldValue: { maxWidth: '48%', color: COLLAB_UI.text, fontSize: 13, fontWeight: '700', textAlign: 'right' },
+  fieldMissing: { color: COLLAB_UI.danger, fontStyle: 'italic' },
+  fieldEmpty: { color: COLLAB_UI.subtle, fontWeight: '500' },
 });

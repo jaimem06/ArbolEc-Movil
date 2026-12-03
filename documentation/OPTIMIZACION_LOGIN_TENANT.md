@@ -85,6 +85,32 @@ Desde `SettingsScreen.prepareTenantOffline()`:
 
 Hallazgo resuelto: la seleccion de tenant ya no bloquea por `/feature/locations`, Mapbox offline ni sync de `trees`. El costo grande queda en una accion explicita de preparacion para modo campo.
 
+#### Preparacion en segundo plano dentro de la app (2026-10-18)
+
+La preparacion ya no retiene al usuario en Configuracion:
+
+- `useTenantPreparationStore` (`src/store/slices/tenantPreparationSlice.ts`) es el unico punto que la
+  lanza desde la UI (Configuracion y "Actualizar datos de campo" del modo prueba). Guarda estado,
+  progreso, error y si el tenant ya tenia una preparacion previa. Una sola preparacion a la vez:
+  pedir la del mismo tenant devuelve la que ya corre; otro tenant se rechaza con
+  `TenantPreparationBusyError`.
+- `TenantPreparationBanner` (franja inferior de todas las pantallas del Drawer salvo Configuracion)
+  muestra el progreso; al tocarla abre Configuracion. Al terminar muestra "listo" unos segundos. Un
+  error se avisa con modal en la pantalla en la que este el usuario.
+- Registrar arbol: si el tenant **nunca** se habia preparado, `RegisterTreeScreen` muestra
+  `TenantPreparationGate` hasta que termine (no hay catalogos). Si ya tenia preparacion previa, solo
+  advierte. Un formulario ya abierto no se desmonta. `RegisterCatalogsProvider` recarga los catalogos
+  al terminar si no estaban listos.
+- Mientras se prepara no se puede activar otro tenant.
+- `SyncCoordinator.sync` se ejecuta en una cola en serie (`src/sync/serialQueue.ts`): cada sync lee
+  el mapa de versiones al empezar y lo guarda al final, asi que dos en paralelo (preparacion +
+  refrescar "Por Corregir", login o notificacion) se pisaban.
+
+Limites: es segundo plano dentro de la app. Si Android mata el proceso, la preparacion se pierde y
+hay que relanzarla (el sync incremental retoma lo ya guardado y el pack de Mapbox se reutiliza si
+quedo completo). `TestModeModal` sigue preparando de forma bloqueante antes de entrar a la app.
+Pruebas: `scripts/optimization/tenant-preparation-store.test.cjs` y `serial-queue.test.cjs`.
+
 ## Endpoints y almacenamiento local
 
 | Momento | Endpoint | Bloquea UI | Persistencia local | Tabla/key |
@@ -108,7 +134,7 @@ Hallazgo resuelto: la seleccion de tenant ya no bloquea por `/feature/locations`
 ## Tablas locales relevantes
 
 - `tb_user_tenant_local`: snapshot local de tenants asignados al usuario. Tiene indices por `userId` y `cantonSlug`.
-- `tb_tenant`: tenant seed/local, incluye bounds, center, `boundary_geojson` y `fecha_actualizo`.
+- `tb_tenant`: tenants asignados y el seleccionado, incluye bounds, center, `boundary_geojson`, `boundaryVersion` y `fecha_actualizo`.
 - `tb_arbol`: arboles sincronizados por tenant, incluye `tenantId`, vivo, verificacion, biomasa, fechas y bajas.
 - `tb_caracteristica`: lat/lng se guardan como meta 3/2; dap/ht como meta 5/6 para arboles sincronizados.
 - `tb_familia`, `tb_especie`, `tb_pseudonimo`: catalogo taxonomico.
@@ -264,10 +290,7 @@ El script mide:
 - Implementado movil: el pack offline de Mapbox se reutiliza si ya existe para el mismo tenant y version.
 - Implementado movil: la UI muestra si esta preparando mapa offline, descargando/guardando cada recurso o si los datos ya estaban al dia.
 - Implementado movil: el pack offline mantiene calidad de campo con satelite puro y descarga hasta `OFFLINE_MAX_ZOOM = 22`. La reduccion de tiempo debe venir por menor area descargada o preparacion por zona/sitio, no por bajar detalle visual por defecto.
-- Pendiente: descargar boundary solo si:
-  - el tenant activo lo requiere,
-  - no existe localmente,
-  - o `mapVersion` cambio.
+- Implementado movil: `ensureTenantBoundaryCached` descarga el boundary solo si no existe localmente o si `mapVersion` cambio, y lo reemplaza cuando la descarga termina bien.
 - Pendiente: decidir si `dashboard meta` necesita persistencia propia o si basta calcularlo desde SQLite al abrir Inicio.
 
 ### Fase 4 - Delta sync correcto para arboles

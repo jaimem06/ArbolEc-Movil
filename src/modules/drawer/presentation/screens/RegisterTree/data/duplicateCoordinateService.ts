@@ -44,6 +44,16 @@ const toCoord = (value: unknown): number | null => {
 const samePoint = (lat: number, lng: number, targetLat: number, targetLng: number): boolean =>
   Math.abs(lat - targetLat) <= SAME_POINT_EPSILON && Math.abs(lng - targetLng) <= SAME_POINT_EPSILON;
 
+/**
+ * Coordenada del árbol como subconsulta escalar sobre el índice (idArbol, meta, habilitado).
+ * CAST a INTEGER en los flags: columnas boolean creadas por runtime migration pueden tener
+ * afinidad TEXT y romper la igualdad directa contra 1 (ver CLAUDE.md).
+ */
+const coordinateSql = (metaId: number) =>
+  sql<number | null>`(SELECT CAST(c.valor AS REAL) FROM tb_caracteristica c
+    WHERE c.idArbol = ${tb_arbol.id_a} AND c.idMetaCaracteristica = ${metaId}
+      AND CAST(COALESCE(c.habilitado, 0) AS INTEGER) = 1 LIMIT 1)`;
+
 /** Árboles vivos del espejo del servidor con su coordenada habilitada. */
 const findServerLiveMatch = async (
   tenantId: number,
@@ -51,33 +61,28 @@ const findServerLiveMatch = async (
   targetLng: number,
   excludeIds: Set<string>,
 ): Promise<ExistingLiveTree | null> => {
-  // CAST a INTEGER en los flags: columnas boolean creadas por runtime migration pueden tener
-  // afinidad TEXT y romper la igualdad directa contra 1 (ver CLAUDE.md).
+  // La coordenada se filtra en SQL (BETWEEN ± tolerancia sobre la subconsulta). Antes la consulta
+  // traía TODOS los árboles vivos del tenant con JOIN + GROUP BY y comparaba en JavaScript: con
+  // miles de árboles, cada toque en "Registrar" tardaba segundos en el guard.
   const rows = await getDb()
     .select({
       id_a: tb_arbol.id_a,
       codigo: tb_arbol.codigo,
-      lat: sql<number | null>`MAX(CASE WHEN ${tb_caracteristica.idMetaCaracteristica} = ${LAT_META} THEN CAST(${tb_caracteristica.valor} AS REAL) END)`,
-      lng: sql<number | null>`MAX(CASE WHEN ${tb_caracteristica.idMetaCaracteristica} = ${LNG_META} THEN CAST(${tb_caracteristica.valor} AS REAL) END)`,
+      lat: coordinateSql(LAT_META),
+      lng: coordinateSql(LNG_META),
     })
     .from(tb_arbol)
-    .leftJoin(
-      tb_caracteristica,
-      and(
-        eq(tb_arbol.id_a, tb_caracteristica.idArbol),
-        sql`${tb_caracteristica.idMetaCaracteristica} IN (${LAT_META}, ${LNG_META})`,
-        sql`CAST(COALESCE(${tb_caracteristica.habilitado}, 0) AS INTEGER) = 1`,
-      ),
-    )
     .where(
       and(
         eq(tb_arbol.tenantId, tenantId),
         sql`CAST(COALESCE(${tb_arbol.habilitado}, 0) AS INTEGER) = 1`,
         sql`CAST(COALESCE(${tb_arbol.vivo}, 0) AS INTEGER) = 1`,
         sql`${tb_arbol.deleted_at} IS NULL`,
+        sql`${coordinateSql(LAT_META)} BETWEEN ${targetLat - SAME_POINT_EPSILON} AND ${targetLat + SAME_POINT_EPSILON}`,
+        sql`${coordinateSql(LNG_META)} BETWEEN ${targetLng - SAME_POINT_EPSILON} AND ${targetLng + SAME_POINT_EPSILON}`,
       ),
     )
-    .groupBy(tb_arbol.id_a, tb_arbol.codigo);
+    .limit(20);
 
   for (const row of rows) {
     if (excludeIds.has(row.id_a)) continue;

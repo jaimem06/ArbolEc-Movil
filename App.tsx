@@ -1,21 +1,26 @@
 import AppNavigator from './src/navigation/AppNavigator';
 import { useEffect, useState } from 'react';
 import { initializeDatabase, expoDb, refreshDatabaseConnection } from './src/modules/database/config';
-import { View, ActivityIndicator } from 'react-native';
+import * as NativeSplashScreen from 'expo-splash-screen';
 import { useDrizzleStudio } from 'expo-drizzle-studio-plugin';
 import { runRuntimeMigrations } from './src/db';
+import { purgeBundledData } from './src/db/dataMigrations/purgeBundledData';
 import { AlertProvider } from './src/components/Alerts/AlertProvider';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SyncProvider } from './src/services/SyncProvider';
+import { setupNotificationHandlers } from './src/services/NotificationService';
+import LaunchBackground from './src/modules/splash/presentation/components/LaunchBackground';
+import FirstRunGate from './src/modules/splash/presentation/components/FirstRunGate';
 import './src/config/mapbox';
-
-// Importar servicios de notificaciones
-import { registerForPushNotifications, setupNotificationHandlers } from './src/services/NotificationService';
-import { StorageService } from './src/utils/storage';
 
 // Register background sync task at module level (expo-task-manager requirement)
 import './src/services/backgroundSyncTask';
+
+// Keep the native splash until the first full-screen background has painted.
+NativeSplashScreen.preventAutoHideAsync().catch((error) => {
+  console.warn('[Splash] No se pudo mantener la pantalla nativa:', error);
+});
 
 function DrizzleStudio() {
   useDrizzleStudio(expoDb);
@@ -25,56 +30,35 @@ function DrizzleStudio() {
 export default function App() {
   const [isDbReady, setIsDbReady] = useState(false);
 
+  // Antes de montar la navegación: un toque en una notificación con la app cerrada queda pendiente
+  // hasta que el Splash valida la sesión. Incluye el listener de `catalog_update`.
+  useEffect(() => setupNotificationHandlers(), []);
+
   useEffect(() => {
-    let cleanupNotifications: (() => void) | undefined;
-
     const init = async () => {
-      // 1. Inicializar BD
       await initializeDatabase();
-      runRuntimeMigrations(expoDb);
-      refreshDatabaseConnection();
-
-      // 2. Configurar listeners de notificaciones (tap → navegación)
-      cleanupNotifications = setupNotificationHandlers();
-
-      // 3. Marcar App como lista. El registro del push token va DESPUÉS y sin
-      //    await: si getExpoPushTokenAsync falla o tarda (sin FCM, sin red),
-      //    no puede colgar el arranque. Solo aplica con sesión iniciada — a un
-      //    anónimo no se le pide permiso de notificaciones al abrir la app
-      //    (LoginScreen lo registra al iniciar sesión).
+      runRuntimeMigrations(expoDb); // Sync schema with Drizzle definitions
+      await purgeBundledData(expoDb); // Una sola vez: tras la migración, con todas las tablas creadas
+      refreshDatabaseConnection(); // Flush prepared statement cache after schema modifications
       setIsDbReady(true);
-      StorageService.getToken()
-        .then(token => {
-          if (token) registerForPushNotifications().catch(() => {});
-        })
-        .catch(() => {});
     };
-    
     init();
-
-    // Limpiar los listeners al desmontar
-    return () => {
-      if (cleanupNotifications) {
-        cleanupNotifications();
-      }
-    };
   }, []);
 
   if (!isDbReady) {
-    return (
-      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
-        <ActivityIndicator size="large" />
-      </View>
-    );
+    return <LaunchBackground statusText="Preparando aplicación..." />;
   }
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <DrizzleStudio />
+      {/* Solo en desarrollo: en release monta el listener del plugin sin ningún uso. */}
+      {__DEV__ && <DrizzleStudio />}
       <KeyboardProvider>
         <AlertProvider>
           <SyncProvider>
-            <AppNavigator />
+            <FirstRunGate>
+              <AppNavigator />
+            </FirstRunGate>
           </SyncProvider>
         </AlertProvider>
       </KeyboardProvider>

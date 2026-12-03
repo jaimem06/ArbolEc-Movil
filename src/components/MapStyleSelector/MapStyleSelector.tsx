@@ -4,6 +4,14 @@ import Mapbox, { StyleURL } from '@rnmapbox/maps';
 import { MaterialIcons } from '@expo/vector-icons';
 import { styles } from './MapStyleSelectorStyles';
 import LightingSelector from '../LightingSelector/LightingSelector';
+import {
+  MAP_FAB_SLOT,
+  getMapFabMetrics,
+  getMapFabSizeStyle,
+  getMapFabSlotBottom,
+  getMapFabSlotStyle,
+  useMapFabInsets,
+} from '@components/MapComponent/mapFabLayout';
 
 type LightingPreset = 'day' | 'night' | 'dawn' | 'dusk';
 
@@ -12,6 +20,8 @@ type MapStyleSelectorProps = {
   setMapStyle: Dispatch<SetStateAction<StyleURL>>;
   lightingPreset: LightingPreset;
   setLightingPreset: Dispatch<SetStateAction<LightingPreset>>;
+  /** Oculta el selector de iluminación del 3D (arriba-izquierda), p. ej. mientras se mide. */
+  showLightingSelector?: boolean;
 };
 
 const mapStyles = [
@@ -41,7 +51,8 @@ const MapStyleSelector = memo(function MapStyleSelector({
   mapStyle,
   setMapStyle,
   lightingPreset,
-  setLightingPreset
+  setLightingPreset,
+  showLightingSelector = true,
 }: MapStyleSelectorProps) {
   const [modalVisible, setModalVisible] = useState(false);
   const [fadeAnim] = useState(new Animated.Value(0));
@@ -103,24 +114,32 @@ const MapStyleSelector = memo(function MapStyleSelector({
         useNativeDriver: true,
         easing: Easing.bezier(0.25, 0.46, 0.45, 0.94),
       }),
-    ]).start(() => setModalVisible(false));
+    // Guard `finished`: si el desmontaje interrumpe la animación, un setState en el callback
+    // dispara "useInsertionEffect must not schedule updates" (crash de logout).
+    ]).start(({ finished }) => { if (finished) setModalVisible(false); });
   };
 
   const currentStyle = mapStyles.find(opt => opt.value === mapStyle);
-  const isTablet = screenData.width >= 768;
+  const fabInsets = useMapFabInsets();
+  const fab = getMapFabMetrics(screenData.width, fabInsets);
+  const isTablet = fab.isTablet;
   const isLandscape = screenData.width > screenData.height;
+  // El menú se abre justo encima del FAB, alineado al mismo borde derecho de la columna.
+  const menuPosition = {
+    right: fab.right,
+    bottom: getMapFabSlotBottom(MAP_FAB_SLOT.styleSelector, screenData.width, fabInsets) + fab.size + fab.gap,
+  };
 
   return (
     <>
       <View style={[
         styles.fabContainer,
-        isTablet && styles.fabContainerTablet,
-        isLandscape && styles.fabContainerLandscape
+        getMapFabSlotStyle(MAP_FAB_SLOT.styleSelector, screenData.width, fabInsets),
       ]}>
         <TouchableOpacity
           style={[
             styles.fabButton,
-            isTablet && styles.fabButtonTablet
+            getMapFabSizeStyle(screenData.width),
           ]}
           onPress={openModal}
           accessibilityLabel="Seleccionar estilo de mapa"
@@ -129,13 +148,13 @@ const MapStyleSelector = memo(function MapStyleSelector({
         >
           <MaterialIcons
             name={currentStyle?.icon || "layers"}
-            size={isTablet ? 28 : 22}
+            size={fab.iconSize}
             color="#A0E67E"
           />
         </TouchableOpacity>
       </View>
 
-      {is3DStyle && (
+      {is3DStyle && showLightingSelector && (
         <LightingSelector
           preset={lightingPreset}
           onSelectPreset={setLightingPreset}
@@ -159,6 +178,7 @@ const MapStyleSelector = memo(function MapStyleSelector({
               styles.modalContent,
               isTablet && styles.modalContentTablet,
               isLandscape && styles.modalContentLandscape,
+              menuPosition,
               {
                 opacity: fadeAnim,
                 transform: [

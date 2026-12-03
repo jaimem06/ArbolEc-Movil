@@ -12,25 +12,31 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import SplashScreen from '@modules/splash/presentation/screens/SplashScreen';
 import MapScreen from '@modules/map/presentation/screens/MapScreen';
 import LoginScreen from '@modules/auth/presentation/screens/LoginScreen';
+import DeveloperScreen from '@modules/about/presentation/screens/DeveloperScreen';
 import QRScannerScreen from '@modules/qr/presentation/screens/QRScannerScreen';
 import QRInfoScreen from '@modules/qr-infoTree/presentation/screens/QRInfoScreen';
 import CitizenReportScreen from '@modules/citizenReport/presentation/screens/CitizenReportScreen';
 import DrawerNavigator, { DrawerParamList } from '@navigation/DrawerNavigator';
 
 export type MainTabParamList = {
-  Map: {
-    centerLat?: number;
-    centerLng?: number;
-    targetId?: string;
-    targetCode?: string;
-    // Modo "elegir árbol para reportar": muestra una pista al entrar desde el escáner.
-    selectForReport?: boolean;
-  } | undefined;
+  Map:
+    | {
+        centerLat?: number;
+        centerLng?: number;
+        targetId?: string;
+        targetCode?: string;
+        /** Marca de tiempo del destino: permite volver a centrar aunque sea el mismo árbol. */
+        targetAt?: number;
+        /** Llega desde "Reportar sin QR": el mapa pide tocar el árbol a reportar. */
+        selectForReport?: boolean;
+      }
+    | undefined;
   Login: undefined;
   QRScanner: undefined;
 };
 
 export type RootStackParamList = {
+  Developer: undefined;
   Splash: undefined;
   MainTabs: NavigatorScreenParams<MainTabParamList> | undefined;
   AppDrawer: NavigatorScreenParams<DrawerParamList> | undefined;
@@ -51,6 +57,8 @@ export type RootStackParamList = {
         diameter: string;
         totalHeight: string;
         carbonStored: string;
+        carbon?: { biomassKg: number; carbonKg: number } | null;
+        location?: { lat: number; lng: number } | null;
         health: {
           disease: number;
           pest: number;
@@ -59,7 +67,10 @@ export type RootStackParamList = {
         };
       };
     };
+    /** Abierto desde la bandeja de reportes: no se ofrece crear otro reporte. */
+    hideReport?: boolean;
   };
+  /** Formulario público de reporte ciudadano (no requiere sesión). */
   CitizenReport: {
     treeId: string;
     treeCode?: string;
@@ -175,7 +186,8 @@ export default function AppNavigator() {
         <Stack.Screen name="MainTabs" component={MainTabNavigator} />
         <Stack.Screen name="AppDrawer" component={DrawerNavigator} />
         <Stack.Screen name="QRInfo" component={QRInfoScreen} />
-        <Stack.Screen name="CitizenReport" component={CitizenReportScreen} />
+        <Stack.Screen name="CitizenReport" component={CitizenReportScreen} options={{ animation: 'slide_from_right' }} />
+        <Stack.Screen name="Developer" component={DeveloperScreen} />
       </Stack.Navigator>
     </NavigationContainer>
   );

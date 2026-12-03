@@ -7,12 +7,13 @@ import {
   RefreshControl,
   ImageBackground,
   Modal,
+  TextInput,
   Animated as RNAnimated,
 } from 'react-native';
-import { MaterialIcons } from '@expo/vector-icons';
+import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons';
 import { colors, globalComponentStyles } from '@styles/theme';
 import { useFocusEffect } from '@react-navigation/native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useScreenDimensions } from '../../hooks/useScreenDimensions';
 import ScreenHeader from '@components/ScreenHeader';
 import {
@@ -22,10 +23,10 @@ import {
   LocalDraftStats,
   fetchDashboardData,
   fetchLocalDraftLocations,
+  mergeTreeLocationsWithLocalMarkers,
   fetchLocalDraftStats,
   getCachedDashboardData,
   isTenantDashboardLocalReady,
-  refreshTenantDashboardFromServer,
 } from '@utils/mapService';
 import { 
   PublicMapSelectorData, 
@@ -37,10 +38,16 @@ import {
 import PublicMapSelectorBar from '@modules/map/presentation/components/PublicMapSelectorBar';
 import { StorageService } from '@utils/storage';
 import MapComponent from '@components/MapComponent/MapComponent';
+import { MapFabInsets, MapFabInsetsContext } from '@components/MapComponent/mapFabLayout';
+import MapStyleSegmented, { MapStyleOption } from './components/MapStyleSegmented';
 import GeolocationButton from '@components/GeolocationButton/GeolocationButton';
-import { WarningAlert, ErrorAlert } from '@components/Alerts';
+import { WarningAlert, ErrorAlert, ConfirmationAlert } from '@components/Alerts';
+import { styles as alertStyles } from '@components/Alerts/CustomAlerts.styles';
+import { DEFAULT_DISABLE_REASON } from '../RegisterTree/data/treeStatusService';
 import { useTransientUserLocation } from '../../hooks/useTransientUserLocation';
 import { useMapTreeEdit } from '../../hooks/useMapTreeEdit';
+import { useFieldDataRefresh } from '../../hooks/useFieldDataRefresh';
+import { OFFLINE_MAP_CONFIG } from '@utils/offlineMapService';
 import Loader from '@components/Loader/Loader';
 import Mapbox from '@rnmapbox/maps';
 import { createStyles, lightStyles } from './InicioScreen.styles';
@@ -55,11 +62,14 @@ interface InicioScreenProps {
   onToggleDrawer: () => void;
 }
 
-const MAP_STYLES = [
-  { id: '3d', name: 'Mapa 3D', url: 'mapbox://styles/j4ime06/cmhyammdp00gi01schuoo5t3f' },
-  { id: 'satellite', name: 'Satelite', url: Mapbox.StyleURL.Satellite },
-  { id: 'street', name: 'Calle', url: Mapbox.StyleURL.Street },
+const MAP_STYLES: readonly MapStyleOption[] = [
+  { id: '3d', name: '3D', icon: 'cube-outline', url: 'mapbox://styles/j4ime06/cmhyammdp00gi01schuoo5t3f' },
+  { id: 'satellite', name: 'Satélite', icon: 'satellite-variant', url: Mapbox.StyleURL.Satellite },
+  { id: 'street', name: 'Calle', icon: 'road-variant', url: Mapbox.StyleURL.Street },
 ];
+
+/** 1245 → "1.245" (sin depender de Intl). */
+const formatCount = (value: number) => String(value).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 
 
 function AccordionItem({
@@ -67,13 +77,11 @@ function AccordionItem({
   children,
   viewKey,
   style,
-  duration = 260,
+  duration = 300,
 }: any) {
   const [contentHeight, setContentHeight] = useState(0);
   const animatedHeight = useRef(new RNAnimated.Value(0)).current;
 
-  // La altura no admite native driver (es layout), así que se mantiene corta:
-  // 500ms de animación por JS hacían que abrir el mapa se sintiera pesado.
   useEffect(() => {
     RNAnimated.timing(animatedHeight, {
       toValue: isExpanded ? contentHeight : 0,
@@ -99,6 +107,13 @@ function AccordionItem({
 
 export default function InicioScreen({ onToggleDrawer, navigation }: InicioScreenProps) {
   const { isTablet } = useScreenDimensions();
+  // El mapa a pantalla completa (Modal edge-to-edge) llega a los bordes: sus controles deben salvar
+  // la barra de navegación del sistema (abajo, o a un costado en horizontal).
+  const insets = useSafeAreaInsets();
+  const fullscreenMapInsets = useMemo<MapFabInsets>(
+    () => ({ bottom: insets.bottom, left: insets.left, right: insets.right }),
+    [insets.bottom, insets.left, insets.right],
+  );
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -108,8 +123,16 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
   const [localDraftStats, setLocalDraftStats] = useState<LocalDraftStats | null>(null);
   const [currentMapStyle, setCurrentMapStyle] = useState(MAP_STYLES[0].url);
   const [mapInteractive, setMapInteractive] = useState(false);
-  // Modo público (mapa sin tenant/sesión): en ese caso la edición desde el detalle queda deshabilitada.
+  // Alto de la barra superior del mapa a pantalla completa (estilos + cerrar): el panel de medición
+  // se coloca debajo para no taparla.
+  const [fullscreenTopBarHeight, setFullscreenTopBarHeight] = useState<number | undefined>(undefined);
+  // Modo público (mapa sin tenant/sesión). En modo prueba el mapa muestra TODOS los árboles del
+  // tenant pero solo los de la sesión de evento son editables/eliminables; los reales sirven de guía.
   const [publicMode, setPublicMode] = useState(false);
+  const [sessionEventId, setSessionEventId] = useState<number | null>(null);
+  // Diálogo de eliminación con motivo (modo prueba): árbol pendiente + texto del motivo.
+  const [deleteTreeId, setDeleteTreeId] = useState<string | null>(null);
+  const [deleteReason, setDeleteReason] = useState(DEFAULT_DISABLE_REASON);
 
   // Punto de ubicación efímero del mapa expandido (botón "mi ubicación"): vuelo + parpadeo + guard
   // de límites del tenant. La lógica de timers/validación vive en el hook (screen delgada).
@@ -144,35 +167,62 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
 
 
   const [isMapOpen, setIsMapOpen] = useState(false);
-  // El mapa solo se monta cuando el usuario abre el acordeón: una instancia de
-  // Mapbox renderizando dentro de un contenedor de altura 0 consumía memoria y
-  // GPU en cada entrada a la pantalla sin que se viera nada.
-  const [isMapMounted, setIsMapMounted] = useState(false);
+  // El mapa del acordeón se monta la primera vez que se abre y se queda montado. Antes se montaba
+  // oculto desde el primer render (MapView de Mapbox + miles de puntos + estilo 3D) aunque el
+  // usuario nunca lo abriera: era lo que frenaba la pantalla al iniciar sesión.
+  const [mapMounted, setMapMounted] = useState(false);
   const styles = useMemo(() => createStyles(isTablet), [isTablet]);
-  const isMountedRef = useRef(true);
 
-  useEffect(() => {
-    isMountedRef.current = true;
-    return () => {
-      isMountedRef.current = false;
-    };
-  }, []);
+  // Índice id→eventId de los marcadores, en ref: `mapLocations` se define más abajo y meterlo en las
+  // deps del hook sería un TDZ. La ref también mantiene estable la identidad de getTreeEventId, así
+  // que isEditable no se recalcula en cada refresco del mapa.
+  const eventIdByTreeIdRef = useRef<Map<string, number | null>>(new Map());
+  const getTreeEventId = useCallback(
+    (treeId: string): number | null => eventIdByTreeIdRef.current.get(treeId) ?? null,
+    [],
+  );
+  // Índice id→tenant: el mapa muestra todo el cantón, pero solo se editan los árboles del tenant activo.
+  const tenantIdByTreeIdRef = useRef<Map<string, number | null>>(new Map());
+  const getTreeTenantId = useCallback(
+    (treeId: string): number | null => tenantIdByTreeIdRef.current.get(treeId) ?? null,
+    [],
+  );
+  const [activeTenantId, setActiveTenantId] = useState<number | null>(null);
+  const ownership = useMemo(() => ({ activeTenantId, getTreeTenantId }), [activeTenantId, getTreeTenantId]);
 
   // Descargar/editar un árbol desde el detalle del mapa (cualquier árbol del tenant). onBeforeEditNavigate
   // cierra el mapa fullscreen (Modal RN) antes de navegar para que no tape la pantalla de edición.
-  const { getEditState, checkReadiness, prepare, edit, errorAlert, setErrorAlert } =
-    useMapTreeEdit(navigation, publicMode, () => setMapInteractive(false));
+  const closeFullscreenMap = useCallback(() => setMapInteractive(false), []);
+  const { getEditState, checkReadiness, prepare, edit, disable, isServerBackedDelete, errorAlert, setErrorAlert } =
+    useMapTreeEdit(navigation, publicMode, sessionEventId, getTreeEventId, closeFullscreenMap, ownership);
+
+  // Modo prueba: re-preparar el tenant del evento ("traer datos nuevamente"). Al completar, recarga
+  // el mapa desde el espejo local ya actualizado (con el eventId corregido → edición por evento).
+  // El progreso lo muestra la franja inferior global: antes un modal con el progreso del store
+  // global tapaba el dashboard también cuando la preparación se había lanzado desde Configuración.
+  const { refresh: refreshFieldData, refreshing: fieldRefreshing } = useFieldDataRefresh(() => {
+    void loadData(false, true);
+  });
 
   const loadData = useCallback(async (showLoader: boolean = true, forceRefresh: boolean = false) => {
     try {
-      const [selectedTenant, publicMode] = await Promise.all([
+      const [selectedTenant, tenantContext, publicMode] = await Promise.all([
         StorageService.getSelectedTenant(),
+        StorageService.getSelectedTenantContext(),
         StorageService.getPublicMode(),
       ]);
       setTenantName(selectedTenant?.tenantName ?? null);
       setPublicMode(publicMode);
-      const tenantId = selectedTenant?.tenantId ?? null;
-      const localTenantReady = tenantId ? await isTenantDashboardLocalReady(tenantId) : false;
+      // Resolver canónico (clave escalar > objeto): leer solo el objeto reintroducía el bug
+      // "el mapa muestra borradores que Mis Registros no encuentra" cuando las claves divergen.
+      const tenantId = tenantContext.tenantId;
+      setActiveTenantId(tenantId ?? null);
+      // Sesión de prueba activa: discrimina qué árboles del mapa son editables/eliminables.
+      const [eventId, localTenantReady] = await Promise.all([
+        publicMode ? StorageService.getEventId() : Promise.resolve(null),
+        tenantId ? isTenantDashboardLocalReady(tenantId) : Promise.resolve(false),
+      ]);
+      setSessionEventId(eventId);
       const cachedDashboardData = forceRefresh || publicMode || (tenantId && !localTenantReady)
         ? null
         : getCachedDashboardData(tenantId);
@@ -198,28 +248,30 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
       setData(dashboardData);
       setLocalDraftLocations(draftLocations);
       setLocalDraftStats(draftStats);
-
-      // Los datos locales se pintan al instante; si hay red, se revalidan contra
-      // el backend para reflejar árboles registrados por otros usuarios.
-      if (tenantId && !publicMode) {
-        const revalidation = refreshTenantDashboardFromServer(tenantId, { forceRefresh })
-          .then(freshData => {
-            if (!freshData || !isMountedRef.current) return;
-            dashboardDataRef.current = freshData;
-            setData(freshData);
-          })
-          .catch(() => {});
-
-        // Al tirar para refrescar el usuario espera datos frescos; en un foco
-        // normal la revalidación no debe bloquear el primer pintado.
-        if (forceRefresh) await revalidation;
-      }
     } catch (error) {
       console.error('Error loading dashboard:', error);
     } finally {
       if (showLoader) setLoading(false);
     }
+  }, [selectedCantonSlug, selectedTenantSlug]);
+
+  // Modo prueba: eliminar un árbol de la sesión desde el detalle del mapa. El gating por eventId lo
+  // aplica el hook (isEditable). El diálogo pide MOTIVO OBLIGATORIO cuando el árbol existe en el
+  // servidor (deshabilitado lógico); un borrador local se borra sin motivo. Offline queda encolado.
+  const handleDeleteMapTree = useCallback((treeId: string) => {
+    setDeleteReason(DEFAULT_DISABLE_REASON);
+    setDeleteTreeId(treeId);
   }, []);
+
+  const confirmDeleteTree = useCallback(async () => {
+    if (!deleteTreeId) return;
+    const requiresReason = isServerBackedDelete(deleteTreeId);
+    const reason = deleteReason.trim();
+    if (requiresReason && !reason) return;
+    const ok = await disable(deleteTreeId, requiresReason ? reason : undefined);
+    setDeleteTreeId(null);
+    if (ok) await loadData(false, true);
+  }, [deleteTreeId, deleteReason, isServerBackedDelete, disable, loadData]);
 
   const loadPublicSelectorData = useCallback(async () => {
     setSelectorLoading(true);
@@ -308,32 +360,35 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
     PublicMapSelectorService.getTenantsForCanton(selectorData.cantons, selectedCantonSlug),
   [selectorData.cantons, selectedCantonSlug]);
 
-  const onRefresh = useCallback(async () => {
+  const onRefresh = async () => {
     setRefreshing(true);
     await loadData(false, true);
     setRefreshing(false);
-  }, [loadData]);
+  };
 
-  const toggleMap = useCallback(() => {
-    setIsMapOpen(prev => {
-      const next = !prev;
-      if (next) setIsMapMounted(true);
-      return next;
-    });
-  }, []);
+  const toggleMap = () => {
+    setMapMounted(true);
+    setIsMapOpen(prev => !prev);
+  };
 
-  const hasStats = useMemo(
-    () => Boolean(
-      data !== null &&
-      ((data.meta?.totalTrees ?? 0) + (localDraftStats?.totalTrees ?? 0)) > 0
-    ),
-    [data, localDraftStats?.totalTrees]
+  const hasStats = Boolean(
+    data !== null &&
+    ((data.meta?.totalTrees ?? 0) + (localDraftStats?.totalTrees ?? 0)) > 0
   );
 
   const mapLocations = useMemo<TreeLocation[]>(
-    () => [...(data?.locations ?? []), ...localDraftLocations],
+    // Dedupe servidor↔local: una adopción pending_update existe en ambos lados y pintaba
+    // marcador doble. El merge filtra del inventario los árboles ya presentes localmente
+    // (por id crudo y por remoteTreeId).
+    () => mergeTreeLocationsWithLocalMarkers(data?.locations ?? [], localDraftLocations),
     [data?.locations, localDraftLocations]
   );
+
+  // Índice para el gating de modo prueba (lo consume getTreeEventId, definido arriba con la ref).
+  useEffect(() => {
+    eventIdByTreeIdRef.current = new Map(mapLocations.map(loc => [loc.id, loc.eventId ?? null]));
+    tenantIdByTreeIdRef.current = new Map(mapLocations.map(loc => [loc.id, loc.tenantId ?? null]));
+  }, [mapLocations]);
 
   const mergedSpeciesCounts = useMemo(() => {
     const counts: Record<string, number> = { ...(data?.meta?.speciesCounts ?? {}) };
@@ -377,45 +432,25 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
       });
   }, [mergedSpeciesCounts, hasStats]);
 
-  const renderMapStyleSelector = useCallback((isFullscreen: boolean = false) => (
-    <View style={[lightStyles.mapHeader, isFullscreen && lightStyles.mapHeaderFullscreen]}>
-      <View style={[lightStyles.styleSelector, isFullscreen && lightStyles.styleSelectorFullscreen]}>
-        {MAP_STYLES.map((style) => (
-          <TouchableOpacity
-            key={style.id}
-            onPress={() => setCurrentMapStyle(style.url)}
-            style={[
-              lightStyles.styleButton,
-              currentMapStyle === style.url && lightStyles.styleButtonActive,
-            ]}
-          >
-            <Text style={[
-              lightStyles.styleButtonText,
-              currentMapStyle === style.url && lightStyles.styleButtonTextActive,
-            ]}>
-              {style.name}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </View>
+  const mapStyleSelector = (
+    <MapStyleSegmented
+      options={MAP_STYLES}
+      value={currentMapStyle}
+      onChange={setCurrentMapStyle}
+      isTablet={isTablet}
+    />
+  );
 
-      {isFullscreen && (
-        <TouchableOpacity
-          onPress={() => setMapInteractive(false)}
-          style={lightStyles.mapCloseButtonFullscreen}
-        >
-          <MaterialIcons name="close" size={22} color={colors.primary.white} />
-        </TouchableOpacity>
-      )}
-    </View>
-  ), [currentMapStyle]);
+  const treeCountLabel = `${formatCount(mapLocations.length)} ${mapLocations.length === 1 ? 'árbol' : 'árboles'}`;
 
-  const mapContent = useMemo(() => (
+  const mapContent = (
     <>
-      {renderMapStyleSelector()}
+      <View style={lightStyles.mapHeader}>{mapStyleSelector}</View>
 
       <View style={[styles.mapContainer, lightStyles.mapContainerShadow]}>
         <MapComponent
+          minZoomLevel={OFFLINE_MAP_CONFIG.MIN_ZOOM}
+          maxZoomLevel={OFFLINE_MAP_CONFIG.MAX_ZOOM}
           loadTrees={true}
           showTreeDetails={true}
           data={mapLocations}
@@ -441,16 +476,20 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
           style={lightStyles.mapOverlay}
         >
           <View style={lightStyles.mapActivateButton}>
-            <MaterialIcons name="touch-app" size={22} color={colors.primary.white} />
-            <Text style={lightStyles.mapActivateText}>Activar Mapa</Text>
+            <MaterialIcons name="open-in-full" size={20} color={colors.primary.green} />
+            <Text style={lightStyles.mapActivateText}>Activar mapa</Text>
           </View>
         </TouchableOpacity>
       </View>
     </>
-  ), [renderMapStyleSelector, styles.mapContainer, mapLocations, currentMapStyle, inventoryCameraState]);
+  );
 
   return (
-    <View style={{ flex: 1, backgroundColor: '#F0F4F8' }}>
+    <ImageBackground
+      source={require('@assets/backgrounds/screen_home.webp')}
+      style={{ flex: 1 }}
+      resizeMode="cover"
+    >
       <View style={[globalComponentStyles.container, { backgroundColor: 'transparent' }]}>
         <ScreenHeader
           title={tenantName ? `Bienvenido a Árbol EC - ${tenantName}` : 'Bienvenido a Árbol EC'}
@@ -479,6 +518,27 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
           showsVerticalScrollIndicator={false}
           scrollEnabled={!mapInteractive}
         >
+          {/* Modo prueba: re-preparar el tenant del evento. Sin esto, si el técnico entró antes de
+              que el backend estampara el eventId, el gating de edición queda en solo-lectura sin
+              reparación posible desde la app. */}
+          {publicMode && (
+            <TouchableOpacity
+              style={[lightStyles.fieldRefreshButton, fieldRefreshing && lightStyles.fieldRefreshButtonDisabled]}
+              onPress={refreshFieldData}
+              disabled={fieldRefreshing}
+              activeOpacity={0.85}
+            >
+              <MaterialIcons
+                name={fieldRefreshing ? 'sync' : 'cloud-download'}
+                size={20}
+                color={colors.primary.white}
+              />
+              <Text style={lightStyles.fieldRefreshText}>
+                {fieldRefreshing ? 'Actualizando datos…' : 'Actualizar datos de campo'}
+              </Text>
+            </TouchableOpacity>
+          )}
+
           {loading && !refreshing && !data ? (
             <View style={lightStyles.loadingContainer}>
               <Loader />
@@ -508,7 +568,7 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
 
                 <AccordionItem isExpanded={isMapOpen} viewKey="mapAccordion">
                   <View style={{ paddingTop: 10 }}>
-                    {isMapMounted ? mapContent : null}
+                    {mapMounted ? mapContent : null}
                   </View>
                 </AccordionItem>
               </View>
@@ -548,61 +608,145 @@ export default function InicioScreen({ onToggleDrawer, navigation }: InicioScree
           transparent={false}
           onRequestClose={() => setMapInteractive(false)}
         >
-          <View style={lightStyles.mapFullscreenModal}>
-            <View style={lightStyles.mapFullscreenContainer}>
-              <MapComponent
-                loadTrees={true}
-                showTreeDetails={true}
-                data={mapLocations}
-                mapStyle={currentMapStyle}
-                initialCenter={modalInitialCameraRef.current?.center}
-                initialZoom={modalInitialCameraRef.current?.zoom ?? 15}
-                initialBearing={modalInitialCameraRef.current?.bearing}
-                initialPitch={modalInitialCameraRef.current?.pitch}
-                animationMode={modalInitialCameraRef.current ? 'none' : 'flyTo'}
-                onCameraIdle={setInventoryCameraState}
-                showMeasureButton
-                measureContext="inventory"
-                showLegend
-                getTreeEditState={getEditState}
-                onTreeDetailOpened={checkReadiness}
-                onPrepareTreeEdit={prepare}
-                onEditTree={edit}
-                userLocation={userLocation}
-                userLocationOpacity={dotOpacity}
-                flyToLocation={flyToUser}
-                loadingEnabled={false}
-                scrollEnabled={true}
-                zoomEnabled={true}
-                rotateEnabled={true}
-                pitchEnabled={true}
+          <MapFabInsetsContext.Provider value={fullscreenMapInsets}>
+            <View style={lightStyles.mapFullscreenModal}>
+              <View style={lightStyles.mapFullscreenContainer}>
+                <MapComponent
+                  minZoomLevel={OFFLINE_MAP_CONFIG.MIN_ZOOM}
+                  maxZoomLevel={OFFLINE_MAP_CONFIG.MAX_ZOOM}
+                  loadTrees={true}
+                  showTreeDetails={true}
+                  data={mapLocations}
+                  mapStyle={currentMapStyle}
+                  initialCenter={modalInitialCameraRef.current?.center}
+                  initialZoom={modalInitialCameraRef.current?.zoom ?? 15}
+                  initialBearing={modalInitialCameraRef.current?.bearing}
+                  initialPitch={modalInitialCameraRef.current?.pitch}
+                  animationMode={modalInitialCameraRef.current ? 'none' : 'flyTo'}
+                  onCameraIdle={setInventoryCameraState}
+                  showMeasureButton
+                  measureContext="inventory"
+                  measureOverlayTop={fullscreenTopBarHeight}
+                  showLegend
+                  getTreeEditState={getEditState}
+                  onTreeDetailOpened={checkReadiness}
+                  onPrepareTreeEdit={prepare}
+                  onEditTree={edit}
+                  // Solo con sesión de prueba activa; si no, el detalle no muestra Eliminar.
+                  onDeleteTree={publicMode && sessionEventId != null ? handleDeleteMapTree : undefined}
+                  treeReadOnlyHint={publicMode && sessionEventId != null
+                    ? 'Solo lectura: árbol real, fuera de la sesión de prueba.'
+                    : undefined}
+                  userLocation={userLocation}
+                  userLocationOpacity={dotOpacity}
+                  flyToLocation={flyToUser}
+                  loadingEnabled={false}
+                  scrollEnabled={true}
+                  zoomEnabled={true}
+                  rotateEnabled={true}
+                  pitchEnabled={true}
+                />
+
+                {geoButtonVisible && (
+                  <GeolocationButton onLocationReceived={handleLocationFound} />
+                )}
+              </View>
+
+              <SafeAreaView
+                edges={['top', 'left', 'right']}
+                style={lightStyles.mapFullscreenTopBar}
+                pointerEvents="box-none"
+                onLayout={(e) => setFullscreenTopBarHeight(e.nativeEvent.layout.height)}
+              >
+                <View style={[lightStyles.mapToolbar, isTablet && lightStyles.mapToolbarTablet]}>
+                  <View style={lightStyles.mapToolbarHeader}>
+                    <View style={lightStyles.mapToolbarIcon}>
+                      <MaterialCommunityIcons name="pine-tree" size={isTablet ? 22 : 19} color={colors.primary.green} />
+                    </View>
+                    <View style={lightStyles.mapToolbarText}>
+                      <Text style={[lightStyles.mapToolbarTitle, isTablet && lightStyles.mapToolbarTitleTablet]} numberOfLines={1}>
+                        Mapa del inventario
+                      </Text>
+                      <Text style={lightStyles.mapToolbarSubtitle} numberOfLines={1}>
+                        {tenantName ? `${tenantName} · ${treeCountLabel}` : treeCountLabel}
+                      </Text>
+                    </View>
+                    <TouchableOpacity
+                      onPress={() => setMapInteractive(false)}
+                      style={lightStyles.mapToolbarClose}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                      accessibilityRole="button"
+                      accessibilityLabel="Cerrar mapa"
+                    >
+                      <MaterialIcons name="close" size={22} color={colors.primary.white} />
+                    </TouchableOpacity>
+                  </View>
+                  {mapStyleSelector}
+                </View>
+              </SafeAreaView>
+
+              <WarningAlert
+                visible={!!geoWarning}
+                title="Fuera de límites"
+                message={geoWarning ?? ''}
+                onClose={dismissWarning}
               />
 
-              {geoButtonVisible && (
-                <GeolocationButton onLocationReceived={handleLocationFound} />
-              )}
+              <ErrorAlert
+                visible={!!errorAlert}
+                title="No se pudo editar"
+                message={errorAlert ?? ''}
+                onClose={() => setErrorAlert(null)}
+              />
             </View>
-
-            <SafeAreaView edges={['top']} style={lightStyles.mapFullscreenTopBar} pointerEvents="box-none">
-              {renderMapStyleSelector(true)}
-            </SafeAreaView>
-
-            <WarningAlert
-              visible={!!geoWarning}
-              title="Fuera de límites"
-              message={geoWarning ?? ''}
-              onClose={dismissWarning}
-            />
-
-            <ErrorAlert
-              visible={!!errorAlert}
-              title="No se pudo editar"
-              message={errorAlert ?? ''}
-              onClose={() => setErrorAlert(null)}
-            />
-          </View>
+          </MapFabInsetsContext.Provider>
         </Modal>
+
+        {/* Eliminar árbol de prueba: deshabilitado lógico. El motivo es OBLIGATORIO cuando el árbol
+            existe en el servidor; sin motivo el botón queda deshabilitado. */}
+        {deleteTreeId && (() => {
+          const requiresReason = isServerBackedDelete(deleteTreeId);
+          const isReasonEmpty = deleteReason.trim().length === 0;
+          return (
+            <ConfirmationAlert
+              visible={!!deleteTreeId}
+              title={requiresReason ? 'Deshabilitar árbol' : 'Eliminar borrador'}
+              message={requiresReason
+                ? '¿Deseas deshabilitar este árbol de prueba? Es un eliminado lógico: dejará de mostrarse en el mapa y podrás rehabilitarlo. No se borra físicamente.'
+                : 'Este registro aún no existe en el servidor. Se eliminará del dispositivo de forma permanente.'}
+              onCancel={() => setDeleteTreeId(null)}
+              onConfirm={confirmDeleteTree}
+              cancelText="Cancelar"
+              confirmText={requiresReason ? 'Deshabilitar' : 'Eliminar'}
+              confirmDisabled={requiresReason && isReasonEmpty}
+              variant="error"
+            >
+              {requiresReason && (
+                <>
+                  <Text style={alertStyles.inputLabel}>Motivo de eliminación</Text>
+                  <TextInput
+                    style={[alertStyles.textAreaInput, isTablet && alertStyles.tabletTextAreaInput]}
+                    value={deleteReason}
+                    onChangeText={setDeleteReason}
+                    placeholder={DEFAULT_DISABLE_REASON}
+                    placeholderTextColor={colors.text.medium}
+                    multiline
+                    numberOfLines={4}
+                    maxLength={300}
+                    autoCapitalize="sentences"
+                    autoCorrect
+                    returnKeyType="done"
+                    underlineColorAndroid="transparent"
+                  />
+                  {isReasonEmpty && (
+                    <Text style={alertStyles.inputHelpText}>El motivo es obligatorio.</Text>
+                  )}
+                </>
+              )}
+            </ConfirmationAlert>
+          );
+        })()}
       </View>
-    </View>
+    </ImageBackground>
   );
 }

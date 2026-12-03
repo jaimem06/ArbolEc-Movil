@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { Alert, AppState, AppStateStatus } from 'react-native';
 import NetInfo, { NetInfoState } from '@react-native-community/netinfo';
 import { SyncManager, SyncEvent } from './SyncManager';
@@ -6,6 +6,28 @@ import { registerBackgroundSync, unregisterBackgroundSync } from './backgroundSy
 import { navigationRef } from '../navigation/navigationRef';
 import { flushFeedbackQueue } from '../utils/feedbackQueue';
 import { processTreeStatusChangeQueue } from '../modules/drawer/presentation/screens/RegisterTree/data/treeStatusService';
+import { ensurePublicCatalogs } from '../sync/services/publicCatalogBootstrap';
+import { StorageService } from '../utils/storage';
+import { TenantLocalRepository } from '../modules/auth/data/tenantLocalRepository';
+import { useTenantPermissionsStore } from '../store/slices/tenantPermissionsSlice';
+
+/** Un administrador puede cambiar los permisos de una asignación en cualquier momento: al volver a
+ * primer plano se refresca /user-tenants/me (canRegister/canUpdate), como máximo cada 5 minutos. */
+const ASSIGNMENTS_REFRESH_MIN_INTERVAL_MS = 5 * 60 * 1000;
+let lastAssignmentsRefreshAt = 0;
+
+const refreshAssignmentPermissions = async (): Promise<void> => {
+  if (Date.now() - lastAssignmentsRefreshAt < ASSIGNMENTS_REFRESH_MIN_INTERVAL_MS) return;
+  try {
+    const [token, publicMode] = await Promise.all([StorageService.getToken(), StorageService.getPublicMode()]);
+    if (!token || publicMode) return;
+    lastAssignmentsRefreshAt = Date.now();
+    await TenantLocalRepository.refreshCurrentUserAssignments();
+    await useTenantPermissionsStore.getState().refresh();
+  } catch (error) {
+    console.warn('[SyncProvider] No se pudieron refrescar los permisos de la asignación:', error);
+  }
+};
 
 interface SyncContextValue {
   /** Whether auto-sync is enabled */
@@ -39,6 +61,7 @@ export function useSyncContext(): SyncContextValue {
  * - When connectivity is restored + autoSync is on → triggers sync
  * - Listens to AppState to sync when returning to foreground
  * - Manages background fetch registration/unregistration
+ * - Completes the public catalogs on mount, on reconnect and on foreground
  */
 export function SyncProvider({ children }: { children: React.ReactNode }) {
   const [autoSync, setAutoSync] = useState(SyncManager.autoSync);
@@ -70,6 +93,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     let mounted = true;
 
     (async () => {
+      void ensurePublicCatalogs();
       await SyncManager.initialize();
       if (mounted) {
         setAutoSync(SyncManager.autoSync);
@@ -150,6 +174,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       if (state.isConnected && state.isInternetReachable !== false) {
         // Conexión restaurada → intentar enviar feedback pendiente
         flushFeedbackIfNeeded(state);
+        void ensurePublicCatalogs();
         // Flush de la cola de deshabilitar/rehabilitar (independiente de autoSync).
         void processTreeStatusChangeQueue();
         if (autoSyncRef.current && !SyncManager.isSyncing) {
@@ -167,6 +192,8 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       if (nextState === 'active') {
         // App vuelve al primer plano → intentar enviar feedback pendiente
         await flushFeedbackIfNeeded();
+        void ensurePublicCatalogs();
+        void refreshAssignmentPermissions();
         // Flush de la cola de deshabilitar/rehabilitar (independiente de autoSync).
         void processTreeStatusChangeQueue();
         if (autoSyncRef.current && !SyncManager.isSyncing) {
@@ -197,8 +224,13 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     await SyncManager.syncPendingTrees();
   }, []);
 
+  const contextValue = useMemo(
+    () => ({ autoSync, isSyncing, syncingId, toggleAutoSync, triggerSync }),
+    [autoSync, isSyncing, syncingId, toggleAutoSync, triggerSync],
+  );
+
   return (
-    <SyncContext.Provider value={{ autoSync, isSyncing, syncingId, toggleAutoSync, triggerSync }}>
+    <SyncContext.Provider value={contextValue}>
       {children}
     </SyncContext.Provider>
   );

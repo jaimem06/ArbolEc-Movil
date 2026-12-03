@@ -1,7 +1,6 @@
 import React from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import Loader from '@components/Loader/Loader';
 import { spacing, colors } from '@styles/theme';
 import type { CatalogStatus, CatalogErrorDetail } from '../context/RegisterCatalogsContext';
 
@@ -25,14 +24,8 @@ export default function RegisterCatalogsGate({
   onPrepareTenant,
   isTablet,
 }: RegisterCatalogsGateProps) {
-  if (status === 'loading') {
-    return (
-      <View style={styles.container}>
-        <Loader />
-        <Text style={[styles.title, { marginTop: spacing.lg }]}>Preparando catálogos…</Text>
-      </View>
-    );
-  }
+  // Mientras cargan, la pantalla muestra su loader global: aquí no se duplica.
+  if (status === 'loading') return null;
 
   const isDbError = status === 'error' && errorDetail === 'db';
   const isCatalogsIncomplete = status === 'error' && errorDetail === 'catalogs';

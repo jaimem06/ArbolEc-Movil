@@ -1,321 +1,321 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { View, TouchableOpacity, StyleSheet, TextInput, Text, Platform, Pressable, Keyboard, Dimensions, Animated, PanResponder, ScrollView } from 'react-native';
-import { MaterialIcons } from '@expo/vector-icons';
-import { colors, spacing, borderRadius, globalTextStyles, shadows, typography } from '@styles/theme';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Animated,
+  Keyboard,
+  PanResponder,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useShallow } from 'zustand/react/shallow';
 import { useScreenDimensions } from '../../../hooks/useScreenDimensions';
 import { useCollabStore } from '@store/slices/collabSlice';
-import CollabManager from '@modules/collab/CollabManager';
-import { roleDisplayName } from '@modules/collab/collabUtils';
+import { ObservationEntry, visibleObservations } from '@modules/collab/collabUtils';
+import {
+  addCollabObservation,
+  canModifyObservation,
+  deleteCollabObservation,
+  editCollabObservation,
+} from '@modules/collab/collabSession';
+import { showConfirm } from '@components/Alerts';
+import { COLLAB_UI, MemberAvatar, RoleBadge, formatTimeAgo } from './collab/collabUi';
 
-interface Props {}
+const BUBBLE_SIZE = 54;
+const EDIT_MARK_MS = 1000;
 
-const BUBBLE_SIZE = 52;
-const { height: SCREEN_HEIGHT, width: SCREEN_WIDTH } = Dimensions.get('window');
-
-const handleDismissKeyboard = () => {
-  Keyboard.dismiss();
-};
-
-const generateId = () => Date.now().toString(36) + Math.random().toString(36).substring(2);
-
-export default function FloatingObservationButton(props: Props) {
-  const [isRendered, setIsRendered] = useState(false);
-  const [newText, setNewText] = useState('');
+/**
+ * Bitácora de observaciones: burbuja arrastrable + hoja inferior. En una sesión colaborativa las
+ * notas se sincronizan con el equipo; en modo cola cada nota queda asociada a su árbol.
+ */
+export default function FloatingObservationButton() {
   const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
   const { isTablet } = useScreenDimensions();
-  
-  const { observations, addObservation, removeObservation, updateObservation, myName, specializedRole, sessionActive } = useCollabStore();
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const { observations, myName, pipelineMode, treeQueue, activeQueueId, draftQueueId, networkRole } = useCollabStore(useShallow((s) => ({
+    observations: s.observations, myName: s.myName, pipelineMode: s.pipelineMode, treeQueue: s.treeQueue,
+    activeQueueId: s.activeQueueId, draftQueueId: s.draftQueueId, networkRole: s.networkRole,
+  })));
 
-  const bubblePosition = useRef(new Animated.ValueXY({
-    x: SCREEN_WIDTH - BUBBLE_SIZE - spacing.md,
-    y: SCREEN_HEIGHT - BUBBLE_SIZE - insets.bottom - 120
-  })).current;
-  
-  const sheetTranslateY = useRef(new Animated.Value(SCREEN_HEIGHT)).current;
+  const [isRendered, setIsRendered] = useState(false);
+  const [text, setText] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const scrollRef = useRef<ScrollView>(null);
+
+  const visible = useMemo(() => visibleObservations(observations), [observations]);
+  const labels = useMemo(() => new Map(treeQueue.map((item) => [item.queueId, item.label])), [treeQueue]);
+
+  // --- Límites de la burbuja (se actualizan al rotar) ---
+  const footerHeight = (isTablet ? 65 : 60) + Math.max(24, insets.bottom);
+  const limits = useRef({ top: 0, bottom: 0, left: 0, right: 0, width });
+  limits.current = {
+    top: insets.top + 12,
+    bottom: height - BUBBLE_SIZE - footerHeight - 20,
+    left: 12,
+    right: width - BUBBLE_SIZE - 12,
+    width,
+  };
+  const sheetMaxHeight = isTablet ? 700 : height * 0.78;
+
+  const bubble = useRef(new Animated.ValueXY({ x: width - BUBBLE_SIZE - 12, y: height - BUBBLE_SIZE - insets.bottom - 140 })).current;
+  // Mismo acceso que la versión anterior (probado en dispositivo): tras flattenOffset, _value es la posición.
+  const readBubble = () => ({ x: (bubble.x as any)._value as number, y: (bubble.y as any)._value as number });
+  const sheetY = useRef(new Animated.Value(height)).current;
   const keyboardHeight = useRef(new Animated.Value(0)).current;
 
-  const FOOTER_APPROX_HEIGHT = (isTablet ? 65 : 60) + Math.max(24, insets.bottom);
-  const SHEET_MAX_HEIGHT = isTablet ? 700 : SCREEN_HEIGHT * 0.75;
+  useEffect(() => {
+    // Al rotar, la burbuja vuelve dentro de la pantalla.
+    const { x, y } = readBubble();
+    bubble.setValue({
+      x: x > width / 2 ? limits.current.right : limits.current.left,
+      y: Math.max(limits.current.top, Math.min(limits.current.bottom, y)),
+    });
+  }, [width, height, bubble]);
 
-  const TOP_LIMIT = insets.top + spacing.md;
-  const BOTTOM_LIMIT = SCREEN_HEIGHT - BUBBLE_SIZE - FOOTER_APPROX_HEIGHT - 20;
-  const LEFT_LIMIT = spacing.md;
-  const RIGHT_LIMIT = SCREEN_WIDTH - BUBBLE_SIZE - spacing.md;
-
-  const bubblePanResponder = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => false,
-      onMoveShouldSetPanResponder: (_, gestureState) => {
-        return Math.abs(gestureState.dx) > 5 || Math.abs(gestureState.dy) > 5;
-      },
-      onPanResponderGrant: () => {
-        bubblePosition.setOffset({
-          x: (bubblePosition.x as any)._value,
-          y: (bubblePosition.y as any)._value
-        });
-        bubblePosition.setValue({ x: 0, y: 0 });
-      },
-      onPanResponderMove: Animated.event(
-        [null, { dx: bubblePosition.x, dy: bubblePosition.y }],
-        { useNativeDriver: false }
-      ),
-      onPanResponderRelease: (e, gestureState) => {
-        bubblePosition.flattenOffset();
-        const currentX = (bubblePosition.x as any)._value;
-        const currentY = (bubblePosition.y as any)._value;
-        const finalY = Math.max(TOP_LIMIT, Math.min(BOTTOM_LIMIT, currentY));
-        const isLeft = currentX < SCREEN_WIDTH / 2 - BUBBLE_SIZE / 2;
-        Animated.spring(bubblePosition, {
-          toValue: { x: isLeft ? LEFT_LIMIT : RIGHT_LIMIT, y: finalY },
-          useNativeDriver: false,
-          friction: 6,
-          tension: 40
-        }).start();
-      }
-    })
-  ).current;
+  const bubblePan = useRef(PanResponder.create({
+    onStartShouldSetPanResponder: () => false,
+    onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 5 || Math.abs(g.dy) > 5,
+    onPanResponderGrant: () => {
+      bubble.setOffset(readBubble());
+      bubble.setValue({ x: 0, y: 0 });
+    },
+    onPanResponderMove: Animated.event([null, { dx: bubble.x, dy: bubble.y }], { useNativeDriver: false }),
+    onPanResponderRelease: () => {
+      bubble.flattenOffset();
+      const { x, y } = readBubble();
+      const l = limits.current;
+      Animated.spring(bubble, {
+        toValue: { x: x < l.width / 2 - BUBBLE_SIZE / 2 ? l.left : l.right, y: Math.max(l.top, Math.min(l.bottom, y)) },
+        useNativeDriver: false,
+        friction: 6,
+        tension: 40,
+      }).start();
+    },
+  })).current;
 
   const toggleSheet = (open: boolean) => {
     if (open) {
       setIsRendered(true);
-      Animated.spring(sheetTranslateY, {
-        toValue: 0,
-        useNativeDriver: false,
-        friction: 8,
-        tension: 40
-      }).start();
-    } else {
-      handleDismissKeyboard();
-      Animated.spring(sheetTranslateY, {
-        toValue: SCREEN_HEIGHT,
-        useNativeDriver: false,
-        friction: 8,
-        tension: 40
-      }).start(() => setIsRendered(false));
+      Animated.spring(sheetY, { toValue: 0, useNativeDriver: false, friction: 8, tension: 40 }).start();
+      return;
     }
+    Keyboard.dismiss();
+    Animated.spring(sheetY, { toValue: height, useNativeDriver: false, friction: 8, tension: 40 })
+      // Guard `finished`: setState tras animación interrumpida por desmontaje crashea (useInsertionEffect).
+      .start(({ finished }) => { if (finished) setIsRendered(false); });
   };
 
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
     const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-
-    const showSub = Keyboard.addListener(showEvent, (e) => {
-      Animated.timing(keyboardHeight, {
-        toValue: e.endCoordinates.height,
-        duration: Platform.OS === 'ios' ? e.duration : 250,
-        useNativeDriver: false,
-      }).start();
+    const show = Keyboard.addListener(showEvent, (e) => {
+      Animated.timing(keyboardHeight, { toValue: e.endCoordinates.height, duration: Platform.OS === 'ios' ? e.duration : 220, useNativeDriver: false }).start();
     });
-    const hideSub = Keyboard.addListener(hideEvent, (e) => {
-      Animated.timing(keyboardHeight, {
-        toValue: 0,
-        duration: Platform.OS === 'ios' ? e.duration : 250,
-        useNativeDriver: false,
-      }).start();
+    const hide = Keyboard.addListener(hideEvent, (e) => {
+      Animated.timing(keyboardHeight, { toValue: 0, duration: Platform.OS === 'ios' ? e.duration : 220, useNativeDriver: false }).start();
     });
-
-    return () => {
-      showSub.remove();
-      hideSub.remove();
-    };
+    return () => { show.remove(); hide.remove(); };
   }, [keyboardHeight]);
 
-  const sheetPanResponder = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => false,
-      onMoveShouldSetPanResponder: (_, gestureState) => Math.abs(gestureState.dy) > 5,
-      onPanResponderGrant: () => {
-        handleDismissKeyboard();
-        sheetTranslateY.setOffset((sheetTranslateY as any)._value);
-        sheetTranslateY.setValue(0);
-      },
-      onPanResponderMove: (e, gestureState) => {
-        if (gestureState.dy > 0) {
-          sheetTranslateY.setValue(gestureState.dy);
-        }
-      },
-      onPanResponderRelease: (e, gestureState) => {
-        sheetTranslateY.flattenOffset();
-        if (gestureState.vy > 1 || gestureState.dy > SHEET_MAX_HEIGHT / 3) {
-          toggleSheet(false);
-        } else {
-          Animated.spring(sheetTranslateY, {
-            toValue: 0,
-            useNativeDriver: false,
-            friction: 8,
-            tension: 40
-          }).start();
-        }
-      }
-    })
-  ).current;
+  const sheetPan = useRef(PanResponder.create({
+    onStartShouldSetPanResponder: () => false,
+    onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dy) > 5,
+    onPanResponderGrant: () => {
+      Keyboard.dismiss();
+      sheetY.setOffset((sheetY as any)._value);
+      sheetY.setValue(0);
+    },
+    onPanResponderMove: (_, g) => { if (g.dy > 0) sheetY.setValue(g.dy); },
+    onPanResponderRelease: (_, g) => {
+      sheetY.flattenOffset();
+      if (g.vy > 1 || g.dy > 160) toggleSheet(false);
+      else Animated.spring(sheetY, { toValue: 0, useNativeDriver: false, friction: 8, tension: 40 }).start();
+    },
+  })).current;
 
-  const submitObservation = () => {
-    if (!newText.trim()) return;
-    
-    if (editingId) {
-      updateObservation(editingId, newText.trim());
-      setEditingId(null);
-    } else {
-      const entry = {
-        id: generateId(),
-        author: myName || 'Usuario Local',
-        authorRole: specializedRole,
-        text: newText.trim(),
-        timestamp: Date.now()
-      };
-      addObservation(entry);
-    }
-    
-    setNewText('');
-    
-    if (sessionActive) {
-      setTimeout(() => {
-        CollabManager.sendMessage({
-          type: 'OBS_SYNC',
-          data: { observations: useCollabStore.getState().observations }
-        });
-      }, 50);
-    }
+  const submit = () => {
+    if (!text.trim()) return;
+    if (editingId) editCollabObservation(editingId, text);
+    else addCollabObservation(text);
+    setEditingId(null);
+    setText('');
   };
 
-  const handleDelete = (id: string) => {
-    removeObservation(id);
-    if (sessionActive) {
-      setTimeout(() => {
-        CollabManager.sendMessage({
-          type: 'OBS_SYNC',
-          data: { observations: useCollabStore.getState().observations }
-        });
-      }, 50);
-    }
+  const startEdit = (entry: ObservationEntry) => {
+    setEditingId(entry.id);
+    setText(entry.text);
   };
 
-  const handleEdit = (id: string, text: string) => {
-    setEditingId(id);
-    setNewText(text);
+  const cancelEdit = () => {
+    setEditingId(null);
+    setText('');
   };
 
-  const scrollViewRef = useRef<ScrollView>(null);
+  const remove = async (entry: ObservationEntry) => {
+    const confirmed = await showConfirm({
+      title: 'Borrar observación',
+      message: networkRole === 'none' ? '¿Quieres borrar esta observación?' : 'Se borrará también en los teléfonos del equipo.',
+      confirmText: 'Borrar',
+      cancelText: 'Cancelar',
+      variant: 'error',
+    });
+    if (!confirmed) return;
+    if (editingId === entry.id) cancelEdit();
+    deleteCollabObservation(entry.id);
+  };
+
+  const tagOf = (entry: ObservationEntry): string | null => {
+    if (!pipelineMode) return null;
+    if (!entry.queueId) return 'General';
+    if (entry.queueId === draftQueueId) return 'Árbol en curso';
+    return labels.get(entry.queueId) ?? 'Árbol guardado';
+  };
+
+  const currentTarget = pipelineMode
+    ? (activeQueueId ? labels.get(activeQueueId) : null)
+    : null;
 
   return (
     <>
-      <Animated.View 
-        {...bubblePanResponder.panHandlers}
-        style={[styles.bubbleContainer, { 
-          transform: bubblePosition.getTranslateTransform(),
-          opacity: isRendered ? 0 : 1,
-          display: isRendered ? 'none' : 'flex'
-        }]}>
+      <Animated.View
+        {...bubblePan.panHandlers}
+        style={[styles.bubbleContainer, { transform: bubble.getTranslateTransform(), display: isRendered ? 'none' : 'flex' }]}
+      >
         <TouchableOpacity
-          style={styles.bubbleButton}
-          activeOpacity={0.8}
+          style={styles.bubble}
+          activeOpacity={0.85}
           onPress={() => toggleSheet(true)}
+          accessibilityRole="button"
+          accessibilityLabel={`Bitácora de observaciones, ${visible.length} notas`}
         >
-          <View style={styles.innerCircle}>
-              <MaterialIcons name="rate-review" size={26} color={colors.primary.white} />
-          </View>
-          {observations.length > 0 && (
+          <MaterialCommunityIcons name="message-text-outline" size={25} color={COLLAB_UI.text} />
+          {visible.length > 0 ? (
             <View style={styles.badge}>
-                <Text style={styles.badgeText}>{observations.length > 9 ? '9+' : observations.length}</Text>
+              <Text style={styles.badgeText}>{visible.length > 9 ? '9+' : visible.length}</Text>
             </View>
-          )}
+          ) : null}
         </TouchableOpacity>
       </Animated.View>
 
-      {isRendered && (
-        <Animated.View style={[styles.backdrop, {
-          opacity: sheetTranslateY.interpolate({
-            inputRange: [0, SHEET_MAX_HEIGHT],
-            outputRange: [1, 0],
-            extrapolate: 'clamp'
-          })
-        }]}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={() => toggleSheet(false)} />
+      {isRendered ? (
+        <Animated.View
+          style={[styles.backdrop, { opacity: sheetY.interpolate({ inputRange: [0, sheetMaxHeight], outputRange: [1, 0], extrapolate: 'clamp' }) }]}
+        >
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => toggleSheet(false)} accessibilityLabel="Cerrar bitácora" />
         </Animated.View>
-      )}
+      ) : null}
 
-      <Animated.View 
+      <Animated.View
         style={[
-          styles.sheetContainer, 
-          { maxHeight: SHEET_MAX_HEIGHT, bottom: 0 },
-          { transform: [{ translateY: sheetTranslateY }], paddingBottom: Animated.add(keyboardHeight, Math.max(20, insets.bottom + spacing.xl)) as any }
+          styles.sheet,
+          { maxHeight: sheetMaxHeight, transform: [{ translateY: sheetY }] },
+          { paddingBottom: Animated.add(keyboardHeight, Math.max(16, insets.bottom + 8)) as any },
         ]}
         pointerEvents={isRendered ? 'auto' : 'none'}
       >
-        <View {...sheetPanResponder.panHandlers} style={styles.sheetHeaderWrapper}>
-          <View style={styles.dragHandle} />
-          <View style={styles.modalHeader}>
-            <View style={styles.headerTitleRow}>
-              <MaterialIcons name="forum" size={24} color={colors.primary.green} />
-              <Text style={styles.modalTitle}>Bitácora de Observaciones</Text>
+        <View {...sheetPan.panHandlers} style={styles.sheetHeader}>
+          <View style={styles.handle} />
+          <View style={styles.headerRow}>
+            <MaterialCommunityIcons name="forum-outline" size={22} color={COLLAB_UI.accent} />
+            <View style={styles.flex}>
+              <Text style={styles.title}>Bitácora de observaciones</Text>
+              <Text style={styles.subtitle}>
+                {networkRole === 'none'
+                  ? 'Se agregan al comentario del árbol al guardarlo.'
+                  : currentTarget ? `Las nuevas notas irán a ${currentTarget}.` : 'Compartida con el equipo.'}
+              </Text>
             </View>
-            <TouchableOpacity onPress={() => toggleSheet(false)} style={styles.closeButton}>
-              <MaterialIcons name="close" size={24} color="#fff" />
+            <TouchableOpacity onPress={() => toggleSheet(false)} style={styles.closeButton} accessibilityLabel="Cerrar">
+              <MaterialIcons name="close" size={22} color={COLLAB_UI.text} />
             </TouchableOpacity>
           </View>
         </View>
 
-        <View style={styles.contentWrapper}>
-          <ScrollView 
-            ref={scrollViewRef}
-            style={styles.obsList}
-            contentContainerStyle={styles.obsListContent}
-            onContentSizeChange={() => scrollViewRef.current?.scrollToEnd({ animated: true })}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={true}
-          >
-            {observations.length === 0 ? (
-                <View style={styles.emptyObs}>
-                    <MaterialIcons name="speaker-notes-off" size={48} color="rgba(255,255,255,0.1)" />
-                    <Text style={styles.emptyObsText}>No hay observaciones registradas. Añade una para empezar.</Text>
-                </View>
-            ) : (
-                observations.map((obs) => (
-                    <View key={obs.id} style={styles.obsItem}>
-                        <View style={styles.obsHeader}>
-                            <Text style={styles.obsAuthor}>{obs.author}</Text>
-                            {obs.authorRole && (
-                                <View style={styles.obsRoleBadge}>
-                                    <Text style={styles.obsRoleText}>{roleDisplayName(obs.authorRole)}</Text>
-                                </View>
-                            )}
-                            <View style={{ marginLeft: 'auto', flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                              <Text style={styles.obsTime}>{new Date(obs.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</Text>
-                              <TouchableOpacity style={styles.actionIconBg} onPress={() => handleEdit(obs.id, obs.text)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-                                <MaterialIcons name="edit" size={15} color={colors.primary.dark} />
-                              </TouchableOpacity>
-                              <TouchableOpacity style={styles.actionIconBg} onPress={() => handleDelete(obs.id)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-                                <MaterialIcons name="close" size={17} color={colors.primary.dark} />
-                              </TouchableOpacity>
-                            </View>
+        <ScrollView
+          ref={scrollRef}
+          style={styles.list}
+          contentContainerStyle={styles.listContent}
+          onContentSizeChange={() => { if (!editingId) scrollRef.current?.scrollToEnd({ animated: true }); }}
+          keyboardShouldPersistTaps="handled"
+        >
+          {visible.length === 0 ? (
+            <View style={styles.empty}>
+              <MaterialCommunityIcons name="message-text-outline" size={44} color="rgba(255,255,255,0.15)" />
+              <Text style={styles.emptyText}>Sin observaciones todavía. Anota lo que veas del árbol.</Text>
+            </View>
+          ) : visible.map((entry) => {
+            const editable = canModifyObservation(entry);
+            const edited = (entry.updatedAt ?? entry.timestamp) - entry.timestamp > EDIT_MARK_MS;
+            const tag = tagOf(entry);
+            const mine = entry.author === myName;
+            return (
+              <View key={entry.id} style={[styles.item, editingId === entry.id && styles.itemEditing]}>
+                <MemberAvatar name={entry.author} role={entry.authorRole} size={32} />
+                <View style={styles.flex}>
+                  <View style={styles.itemHeader}>
+                    <Text style={styles.author} numberOfLines={1}>{mine ? 'Tú' : entry.author}</Text>
+                    {entry.authorRole ? <RoleBadge role={entry.authorRole} compact /> : null}
+                    <Text style={styles.time}>{formatTimeAgo(entry.updatedAt ?? entry.timestamp)}{edited ? ' · editado' : ''}</Text>
+                  </View>
+                  <Text style={styles.itemText}>{entry.text}</Text>
+                  {tag || editable ? (
+                    <View style={styles.itemFooter}>
+                      {tag ? <Text style={styles.tag}>{tag}</Text> : <View />}
+                      {editable ? (
+                        <View style={styles.actions}>
+                          <TouchableOpacity onPress={() => startEdit(entry)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} accessibilityLabel="Editar observación">
+                            <MaterialIcons name="edit" size={17} color={COLLAB_UI.muted} />
+                          </TouchableOpacity>
+                          <TouchableOpacity onPress={() => remove(entry)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} accessibilityLabel="Borrar observación">
+                            <MaterialIcons name="delete-outline" size={18} color={COLLAB_UI.danger} />
+                          </TouchableOpacity>
                         </View>
-                        <Text style={styles.obsText}>{obs.text}</Text>
+                      ) : null}
                     </View>
-                ))
-            )}
-          </ScrollView>
+                  ) : null}
+                </View>
+              </View>
+            );
+          })}
+        </ScrollView>
 
-          <View style={styles.inputArea}>
-            <TextInput
-              style={styles.input}
-              value={newText}
-              onChangeText={setNewText}
-              placeholder="Escribe una observación..."
-              placeholderTextColor={colors.text.medium}
-              multiline
-              cursorColor={colors.primary.dark}
-            />
-            <TouchableOpacity 
-                style={[styles.sendButton, !newText.trim() && styles.sendButtonDisabled]}
-                onPress={submitObservation}
-                disabled={!newText.trim()}
-            >
-                <MaterialIcons name="send" size={20} color={newText.trim() ? colors.primary.dark : "rgba(255,255,255,0.3)"} />
+        {editingId ? (
+          <View style={styles.editingBar}>
+            <MaterialIcons name="edit" size={15} color={COLLAB_UI.warning} />
+            <Text style={styles.editingText}>Editando observación</Text>
+            <TouchableOpacity onPress={cancelEdit}>
+              <Text style={styles.cancelText}>Cancelar</Text>
             </TouchableOpacity>
           </View>
+        ) : null}
+
+        <View style={styles.inputArea}>
+          <TextInput
+            style={styles.input}
+            value={text}
+            onChangeText={setText}
+            placeholder="Escribe una observación…"
+            placeholderTextColor={COLLAB_UI.subtle}
+            multiline
+            cursorColor={COLLAB_UI.accent}
+            maxLength={500}
+          />
+          <TouchableOpacity
+            style={[styles.send, !text.trim() && styles.sendDisabled]}
+            onPress={submit}
+            disabled={!text.trim()}
+            accessibilityRole="button"
+            accessibilityLabel={editingId ? 'Guardar cambios' : 'Enviar observación'}
+          >
+            <MaterialIcons name={editingId ? 'check' : 'send'} size={20} color={text.trim() ? COLLAB_UI.onAccent : COLLAB_UI.subtle} />
+          </TouchableOpacity>
         </View>
       </Animated.View>
     </>
@@ -323,229 +323,61 @@ export default function FloatingObservationButton(props: Props) {
 }
 
 const styles = StyleSheet.create({
-  bubbleContainer: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    zIndex: 9999,
-  },
-  bubbleButton: {
-    width: BUBBLE_SIZE,
-    height: BUBBLE_SIZE,
-    borderRadius: BUBBLE_SIZE / 2,
-    backgroundColor: colors.background.dark,
-    justifyContent: 'center',
-    alignItems: 'center',
-    ...shadows.lg,
-    elevation: 15,
-    borderWidth: 2,
-    borderColor: colors.primary.green,
-  },
-  innerCircle: {
-    width: '100%',
-    height: '100%',
-    borderRadius: BUBBLE_SIZE / 2,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: colors.primary.dark,
+  flex: { flex: 1 },
+  bubbleContainer: { position: 'absolute', top: 0, left: 0, zIndex: 9999 },
+  bubble: {
+    width: BUBBLE_SIZE, height: BUBBLE_SIZE, borderRadius: BUBBLE_SIZE / 2,
+    backgroundColor: '#1E3B4F', alignItems: 'center', justifyContent: 'center',
+    borderWidth: 2, borderColor: COLLAB_UI.accent, elevation: 14,
+    shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 8, shadowOffset: { width: 0, height: 4 },
   },
   badge: {
-    position: 'absolute',
-    top: -4,
-    right: -4,
-    minWidth: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: colors.status.error,
-    borderWidth: 2,
-    borderColor: colors.background.dark,
-    zIndex: 10,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 4,
+    position: 'absolute', top: -4, right: -4, minWidth: 22, height: 22, borderRadius: 11, paddingHorizontal: 4,
+    backgroundColor: COLLAB_UI.accent, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: '#1E3B4F',
   },
-  badgeText: {
-    color: '#fff',
-    fontSize: 11,
-    fontWeight: 'bold',
+  badgeText: { color: COLLAB_UI.onAccent, fontSize: 11, fontWeight: '800' },
+  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: COLLAB_UI.overlay, zIndex: 990 },
+  sheet: {
+    position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 1000, elevation: 20,
+    backgroundColor: COLLAB_UI.sheet, borderTopLeftRadius: 26, borderTopRightRadius: 26,
+    borderTopWidth: 1, borderColor: 'rgba(160, 230, 126, 0.14)',
   },
-  backdrop: {
-    position: 'absolute',
-    top: -SCREEN_HEIGHT,
-    bottom: -SCREEN_HEIGHT,
-    left: -SCREEN_WIDTH,
-    right: -SCREEN_WIDTH,
-    backgroundColor: 'rgba(0, 0, 0, 0.7)',
-    zIndex: 990,
+  sheetHeader: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 10 },
+  handle: { alignSelf: 'center', width: 42, height: 4, borderRadius: 2, marginBottom: 12, backgroundColor: 'rgba(255,255,255,0.2)' },
+  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  title: { color: COLLAB_UI.text, fontSize: 18, fontWeight: '800' },
+  subtitle: { color: COLLAB_UI.subtle, fontSize: 12, marginTop: 1 },
+  closeButton: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', backgroundColor: COLLAB_UI.cardStrong },
+  list: { flexGrow: 0, flexShrink: 1 },
+  listContent: { paddingHorizontal: 16, paddingVertical: 6, gap: 10 },
+  empty: { alignItems: 'center', gap: 10, paddingVertical: 36 },
+  emptyText: { color: COLLAB_UI.subtle, fontSize: 14, textAlign: 'center', paddingHorizontal: 30 },
+  item: {
+    flexDirection: 'row', gap: 10, padding: 12, borderRadius: 16,
+    backgroundColor: COLLAB_UI.card, borderWidth: 1, borderColor: COLLAB_UI.border,
   },
-  sheetContainer: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    width: '100%',
-    backgroundColor: colors.primary.dark,
-    borderTopLeftRadius: borderRadius['2xl'],
-    borderTopRightRadius: borderRadius['2xl'],
-    borderBottomLeftRadius: 0,
-    borderBottomRightRadius: 0,
-    zIndex: 1000,
-    ...shadows.lg,
-    elevation: 20,
-    display: 'flex',
-    flexDirection: 'column',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)',
+  itemEditing: { borderColor: 'rgba(251, 191, 36, 0.6)' },
+  itemHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
+  author: { color: COLLAB_UI.text, fontSize: 13, fontWeight: '800', maxWidth: '45%' },
+  time: { marginLeft: 'auto', color: COLLAB_UI.subtle, fontSize: 11 },
+  itemText: { color: COLLAB_UI.text, fontSize: 14, lineHeight: 20, marginTop: 4 },
+  itemFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 },
+  tag: {
+    color: COLLAB_UI.info, fontSize: 11, fontWeight: '700', paddingHorizontal: 8, paddingVertical: 2,
+    borderRadius: 999, backgroundColor: 'rgba(125, 211, 252, 0.12)', overflow: 'hidden',
   },
-  sheetHeaderWrapper: {
-    paddingTop: spacing.md,
-    paddingBottom: spacing.sm,
-    paddingHorizontal: spacing.xl,
-    backgroundColor: colors.primary.dark,
-    borderTopLeftRadius: borderRadius['2xl'],
-    borderTopRightRadius: borderRadius['2xl'],
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  editingBar: {
+    flexDirection: 'row', alignItems: 'center', gap: 6, marginHorizontal: 16, marginTop: 6,
+    paddingHorizontal: 12, paddingVertical: 6, borderRadius: 10, backgroundColor: 'rgba(251, 191, 36, 0.12)',
   },
-  dragHandle: {
-    width: 48,
-    height: 6,
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    borderRadius: 3,
-    alignSelf: 'center',
-    marginBottom: spacing.md,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingBottom: spacing.xs,
-  },
-  headerTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    flex: 1,
-  },
-  modalTitle: {
-    ...globalTextStyles.heading3,
-    color: '#fff',
-    fontSize: 18,
-    fontWeight: '800',
-  },
-  closeButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  contentWrapper: {
-    flex: 1,
-    paddingHorizontal: spacing.lg,
-    display: 'flex',
-    flexDirection: 'column',
-  },
-  obsList: {
-    flex: 1,
-    marginBottom: spacing.md,
-  },
-  obsListContent: {
-    paddingVertical: spacing.sm,
-  },
-  emptyObs: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: spacing.xl * 2,
-    gap: spacing.md,
-  },
-  emptyObsText: {
-    color: colors.text.secondary,
-    textAlign: 'center',
-    fontSize: 15,
-    paddingHorizontal: spacing.xl,
-  },
-  obsItem: {
-    backgroundColor: colors.background.dark,
-    padding: spacing.md,
-    borderRadius: borderRadius.lg,
-    marginBottom: spacing.md,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
-  },
-  obsHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: spacing.sm,
-    gap: spacing.sm,
-  },
-  obsAuthor: {
-    fontWeight: 'bold',
-    color: colors.primary.green,
-    fontSize: 14,
-  },
-  obsRoleBadge: {
-    backgroundColor: 'rgba(160, 230, 126, 0.15)',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
-  obsRoleText: {
-    color: colors.primary.green,
-    fontSize: 11,
-    fontWeight: 'bold',
-  },
-  obsTime: {
-    color: colors.text.secondary,
-    fontSize: 12,
-  },
-  obsText: {
-    color: '#fff',
-    fontSize: 15,
-    lineHeight: 22,
-  },
+  editingText: { flex: 1, color: COLLAB_UI.warning, fontSize: 12, fontWeight: '700' },
+  cancelText: { color: COLLAB_UI.text, fontSize: 12, fontWeight: '800' },
   inputArea: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    backgroundColor: colors.background.dark,
-    borderRadius: borderRadius.xl,
-    padding: spacing.xs,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
-    gap: spacing.xs,
-    marginBottom: spacing.xs,
+    flexDirection: 'row', alignItems: 'flex-end', gap: 6, marginHorizontal: 16, marginTop: 8, padding: 5,
+    borderRadius: 22, backgroundColor: 'rgba(255,255,255,0.08)', borderWidth: 1, borderColor: COLLAB_UI.border,
   },
-  input: {
-    flex: 1,
-    color: '#fff',
-    minHeight: 48,
-    maxHeight: 120,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    fontSize: 15,
-  },
-  sendButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.primary.green,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 2,
-    marginRight: 2,
-  },
-  sendButtonDisabled: {
-    backgroundColor: 'rgba(255,255,255,0.1)',
-  },
-  actionIconBg: {
-    backgroundColor: 'rgba(255, 255, 255, 0.9)',
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    justifyContent: 'center',
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.15,
-    shadowRadius: 2,
-    elevation: 2,
-  },
+  input: { flex: 1, color: COLLAB_UI.text, minHeight: 44, maxHeight: 120, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15 },
+  send: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', backgroundColor: COLLAB_UI.accent },
+  sendDisabled: { backgroundColor: 'rgba(255,255,255,0.1)' },
 });

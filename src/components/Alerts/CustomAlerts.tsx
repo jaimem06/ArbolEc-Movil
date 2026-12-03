@@ -129,8 +129,12 @@ interface ConfirmationAlertProps {
   message: string;
   onCancel: () => void;
   onConfirm: () => void;
+  /** Contenido custom bajo el mensaje (p. ej. TextInput de motivo de eliminación). */
+  children?: React.ReactNode;
   cancelText?: string;
   confirmText?: string;
+  /** Deshabilita Confirmar (p. ej. mientras el motivo obligatorio esté vacío). */
+  confirmDisabled?: boolean;
   variant?: 'warning' | 'error';
 }
 
@@ -140,8 +144,10 @@ export const ConfirmationAlert = ({
   message,
   onCancel,
   onConfirm,
+  children,
   cancelText = 'Cancelar',
   confirmText = 'Confirmar',
+  confirmDisabled = false,
   variant = 'warning'
 }: ConfirmationAlertProps) => {
   const config = alertConfig[variant ?? 'warning'] ?? alertConfig['warning'];
@@ -180,6 +186,8 @@ export const ConfirmationAlert = ({
             {message}
           </Text>
 
+          {children ? <View style={styles.contentSlot}>{children}</View> : null}
+
           {/* Contenedor de botones */}
           <View style={styles.confirmButtonContainer}>
             <TouchableOpacity
@@ -193,8 +201,15 @@ export const ConfirmationAlert = ({
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={[styles.confirmButton, styles.confirmButtonPrimary, { backgroundColor: config.buttonBgColor }, isTablet && styles.tabletButton]}
+              style={[
+                styles.confirmButton,
+                styles.confirmButtonPrimary,
+                { backgroundColor: config.buttonBgColor },
+                confirmDisabled && styles.confirmButtonDisabled,
+                isTablet && styles.tabletButton,
+              ]}
               onPress={onConfirm}
+              disabled={confirmDisabled}
               activeOpacity={0.85}
             >
               <Text style={[globalComponentStyles.primaryButtonText, styles.buttonText, isTablet && styles.tabletButtonText]}>

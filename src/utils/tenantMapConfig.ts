@@ -206,8 +206,8 @@ const getLocalBoundaryForTenant = async (
         ? [[tenantRow.bounds_sw_lng, tenantRow.bounds_sw_lat], [tenantRow.bounds_ne_lng, tenantRow.bounds_ne_lat]]
         : null;
 
-    // Fallback a tb_user_tenant_local cuando tb_tenant no tiene boundary
-    // (cubre tenants no presentes en seed; syncTenantBoundaryFromApi actualiza ambas tablas).
+    // Fallback a tb_user_tenant_local cuando tb_tenant no tiene boundary: un tenant sin centro o
+    // límites del servidor no tiene fila ahí (syncTenantBoundaryFromApi actualiza ambas tablas).
     if (!boundaryGeoJson) {
       const utlRows = await db
         .select({ boundary_geojson: tb_user_tenant_local.boundary_geojson })
@@ -302,6 +302,61 @@ const getTenantSlugById = async (tenantId: number): Promise<string | null> => {
   }
 };
 
+const resolveTenantMapVersion = async (tenantId: number): Promise<string | null> => {
+  const { db } = await import('@modules/database/config');
+  const { tb_user_tenant_local } = await import('../db/schema/usuario');
+  const rows = await db
+    .select({ mapVersion: tb_user_tenant_local.mapVersion })
+    .from(tb_user_tenant_local)
+    .where(eq(tb_user_tenant_local.tenantId, tenantId))
+    .limit(1);
+  if (rows[0]?.mapVersion) return rows[0].mapVersion;
+
+  const selected = await StorageService.getSelectedTenant();
+  return selected?.tenantId === tenantId ? selected.mapVersion ?? null : null;
+};
+
+/** Crea la fila si falta (p. ej. sesión de evento): sin ella, el límite no sobrevive sin red. */
+const saveTenantBoundary = async (
+  tenantId: number,
+  tenantSlug: string,
+  boundaryGeoJson: GeoJsonLike,
+  boundaryVersion: string | null
+): Promise<void> => {
+  const { db } = await import('@modules/database/config');
+  const { tb_tenant, tb_user_tenant_local } = await import('../db/schema/usuario');
+  const boundaryColumns = { boundary_geojson: JSON.stringify(boundaryGeoJson), boundaryVersion };
+
+  await db.update(tb_user_tenant_local)
+    .set(boundaryColumns)
+    .where(eq(tb_user_tenant_local.tenantId, tenantId));
+
+  const center = getCenterFromBoundary(boundaryGeoJson);
+  const bounds = getBoundsFromBoundary(boundaryGeoJson);
+  if (!center || !bounds) {
+    await db.update(tb_tenant).set(boundaryColumns).where(eq(tb_tenant.id_t, tenantId));
+    return;
+  }
+
+  const selected = await StorageService.getSelectedTenant();
+  await db.insert(tb_tenant)
+    .values({
+      ...boundaryColumns,
+      id_t: tenantId,
+      slug: tenantSlug,
+      nombre: selected?.tenantId === tenantId ? selected.tenantName : tenantSlug,
+      center_lng: center[0],
+      center_lat: center[1],
+      bounds_sw_lng: bounds[0][0],
+      bounds_sw_lat: bounds[0][1],
+      bounds_ne_lng: bounds[1][0],
+      bounds_ne_lat: bounds[1][1],
+      fecha_registro: new Date().toISOString(),
+      fecha_actualizo: boundaryVersion,
+    })
+    .onConflictDoUpdate({ target: tb_tenant.id_t, set: boundaryColumns });
+};
+
 export const syncTenantBoundaryFromApi = async (
   tenantId: number,
   options: Pick<BoundaryResolutionOptions, 'requireAreaBoundary'> = {}
@@ -320,24 +375,54 @@ export const syncTenantBoundaryFromApi = async (
     );
     if (!parsed) return null;
 
-    const { db } = await import('@modules/database/config');
-    const { tb_tenant, tb_user_tenant_local } = await import('../db/schema/usuario');
-    const boundaryJsonString = JSON.stringify(boundaryGeoJson);
-
-    // Actualiza tb_tenant (tenants del seed) y tb_user_tenant_local en paralelo.
-    // tb_user_tenant_local cubre tenants que no existen en tb_tenant (no están en el seed).
-    await Promise.all([
-      db.update(tb_tenant)
-        .set({ boundary_geojson: boundaryJsonString })
-        .where(eq(tb_tenant.id_t, tenantId)),
-      db.update(tb_user_tenant_local)
-        .set({ boundary_geojson: boundaryJsonString })
-        .where(eq(tb_user_tenant_local.tenantId, tenantId)),
-    ]);
+    // Se escribe solo aquí, con la descarga ya terminada: el límite anterior sigue sirviendo sin red
+    // hasta que hay uno nuevo.
+    await saveTenantBoundary(tenantId, tenantSlug, boundaryGeoJson, await resolveTenantMapVersion(tenantId));
 
     return parsed;
   } catch {
     return null;
+  }
+};
+
+const readCachedBoundaryVersion = async (
+  tenantId: number
+): Promise<{ boundaryVersion: string | null } | null> => {
+  const { db } = await import('@modules/database/config');
+  const { tb_tenant, tb_user_tenant_local } = await import('../db/schema/usuario');
+
+  const [tenantRow] = await db
+    .select({ boundary_geojson: tb_tenant.boundary_geojson, boundaryVersion: tb_tenant.boundaryVersion })
+    .from(tb_tenant)
+    .where(eq(tb_tenant.id_t, tenantId))
+    .limit(1);
+  if (tenantRow?.boundary_geojson) return tenantRow;
+
+  const [assignmentRow] = await db
+    .select({
+      boundary_geojson: tb_user_tenant_local.boundary_geojson,
+      boundaryVersion: tb_user_tenant_local.boundaryVersion,
+    })
+    .from(tb_user_tenant_local)
+    .where(eq(tb_user_tenant_local.tenantId, tenantId))
+    .limit(1);
+  return assignmentRow?.boundary_geojson ? assignmentRow : null;
+};
+
+/**
+ * Descarga el límite si falta o si su versión ya no es la del tenant. Sin versión conocida no hay
+ * nada que comparar y el que hay sirve. Para llamarla en segundo plano: no lanza.
+ */
+export const ensureTenantBoundaryCached = async (tenantId: number): Promise<void> => {
+  try {
+    const [cached, mapVersion] = await Promise.all([
+      readCachedBoundaryVersion(tenantId),
+      resolveTenantMapVersion(tenantId),
+    ]);
+    if (cached && (mapVersion == null || cached.boundaryVersion === mapVersion)) return;
+    await syncTenantBoundaryFromApi(tenantId, { requireAreaBoundary: true });
+  } catch (error) {
+    console.warn('[tenantMapConfig] No se pudo revisar el límite del tenant:', error);
   }
 };
 

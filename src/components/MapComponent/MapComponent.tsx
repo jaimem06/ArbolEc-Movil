@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
-import { View, Text, StyleProp, ViewStyle } from 'react-native';
+import { View, Text, StyleProp, ViewStyle, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Mapbox from '@rnmapbox/maps';
 import { fetchTrees, fetchTreeDetailById } from '@utils/mapService';
@@ -18,19 +18,28 @@ import { useMeasurement, useMeasureStore, type MeasureContext } from '@store/ind
 import { haversineMeters } from '@utils/distanceUtils';
 import {
   MeasureLayer,
-  MeasureCrosshair,
-  DistanceBadge,
+  MeasureMarkers,
+  MeasureCenterMarker,
+  MeasureHeadingCompass,
+  MeasurePanel,
   MeasureToggleButton,
+  useDeviceHeading,
 } from '@components/MapMeasure';
+import { MEASURE_SNAP_METERS } from '@config/measureStyle';
+import type { MeasurePointInput } from '@store/index';
 import {
   TREE_CODE_LABEL_MIN_ZOOM,
   TREE_CODE_LABEL_FILTER,
   TREE_CODE_LABEL_STYLE,
+  TREE_CIRCLE_RADIUS,
+  TREE_CIRCLE_STROKE_WIDTH,
 } from './treeLayerStyles';
 import MapLegend from '@components/MapLegend/MapLegend';
+import MapUnavailableNotice from '@components/MapUnavailableNotice/MapUnavailableNotice';
+import { isMapboxAvailable } from '@config/mapbox';
+import { is3DMapStyle, isStandardSatelliteStyle } from '@utils/mapStyles';
 import { MapComponentStyles as styles } from './MapComponentStyles';
-
-const TREE_MODEL = require('../../assets/models/tree.glb');
+import { MAP_FAB_SLOT, getMapFabColumnBoxStyle, getMapFabMetrics, useMapFabInsets } from './mapFabLayout';
 
 type LightingPreset = 'day' | 'night' | 'dawn' | 'dusk';
 
@@ -83,15 +92,17 @@ interface MapComponentProps {
   rotateEnabled?: boolean;
   minZoomLevel?: number;
   maxZoomLevel?: number;
-  // Medición de distancia. `showMeasureButton` muestra el FAB de medir (solo
-  // mapas completos). En minimapas se omite el botón pero la etiqueta aparece si
-  // hay una medición activa y `measureCapturePoint` (= coordenada del formulario).
+  // Medición de distancia. `showMeasureButton` muestra el FAB de medir (solo mapas completos).
   showMeasureButton?: boolean;
   measureContext?: MeasureContext;
-  measureCapturePoint?: [number, number] | null;
   // Override de posición del FAB de medir para evitar choques con otros controles
   // del host (p. ej. GeolocationButton/leyenda).
   measureButtonStyle?: StyleProp<ViewStyle>;
+  /**
+   * Distancia desde el borde superior del mapa hasta donde termina la barra superior del host.
+   * El panel de medición se coloca debajo para no taparla. Sin definir: el inset superior seguro.
+   */
+  measureOverlayTop?: number;
   /** Muestra el cuadro de leyenda de colores (overlay colapsable) sobre el mapa. */
   showLegend?: boolean;
   /**
@@ -101,6 +112,12 @@ interface MapComponentProps {
   getTreeEditState?: (treeId: string) => 'hidden' | { state: TreeEditControlState; downloadable: boolean };
   onPrepareTreeEdit?: (treeId: string) => void;
   onEditTree?: (treeId: string) => void;
+  // Solo se pasa cuando el host permite eliminar (modo prueba: árboles de la sesión). Si falta, el
+  // detalle no muestra el botón Eliminar.
+  onDeleteTree?: (treeId: string) => void;
+  // Hint de solo-lectura del detalle cuando NO hay controles de edición (modo prueba: árbol real
+  // fuera de la sesión). Sin definir, el panel simplemente no muestra controles (comportamiento previo).
+  treeReadOnlyHint?: string;
   onTreeDetailOpened?: (treeId: string) => void;
 }
 
@@ -134,22 +151,10 @@ const useTreePointStyle = () =>
         colors.treeMarkers.verified,
         colors.treeMarkers.unverified,
       ] as any,
-      circleRadius: [
-        'case',
-        ['==', ['get', 'isNewRegistration'], true],
-        6,
-        ['==', ['get', 'isLocalDraft'], true],
-        5,
-        4,
-      ] as any,
-      circleStrokeWidth: [
-        'case',
-        ['==', ['get', 'isNewRegistration'], true],
-        2,
-        ['==', ['get', 'isLocalDraft'], true],
-        1.5,
-        0.8,
-      ] as any,
+      // Radio y borde crecen con el zoom, por tipo de marcador (ver treeLayerStyles): por debajo de
+      // zoom 20 quedan en los valores de siempre; a zoom de etiqueta el círculo se agranda.
+      circleRadius: TREE_CIRCLE_RADIUS,
+      circleStrokeWidth: TREE_CIRCLE_STROKE_WIDTH,
       circleStrokeColor: [
         'case',
         ['==', ['get', 'isNewRegistration'], true],
@@ -162,15 +167,19 @@ const useTreePointStyle = () =>
     []
   );
 
-const useUserLocationStyle = () =>
+// La opacidad entra al memo: si se mezclara con spread en el render, cada frame del
+// seguimiento de ubicación difundiría un objeto de estilo nuevo a la capa GL nativa.
+const useUserLocationStyle = (opacity?: number) =>
   useMemo(
     () => ({
       circleColor: colors.accent.blue,
       circleRadius: 8,
       circleStrokeWidth: 3,
       circleStrokeColor: colors.primary.white,
+      circleOpacity: opacity ?? 1,
+      circleStrokeOpacity: opacity ?? 1,
     }),
-    []
+    [opacity]
   );
 
 export default function MapComponent({
@@ -201,12 +210,14 @@ export default function MapComponent({
   maxZoomLevel,
   showMeasureButton = false,
   measureContext = 'inventory',
-  measureCapturePoint,
   measureButtonStyle,
+  measureOverlayTop,
   showLegend = false,
   getTreeEditState,
   onPrepareTreeEdit,
   onEditTree,
+  onDeleteTree,
+  treeReadOnlyHint,
   onTreeDetailOpened,
 }: MapComponentProps) {
   const [trees, setTrees] = useState<TreeLocation[]>([]);
@@ -228,6 +239,7 @@ export default function MapComponent({
   );
 
   const cameraRef = useRef<Mapbox.Camera>(null);
+  const mapRef = useRef<Mapbox.MapView>(null);
   const mapReadyOnceRef = useRef(false);
   const initialCenterSetRef = useRef(false);
   const onTreeCountChangeRef = useRef(onTreeCountChange);
@@ -236,42 +248,101 @@ export default function MapComponent({
     onTreeCountChangeRef.current = onTreeCountChange;
   }, [onTreeCountChange]);
 
-  // --- Medición de distancia ---
+  // --- Medición de distancia (dos fases: mira → marcadores) ---
   const insets = useSafeAreaInsets();
-  const { enabled: measureEnabled, references: measureReferences } =
-    useMeasurement(measureContext);
+  const { width: windowWidth } = useWindowDimensions();
+  const fabInsets = useMapFabInsets();
+  const fabMetrics = getMapFabMetrics(windowWidth, fabInsets);
+  const {
+    enabled: measureEnabled,
+    referenceFixed: measureFixed,
+    points: measurePoints,
+    segments: measureSegments,
+    linkFrom: measureLinkFrom,
+    dragArmedId: measureDragArmedId,
+  } = useMeasurement(measureContext);
   const toggleMeasure = useMeasureStore((s) => s.toggleMeasure);
-  const addReferencePoint = useMeasureStore((s) => s.addReferencePoint);
-  const removeReferencePoint = useMeasureStore((s) => s.removeReferencePoint);
-  const clearMeasurement = useMeasureStore((s) => s.clearMeasurement);
-  // Centro vivo del mapa (= punto B en mapas completos).
+  const fixReference = useMeasureStore((s) => s.fixReference);
+  const addPoint = useMeasureStore((s) => s.addPoint);
+  const updatePoint = useMeasureStore((s) => s.updatePoint);
+  const setLinkFrom = useMeasureStore((s) => s.setLinkFrom);
+  const connectPoints = useMeasureStore((s) => s.connectPoints);
+  const unlinkPoint = useMeasureStore((s) => s.unlinkPoint);
+  const removePoint = useMeasureStore((s) => s.removePoint);
+  const removeMeasureGroup = useMeasureStore((s) => s.removeMeasureGroup);
+  const toggleGroupLock = useMeasureStore((s) => s.toggleGroupLock);
+  const armDrag = useMeasureStore((s) => s.armDrag);
+
+  // Centro vivo de la cámara: lo que "Fijar" captura.
   const [measureCenter, setMeasureCenter] = useState<[number, number] | null>(
     initialCenter ?? null
   );
   const treePressGuardRef = useRef(0);
   const cameraThrottleRef = useRef(0);
 
-  // Punto B: centro vivo en mapas completos; coordenada del formulario en minimapas.
-  const measureCapture: [number, number] | null = showMeasureButton
-    ? measureCenter
-    : measureCapturePoint ?? null;
+  // Modo medición interactivo: solo en mapas completos con el FAB de medir activo (y con mapa: sin
+  // token público de Mapbox no hay nada que medir).
+  const measureInteractive = isMapboxAvailable && showMeasureButton && measureEnabled;
 
-  // Una fila por punto: su distancia al centro y su acción de remover.
-  const measureItems = useMemo(
-    () =>
-      measureReferences.map((ref) => ({
-        id: ref.id,
-        label:
-          ref.kind === 'tree'
-            ? ref.code
-              ? `Árbol ${ref.code}`
-              : 'Árbol de referencia'
-            : 'Punto libre',
-        meters: measureCapture ? haversineMeters(ref.coord, measureCapture) : null,
-        onRemove: () => removeReferencePoint(ref.id),
-      })),
-    [measureReferences, measureCapture, removeReferencePoint]
+  // Con un punto "armado" para mover, se bloquean los gestos del mapa: el arrastre del pin no
+  // debe competir con el desplazamiento del mapa.
+  const measureMapLocked = measureInteractive && measureDragArmedId != null;
+
+  // Dibuja las uniones de la medición solo en el modo interactivo (mapa completo activo).
+  const showMeasureLayer = measureInteractive && measurePoints.length > 0;
+
+  // Rumbo físico del dispositivo para la brújula global (activa mientras se mide).
+  const deviceHeading = useDeviceHeading(measureInteractive);
+
+  // "Fijar": congela el centro vivo de la cámara como punto de referencia. Desde aquí el
+  // punto queda anclado al terreno (desplazar/rotar/zoom ya no lo mueve).
+  const handleFixReference = useCallback(() => {
+    if (measureCenter) fixReference({ coord: measureCenter, kind: 'free' });
+  }, [measureCenter, fixReference]);
+
+  // Resuelve la coordenada soltada por un pin: si cae dentro del snap de un árbol, se
+  // engancha a él (kind 'tree'); si no, queda como punto libre en la coordenada soltada.
+  const resolveMeasureDrop = useCallback(
+    (coord: [number, number]): MeasurePointInput => {
+      let nearestMeters = MEASURE_SNAP_METERS;
+      let nearest: MeasurePointInput | null = null;
+      for (const tree of trees) {
+        const meters = haversineMeters(coord, [tree.lng, tree.lat]);
+        if (meters <= nearestMeters) {
+          nearestMeters = meters;
+          nearest = { coord: [tree.lng, tree.lat], kind: 'tree', treeId: tree.id, code: tree.code };
+        }
+      }
+      return nearest ?? { coord, kind: 'free' };
+    },
+    [trees]
   );
+
+  const handleMarkerDragEnd = useCallback(
+    (id: number, coord: [number, number]) => {
+      treePressGuardRef.current = Date.now();
+      updatePoint(id, resolveMeasureDrop(coord));
+    },
+    [updatePoint, resolveMeasureDrop]
+  );
+
+  // Toggle de unión: 1.er punto selecciona origen; 2.º une; repetir el mismo cancela.
+  const handlePointLink = useCallback(
+    (id: number) => {
+      treePressGuardRef.current = Date.now();
+      if (measureLinkFrom == null) setLinkFrom(id);
+      else if (measureLinkFrom === id) setLinkFrom(null);
+      else connectPoints(measureLinkFrom, id);
+    },
+    [measureLinkFrom, setLinkFrom, connectPoints]
+  );
+
+  // Semilla del centro al activar el modo si aún no hay lectura de cámara.
+  useEffect(() => {
+    if (measureEnabled && !measureCenter) {
+      setMeasureCenter(initialCenter ?? null);
+    }
+  }, [measureEnabled]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Animar la cámara cuando initialCenter cambia, pero solo después del primer render
   useEffect(() => {
@@ -327,9 +398,9 @@ export default function MapComponent({
       if (feature?.properties?.id) {
         const treeId = feature.properties.id;
 
-        // Modo medición: el toque sobre un árbol agrega un punto de referencia
-        // en su coordenada exacta (toggle si ya estaba), en vez de abrir el detalle.
-        if (showMeasureButton && measureEnabled) {
+        // Modo medición: tocar un árbol en su coordenada exacta. En fase mira fija la
+        // referencia; en fase marcadores agrega un punto nuevo, en vez de abrir el detalle.
+        if (measureInteractive) {
           if (Date.now() - treePressGuardRef.current < 300) return;
           const treeIdStr = String(treeId);
           const tree = trees.find((t) => t.id === treeIdStr);
@@ -342,12 +413,14 @@ export default function MapComponent({
             ? [Number(coordsFromEvent[0]), Number(coordsFromEvent[1])]
             : null;
           if (coord) {
-            addReferencePoint({
+            const input: MeasurePointInput = {
               coord,
               kind: 'tree',
               treeId: treeIdStr,
               code: tree?.code ?? feature?.properties?.code,
-            });
+            };
+            if (measureFixed) addPoint(input);
+            else fixReference(input);
             treePressGuardRef.current = Date.now();
           }
           return;
@@ -375,14 +448,14 @@ export default function MapComponent({
         }
       }
     },
-    [onTreePress, showTreeDetails, showMeasureButton, measureEnabled, trees, addReferencePoint]
+    [onTreePress, showTreeDetails, onTreeDetailOpened, measureInteractive, measureFixed, trees, addPoint, fixReference]
   );
 
-  // Toque sobre el mapa vacío en modo medición: agrega un punto de referencia
-  // libre. El guard evita doble-disparo con el tap de árbol o el de remoción.
+  // Toque sobre el mapa vacío en modo medición: en fase marcadores agrega un punto libre.
+  // En fase mira no fija nada (se usa "Fijar" o un árbol). El guard evita doble-disparo.
   const handleMapPress = useCallback(
     (e: any) => {
-      if (!showMeasureButton || !measureEnabled) return;
+      if (!measureInteractive || !measureFixed) return;
       if (Date.now() - treePressGuardRef.current < 300) return;
       const coords = e?.geometry?.coordinates;
       if (
@@ -390,10 +463,42 @@ export default function MapComponent({
         Number.isFinite(coords[0]) &&
         Number.isFinite(coords[1])
       ) {
-        addReferencePoint({ coord: [Number(coords[0]), Number(coords[1])], kind: 'free' });
+        addPoint({ coord: [Number(coords[0]), Number(coords[1])], kind: 'free' });
       }
     },
-    [showMeasureButton, measureEnabled, addReferencePoint]
+    [measureInteractive, measureFixed, addPoint]
+  );
+
+  // Long-press sobre el mapa en modo medición: arma para mover el pin más cercano (≤ ~40 px).
+  const handleMapLongPress = useCallback(
+    async (feature: any) => {
+      if (!measureInteractive || !measureFixed || measurePoints.length === 0) return;
+      const coord = feature?.geometry?.coordinates;
+      if (!Array.isArray(coord)) return;
+      try {
+        const pressPt = await mapRef.current?.getPointInView([
+          Number(coord[0]),
+          Number(coord[1]),
+        ]);
+        if (!Array.isArray(pressPt)) return;
+        let bestId: number | null = null;
+        let bestDist = 40;
+        for (const p of measurePoints) {
+          if (p.locked) continue;
+          const pt = await mapRef.current?.getPointInView(p.coord);
+          if (!Array.isArray(pt)) continue;
+          const d = Math.hypot(Number(pt[0]) - Number(pressPt[0]), Number(pt[1]) - Number(pressPt[1]));
+          if (d < bestDist) {
+            bestDist = d;
+            bestId = p.id;
+          }
+        }
+        if (bestId != null) armDrag(bestId);
+      } catch {
+        // getPointInView puede fallar en transiciones; sin efecto.
+      }
+    },
+    [measureInteractive, measureFixed, measurePoints, armDrag]
   );
 
   // Centro vivo durante el desplazamiento (solo en modo medición, con throttle).
@@ -415,29 +520,6 @@ export default function MapComponent({
     [showMeasureButton, measureEnabled]
   );
 
-  // Tap sobre un marcador de medición lo quita; el guard evita que el press de
-  // mapa/árbol vuelva a agregar un punto en el mismo gesto.
-  const handleRemoveMeasurePoint = useCallback(
-    (id: string) => {
-      treePressGuardRef.current = Date.now();
-      removeReferencePoint(id);
-    },
-    [removeReferencePoint]
-  );
-
-  // Dibuja líneas + puntos cuando hay referencias y captura. En mapas completos
-  // exige modo activo; en minimapas basta con que exista la medición.
-  const showMeasureLayer =
-    measureReferences.length > 0 &&
-    !!measureCapture &&
-    (showMeasureButton ? measureEnabled : true);
-
-  // Semilla del centro (B) al activar el modo si aún no hay lectura de cámara.
-  useEffect(() => {
-    if (measureEnabled && !measureCenter) {
-      setMeasureCenter(initialCenter ?? tenantCenter ?? null);
-    }
-  }, [measureEnabled]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!loadTrees) {
@@ -559,15 +641,16 @@ export default function MapComponent({
     [userLocation]
   );
   const treePointStyle = useTreePointStyle();
-  const userPointStyle = useUserLocationStyle();
+  const userPointStyle = useUserLocationStyle(userLocationOpacity);
 
-  const is3DStyle = useMemo(() => {
-    if (!mapStyle) return false;
-    return (
-      mapStyle === 'mapbox://styles/j4ime06/cmhyammdp00gi01schuoo5t3f' ||
-      mapStyle.includes('mapbox://styles/j4ime06/')
-    );
-  }, [mapStyle]);
+  const is3DStyle = useMemo(() => is3DMapStyle(mapStyle), [mapStyle]);
+
+  // F-12: con basemap Standard/3D, las capas propias deben ir al slot 'top' o el estilo las
+  // entierra bajo etiquetas y edificios. Con estilos legacy el prop se omite (no existe el slot).
+  const overlaySlotProps = useMemo(
+    () => (isStandardSatelliteStyle(mapStyle) || is3DMapStyle(mapStyle) ? ({ slot: 'top' as const } as any) : undefined),
+    [mapStyle],
+  );
 
   const isSatelliteStyle = useMemo(() => {
     if (!mapStyle) return false;
@@ -661,6 +744,7 @@ export default function MapComponent({
       downloadable: result.downloadable,
       onPrepare: () => onPrepareTreeEdit?.(treeId),
       onEdit: () => onEditTree?.(treeId),
+      onDelete: onDeleteTree ? () => onDeleteTree(treeId) : undefined,
     };
   };
 
@@ -698,11 +782,15 @@ export default function MapComponent({
           </View>
         )}
 
-        {layoutReady && (
+        {/* Sin token público de Mapbox no se monta el MapView: el SDK nativo cerraría la app. */}
+        {layoutReady && !isMapboxAvailable && <MapUnavailableNotice />}
+
+        {layoutReady && isMapboxAvailable && (
           <Mapbox.MapView
+            ref={mapRef}
             style={styles.map}
             styleURL={mapStyle}
-            scrollEnabled={scrollEnabled}
+            scrollEnabled={scrollEnabled && !measureMapLocked}
             zoomEnabled={zoomEnabled}
             rotateEnabled={rotateEnabled}
             pitchEnabled={pitchEnabled ?? is3DStyle}
@@ -710,6 +798,7 @@ export default function MapComponent({
             attributionEnabled={false}
             onMapIdle={handleMapIdle}
             onPress={showMeasureButton ? handleMapPress : undefined}
+            onLongPress={measureInteractive ? handleMapLongPress : undefined}
             onCameraChanged={showMeasureButton ? handleCameraChanged : undefined}
             onDidFinishRenderingMapFully={() => {
               if (!mapReadyOnceRef.current) {
@@ -745,36 +834,19 @@ export default function MapComponent({
                 shape={tenantBoundaryGeoJson as any}
               >
                 <Mapbox.FillLayer
+                  {...overlaySlotProps}
                   id="tenantBoundaryFill"
                   style={TENANT_BOUNDARY_LAYER_STYLES.fill}
                 />
                 <Mapbox.LineLayer
+                  {...overlaySlotProps}
                   id="tenantBoundaryLine"
                   style={tenantBoundaryLineStyle}
                 />
                 <Mapbox.SymbolLayer
+                  {...overlaySlotProps}
                   id="tenantBoundaryLabels"
                   style={TENANT_BOUNDARY_LAYER_STYLES.label}
-                />
-              </Mapbox.ShapeSource>
-            )}
-
-            {loadTrees && is3DStyle && (
-              <Mapbox.ShapeSource
-                id="trees-3d"
-                key="trees-3d"
-                shape={shapeSourceData}
-                onPress={handleTreePress}
-              >
-                <Mapbox.ModelLayer
-                  id="treeModels"
-                  style={{
-                    modelId: 'tree',
-                    modelScale: [1.5, 1.5, 1.5],
-                    modelTranslation: [0, 0, 0],
-                    modelRotation: [0, 0, 0],
-                    modelOpacity: 1,
-                  }}
                 />
               </Mapbox.ShapeSource>
             )}
@@ -787,11 +859,13 @@ export default function MapComponent({
                 onPress={handleTreePress}
               >
                 <Mapbox.CircleLayer
+                  {...overlaySlotProps}
                   id="treePoints"
                   key="treePoints"
                   style={treePointStyle}
                 />
                 <Mapbox.SymbolLayer
+                  {...overlaySlotProps}
                   id="treeCodeLabels"
                   key="treeCodeLabels"
                   minZoomLevel={TREE_CODE_LABEL_MIN_ZOOM}
@@ -808,54 +882,87 @@ export default function MapComponent({
                 shape={userLocationFeature}
               >
                 <Mapbox.CircleLayer
+                  {...overlaySlotProps}
                   id="userLocationPoint"
                   key="userLocationPoint"
-                  style={{
-                    ...userPointStyle,
-                    circleOpacity: userLocationOpacity ?? 1,
-                    circleStrokeOpacity: userLocationOpacity ?? 1,
-                  }}
+                  style={userPointStyle}
                 />
               </Mapbox.ShapeSource>
             )}
 
             {showMeasureLayer && (
               <MeasureLayer
-                references={measureReferences}
-                capture={measureCapture}
-                onRemovePoint={measureEnabled ? handleRemoveMeasurePoint : undefined}
-                showLabels={showMeasureButton && measureEnabled}
+                points={measurePoints}
+                segments={measureSegments}
+                slotProps={overlaySlotProps}
+                showLabels
+              />
+            )}
+
+            {measureInteractive && measurePoints.length > 0 && (
+              <MeasureMarkers
+                points={measurePoints}
+                linkFrom={measureLinkFrom}
+                armedId={measureDragArmedId}
+                onSelect={handlePointLink}
+                onDragEnd={handleMarkerDragEnd}
               />
             )}
           </Mapbox.MapView>
         )}
 
-        {showMeasureButton && measureEnabled && <MeasureCrosshair />}
+        {/* Leyenda abajo-izquierda, a la altura del primer FAB (incluye el margen del sistema que
+            provea el host): la derecha es la columna de FAB. Se oculta al medir para dejar libre el
+            mapa bajo el pin y los marcadores. */}
+        {isMapboxAvailable && showLegend && !measureInteractive && (
+          <MapLegend
+            containerStyle={{
+              left: fabMetrics.left,
+              right: undefined,
+              bottom: fabMetrics.bottom,
+              alignItems: 'flex-start',
+            }}
+          />
+        )}
 
-        {showMeasureButton
-          ? measureEnabled && (
-              <DistanceBadge
-                items={measureItems}
-                hint="Toca árboles o el mapa para fijar puntos"
-                onClear={clearMeasurement}
-                topInset={insets.top}
-              />
-            )
-          : measureItems.length > 0 &&
-            measureCapture &&
-            measureItems[0].meters != null && (
-              <DistanceBadge meters={measureItems[0].meters} compact topInset={0} />
-            )}
+        {/* Brújula de rumbo del dispositivo: en la columna de FAB, sobre el botón de medir, para
+            que no choque con el panel ni con los controles superiores del host. */}
+        {measureInteractive && (
+          <View
+            style={[getMapFabColumnBoxStyle(MAP_FAB_SLOT.measureCompass, windowWidth, fabInsets), { zIndex: 20 }]}
+            pointerEvents="none"
+          >
+            <MeasureHeadingCompass heading={deviceHeading} />
+          </View>
+        )}
 
-        {showMeasureButton && (
+        {/* Fase mira: pin central; su punta marca lo que "Fijar" captura. */}
+        {measureInteractive && !measureFixed && <MeasureCenterMarker />}
+
+        {measureInteractive && (
+          <MeasurePanel
+            referenceFixed={measureFixed}
+            points={measurePoints}
+            segments={measureSegments}
+            linkFrom={measureLinkFrom}
+            onLink={handlePointLink}
+            onUnlinkPoint={unlinkPoint}
+            onRemovePoint={removePoint}
+            onFixReference={handleFixReference}
+            onRemoveGroup={removeMeasureGroup}
+            onToggleGroupLock={toggleGroupLock}
+            onArmDrag={armDrag}
+            topInset={measureOverlayTop ?? insets.top}
+          />
+        )}
+
+        {isMapboxAvailable && showMeasureButton && (
           <MeasureToggleButton
             active={measureEnabled}
             onPress={() => toggleMeasure(measureContext)}
             style={measureButtonStyle}
           />
         )}
-
-        {showLegend && <MapLegend />}
       </View>
 
       {showTreeDetails && !onTreePress && (
@@ -868,6 +975,9 @@ export default function MapComponent({
           data={treeDetail}
           loadingDetail={loadingDetail}
           editControl={buildTreeEditControl()}
+          // Solo aparece cuando el host lo define Y no hay controles de edición (modo prueba:
+          // árbol real fuera de la sesión de evento) — comunica el porqué de la ausencia de botones.
+          readOnlyHint={buildTreeEditControl() ? undefined : treeReadOnlyHint}
         />
       )}
     </View>

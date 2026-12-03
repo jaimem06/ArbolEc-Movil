@@ -4,17 +4,24 @@ import { SelectedTenant, StorageService, TenantPreparationMeta } from '@utils/st
 import { hasInternetConnection } from '@utils/networkService';
 import {
   getOfflineMapPackVersion,
+  OFFLINE_MAP_UNAVAILABLE_LABEL,
   OfflineMapService,
 } from '@utils/offlineMapService';
 import { preloadTenantLocationsForOffline } from '@utils/mapService';
-import { getCurrentTenantMapConfig, syncTenantBoundaryFromApi } from '@utils/tenantMapConfig';
+import {
+  ensureTenantBoundaryCached,
+  getCurrentTenantMapConfig,
+  syncTenantBoundaryFromApi,
+} from '@utils/tenantMapConfig';
 import { SyncCoordinatorProgress } from '@sync/SyncCoordinator';
+import { refreshMetaFeatures } from '@sync/services/MetaFeatureCatalogService';
+import { hasUsablePublicCatalogs } from '@sync/services/publicCatalogBootstrap';
 
 export interface TenantPreparationResult {
   tenantId: number;
   preparedAt: string;
   locationsCount: number;
-  mapPackVersion: string;
+  mapPackVersion: string | null;
   mapPackReused: boolean;
 }
 
@@ -52,6 +59,8 @@ const SYNC_RESOURCE_LABELS: Record<string, string> = {
   sites: 'sitios',
   categories: 'categorías',
   category_types: 'tipos de categoría',
+  zone_types: 'tipos de eje verde',
+  site_types: 'tipos de emplazamiento',
   trees: 'árboles',
 };
 
@@ -234,7 +243,19 @@ export const normalizeTenantForStorage = (tenant: Tenant): SelectedTenant => ({
   bounds: tenant.bounds ?? null,
   boundaryGeoJson: null,
   mapVersion: tenant.mapVersion ?? null,
+  ...(typeof tenant.canRegister === 'boolean' ? { canRegister: tenant.canRegister } : {}),
+  ...(typeof tenant.canUpdate === 'boolean' ? { canUpdate: tenant.canUpdate } : {}),
 });
+
+/** Sin metacaracterísticas no se puede guardar un registro: solo sigue si ya hay alguna local. */
+const refreshMeasurementCatalog = async (): Promise<void> => {
+  try {
+    await refreshMetaFeatures();
+  } catch (error) {
+    if (!(await hasUsablePublicCatalogs())) throw error;
+    console.warn('[TenantPreparation] Se conservan las metacaracterísticas locales:', error);
+  }
+};
 
 export const TenantPreparationService = {
   async saveActiveTenant(tenant: Tenant): Promise<void> {
@@ -383,6 +404,7 @@ export const TenantPreparationService = {
         label: 'Preparando configuración del mapa',
         percentage: 15,
       });
+      if (tenant.tenantId) await ensureTenantBoundaryCached(tenant.tenantId);
       let mapConfig = await getCurrentTenantMapConfig();
       const mapPackVersion = getOfflineMapPackVersion(mapConfig.mapVersion);
 
@@ -396,6 +418,13 @@ export const TenantPreparationService = {
         if (cachedBoundary) {
           mapConfig = { ...mapConfig, boundaryGeoJson: cachedBoundary };
         }
+      }
+
+      // Sin límite, el formulario no valida la ubicación en campo: «listo» sería falso.
+      if (!mapConfig.boundaryGeoJson) {
+        const message = 'No se pudo descargar el límite del tenant. Revisa la conexión y vuelve a preparar.';
+        report({ stage: 'error', label: 'Límite no disponible', detail: message, percentage: 17 });
+        throw new Error(message);
       }
 
       report({
@@ -420,9 +449,16 @@ export const TenantPreparationService = {
         });
       });
 
+      const mapPackLabel = mapPack.skipped
+        ? OFFLINE_MAP_UNAVAILABLE_LABEL
+        : mapPack.reused
+          ? 'Mapa offline ya estaba listo'
+          : 'Mapa offline preparado';
+      const preparedMapPackVersion = mapPack.skipped ? null : mapPackVersion;
+
       report({
         stage: 'sync',
-        label: mapPack.reused ? 'Mapa offline ya estaba listo' : 'Mapa offline preparado',
+        label: mapPackLabel,
         detail: 'Iniciando sincronización de datos.',
         percentage: 55,
       });
@@ -431,6 +467,8 @@ export const TenantPreparationService = {
         onSyncProgress: progress => report(buildSyncProgressMessage(progress)),
         failOnSyncError: true,
       });
+
+      await refreshMeasurementCatalog();
 
       report({
         stage: 'finalizing',
@@ -443,14 +481,16 @@ export const TenantPreparationService = {
       await StorageService.saveTenantPreparationMeta({
         tenantId: tenant.tenantId,
         preparedAt,
-        mapPackVersion,
+        mapPackVersion: preparedMapPackVersion,
         locationsCacheVersion: `${tenant.tenantId}-${locationsCount}-${preparedAt}`,
       });
 
       report({
         stage: 'done',
         label: 'Tenant listo para campo',
-        detail: `${locationsCount} árboles visibles en mapa sin conexión.`,
+        detail: mapPack.skipped
+          ? `${locationsCount} árboles sincronizados. ${OFFLINE_MAP_UNAVAILABLE_LABEL}.`
+          : `${locationsCount} árboles visibles en mapa sin conexión.`,
         percentage: 100,
         count: locationsCount,
       });
@@ -459,7 +499,7 @@ export const TenantPreparationService = {
         tenantId: tenant.tenantId,
         preparedAt,
         locationsCount,
-        mapPackVersion,
+        mapPackVersion: preparedMapPackVersion,
         mapPackReused: mapPack.reused,
       };
     } finally {

@@ -531,8 +531,10 @@ export const Row = React.memo(({ children, style }: any) => {
   );
 });
 
-export const Col = React.memo(({ children, flex = 1, style }: any) => (
-  <View style={[{ flex, minWidth: 0 }, style]}>
+// onLayout se propaga a proposito: los steps registran la posicion Y de cada campo para que el
+// modal de "campos faltantes" pueda saltar a el. Sin esto, un <Col onLayout> se descarta en silencio.
+export const Col = React.memo(({ children, flex = 1, style, onLayout }: any) => (
+  <View style={[{ flex, minWidth: 0 }, style]} onLayout={onLayout}>
     {children}
   </View>
 ));
